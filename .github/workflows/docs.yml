@@ -1,0 +1,49 @@
+name: Docs
+
+# The checks of the documentation, for changes that the workflow CI leaves
+# out: a push or pull request that changes a Markdown file starts this
+# workflow, and CI only if a test of its own reads the file
+# (.github/workflows/ci.yml). It runs the section "docs" of scripts/test.sh:
+# the links of the Markdown files (scripts/check_docs.py: files, anchors,
+# images, every page under docs/ reachable from docs/index.md) and the tests
+# that compare the documentation with the code (marker "docs", list in
+# tests/conftest.py). The section needs no database, no browser, and no
+# Node.js.
+#
+# A change to code runs the same tests in the Python tests of CI, so a setting
+# or an MCP tool without its documentation, or a link to a file that was
+# removed, fails there. tests/test_ci_workflow.py checks that every Markdown
+# file starts this workflow and that the two filters fit together.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.md"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "**.md"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - run: scripts/test.sh docs

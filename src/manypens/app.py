@@ -1,0 +1,242 @@
+"""FastAPI application: the REST API and the web client it serves, put together from the platform (manypens.core)
+and the installed tools, which the registry finds (manypens.core.registry; the first tool is the whiteboard,
+manypens.draw).
+
+create_app builds the application for the given settings; `manypens serve` (manypens.cli) and manypens.main (for
+`uvicorn manypens.main:app --no-proxy-headers`) start it."""
+
+import asyncio
+import logging
+import mimetypes
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+
+from . import __version__
+from .core import (
+    admin,
+    adminlog,
+    apikeys,
+    auth,
+    bodylimit,
+    cleanup,
+    events,
+    headers,
+    interfaces,
+    invitations,
+    mail,
+    mcp_server,
+    passwords,
+    providers,
+    proxy,
+    quotas,
+    ratelimit,
+    registry,
+    shutdown,
+    workspaces,
+)
+from .core.config import CONFIG_FILE, Settings, get_settings
+from .core.db import make_engine
+from .core.mail import smtp_configured
+
+log = logging.getLogger("manypens")
+
+# Web app manifest of the favicon set; not every Python version knows this file extension.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+
+def create_app(settings: Settings | None = None, *, announce_setup_key: bool = True) -> FastAPI:
+    settings = settings or get_settings()
+    tools = registry.installed()  # the installed tools, in the order of their names
+    # The authentication, image store, quota policy, and receivers of events the settings choose
+    chosen = providers.select(settings)
+    log.info("Providers: %s", providers.describe(settings))
+    engine = make_engine(settings.database_url)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if announce_setup_key:
+            auth.ensure_setup_key(engine)
+        # Ended sessions, reset links, and invitations are removed at the start and then regularly
+        # The pending work of password reset requests is done before the application stops
+        async with mcp_server.running(app), cleanup.running(app.state.sessionmaker), passwords.running():
+            yield
+        # The time of the stop is over: a mail still on its way (an invitation whose request was cancelled, a
+        # stopped reset) is stopped, so that a mail server that does not answer does not hold the end up
+        mail.stop_sending()
+        # Before the process ends, the requests the server cancelled answer (503) and log, and the senders of the mails
+        # just stopped put back what they changed for them (an invitation): both within ANSWER_CANCELLED_S
+        await asyncio.gather(app.state.connections.answered(), mail.wait_settled(shutdown.ANSWER_CANCELLED_S))
+        engine.dispose()
+
+    app = FastAPI(title="ManyPens", version=__version__, docs_url=None, redoc_url=None,
+                  openapi_url=None, lifespan=lifespan)
+    app.add_middleware(ratelimit.ApiRateLimit, exempt=registry.exemptions(tools))
+    app.add_middleware(headers.SecurityHeaders, https=settings.base_url.startswith("https://"))
+    app.add_middleware(StripApiSlash)
+    # The WebSockets and streams that stay open end when the server stops (`manypens serve` calls end)
+    app.state.connections = shutdown.OpenConnections()
+    # Called by `manypens serve` when the stop begins, with its deadline (time.monotonic()): background work starts
+    # now and may run until then
+    app.state.on_stop = [passwords.stopping]
+    app.add_middleware(shutdown.EndOnShutdown, connections=app.state.connections)
+    # The body of a request is counted while it arrives, before any route reads or parses it (manypens.core.bodylimit)
+    app.add_middleware(bodylimit.BodyLimit)
+    # Added last, so it runs first: everything after it sees the address of the client and the scheme it used.
+    app.add_middleware(proxy.ForwardedHeaders, trusted=settings.trusted_proxies)
+    app.state.settings = settings
+    if not smtp_configured(settings):
+        log.info("No SMTP server is configured (MP_SMTP_HOST, or smtp_host in %s): the links of invitations and "
+                 "password resets are written to this log instead of being mailed", CONFIG_FILE)
+    app.state.auth = chosen.auth
+    app.state.images = chosen.images
+    app.state.quotas = quotas.Quotas(chosen.quota)
+    app.state.limits = ratelimit.Limits(settings, quotas=app.state.quotas)
+    app.state.engine = engine
+    auth.install(app, engine)
+    # The events of the platform and of the tools; the admin log keeps the admin events, then every chosen receiver
+    app.state.events = events.Bus(
+        (*events.CORE_EVENTS, *(event_type for tool in tools for event_type in tool.event_types)),
+        (adminlog.AdminLog(app.state.sessionmaker), *chosen.sinks))
+    # The platform (manypens.core) with its tools (manypens.core.registry): what they hold in the answers of the
+    # workspaces, the admin area, and the action log, their API routes after those of the workspaces, their realtime
+    # channels after every API route, and their tools in the MCP server.
+    app.state.registry = running = registry.Registry.start(app, tools)
+    app.include_router(invitations.router)
+    app.include_router(admin.router)
+    app.include_router(passwords.router)
+    app.include_router(workspaces.router)
+    for router in running.routers():
+        app.include_router(router)
+    app.include_router(apikeys.router)
+    for router in running.channels():
+        app.include_router(router)
+    mcp_server.install(app, running.mcp_server(app))
+    # The interfaces of the tools for the web client: GET /api/tools, and their bundles under
+    # /assets/tools (before the files of the web client under /assets)
+    interfaces.install(app, tools)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Name only the affected fields and never echo the input (it may contain passwords).
+        fields = sorted({str(e["loc"][-1]) for e in exc.errors() if e.get("loc")})
+        return JSONResponse({"detail": {"code": "validation_error", "fields": fields}}, status_code=422)
+
+    @app.get("/api/health")
+    def health() -> JSONResponse:
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+        except Exception as exc:
+            # One line with the reason, so that the log tells why the instance counts as unhealthy (the answer itself
+            # names no reason); no traceback, a monitor asks again and again.
+            log.warning("Health check: the database is unreachable (%s)", first_line(exc))
+            return JSONResponse({"status": "error", "database": "unreachable"}, status_code=503)
+        return JSONResponse({"status": "ok", "database": "ok", "version": __version__})
+
+    @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    def api_not_found(path: str) -> None:
+        raise auth.error(404, "not_found")
+
+    @app.api_route("/ws", methods=CHANNEL_METHODS, include_in_schema=False)
+    @app.api_route("/ws/{path:path}", methods=CHANNEL_METHODS, include_in_schema=False)
+    def channel_without_upgrade(path: str = "") -> JSONResponse:
+        """A realtime channel opened without a WebSocket upgrade (for example through a proxy that drops the Upgrade
+        header): 426 with a code, not a page of the web client. The channels themselves are WebSocket routes, which a
+        plain HTTP request never reaches. With Upgrade, the connection option `upgrade` as well (RFC 9110, 7.8)."""
+        return JSONResponse({"detail": {"code": "websocket_required"}}, status_code=426,
+                            headers={"Upgrade": "websocket", "Connection": "upgrade"})
+
+    @app.get("/.well-known/{path:path}", include_in_schema=False)
+    def well_known(path: str) -> None:
+        """No OAuth metadata: MCP clients authenticate with an access key. Answer 404 instead of serving the web
+        client, so that a client looking for OAuth discovery does not get an HTML page."""
+        raise HTTPException(status_code=404)
+
+    dist = settings.web_dist
+    incomplete = [name for name, there in (("index.html", (dist / "index.html").is_file()),
+                                           ("assets/", (dist / "assets").is_dir())) if not there]
+    if not dist.is_dir():
+        log.warning("The web interface is missing (no directory %s); only the API is served", dist)
+    elif incomplete:
+        # Without these files the web client cannot load; the API keeps working.
+        log.warning("The web interface in %s is incomplete (missing: %s); only the API is served", dist,
+                    ", ".join(incomplete))
+    elif dist.is_dir():
+        app.mount("/assets", HashedFiles(directory=dist / "assets"), name="assets")
+        index = dist / "index.html"
+
+        @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+        def spa(path: str) -> FileResponse:
+            """Serve files of the build directly; every other path is a page of the web client (index.html). HEAD
+            answers like GET without the body (link checkers, monitors). These files keep their names from one
+            version to the next, so the browser checks for a newer one first (no-cache; an unchanged file costs a
+            304): after an update it never runs an old index.html that names bundles which are gone."""
+            # No file has a NUL, a name longer than 255 bytes, or a path longer than MAX_PATH_BYTES. Resolving such a
+            # path fails (500), raises, or finds nothing depending on the system and the version of Python (from
+            # 3.14 on, is_file() answers False where it raised before, and the path would become a page of the web
+            # client), so it is not found before it is resolved.
+            if ("\0" in path or len(path.encode()) > MAX_PATH_BYTES
+                    or any(len(part.encode()) > 255 for part in path.split("/"))):
+                raise HTTPException(status_code=404)
+            try:
+                candidate = (dist / path).resolve()
+                found = bool(path) and candidate.is_file() and candidate.is_relative_to(dist.resolve())
+            except (OSError, ValueError):  # any other path the file system refuses (too long as a whole)
+                raise HTTPException(status_code=404) from None
+            if found:
+                return FileResponse(candidate, headers=NO_CACHE)
+            if "." in path.rsplit("/", 1)[-1]:
+                raise HTTPException(status_code=404)
+            return FileResponse(index, headers=NO_CACHE)
+
+    return app
+
+
+NO_CACHE = {"Cache-Control": "no-cache"}
+# The longest path of a file of the web client: the smallest limit of a whole path among the systems ManyPens
+# runs on (macOS 1024 bytes, Linux 4096), so a path is refused alike everywhere.
+MAX_PATH_BYTES = 1024
+# Every method of HTTP that may reach a path of the realtime channels without an upgrade
+CHANNEL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+# The files under /assets carry a hash of their content in their name (Vite), so a new version has new names.
+IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+class HashedFiles(StaticFiles):
+    """The files of the web client under /assets: named by their content, so the browser keeps them for a year."""
+
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = IMMUTABLE
+        return response
+
+
+def first_line(exc: BaseException) -> str:
+    """The type and the first line of an exception (of a database error: of the error of its driver), for one line
+    in the log."""
+    orig = getattr(exc, "orig", None)
+    lines = str(orig if orig is not None else exc).strip().splitlines()
+    return f"{type(orig if orig is not None else exc).__name__}: {lines[0]}" if lines else type(exc).__name__
+
+
+class StripApiSlash:
+    """Treat an API path with a trailing slash like the path without it.
+
+    Otherwise `/api/admin/workspaces/` would end up in the catch-all route (404) instead of the permission check
+    (401/403)."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        path = scope.get("path", "")
+        if scope["type"] == "http" and path.startswith("/api/") and path.endswith("/"):
+            clean = path.rstrip("/")
+            scope = dict(scope, path=clean, raw_path=clean.encode())
+        await self.app(scope, receive, send)
+

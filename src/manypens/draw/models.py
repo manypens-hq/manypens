@@ -1,0 +1,74 @@
+"""Data model of the whiteboard: boards and their content, images, and read links. Like every table of a tool,
+its tables start with the name of the tool (draw_)."""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import ForeignKey, Integer, LargeBinary, String, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from manypens.core.db import Base
+from manypens.core.models import ROW_ID, UTCDateTime, utcnow
+
+
+class Board(Base):
+    __tablename__ = "draw_boards"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
+                                                          nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class BoardUpdate(Base):
+    """Content of a board as a sequence of Yjs updates; compaction replaces them with a single snapshot."""
+
+    __tablename__ = "draw_board_updates"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
+    board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), index=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class Image(Base):
+    """Checked and re-encoded image. id is the SHA-256 of the stored content; the file is in data_dir/images/."""
+
+    __tablename__ = "draw_images"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    mime_type: Mapped[str] = mapped_column(String(20))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    size: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class BoardImage(Base):
+    """An image is visible to the members of the boards it was uploaded to."""
+
+    __tablename__ = "draw_board_images"
+
+    board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), primary_key=True)
+    image_id: Mapped[str] = mapped_column(ForeignKey("draw_images.id", ondelete="CASCADE"), primary_key=True)
+
+
+class ReadLink(Base):
+    """Read link of a board: live read-only access without an account. The link holds the token; only its SHA-256 and
+    its first characters (for recognizing it) are stored here. A link is revoked when revoked_at is set; existing
+    connections end immediately."""
+
+    __tablename__ = "draw_read_links"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    prefix: Mapped[str] = mapped_column(String(8))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
+                                                          nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)

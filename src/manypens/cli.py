@@ -1,0 +1,486 @@
+"""The command `manypens`: set up a data directory (init), migrate its database (migrate), start the server (serve).
+
+Settings come from the options, the environment (MP_*), manypens.toml in the data directory, and the defaults, in
+this order (manypens.core.config).
+"""
+
+import argparse
+import contextlib
+import json
+import logging
+import logging.config
+import os
+import secrets
+import shlex
+import signal
+import sys
+import time
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
+
+from .core import images, private
+from .core.config import (
+    CONFIG_FILE,
+    EMPTY_DATA_DIR,
+    ConfigError,
+    Settings,
+    config_file,
+    default_data_dir,
+    listens_everywhere,
+    load_settings,
+)
+
+log = logging.getLogger("manypens")
+
+LOG_CONFIG = Path(__file__).with_name("log_config.json")
+
+CONFIG_TEMPLATE = """\
+# Configuration of ManyPens, written by `manypens init`.
+# Options of `manypens serve` and environment variables (MP_<NAME>, for example MP_PORT) take precedence over the
+# settings in this file.
+
+# Secret of this installation. Keep it private.
+secret_key = "{secret_key}"
+
+# Where the server listens; 127.0.0.1 is reachable from this machine only.
+# host = "127.0.0.1"
+# port = 8100
+
+# The address people open, when it is not http://<host>:<port> (for example behind a proxy with https).
+# base_url = "https://board.example.org"
+
+# Addresses or networks of reverse proxies whose X-Forwarded-For and X-Forwarded-Proto headers count; none by
+# default. nginx on this machine connects from 127.0.0.1. See
+# https://github.com/manypens-hq/manypens/blob/main/docs/reverse-proxy.md
+# trusted_proxies = ["127.0.0.1"]
+
+# The mail server for invitations and password reset links. Without smtp_host no mail is sent: the links are
+# written to the log of the server instead. smtp_tls is "starttls", "tls", or "none".
+# smtp_host = "smtp.example.org"
+# smtp_tls = "starttls"
+# smtp_user = "manypens@example.org"
+# smtp_password = ""
+# smtp_from = "manypens@example.org"
+
+# Every setting: https://github.com/manypens-hq/manypens/blob/main/docs/configuration.md
+"""
+
+
+def data_dir_of(option: str | None) -> Path:
+    """The data directory: the option, else MP_DATA_DIR, else the default of the platform. An empty option or an
+    empty MP_DATA_DIR is an error: it would put the data in the current directory, away from manypens.toml."""
+    if option is not None and not option.strip():
+        raise ConfigError("--data-dir is empty (leave it out for MP_DATA_DIR or the default data directory)")
+    env = os.environ.get("MP_DATA_DIR")
+    if option is None and env is not None and not env.strip():
+        raise ConfigError(EMPTY_DATA_DIR)
+    given = option or env
+    return (Path(given) if given else default_data_dir()).expanduser().absolute()
+
+
+def data_dir_option(option: str | None) -> Path | None:
+    """The data directory of the option for load_settings; None leaves it to MP_DATA_DIR or the default. Checks for
+    empty values like data_dir_of."""
+    path = data_dir_of(option)
+    return path if option is not None else None
+
+
+def database_text(settings: Settings) -> str:
+    return make_url(settings.database_url).render_as_string(hide_password=True)
+
+
+def migrate_database(settings: Settings, say) -> None:
+    from .core.migrate import migrate
+
+    say(f"Database: {database_text(settings)}")
+    try:
+        result = migrate(settings)
+    except OperationalError as exc:
+        raise ConfigError(unreachable(settings, exc)) from None
+    for line in result.lines():  # the platform, then every tool
+        say(line)
+
+
+def unreachable(settings: Settings, exc: OperationalError) -> str:
+    """Message for a database that cannot be reached: where it is and the first line of the reason, without the URL
+    and its password."""
+    url = make_url(settings.database_url)
+    if url.get_backend_name() == "sqlite":
+        where = f"sqlite, file {url.database}"
+    else:
+        where = f"{url.get_backend_name()} at {url.host or 'localhost'}:{url.port or 'default port'}, database " \
+                f"{url.database}"
+    lines = str(exc.orig if exc.orig is not None else exc).strip().splitlines()
+    reason = lines[0] if lines else type(exc).__name__
+    for secret in (settings.database_url, url.password):
+        if secret:
+            reason = reason.replace(str(secret), "***")
+    return f"The database cannot be reached ({where}): {reason}"
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    data_dir = data_dir_of(args.data_dir)
+    if data_dir.exists() and not data_dir.is_dir():
+        raise ConfigError(f"The data directory {data_dir} cannot be created: a file is in the way")
+    try:
+        private.make_dir(data_dir)  # for the owner only; a directory that exists keeps its mode (see below)
+    except OSError as exc:
+        reason = "a file is in the way" if isinstance(exc, (FileExistsError, NotADirectoryError)) else exc.strerror
+        raise ConfigError(f"The data directory {data_dir} cannot be created ({reason})") from None
+    path = config_file(data_dir)
+    if write_config_file(path):
+        print(f"Created {path} with a generated secret (readable only by you).")
+    else:
+        print(f"ManyPens is already initialized: {path} exists and stays as it is.")
+    settings = load_settings(data_dir=data_dir)
+    print(f"Data directory: {settings.data_dir}")
+    warn_about_access(settings, lambda text: print(f"WARNING: {text}", file=sys.stderr))
+    migrate_database(settings, print)
+    serve = "manypens serve" + (f" --data-dir {shlex.quote(str(data_dir))}" if args.data_dir else "")
+    if setup_done(settings):
+        # The setup key is gone once the first admin account exists; the server prints none any more.
+        print("\nThe first admin account exists.\n"
+              f"  Start the server ({serve}) and sign in at {settings.base_url.rstrip('/')}/")
+        return 0
+    print("\nNext: create the first admin account.\n"
+          f"  1. Start the server: {serve}\n"
+          f"  2. Open {settings.base_url.rstrip('/')}/setup\n"
+          "  3. Enter the setup key that the server prints at startup.")
+    return 0
+
+
+def setup_done(settings: Settings) -> bool:
+    """Whether the first admin account exists (the setup at /setup is closed), in a migrated database."""
+    from sqlalchemy.orm import Session
+
+    from .core.auth import setup_required
+    from .core.db import make_engine
+
+    engine = make_engine(settings.database_url)
+    try:
+        with Session(engine) as db:
+            return not setup_required(db)
+    finally:
+        engine.dispose()
+
+
+def write_config_file(path: Path) -> bool:
+    """Writes manypens.toml with a new secret, readable only by its owner where the system supports that. Never
+    replaces an existing file; returns False if there is one."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(CONFIG_TEMPLATE.format(secret_key=secrets.token_urlsafe(48)))
+    return True
+
+
+def warn_about_access(settings: Settings, warn) -> None:
+    """Warns, once per start, about what exists in the data directory and is open to other users of the machine:
+    the directory, manypens.toml, the SQLite database, the directory of the images. ManyPens creates all of them
+    for their owner only and never changes the mode of one that is there already."""
+    paths = [settings.data_dir, config_file(settings.data_dir), settings.data_dir / images.FOLDER]
+    url = make_url(settings.database_url)
+    if url.get_backend_name() == "sqlite" and url.database and url.database != ":memory:":
+        paths.append(Path(url.database))
+    for text in private.open_to_others(paths):
+        warn(text)
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    settings = load_settings(data_dir=data_dir_option(args.data_dir))
+    warn_about_access(settings, lambda text: print(f"WARNING: {text}", file=sys.stderr))
+    migrate_database(settings, print)
+    return 0
+
+
+def configure_logging() -> dict[str, Any]:
+    """The logging of the server (log_config.json); Alembic only with warnings, the migrations are summed up in one
+    line per chain instead."""
+    config = json.loads(LOG_CONFIG.read_text(encoding="utf-8"))
+    config["loggers"]["alembic"] = {"level": "WARNING"}
+    logging.config.dictConfig(config)
+    return config
+
+
+def proxy_warning(settings: Settings) -> str | None:
+    """The warning for trusted proxies without an https base URL, or None. Behind a proxy people open ManyPens under
+    a host name, and there browsers run the editor only on pages that came over https; agents that send an Origin
+    header are checked against the base URL."""
+    if not settings.trusted_proxies or settings.base_url.startswith("https://"):
+        return None
+    return (f"trusted_proxies is set, but the base URL is not https ({settings.base_url}): behind a reverse proxy, "
+            "ManyPens needs https and an https base_url. Browsers run the editor only on pages that came over https "
+            "(or from this machine), and agents that send an Origin header are checked against base_url. Set "
+            "base_url to the https address of the proxy.")
+
+
+# The longest a stop (SIGINT, SIGTERM) takes, from the signal to the end of the process. Open WebSockets and streams of
+# MCP clients do not hold it up, they are ended at once (manypens.core.shutdown); most requests take well under a
+# second. 8 s is below the time a service manager waits before it kills a stopping process (Docker: 10 s unless
+# stop_grace_period is set; systemd: 90 s), so the server ends in order with their defaults. The last SHUTDOWN_END_S
+# of it are kept for the end of the application (the worker processes of the MCP tools end, about half a second, also
+# on one CPU; the cancelled requests answer, at most core.shutdown.ANSWER_CANCELLED_S) and of the process: requests
+# that still run SHUTDOWN_GRACE_S - SHUTDOWN_END_S (7 s) after the signal are cancelled (uvicorn's
+# timeout_graceful_shutdown, shortened by the time the stop took until then). A longer request (an export or import of
+# a large file, a PNG of a large board) is cancelled then; that is intended: it answers 503. The work such a request
+# does in a thread of the thread pool (building an export, parsing and checking an import) cannot be cancelled in
+# Python and would run on; the process does not wait for it after the application has ended (_end_threads). The same
+# time holds for mails still being sent (pending reset mails, which start at the signal, and an invitation): what
+# still runs then is stopped and logged, not sent, and not sent again after the restart (manypens.core.mail,
+# core.passwords).
+SHUTDOWN_GRACE_S = 8
+SHUTDOWN_END_S = 1
+# Before the end of SHUTDOWN_GRACE_S: the time the process takes to end once it no longer waits for threads
+_EXIT_S = 0.5
+# uvicorn's pause between asking the connections to close and waiting for them (uvicorn.Server.shutdown)
+_UVICORN_PAUSE_S = 0.1
+
+
+def _server(config):
+    """The uvicorn server of `manypens serve`: once it stops accepting connections, it ends the open WebSockets and
+    streams of the application (manypens.core.shutdown) before it waits for the requests that are still running, and
+    it waits for them only until SHUTDOWN_GRACE_S - SHUTDOWN_END_S after the signal."""
+    import threading
+
+    import uvicorn
+    from uvicorn.server import HANDLED_SIGNALS
+
+    class Server(uvicorn.Server):
+        stop_began: float | None = None  # time.monotonic() of the first signal
+        ended = False  # the stop of the server (and so of the application) is over
+
+        def handle_exit(self, sig, frame) -> None:
+            if self.stop_began is None:
+                self.stop_began = time.monotonic()
+                super().handle_exit(sig, frame)
+                return
+            if self.ended and sig == signal.SIGINT:
+                # The application has ended, the handler of capture_signals is not yet replaced: a further SIGINT
+                # counts as one while the process waits for working threads (_end_threads), it is not lost
+                _note(sig, frame)
+                return
+            # A further signal while the server stops (a second Ctrl+C, which uvicorn offers to "force quit"): the
+            # stop goes on as it is. Forcing it would skip the end of the application (the answers of the cancelled
+            # requests, the end of its worker processes, the database) and leave its tasks to be cancelled with a
+            # traceback; the stop ends within SHUTDOWN_GRACE_S of the first signal anyway.
+            log.info("Stop signal %s again: the server is stopping already and ends within %d s of the first one",
+                     signal.Signals(sig).name, SHUTDOWN_GRACE_S)
+
+        @contextlib.contextmanager
+        def capture_signals(self):
+            """As uvicorn's, with two differences once a stop signal has come. SIGINT is not raised again when the
+            server has ended (uvicorn does that to end asyncio.run with KeyboardInterrupt, whose end a further
+            SIGINT then broke with a traceback); the server returns. And from then on a further SIGINT is only noted
+            (_noted): the process then no longer waits for working threads (_end_threads). SIGTERM is raised again
+            as uvicorn does: the process ends with it."""
+            if threading.current_thread() is not threading.main_thread():
+                yield
+                return
+            original = {sig: signal.signal(sig, self.handle_exit) for sig in HANDLED_SIGNALS}
+            try:
+                yield
+            finally:
+                for sig, handler in original.items():
+                    stopping = sig == signal.SIGINT and self.stop_began is not None
+                    signal.signal(sig, _note if stopping else handler)
+            for captured in reversed(self._captured_signals):
+                if captured != signal.SIGINT:
+                    signal.raise_signal(captured)
+
+        async def shutdown(self, sockets=None) -> None:
+            began = time.monotonic() if self.stop_began is None else self.stop_began
+            # Background work of the application (pending reset mails) starts now and gets the time running requests
+            # get
+            state = getattr(self.config.app, "state", None)
+            for stopping in getattr(state, "on_stop", ()):
+                stopping(began + SHUTDOWN_GRACE_S - SHUTDOWN_END_S)
+            # As uvicorn does first: no new connections (a client that connects again after the end of its stream
+            # reaches the next server). Closing them twice does no harm.
+            for server in self.servers:
+                server.close()
+            for sock in sockets or []:
+                sock.close()
+            connections = getattr(getattr(self.config.app, "state", None), "connections", None)
+            if connections is not None:
+                ended = await connections.end()
+                if ended:
+                    log.info("Closed %d open connection(s) of browsers and agents (WebSockets, MCP streams)", ended)
+            # The time for running requests ends SHUTDOWN_GRACE_S - SHUTDOWN_END_S after the signal, whatever the stop
+            # took until now (the next tick of uvicorn's loop, the closing of the WebSockets, its pause)
+            left = began + SHUTDOWN_GRACE_S - SHUTDOWN_END_S - _UVICORN_PAUSE_S - time.monotonic()
+            self.config.timeout_graceful_shutdown = max(0.0, left)
+            await super().shutdown(sockets)
+            self.ended = True
+
+    return Server(config)
+
+
+def _working_threads() -> list:
+    import threading
+
+    return [t for t in threading.enumerate()
+            if t is not threading.main_thread() and not t.daemon and t.is_alive()]
+
+
+def _end_threads(began: float | None) -> None:
+    """After the server and the application have ended: if threads of cancelled requests still work (the build of an
+    export, the check of an import: Python cannot stop a thread), the interpreter would wait for them when it exits,
+    as long as they take (minutes for a large board). They get the rest of SHUTDOWN_GRACE_S after the signal; what
+    still works then is left: one warning, and the process ends at once, with the exit code of the stop (0).
+
+    Nothing is lost or half written by that. When the application has ended, its lifespan is over: the database
+    engine is disposed, the worker processes of the MCP tools and the mails have ended, the cancelled requests have
+    answered, and every change of a board is stored before it is applied (manypens.draw.realtime). What such a
+    thread could still write goes into the database in one transaction (the parts of an import, a compaction; an
+    unfinished one is rolled back by the database), an image file under a name of its own first (manypens.core.
+    images); an export and the check of an import write nothing. The log is flushed before the end.
+
+    A further SIGINT while it waits (another Ctrl+C) ends the wait at once, the same way: a log line, no traceback.
+    The signal is only noted (_note), never raised into the wait: an exception in Thread.join() makes Python 3.12
+    mark the thread as ended while it still works (bpo-45274), and the process would then wait for it at its end. The
+    wait goes in steps of _WAIT_STEP_S, after each of which the note is looked at.
+
+    Only after a stop signal (`began`): a server that ended without one (in a test that runs `serve` in its own
+    process) leaves the process as it is."""
+    if began is None:
+        return
+    deadline = _end_deadline(began)
+    previous = signal.getsignal(signal.SIGINT)
+    try:
+        signal.signal(signal.SIGINT, _note)
+        for thread in _working_threads():
+            # Not a further SIGINT since the server ended (_noted), and time left
+            while not _noted and thread.is_alive() and (rest := deadline - time.monotonic()) > 0:
+                thread.join(min(_WAIT_STEP_S, rest))
+        left = _working_threads()
+        if not left:
+            return
+        if _noted:
+            log.warning("Stop signal SIGINT again: the process ends now")
+        log.warning("The process ends without waiting for %d thread(s) that still work after the application has "
+                    "ended (%s): the work of cancelled requests, which is not done",
+                    len(left), ", ".join(sorted(t.name for t in left)))
+        _exit_now()
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+# Further SIGINTs after the server has ended (noted by _note, also while _end_threads waits)
+_noted: list[int] = []
+# The longest step of the wait in _end_threads: the time a further SIGINT takes to end it
+_WAIT_STEP_S = 0.05
+
+
+def _note(signum, frame) -> None:
+    _noted.append(signum)
+
+
+def _end_deadline(began: float) -> float:
+    """The latest time.monotonic() at which the process ends after the first stop signal at `began`: SHUTDOWN_GRACE_S
+    after it, less the time the end itself takes (_EXIT_S)."""
+    return began + SHUTDOWN_GRACE_S - _EXIT_S
+
+
+def _exit_now() -> None:
+    """The end of the process without waiting for its threads: the log written, the exit code of the stop (0)."""
+    logging.shutdown()
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            stream.flush()
+    os._exit(0)
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+    from uvicorn.main import STARTUP_FAILURE
+
+    from .app import create_app
+
+    settings = load_settings(data_dir=data_dir_option(args.data_dir), host=args.host, port=args.port)
+    log_config = configure_logging()
+    log.info("Data directory: %s", settings.data_dir)
+    warn_about_access(settings, lambda text: log.warning("%s", text))
+    migrate_database(settings, log.info)
+    if listens_everywhere(settings.host) and not settings.base_url.startswith("https://"):
+        log.warning("The server listens on every address of this machine (host %r), and the base URL is not https "
+                    "(%s): passwords and sessions would cross the network unencrypted. Put a proxy with https in "
+                    "front and set base_url to its https address, or listen on 127.0.0.1 only.",
+                    settings.host, settings.base_url)
+    if settings.trusted_proxies:
+        log.info("Trusted proxies (their X-Forwarded-For and X-Forwarded-Proto count): %s",
+                 ", ".join(settings.trusted_proxies))
+    if warning := proxy_warning(settings):
+        log.warning("%s", warning)
+    app = create_app(settings)
+    # The application reads the forwarding headers itself, only from trusted_proxies (manypens.core.proxy). uvicorn's
+    # own handling stays off: it would believe them from this machine, or from the addresses in FORWARDED_ALLOW_IPS.
+    config = uvicorn.Config(app, host=settings.host, port=settings.port, log_config=log_config, proxy_headers=False,
+                            timeout_graceful_shutdown=SHUTDOWN_GRACE_S - SHUTDOWN_END_S)
+    server = _server(config)
+    _noted.clear()
+    # As uvicorn.run: Ctrl+C ends with 0, and a server that did not start with 3
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        sys.exit(STARTUP_FAILURE)
+    # After SIGTERM uvicorn ends the process itself, with the signal (unless it runs as PID 1 in a container, where
+    # it gets here as after SIGINT)
+    _end_threads(server.stop_began)
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="manypens", description="ManyPens: a self-hosted collaborative whiteboard for people and agents.",
+        epilog="Settings come from the options, then MP_* environment variables, then manypens.toml in the data "
+               "directory, then the defaults.")
+    p.add_argument("--version", action="version", version=version("manypens"))
+    commands = p.add_subparsers(dest="command", metavar="COMMAND")
+    data_dir = argparse.ArgumentParser(add_help=False)
+    data_dir.add_argument("--data-dir", metavar="PATH",
+                          help=f"data directory (default: MP_DATA_DIR, else {default_data_dir()})")
+
+    init = commands.add_parser(
+        "init", parents=[data_dir], help="create the data directory, its configuration, and the database",
+        description=f"Creates the data directory with {CONFIG_FILE} (with a generated secret) and the database, and "
+                    f"shows how to create the first admin account. An existing {CONFIG_FILE} is kept; the "
+                    "database is migrated.")
+    init.set_defaults(func=cmd_init)
+
+    serve = commands.add_parser(
+        "serve", parents=[data_dir], help="start the server",
+        description="Runs pending migrations of the database and starts the server.")
+    serve.add_argument("--host", help="address to listen on (default: MP_HOST, else host in manypens.toml, else "
+                                      "127.0.0.1; 0.0.0.0 or :: listen on every address)")
+    serve.add_argument("--port", type=int, help="port (default: MP_PORT, else port in manypens.toml, else 8100)")
+    serve.set_defaults(func=cmd_serve)
+
+    migrate = commands.add_parser("migrate", parents=[data_dir], help="migrate the database to the newest version",
+                                  description="Runs pending migrations of the database and says what it did.")
+    migrate.set_defaults(func=cmd_migrate)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = parser()
+    args = p.parse_args(argv)
+    if args.command is None:
+        p.print_help(sys.stderr)
+        return 2
+    try:
+        return args.func(args)
+    except ConfigError as exc:
+        print(f"manypens {args.command}: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

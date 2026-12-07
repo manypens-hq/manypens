@@ -1,0 +1,49 @@
+name: CLA Assistant
+
+# Switched off. External contributions are closed, and CLA.md is a draft that
+# is not in effect: nobody is asked to sign anything.
+#
+# Once enabled, this workflow asks the author of a pull request to sign the
+# Contributor License Agreement and records the signatures on a separate
+# branch. Every job stays inactive until the repository variable CLA_ENABLED
+# is set to "true" (tests/test_contribution_policy.py checks the condition).
+# Before enabling it:
+#   1. Publish the final agreement and the contribution process, and replace
+#      the interim wording on contributions wherever it stands.
+#   2. Create an unprotected branch named "cla-signatures".
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, closed, synchronize]
+
+permissions: {}
+
+jobs:
+  cla:
+    name: CLA Assistant
+    if: >-
+      vars.CLA_ENABLED == 'true' && (
+        github.event_name == 'pull_request_target' ||
+        (github.event.issue.pull_request && (
+          github.event.comment.body == 'recheck' ||
+          github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'
+        ))
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          path-to-document: https://github.com/manypens-hq/manypens/blob/main/CLA.md
+          path-to-signatures: signatures/version1/cla.json
+          branch: cla-signatures
+          allowlist: iloveautomation,dependabot[bot],github-actions[bot]
+          lock-pullrequest-aftermerge: false

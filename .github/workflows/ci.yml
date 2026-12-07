@@ -1,0 +1,385 @@
+name: CI
+
+# Every job runs one section of scripts/test.sh, so the continuous integration
+# checks exactly what the script checks locally. (The macOS job runs the script
+# of its section, scripts/install_test.py, directly.) The section "docs" runs
+# in the workflow Docs (.github/workflows/docs.yml); its tests are also part of
+# the Python tests here.
+#
+# Two sizes, to keep the Actions minutes low:
+#   push to main, pull requests  a slim run: Python 3.12 with SQLite, browser
+#                                tests only in Chromium on SQLite, the
+#                                installation test with Python 3.12.
+#   manual run (workflow_dispatch)
+#                                the full matrix. The Python tests run with
+#                                the oldest and the newest Python, 3.12 and
+#                                3.15: 3.12 with SQLite and PostgreSQL, 3.15
+#                                with SQLite. Python 3.13 and 3.14 run in the
+#                                installation test (3.12 to 3.15), which
+#                                installs the wheel and starts the server.
+#                                The browser tests run in Chromium and Firefox
+#                                on SQLite and PostgreSQL; the other jobs run
+#                                3.12.
+# The browser tests through nginx as the reverse proxy run only in a manual
+# run.
+# The installation test runs on Linux in both sizes. On macOS it runs only in
+# a manual run with the input "macos" checked, once before the release: a
+# macOS runner costs several times the minutes of a Linux runner.
+# A push or pull request that changes nothing but Markdown files (anywhere,
+# docs/ too) starts no run of this workflow, except for the Markdown files
+# that its own checks read: the example in docs/reverse-proxy.md, the
+# fixtures under tests/, and the two generated documents that the license
+# check compares with what it would write (docs/dependencies.md,
+# THIRD_PARTY_NOTICES.md, which the package also carries). Every change to a
+# Markdown file starts the small workflow Docs instead, or as well
+# (.github/workflows/docs.yml), which checks the links and runs the tests
+# that compare the documentation with the code (marker "docs", list in
+# tests/conftest.py); the Markdown files only those tests read,
+# docs/extending.md and README.md among them, need no run here. README.md is
+# also the description of the package: the build takes it in whatever it
+# says, and what it must not say is checked by one of the tests of Docs
+# (tests/test_package_description.py).
+# The filter `paths` below decides per changed file: its patterns are matched
+# in order, a pattern with "!" leaves the file out and a later pattern without
+# it takes it in again, so the last matching pattern wins ("**" matches across
+# directories, "*" within one). The workflow runs when at least one changed
+# file is taken in. Every file that is not Markdown (an image under docs/ as
+# well) starts a run; the files whose path starts with a dot are named on
+# their own, so that this does not depend on whether "**" matches them. The
+# hygiene check (scripts/check_clean.py) scans the left-out files too: it
+# checks the whole tree and the whole history in every run, so the next run
+# finds what such a push brought in (and scripts/test.sh runs it locally
+# before every commit). tests/test_ci_workflow.py checks that the files left
+# out are exactly the Markdown files none of the checks of this workflow
+# reads, and that Docs starts for every Markdown file. A manual run always
+# runs.
+# The full matrix runs before every release; local full runs of
+# scripts/test.sh stay the rule, the continuous integration does not replace
+# them.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - ".github/**"
+      - ".editorconfig"
+      - ".gitignore"
+      - "!**.md"
+      - "docs/dependencies.md"
+      - "docs/reverse-proxy.md"
+      - "tests/**.md"
+      - "THIRD_PARTY_NOTICES.md"
+  pull_request:
+    paths:
+      - "**"
+      - ".github/**"
+      - ".editorconfig"
+      - ".gitignore"
+      - "!**.md"
+      - "docs/dependencies.md"
+      - "docs/reverse-proxy.md"
+      - "tests/**.md"
+      - "THIRD_PARTY_NOTICES.md"
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run the installation test on macOS (costs several times the minutes)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push or pull request run cancels the older one of the same ref. The
+  # event is part of the group, so a push does not cancel a manual full run, and
+  # every manual run has a group of its own (its run id): two manual runs on the
+  # same ref (for example one with and one without macOS) never cancel each other.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+env:
+  # Hosted runners have fewer cores than the default of four workers assumes.
+  MP_TEST_WORKERS: "2"
+
+# The Python and browser tests run once per database (MP_TEST_DATABASE). The
+# PostgreSQL service also starts in the SQLite jobs: GitHub Actions has no
+# condition for a service, and the SQLite run does not use it (scripts/dev.sh
+# starts no PostgreSQL then, tests/conftest.py refuses a PostgreSQL URL).
+#
+# Every Docker image (services, MP_NGINX_IMAGE) is pinned by its digest, like
+# the actions by their commit; the tag in front of the digest names the version
+# it stands for and is only read by people (tests/test_ci_workflow.py).
+
+jobs:
+  lint:
+    name: Lint and type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - run: scripts/test.sh lint
+
+  unit:
+    name: Python tests (Python ${{ matrix.python-version }}, ${{ matrix.database }})
+    runs-on: ubuntu-latest
+    # The longest of these jobs takes up to about 56 minutes (PostgreSQL in the
+    # full run); a limit is raised when a job takes more than 75 % of it.
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.12", "3.15"]' || '["3.12"]') }}
+        database: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["postgresql", "sqlite"]' || '["sqlite"]') }}
+        # PostgreSQL only with Python 3.12 (in the slim run there is no such
+        # job to leave out)
+        exclude:
+          - python-version: "3.15"
+            database: postgresql
+    env:
+      MP_TEST_DATABASE: ${{ matrix.database }}
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: manypens
+          POSTGRES_PASSWORD: manypens-dev
+          POSTGRES_DB: manypens
+        ports:
+          - 127.0.0.1:54329:5432
+        options: >-
+          --health-cmd "pg_isready -U manypens -d manypens"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      mailpit:
+        image: axllent/mailpit:v1.21@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+        env:
+          MP_MAX_MESSAGES: "0"
+        ports:
+          - 127.0.0.1:1025:1025
+          - 127.0.0.1:8025:8025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: scripts/test.sh unit
+
+  web:
+    name: Browser unit tests, type check, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: scripts/test.sh web
+
+  e2e:
+    name: Browser tests (${{ github.event_name == 'workflow_dispatch' && 'Chromium and Firefox' || 'Chromium' }}, ${{ matrix.database }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        database: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["postgresql", "sqlite"]' || '["sqlite"]') }}
+    env:
+      MP_TEST_DATABASE: ${{ matrix.database }}
+      MP_TEST_BROWSERS: ${{ github.event_name == 'workflow_dispatch' && 'chromium firefox' || 'chromium' }}
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: manypens
+          POSTGRES_PASSWORD: manypens-dev
+          POSTGRES_DB: manypens
+        ports:
+          - 127.0.0.1:54329:5432
+        options: >-
+          --health-cmd "pg_isready -U manypens -d manypens"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      mailpit:
+        image: axllent/mailpit:v1.21@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+        env:
+          MP_MAX_MESSAGES: "0"
+        ports:
+          - 127.0.0.1:1025:1025
+          - 127.0.0.1:8025:8025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked --extra postgres
+      - run: uv run --no-sync playwright install --with-deps $MP_TEST_BROWSERS
+      - run: scripts/test.sh e2e
+
+  proxy:
+    # Only in a manual run, to keep the Actions minutes low. nginx runs in its
+    # official image (pinned by digest) with the host network; the tests write
+    # its configuration from the example in docs/reverse-proxy.md
+    # (tests/nginx_proxy.py).
+    if: github.event_name == 'workflow_dispatch'
+    name: Reverse proxy (nginx)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MP_TEST_DATABASE: sqlite
+      MP_NGINX_IMAGE: nginx:1.30.1-alpine@sha256:c819f83c54b0361f5557601bf5eb4943d09360e7a7fdf426afc466570f45874d
+    services:
+      mailpit:
+        image: axllent/mailpit:v1.21@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+        env:
+          MP_MAX_MESSAGES: "0"
+        ports:
+          - 127.0.0.1:1025:1025
+          - 127.0.0.1:8025:8025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked --extra postgres
+      - run: uv run --no-sync playwright install --with-deps chromium
+      - run: docker pull "$MP_NGINX_IMAGE"
+      - run: scripts/test.sh proxy
+
+  install:
+    name: Installation test (Linux, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.12", "3.13", "3.14", "3.15"]' || '["3.12"]') }}
+    env:
+      # Python of the virtual environment the wheel is installed into; the
+      # development environment that runs the test stays on 3.12.
+      MP_TEST_INSTALL_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      # Node.js only builds the wheel; the installed package runs with a PATH
+      # that holds nothing but its virtual environment (checked by the test).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked --extra postgres
+      - run: uv run --no-sync playwright install --with-deps chromium
+      - run: scripts/test.sh install
+
+  install-macos:
+    # Only in a manual run with the input "macos", once before the release: a
+    # macOS runner costs several times the minutes of a Linux runner. The Python script runs directly,
+    # without the Bash of scripts/test.sh and the development environment it
+    # sets up, which are made for Linux.
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
+    # No matrix value in the name: a skipped job shows it as it is written.
+    # GitHub adds the Python version of each matrix job when the job runs.
+    name: Installation test (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
+    env:
+      MP_TEST_INSTALL_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      # Node.js only builds the wheel, as in the Linux job.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked
+      - run: uv run --no-sync playwright install chromium
+      - run: uv run --no-sync python scripts/install_test.py --python "$MP_TEST_INSTALL_PYTHON"
+
+  licenses:
+    # The same in both sizes. Node.js installs the browser packages, whose
+    # license texts the check reads; the job is meant to stay under two
+    # minutes.
+    name: Licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: scripts/test.sh licenses
+
+  check-clean:
+    name: Repository hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history of the branch itself, not of the temporary merge
+          # commit that pull request builds check out by default.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - run: scripts/test.sh clean

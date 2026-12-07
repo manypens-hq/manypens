@@ -1,0 +1,295 @@
+"""The description of the package on the package index: README.md with absolute links.
+
+README.md keeps relative links and images for the repository. The package index shows the same text
+without the repository around it, so the build (hatch_build.py, PackageDescriptionHook) makes every
+relative link absolute. Checked here, without building a package: what `absolute_links` does to
+links of every form, and that nothing relative is left of the README of this repository, that every
+address into the repository names a file that exists, and that the result is what a package index
+accepts (Markdown as UTF-8 text with a content type it knows). tests/unit/test_package.py checks
+the same in the metadata of the built wheel and source distribution.
+
+The addresses name the tag of the version, not the main branch: the description of a version leads
+to the files of that version. Nothing here asks the network for the tag; that every address names a
+file is checked in the working tree, which is what the tag will hold.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import sys
+import tomllib
+import types
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+TAG = "v0.1.0"  # the tag of the version of pyproject.toml
+PAGES = f"https://github.com/manypens-hq/manypens/blob/{TAG}/"
+RAW_FILES = f"https://raw.githubusercontent.com/manypens-hq/manypens/{TAG}/"
+# The addresses of the project in the metadata (Project-URL) follow the main branch
+MAIN = "https://github.com/manypens-hq/manypens/blob/main/"
+# The content types that the package index renders (PyPA core metadata, Description-Content-Type)
+CONTENT_TYPES = {"text/markdown", "text/x-rst", "text/plain"}
+
+
+def build_script() -> Any:
+    """hatch_build.py as a module. The build runs it with hatchling, which the development
+    environment does not have; here the two base classes of its hooks are stood in for, and a hook
+    is made with nothing but the directory of the project."""
+    names = (
+        "hatchling",
+        "hatchling.builders",
+        "hatchling.builders.hooks",
+        "hatchling.builders.hooks.plugin",
+        "hatchling.builders.hooks.plugin.interface",
+        "hatchling.metadata",
+        "hatchling.metadata.plugin",
+        "hatchling.metadata.plugin.interface",
+    )
+
+    class Hook:
+        def __init__(self, root: str = str(ROOT)) -> None:
+            self.root = root
+
+    before = {name: sys.modules.get(name) for name in names}
+    for name in names:
+        sys.modules[name] = types.ModuleType(name)
+    sys.modules[names[4]].BuildHookInterface = Hook  # type: ignore[attr-defined]
+    sys.modules[names[7]].MetadataHookInterface = Hook  # type: ignore[attr-defined]
+    try:
+        spec = importlib.util.spec_from_file_location("hatch_build", ROOT / "hatch_build.py")
+        assert spec is not None
+        assert spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        for name, module_before in before.items():
+            if module_before is None:
+                del sys.modules[name]
+            else:
+                sys.modules[name] = module_before
+
+
+BUILD = build_script()
+
+# Every address in a Markdown text, found in another way than hatch_build.py finds them: the
+# targets of links and images, of link definitions, and of src and href attributes
+TARGETS = re.compile(
+    r"\]\(\s*<?([^)\s>]+)"
+    r"|^ {0,3}\[[^\]]+\]:\s*<?(\S+?)>?\s"
+    r"|\b(?:src|href)\s*=\s*[\"']?([^\"'\s>]+)",
+    re.MULTILINE,
+)
+FENCED = re.compile(r"^(`{3,}|~{3,}).*?^\1[^\n]*$", re.MULTILINE | re.DOTALL)
+SPAN = re.compile(r"`[^`\n]+`")
+
+
+def targets(text: str) -> list[str]:
+    """The addresses of all links and images of a Markdown text, outside code."""
+    prose = SPAN.sub("", FENCED.sub("", text))
+    return [next(t for t in found if t) for found in TARGETS.findall(prose)]
+
+
+def relative(target: str) -> bool:
+    return not re.match(r"(https?|mailto):", target)
+
+
+def description_problems(content_type: str | None, text: str) -> list[str]:
+    """What a package index would refuse or show wrongly: the checks of `twine check` that need no
+    renderer (a content type it renders, a description that is there) and the links that work in
+    the repository only."""
+    problems = []
+    kind = (content_type or "").split(";")[0].strip()
+    if kind not in CONTENT_TYPES:
+        problems.append(f"content type {content_type!r}")
+    if kind == "text/markdown":
+        parameters = dict(
+            p.strip().split("=", 1) for p in (content_type or "").split(";")[1:] if "=" in p
+        )
+        if parameters.get("variant", "GFM") not in ("GFM", "CommonMark"):
+            problems.append(f"Markdown variant {parameters['variant']!r}")
+        if parameters.get("charset", "UTF-8").upper() != "UTF-8":
+            problems.append(f"charset {parameters['charset']!r}")
+    if not text.strip():
+        problems.append("no description")
+    if not text.lstrip().startswith("# "):
+        problems.append("the description does not start with its title")
+    problems += [f"relative link {t}" for t in targets(text) if relative(t)]
+    return problems
+
+
+def file_of(target: str) -> Path | None:
+    """The file of the working tree that an address into the repository names."""
+    for base in (PAGES, RAW_FILES, MAIN):
+        if target.startswith(base):
+            return ROOT / target.removeprefix(base).split("#")[0]
+    return None
+
+
+@pytest.mark.parametrize(
+    ("markdown", "expected"),
+    [
+        ("[Docs](docs/index.md)", f"[Docs]({PAGES}docs/index.md)"),
+        (
+            "[a](docs/a.md#part) and [b](./LICENSE)",
+            f"[a]({PAGES}docs/a.md#part) and [b]({PAGES}LICENSE)",
+        ),
+        ("[top](#quick-start)", f"[top]({PAGES}README.md#quick-start)"),
+        ('[a](docs/a.md "Title")', f'[a]({PAGES}docs/a.md "Title")'),
+        ("![A board](docs/images/b.png)", f"![A board]({RAW_FILES}docs/images/b.png)"),
+        (
+            "[![A board](docs/images/b.png)](docs/draw.md)",
+            f"[![A board]({RAW_FILES}docs/images/b.png)]({PAGES}docs/draw.md)",
+        ),
+        (
+            '<img src="docs/b.png" alt="b"> <a href="docs/a.md">a</a>',
+            f'<img src="{RAW_FILES}docs/b.png" alt="b"> <a href="{PAGES}docs/a.md">a</a>',
+        ),
+        ("[x]: docs/a.md\n", f"[x]: {PAGES}docs/a.md\n"),
+        # Absolute already
+        ("[a](https://example.org/a.md) <http://127.0.0.1:8100>", None),
+        ("[mail](mailto:someone@example.org) [b](//example.org/b)", None),
+        # Not Markdown: code
+        ("```bash\necho '[a](docs/a.md)'\n```\n", None),
+        ("Write `[a](docs/a.md)` for a link.", None),
+        ("~~~\n![a](a.png)\n~~~", None),
+    ],
+)
+def test_relative_links_become_absolute_and_nothing_else_changes(markdown, expected):
+    assert BUILD.absolute_links(markdown) == (markdown if expected is None else expected)
+
+
+def test_text_around_the_links_stays_as_it_is():
+    text = (
+        "# Title\n\nSome *text* with [a link](docs/a.md), `code`, and\n\n"
+        "```\n[b](b.md)\n```\n\nThe end.\n"
+    )
+    assert BUILD.absolute_links(text) == text.replace("(docs/a.md)", f"({PAGES}docs/a.md)")
+    plain = "# Title\n\nNo link here, only [brackets] and (parentheses).\n"
+    assert BUILD.absolute_links(plain) == plain
+
+
+def test_the_description_of_the_package_has_no_link_that_works_in_the_repository_only():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    # The README has what the hook is for: relative links to pages and a relative image
+    in_repository = [t for t in targets(readme) if relative(t)]
+    assert any(t.endswith(".md") for t in in_repository)
+    assert any(t.endswith(".png") for t in in_repository)
+    assert description_problems("text/markdown", readme)
+
+    metadata: dict[str, Any] = {}
+    BUILD.PackageDescriptionHook().update(metadata)
+    described = metadata["readme"]
+    assert set(described) == {"content-type", "text"}
+    assert description_problems(described["content-type"], described["text"]) == []
+    described["text"].encode("utf-8")
+
+    # Every relative address became an address into the repository, in the same order, and each
+    # names a file that exists; images are the files themselves, pages are shown by the repository
+    after = targets(described["text"])
+    assert len(after) == len(targets(readme))
+    # What tests/unit/test_package.py asks of the description of the built packages, asked here of
+    # the README, so that a change of the README alone shows it: the link to the documentation,
+    # exactly this address, and an image
+    assert f"{PAGES}docs/index.md" in after, "README.md links docs/index.md, without an anchor"
+    assert any(t.startswith(RAW_FILES) and t.endswith(".png") for t in after), "no .png image"
+    for before, now in zip(targets(readme), after, strict=True):
+        if not relative(before):
+            assert now == before
+            continue
+        file = file_of(now)
+        assert file is not None, now
+        assert file.is_file(), now
+        assert file == (ROOT / before.split("#")[0]).resolve(), (before, now)
+        image = file.suffix in (".png", ".svg", ".jpg")
+        assert now.startswith(RAW_FILES if image else PAGES), now
+    # No address follows the main branch, whose files change after the release
+    assert not [t for t in after if re.search(r"/(?:blob|tree|raw)/main/|/manypens/main/", t)]
+    # Apart from the addresses the text is the README
+    restored = described["text"].replace(RAW_FILES, "").replace(PAGES, "")
+    assert restored == readme
+
+
+# The name of the server in the MCP Registry. The registry accepts a package of the package index
+# for a server only if the description of the package carries "mcp-name: " and that name, which may
+# be in a comment, alone on its line or closed by white space.
+MCP_NAME = "io.github.manypens-hq/manypens"
+MCP_NAME_LINE = re.compile(r"^<!-- mcp-name: (\S+) -->$", re.MULTILINE)
+
+
+def test_the_description_names_the_server_for_the_mcp_registry():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert MCP_NAME_LINE.findall(readme) == [MCP_NAME]
+    assert len(re.findall(r"mcp-name:", readme, re.IGNORECASE)) == 1
+    # The namespace is the organization of the repository on GitHub, the name that of the package
+    with (ROOT / "pyproject.toml").open("rb") as f:
+        package = tomllib.load(f)["project"]["name"]
+    owner = BUILD.REPOSITORY.removeprefix("https://github.com/").split("/")[0]
+    assert f"io.github.{owner}/{package}" == MCP_NAME
+    # The line is in what the package index gets, unchanged
+    metadata: dict[str, Any] = {}
+    BUILD.PackageDescriptionHook().update(metadata)
+    assert MCP_NAME_LINE.findall(metadata["readme"]["text"]) == [MCP_NAME]
+    for wrong in (
+        f"mcp-name: {MCP_NAME}.",
+        f"<!-- mcp-name: {MCP_NAME}-->",
+        f"<!-- mcp-name:{MCP_NAME} -->",
+        f"Text <!-- mcp-name: {MCP_NAME} -->",
+    ):
+        assert MCP_NAME_LINE.findall(wrong) == [], wrong
+
+
+def test_the_checks_of_the_description_find_what_is_wrong():
+    assert description_problems("text/markdown", "# T\n\n[a](https://example.org)") == []
+    assert description_problems("text/markdown; charset=UTF-8; variant=GFM", "# T\n") == []
+    assert description_problems("text/markdown", "# T\n\n[a](docs/a.md)") == [
+        "relative link docs/a.md"
+    ]
+    assert description_problems("text/markdown", "# T\n\n![a](a.png)") == ["relative link a.png"]
+    assert description_problems("text/markdown", '# T\n\n<img src="a.png">') == [
+        "relative link a.png"
+    ]
+    assert description_problems("text/markdown", "# T\n\n[a]: docs/a.md\n") == [
+        "relative link docs/a.md"
+    ]
+    assert description_problems("text/markdown", "# T\n\n[a](#part)") == ["relative link #part"]
+    assert description_problems(None, "# T\n") == ["content type None"]
+    assert description_problems("text/html", "# T\n") == ["content type 'text/html'"]
+    assert description_problems("text/markdown; variant=other", "# T\n") == [
+        "Markdown variant 'other'"
+    ]
+    assert description_problems("text/markdown; charset=latin-1", "# T\n") == ["charset 'latin-1'"]
+    assert "no description" in description_problems("text/markdown", " \n")
+    assert description_problems("text/markdown", "Text first\n") == [
+        "the description does not start with its title"
+    ]
+
+
+def test_the_package_takes_its_description_from_the_hook_and_names_its_addresses():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "readme" not in project["project"]
+    assert project["project"]["dynamic"] == ["readme"]
+    assert project["tool"]["hatch"]["metadata"]["hooks"]["custom"] == {}
+    # One version of the build backend, and no further build dependency (what the backend wrote
+    # is checked in tests/unit/test_package.py)
+    assert project["build-system"]["requires"] == ["hatchling==1.31.0"]
+    urls = project["project"]["urls"]
+    assert urls == {
+        "Repository": "https://github.com/manypens-hq/manypens",
+        "Documentation": f"{MAIN}docs/index.md",
+        "Changelog": f"{MAIN}CHANGELOG.md",
+        "Issues": "https://github.com/manypens-hq/manypens/issues",
+    }
+    for name in ("Documentation", "Changelog"):
+        file = file_of(urls[name])
+        assert file is not None, urls[name]
+        assert file.is_file(), urls[name]
+    # The addresses of the description name the tag of the version that is built
+    assert f"v{project['project']['version']}" == BUILD.TAG == TAG
+    assert BUILD.PAGES == PAGES
+    assert BUILD.RAW_FILES == RAW_FILES
+    assert urls["Repository"] == BUILD.REPOSITORY

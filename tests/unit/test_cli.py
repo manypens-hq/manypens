@@ -1,0 +1,539 @@
+"""The command `manypens`: --version, init (data directory, manypens.toml with a generated secret readable only by
+its owner, migrated SQLite database, never overwritten), migrate, and serve (migrates and says so, listens on
+127.0.0.1 unless told otherwise, warns when it listens on every address without an https base URL, stops with a
+message that names `manypens init` when there is no secret)."""
+
+import hashlib
+import re
+import secrets
+import socket
+import sqlite3
+import stat
+import subprocess
+import sys
+import time
+import tomllib
+from importlib.metadata import version
+from pathlib import Path
+
+import httpx
+import pytest
+from alembic.script import ScriptDirectory
+
+from conftest import (
+    MANYPENS_COMMAND,
+    SQLITE,
+    _db_url,
+    _free_port,
+    api_client,
+    cli_environment,
+    create_named_database,
+    drop_named_database,
+    platform_data_dir,
+    start_serve,
+    stop_serve,
+)
+from leftovers import database_name
+from manypens.core.db import make_engine
+from manypens.core.migrate import alembic_config
+
+ROOT = Path(__file__).resolve().parents[2]
+HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
+SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
+WARNING = "The server listens on every address of this machine"
+
+
+@pytest.fixture
+def env(tmp_path) -> dict:
+    return cli_environment(tmp_path / "home")
+
+
+def manypens(*args: str, env: dict, cwd: Path) -> subprocess.CompletedProcess:
+    assert MANYPENS_COMMAND.is_file(), "the command manypens is not installed (uv sync)"
+    return subprocess.run([str(MANYPENS_COMMAND), *args], cwd=cwd, env=env, capture_output=True, text=True,
+                          timeout=120)
+
+
+def sqlite_revision(database: Path) -> list:
+    with sqlite3.connect(database) as conn:
+        return conn.execute("SELECT version_num FROM alembic_version").fetchall()
+
+
+def listening(port: int) -> set[str]:
+    """Addresses on which a socket listens on this TCP port (Linux: /proc/net/tcp and tcp6; macOS: lsof)."""
+    if sys.platform == "darwin":
+        return listening_from_lsof(port)
+    assert Path("/proc/net/tcp").is_file(), "needs /proc/net/tcp (Linux)"
+    found = set()
+    for name, family in (("tcp", socket.AF_INET), ("tcp6", socket.AF_INET6)):
+        path = Path("/proc/net") / name
+        if not path.is_file():
+            continue
+        for line in path.read_text().splitlines()[1:]:
+            fields = line.split()
+            address, _, hex_port = fields[1].partition(":")
+            if fields[3] == "0A" and int(hex_port, 16) == port:  # 0A: LISTEN
+                raw = bytes.fromhex(address)
+                raw = b"".join(raw[i:i + 4][::-1] for i in range(0, len(raw), 4))  # 32-bit words, little endian
+                found.add(socket.inet_ntop(family, raw))
+    return found
+
+
+def listening_from_lsof(port: int) -> set[str]:
+    """The same on macOS, which has no /proc: lsof prints the fields of every listening socket on lines of their own,
+    "t" with the address family and "n" with address:port, where "*" stands for every address of that family."""
+    r = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Ftn"], capture_output=True, text=True,
+                       timeout=30)
+    # Without a listening socket lsof prints nothing and ends with 1; anything else it says is an error.
+    assert r.returncode == 0 or (r.returncode == 1 and not r.stdout and not r.stderr), (r.returncode, r.stderr)
+    every_address = {"IPv4": "0.0.0.0", "IPv6": "::"}
+    found, family = set(), ""
+    for field in r.stdout.splitlines():
+        if field.startswith("t"):
+            family = field[1:]
+        elif field.startswith("n"):
+            address, _, found_port = field[1:].rpartition(":")
+            assert family in every_address and int(found_port) == port, r.stdout
+            found.add(every_address[family] if address == "*" else address.strip("[]"))
+    return found
+
+
+# --- --version ---------------------------------------------------------------------------------------------------
+
+
+def test_version_comes_from_the_package_metadata(env, tmp_path):
+    expected = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    assert expected == "0.1.0" == version("manypens")
+    r = manypens("--version", env=env, cwd=tmp_path)
+    assert (r.returncode, r.stdout, r.stderr) == (0, "0.1.0\n", "")
+    r = subprocess.run([sys.executable, "-m", "manypens", "--version"], cwd=tmp_path, env=env, capture_output=True,
+                       text=True, timeout=60)
+    assert (r.returncode, r.stdout) == (0, "0.1.0\n")
+    from manypens import __version__
+    assert __version__ == "0.1.0"
+
+
+def test_without_a_command_the_help_is_shown(env, tmp_path):
+    r = manypens(env=env, cwd=tmp_path)
+    assert r.returncode == 2
+    for command in ("init", "serve", "migrate"):
+        assert command in r.stderr
+    for command in ("init", "serve", "migrate"):
+        r = manypens(command, "--help", env=env, cwd=tmp_path)
+        assert r.returncode == 0 and "--data-dir" in r.stdout, r.stdout
+
+
+# --- init ----------------------------------------------------------------------------------------------------------
+
+
+def test_init_writes_a_private_configuration_with_a_secret_and_migrates_the_database(env, tmp_path):
+    data = tmp_path / "data"
+    r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    config = data / "manypens.toml"
+    assert stat.S_IMODE(config.stat().st_mode) == 0o600
+    assert stat.S_IMODE(data.stat().st_mode) == 0o700
+    values = tomllib.loads(config.read_text())
+    assert set(values) == {"secret_key"}, values
+    key = values["secret_key"]
+    assert len(key) >= 64 and len(set(key)) > 20, "the secret is long and random"
+    assert sqlite_revision(data / "manypens.sqlite3") == [(HEAD,)]
+    with sqlite3.connect(data / "manypens.sqlite3") as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"accounts", "draw_boards", "setup_state"} <= tables
+    # The way to the first admin account
+    assert f"manypens serve --data-dir {data}" in r.stdout
+    assert "http://127.0.0.1:8100/setup" in r.stdout
+    assert "setup key" in r.stdout
+    assert f"The database was migrated from a new database to revision {HEAD}" in r.stdout
+    assert key not in r.stdout + r.stderr
+
+    # A second init keeps the configuration and the secret, and migrates
+    before = hashlib.sha256(config.read_bytes()).hexdigest()
+    r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f"ManyPens is already initialized: {config} exists and stays as it is." in r.stdout
+    assert f"The database is up to date (revision {HEAD})." in r.stdout
+    assert hashlib.sha256(config.read_bytes()).hexdigest() == before
+    assert stat.S_IMODE(config.stat().st_mode) == 0o600
+
+    # Another data directory gets another secret
+    other = tmp_path / "other"
+    assert manypens("init", "--data-dir", str(other), env=env, cwd=tmp_path).returncode == 0
+    assert tomllib.loads((other / "manypens.toml").read_text())["secret_key"] != key
+
+
+def test_the_configuration_file_of_init_names_settings_that_exist_and_the_documentation(env, tmp_path):
+    """The file `manypens init` writes sets only the secret. Its commented lines are examples a person can switch
+    on: each names a setting that exists with a value the server accepts, the mail server among them. It refers to
+    the documentation in the repository by address, since the package holds no documentation, and to files that
+    exist there."""
+    from manypens.core.config import Settings
+
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    text = (data / "manypens.toml").read_text()
+    assert set(tomllib.loads(text)) == {"secret_key"}
+    examples = re.findall(r"^# ([a-z_]+ = .+)$", text, re.M)
+    switched_on = tomllib.loads("\n".join(examples))
+    assert set(switched_on) <= set(Settings.model_fields), set(switched_on) - set(Settings.model_fields)
+    assert {"host", "port", "base_url", "trusted_proxies", "smtp_host", "smtp_tls", "smtp_user", "smtp_password",
+            "smtp_from"} == set(switched_on)
+    settings = Settings(secret_key=tomllib.loads(text)["secret_key"], **switched_on)
+    assert settings.smtp_host == "smtp.example.org" and settings.smtp_tls == "starttls"
+    # No path of a file the package does not contain; the addresses lead to files of the repository
+    assert not re.search(r"(?<!/)docs/", text), text
+    pages = re.findall(r"https://github\.com/manypens-hq/manypens/blob/main/(docs/[a-z-]+\.md)", text)
+    assert set(pages) == {"docs/reverse-proxy.md", "docs/configuration.md"}
+    assert all((ROOT / page).is_file() for page in pages)
+    assert re.findall(r"https://github\.com/\S+", text) == [
+        f"https://github.com/manypens-hq/manypens/blob/main/{page}" for page in pages]
+
+
+def test_init_after_the_setup_names_no_setup_key(env, tmp_path):
+    """Once the first admin account exists, the server prints no setup key any more: a further init says how to
+    sign in instead of leading to the setup."""
+    data = tmp_path / "data"
+    first = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert first.returncode == 0 and "setup key" in first.stdout, first.stdout
+    port = _free_port()
+    log = tmp_path / "serve.log"
+    proc, url = start_serve(["--data-dir", str(data), "--port", str(port)], env, log, port)
+    try:
+        assert proc.poll() is None, log.read_text()[-3000:]
+        key = re.search(r"Setup key[^:]*: (\S+)", log.read_text()).group(1)
+        client = api_client(url)
+        try:
+            client.post("/api/setup", json={"setupKey": key, "email": "admin@example.test", "name": "Ada Admin",
+                                            "password": "a-really-long-password"}).raise_for_status()
+        finally:
+            client.close()
+    finally:
+        stop_serve(proc)
+    again = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert again.returncode == 0, again.stderr
+    assert "setup key" not in again.stdout.lower() and "/setup" not in again.stdout, again.stdout
+    assert "The first admin account exists." in again.stdout
+    assert f"Start the server (manypens serve --data-dir {data}) and sign in at http://127.0.0.1:8100/" in again.stdout
+
+
+def test_init_keeps_an_existing_configuration_as_it_is(env, tmp_path):
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)  # for its owner only, as `manypens init` creates both
+    own = f'secret_key = "{SECRET_KEY}"\nport = 8299\n'
+    (data / "manypens.toml").write_text(own)
+    (data / "manypens.toml").chmod(0o600)
+    r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert (data / "manypens.toml").read_text() == own
+    assert "http://127.0.0.1:8299/setup" in r.stdout  # the existing configuration is used
+    assert sqlite_revision(data / "manypens.sqlite3") == [(HEAD,)]
+
+
+def test_init_without_options_uses_the_default_data_directory(env, tmp_path):
+    r = manypens("init", env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    default = platform_data_dir(Path(env["HOME"]))
+    assert (default / "manypens.toml").is_file()
+    assert sqlite_revision(default / "manypens.sqlite3") == [(HEAD,)]
+    assert "Start the server: manypens serve\n" in r.stdout
+
+    xdg = tmp_path / "xdg"
+    r = manypens("init", env={**env, "XDG_DATA_HOME": str(xdg)}, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    if sys.platform == "darwin":
+        # macOS does not read XDG_DATA_HOME: nothing is created there, and the default data directory is used again
+        assert not xdg.exists()
+        assert f"ManyPens is already initialized: {default / 'manypens.toml'} exists and stays as it is." in r.stdout
+    else:
+        assert (xdg / "manypens" / "manypens.toml").is_file()
+
+    chosen = tmp_path / "chosen"
+    r = manypens("init", env={**env, "MP_DATA_DIR": str(chosen)}, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert (chosen / "manypens.toml").is_file()
+    r = manypens("init", "--data-dir", str(tmp_path / "flag"), env={**env, "MP_DATA_DIR": str(chosen)},
+                 cwd=tmp_path)
+    assert r.returncode == 0 and (tmp_path / "flag" / "manypens.toml").is_file()
+
+
+def test_init_where_a_file_is_in_the_way(env, tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file\n")
+    for data in (blocker, blocker / "data"):
+        r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+        assert r.returncode != 0
+        assert f"manypens init: The data directory {data} cannot be created" in r.stderr, r.stderr
+        assert "a file is in the way" in r.stderr and "Traceback" not in r.stderr, r.stderr
+
+
+def test_init_with_a_bad_configuration_file_names_it(env, tmp_path):
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)  # for its owner only, as `manypens init` creates both
+    (data / "manypens.toml").write_text(f'secret_key = "{SECRET_KEY}"\nprot = 8100\n')
+    (data / "manypens.toml").chmod(0o600)
+    r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode != 0
+    assert f"{data / 'manypens.toml'}: unknown setting prot" in r.stderr and "Traceback" not in r.stderr, r.stderr
+    assert not (data / "manypens.sqlite3").exists()
+
+
+# --- migrate -------------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def empty_database():
+    """An empty database of the kind of this test run (MP_TEST_DATABASE)."""
+    name = database_name("test", secrets.token_hex(4))
+    create_named_database(name)
+    try:
+        yield _db_url(name)
+    finally:
+        drop_named_database(name)
+
+
+def database_revision(url: str) -> list:
+    engine = make_engine(url)
+    try:
+        with engine.connect() as conn:
+            return [tuple(r) for r in conn.exec_driver_sql("SELECT version_num FROM alembic_version").fetchall()]
+    finally:
+        engine.dispose()
+
+
+def test_migrate_migrates_and_says_what_it_did(env, tmp_path, empty_database):
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": empty_database}
+    r = manypens("migrate", "--data-dir", str(tmp_path / "data"), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f"The database was migrated from a new database to revision {HEAD} (1 migration)." in r.stdout
+    assert database_revision(empty_database) == [(HEAD,)]
+    if not SQLITE:
+        assert "manypens-dev" not in r.stdout  # the password of the URL is hidden
+    r = manypens("migrate", env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f"The database is up to date (revision {HEAD})." in r.stdout
+
+
+def test_migrate_uses_the_data_directory_of_init(env, tmp_path):
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    r = manypens("migrate", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f"Database: sqlite:///{data / 'manypens.sqlite3'}" in r.stdout
+    assert f"The database is up to date (revision {HEAD})." in r.stdout
+
+
+# --- serve ---------------------------------------------------------------------------------------------------------
+
+
+def test_serve_an_initialized_data_directory(env, tmp_path):
+    """After init: serve finds the configuration and the database, listens on 127.0.0.1 only, serves the API and
+    the web interface, and prints a setup key."""
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    port = _free_port()
+    proc, url = start_serve(["--data-dir", str(data), "--port", str(port)], env, tmp_path / "serve.log", port)
+    try:
+        log = (tmp_path / "serve.log").read_text()
+        assert proc.poll() is None, log[-3000:]
+        health = httpx.get(f"{url}/api/health", timeout=5)
+        assert health.json() == {"status": "ok", "database": "ok", "version": "0.1.0"}
+        page = httpx.get(f"{url}/", timeout=5)
+        assert page.status_code == 200 and "<title>ManyPens</title>" in page.text
+        assert httpx.get(f"{url}/api/session", timeout=5).json()["setupRequired"] is True
+        assert listening(port) == {"127.0.0.1"}
+        assert f"Uvicorn running on http://127.0.0.1:{port}" in log
+        assert f"manypens: Data directory: {data}" in log
+        assert f"manypens: The database is up to date (revision {HEAD})." in log
+        assert "Setup key (one-time, for the first admin account): " in log
+        # The chosen providers, here the built-in ones
+        assert ("manypens: Providers: auth password (built in), images files (built in), quota config (built in), "
+                "events none") in log
+        assert WARNING not in log and "WARNING" not in log, log
+        assert "Traceback" not in log
+    finally:
+        stop_serve(proc)
+
+
+def test_serve_migrates_a_new_database_and_says_so(env, tmp_path, empty_database):
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": empty_database}
+    port = _free_port()
+    for attempt, expected in enumerate((
+            f"manypens: The database was migrated from a new database to revision {HEAD} (1 migration).",
+            f"manypens: The database is up to date (revision {HEAD}).")):
+        log = tmp_path / f"serve-{attempt}.log"
+        proc, url = start_serve(["--port", str(port)], env, log, port)
+        try:
+            text = log.read_text()
+            assert proc.poll() is None, text[-3000:]
+            assert expected in text, text[-3000:]
+            assert httpx.get(f"{url}/api/health", timeout=5).json()["database"] == "ok"
+        finally:
+            stop_serve(proc)
+    assert database_revision(empty_database) == [(HEAD,)]
+
+
+@pytest.mark.parametrize(("host", "base_url", "warns"), [
+    ("0.0.0.0", None, True),
+    ("", None, True),
+    ("0.0.0.0", "https://board.example.test", False),
+    ("127.0.0.1", None, False),
+])
+def test_listening_on_every_address_without_https_is_a_warning(env, tmp_path, host, base_url, warns):
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY}
+    if base_url:
+        env["MP_BASE_URL"] = base_url
+    port = _free_port()
+    proc, _ = start_serve(["--data-dir", str(tmp_path / "data"), "--host", host, "--port", str(port)], env,
+                          tmp_path / "serve.log", port)
+    try:
+        log = (tmp_path / "serve.log").read_text()
+        assert proc.poll() is None, log[-3000:]
+        if host:
+            assert listening(port) == {host}
+        else:  # every address: IPv4, and IPv6 where the machine has it
+            assert "0.0.0.0" in listening(port) <= {"0.0.0.0", "::"}, listening(port)
+        warnings = [line for line in log.splitlines() if WARNING in line]
+        if warns:
+            (line,) = warnings
+            assert "WARNING" in line and f"(host '{host}')" in line
+            assert f"the base URL is not https (http://127.0.0.1:{port})" in line
+        else:
+            assert warnings == [], warnings
+    finally:
+        stop_serve(proc)
+
+
+def test_the_options_of_serve_beat_the_environment_and_manypens_toml(env, tmp_path):
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    toml_port, env_port, flag_port = _free_port(), _free_port(), _free_port()
+    with (data / "manypens.toml").open("a") as f:
+        f.write(f"port = {toml_port}\n")
+    for args, port_env, expected in (([], None, toml_port), ([], env_port, env_port),
+                                     (["--port", str(flag_port)], env_port, flag_port)):
+        run_env = {**env, "MP_DATA_DIR": str(data)} | ({"MP_PORT": str(port_env)} if port_env else {})
+        proc, url = start_serve(args, run_env, tmp_path / "serve.log", expected)
+        try:
+            assert proc.poll() is None, (tmp_path / "serve.log").read_text()[-3000:]
+            assert listening(expected) == {"127.0.0.1"}
+            assert {p for p in (toml_port, env_port, flag_port) if listening(p)} == {expected}
+            assert httpx.get(f"{url}/api/health", timeout=5).status_code == 200
+        finally:
+            stop_serve(proc)
+
+
+def test_serve_without_a_secret_names_manypens_init(env, tmp_path):
+    data = tmp_path / "data"
+    r = manypens("serve", "--data-dir", str(data), "--port", str(_free_port()), env=env, cwd=tmp_path)
+    assert r.returncode != 0
+    assert r.stderr.startswith("manypens serve: Configuration incomplete: MP_SECRET_KEY is missing"), r.stderr
+    assert f"secret_key in {data / 'manypens.toml'}" in r.stderr
+    assert "`manypens init`" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert not data.exists()  # nothing was created
+
+
+def test_serve_with_a_bad_database_url_names_it(env, tmp_path):
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": "postgres://manypens:really-secret@db/manypens"}
+    r = manypens("serve", "--data-dir", str(tmp_path / "data"), "--port", str(_free_port()), env=env, cwd=tmp_path)
+    assert r.returncode != 0
+    assert "MP_DATABASE_URL starts with postgres://" in r.stderr and "postgresql+psycopg://" in r.stderr, r.stderr
+    assert "really-secret" not in r.stderr and "Traceback" not in r.stderr
+
+
+@pytest.mark.parametrize("given", ["environment", "option"])
+def test_an_empty_data_directory_stops_every_command(env, tmp_path, given):
+    """An empty MP_DATA_DIR or --data-dir would split the data (current directory) from manypens.toml (default data
+    directory)."""
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY} | ({"MP_DATA_DIR": ""} if given == "environment" else {})
+    option = ["--data-dir", ""] if given == "option" else []
+    expected = ("MP_DATA_DIR is empty (leave it out for the default data directory)" if given == "environment" else
+                "--data-dir is empty (leave it out for MP_DATA_DIR or the default data directory)")
+    for command in ("init", "migrate", "serve"):
+        extra = ["--port", str(_free_port())] if command == "serve" else []
+        r = manypens(command, *option, *extra, env=env, cwd=work)
+        assert r.returncode == 2, (command, r.stdout, r.stderr)
+        assert r.stderr == f"manypens {command}: {expected}\n", r.stderr
+    assert list(work.iterdir()) == []
+    assert not (Path(env["HOME"]) / ".local").exists()
+
+
+def test_an_unreachable_database_is_named_without_its_url(env, tmp_path):
+    port = _free_port()  # nothing listens there
+    url = f"postgresql+psycopg://manypens:hunter2-pw@127.0.0.1:{port}/manypens"
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": url}
+    for command in ("init", "migrate", "serve"):
+        extra = ["--port", str(_free_port())] if command == "serve" else []
+        r = manypens(command, "--data-dir", str(tmp_path / "data"), *extra, env=env, cwd=tmp_path)
+        assert r.returncode == 2, (command, r.stdout, r.stderr)
+        assert (f"manypens {command}: The database cannot be reached (postgresql at 127.0.0.1:{port}, database "
+                "manypens): ") in r.stderr, r.stderr
+        assert "Connection refused" in r.stderr or "connection failed" in r.stderr, r.stderr
+        output = r.stdout + r.stderr
+        assert "Traceback" not in output and "hunter2-pw" not in output and url not in output, output
+
+
+def test_serve_with_an_unreadable_manypens_toml_names_it(env, tmp_path):
+    data = tmp_path / "data"
+    (data / "manypens.toml").mkdir(parents=True)
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY}
+    r = manypens("serve", "--data-dir", str(data), "--port", str(_free_port()), env=env, cwd=tmp_path)
+    assert r.returncode == 2
+    assert f"{data / 'manypens.toml'}: cannot read the configuration file (Is a directory)" in r.stderr, r.stderr
+    assert "Traceback" not in r.stderr
+
+
+def test_serve_with_a_wrong_smtp_tls_stops(env, tmp_path):
+    """A typo in MP_SMTP_TLS must not lead to unencrypted mail without notice."""
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_SMTP_HOST": "mail.example.test", "MP_SMTP_TLS": "startls"}
+    r = manypens("serve", "--data-dir", str(tmp_path / "data"), "--port", str(_free_port()), env=env, cwd=tmp_path)
+    assert r.returncode == 2, r.stderr
+    assert ("manypens serve: smtp_tls (MP_SMTP_TLS or in manypens.toml): Input should be 'none', 'starttls' or "
+            "'tls'") in r.stderr, r.stderr
+    assert "Traceback" not in r.stderr
+
+
+def test_serve_without_a_mail_server_writes_the_links_to_its_log(env, tmp_path):
+    """By default there is no mail server: serve says so at the start, and the links of invitations and password
+    resets appear in its log, each in one line with recipient and subject."""
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    port = _free_port()
+    log = tmp_path / "serve.log"
+    proc, url = start_serve(["--data-dir", str(data), "--port", str(port)], env, log, port)
+    try:
+        assert proc.poll() is None, log.read_text()[-3000:]
+        assert "No SMTP server is configured (MP_SMTP_HOST, or smtp_host in manypens.toml)" in log.read_text()
+        key = re.search(r"Setup key[^:]*: (\S+)", log.read_text()).group(1)
+        client = api_client(url)
+        try:
+            client.post("/api/setup", json={"setupKey": key, "email": "admin@example.test", "name": "Ada Admin",
+                                            "password": "a-really-long-password"}).raise_for_status()
+            r = client.post("/api/admin/invitations", json={"email": "anna@example.test"})
+            assert r.status_code == 201, r.text
+            link = r.json()["link"]
+            assert link.startswith(f"{url}/register#token=")
+        finally:
+            client.close()
+        guest = api_client(url)
+        try:
+            assert guest.post("/api/auth/password-reset/request",
+                              json={"email": "admin@example.test"}).status_code == 200
+        finally:
+            guest.close()
+        deadline = time.monotonic() + 10
+        while "/reset#token=" not in log.read_text() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        lines = [line for line in log.read_text().splitlines() if "MAIL (not sent" in line]
+        assert len(lines) == 2, lines
+        assert all("WARNING" in line for line in lines), lines
+        assert lines[0].endswith("manypens.mail: MAIL (not sent, no SMTP server configured) to=anna@example.test "
+                                 f'subject="Invitation to ManyPens" link={link}'), lines[0]
+        assert re.search(r"manypens\.mail: MAIL \(not sent, no SMTP server configured\) "
+                         r'to=admin@example\.test subject="Reset your ManyPens password" '
+                         rf"link={re.escape(url)}/reset#token=[\w-]+$", lines[1]), lines[1]
+    finally:
+        stop_serve(proc)

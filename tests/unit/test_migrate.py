@@ -1,0 +1,60 @@
+"""manypens.core.migrate.upgrade: migrates the database of the given settings to the newest revision of every chain
+(the platform, then the whiteboard), without alembic.ini and from any working directory; a second call changes
+nothing."""
+
+import secrets
+from pathlib import Path
+
+import pytest
+from alembic.script import ScriptDirectory
+from sqlalchemy import inspect, text
+
+from conftest import _db_url, create_named_database, drop_named_database
+from leftovers import database_name
+from manypens.core.config import Settings
+from manypens.core.db import make_engine
+from manypens.core.migrate import alembic_config, chains, upgrade
+
+ROOT = Path(__file__).resolve().parents[2]
+SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
+
+
+@pytest.fixture
+def empty_database():
+    name = database_name("test", secrets.token_hex(4))
+    create_named_database(name)
+    try:
+        yield _db_url(name)
+    finally:
+        drop_named_database(name)
+
+
+def state(url: str, version_table: str = "alembic_version") -> tuple[list, set[str]]:
+    engine = make_engine(url)
+    try:
+        with engine.connect() as conn:
+            tables = set(inspect(conn).get_table_names())
+            versions = conn.execute(text(f"SELECT version_num FROM {version_table}")).fetchall() if (
+                version_table in tables) else []
+    finally:
+        engine.dispose()
+    return [tuple(v) for v in versions], tables
+
+
+def test_upgrade_migrates_the_database_of_the_settings_without_alembic_ini(empty_database, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no alembic.ini here
+    head = ScriptDirectory.from_config(alembic_config()).get_current_head()
+    assert head == ScriptDirectory(str(ROOT / "src" / "manypens" / "core" / "migrations")).get_current_head()
+    core, draw = chains()
+    draw_head = ScriptDirectory.from_config(alembic_config(chain=draw)).get_current_head()
+    assert core.name == "core" and draw.name == "draw" and draw.version_table == "draw_alembic_version"
+    assert draw.versions == ROOT / "src" / "manypens" / "draw" / "migrations"
+    assert state(empty_database) == ([], set())
+    settings = Settings(database_url=empty_database, secret_key=SECRET_KEY)
+    upgrade(settings)
+    versions, tables = state(empty_database)
+    assert versions == [(head,)]
+    assert state(empty_database, "draw_alembic_version")[0] == [(draw_head,)]
+    assert {"accounts", "workspaces", "draw_boards", "api_keys"} <= tables, tables
+    upgrade(settings)  # up to date: nothing happens
+    assert state(empty_database) == (versions, tables)

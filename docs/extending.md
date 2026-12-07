@@ -1,0 +1,255 @@
+# Extending ManyPens
+
+ManyPens Core can be extended by installed Python packages, without changing ManyPens itself.
+There are five extension points:
+
+| Kind | What it does | Built in | Interface |
+|---|---|---|---|
+| `tool` | A tool of the platform (ManyPens Draw is one): tables, API routes, MCP tools, web interface, events | `draw` | `Tool` |
+| `auth` | How people sign in | `password` | `AuthProvider` |
+| `images` | Where uploaded images are kept | `files` | `ImageStore` |
+| `quota` | How much people may store or do | `config` | `QuotaPolicy` |
+| `events` | Receivers of the events of the platform and its tools | none | `EventSink` |
+
+Everything an extension needs is in the module `manypens.extensions`. Import nothing else of
+ManyPens: the modules behind it can change without notice. The tool of the tests
+([tests/tools/notes](../tests/tools/notes)) and the stand-ins for every provider
+([tests/providers/standin](../tests/providers/standin)) are complete examples that use nothing but
+`manypens.extensions`.
+
+## Entry points
+
+A package announces its extensions as entry points of the group `manypens.extensions`. The name of
+an entry point is the kind and the name of the extension, separated by a dot:
+
+```toml
+[project.entry-points."manypens.extensions"]
+"tool.notes" = "notes.tool:tool"
+"auth.sso" = "example.sso:SingleSignOn"
+"images.s3" = "example.storage:S3Images"
+"quota.plans" = "example.plans:Plans"
+"events.webhooks" = "example.hooks:Webhooks"
+```
+
+Every installed tool is used. A provider (`auth`, `images`, `quota`, `events`) is only loaded when
+the configuration chooses it; its entry point names a class or function that is called with the
+settings and returns an instance of the interface of its kind. An entry point of a kind this
+version does not know is left out with a warning in the log.
+
+## Choosing providers
+
+| Setting | Variable | Default | Value |
+|---|---|---|---|
+| `auth` | `MP_AUTH` | `password` | the name of one authentication |
+| `images` | `MP_IMAGES` | `files` | the name of one image store |
+| `quota` | `MP_QUOTA` | `config` | the name of one quota policy |
+| `events` | `MP_EVENTS` | empty | names of receivers: a list in `manypens.toml`, separated by commas in the variable |
+
+The settings come from the same places as every other setting: an environment variable before
+`manypens.toml` in the data directory before the default. A name that is not installed, an entry
+point that cannot be loaded, a provider of the wrong kind, a provider that fails when it is made,
+and an entry point that takes a built-in name stop `manypens serve` with a message (exit code 2).
+[Configuration](configuration.md) lists every setting.
+
+## Tools
+
+A tool is a `Tool` with the name of the tool, the version of the tool interface it is built for
+(`tool_interface=TOOL_INTERFACE`, today 1; a tool for another version is refused), the directory of
+its package, and a `start(app)` function that returns its `Parts`: API routes, realtime channels,
+its part of the answers of the platform (`Content`), MCP instructions, and `mcp(server)`, which adds
+its MCP tools with `server.tool(...)` (and MCP prompts with `server.prompt(...)`, if it has any)
+and returns the frame of its MCP tools. Optional: `models` (its tables on
+`Base`), `migrations` (a directory with its own chain of Alembic revisions), `interface` (its web
+interface), `exempt` (paths whose GET requests do not count toward the rate limit), and
+`event_types` (its events).
+
+```python
+from pathlib import Path
+from manypens.extensions import TOOL_INTERFACE, Interface, Parts, Tool
+
+
+def start(app):
+    from . import api, mcp
+
+    return Parts(routers=(api.router,), mcp=lambda server: mcp.register(app, server))
+
+
+tool = Tool(
+    name="notes",
+    tool_interface=TOOL_INTERFACE,
+    files=Path(__file__).parent,
+    start=start,
+    interface=Interface(path="/notes", title={"en": "Notes"}, entry="web/index.js"),
+)
+```
+
+Routes use `Db` (the session of the database), `CurrentAccount` or `require_account` (the
+signed-in account), `require_csrf` (the CSRF token of every changing request), `error(status,
+code)`, and `check_workspace(db, account_id, workspace_id, Action.VIEW)`, which raises `NotFound`
+or `Forbidden`. The actions are `VIEW`, `EDIT_CONTENT`, `DELETE_CONTENT`, and `MANAGE`; the roles
+`owner`, `editor`, and `viewer`.
+
+The body of every HTTP request is at most 64 KiB (`manypens.core.bodylimit.BODY_BYTES`), counted
+before any route runs; a larger one is refused with 413 `body_too_large` and the limit, unread. A
+route that takes a larger body (a file, an import) reads it itself (`await request.body()`,
+`request.stream()`, or `request.form()`) and, after its checks and before it reads, sets its limit
+with `bodylimit.allow(request, limit)`; a body parameter of the route would be read before its
+checks and stays at 64 KiB.
+
+MCP tools run in a frame derived from `Tools`. The frame checks the access key of every call and
+its permission, finds the target of the call with `find_target(key, ref)` from the argument named
+by `target_argument`, runs the work with `run(ctx, name, action, ref, work)`, and records every
+call in the action log of the agents; `Denied(result, message)` refuses a call. The work returns
+the result and the IDs of the items it touched, and a call that creates or renames its target
+returns that target as a third value (`(id, name)`), which the action log records. The key of a
+call is a dict with `id`, `workspace_id`, `name`, `prefix`, `role`, and `parties`.
+A call to a name that no tool has registered is recorded with the tool `core` and the result
+`not_found`. What the owners of a workspace see of the log is described in [MCP](mcp.md).
+
+A request to `/mcp` is at most 4 MiB, unless a tool needs more for the key: `request_bytes(key)`
+of its frame names the size of its largest request (ManyPens Draw derives it from the image quota
+for a key that may change content, so that `draw_upload_image` takes an image up to it as
+base64; a viewer key keeps 4 MiB); it is asked only for a request above 4 MiB, once per request.
+The endpoint accepts the largest of every tool and answers a larger request with HTTP 413 and a
+JSON-RPC error that names the limit, before a tool sees it; a tool keeps its own limits for each
+of its arguments.
+
+The web interface of a tool is an ES module with `mount(element, context)` (returning `update` and
+`unmount`; `unmount` closes everything the page opened) and, optionally, `layout(path)`, and
+`export const toolInterface = 1`. The shell serves its bundle under `/assets/tools/<name>/` and
+hands it React, ReactDOM, Yjs, y-protocols, lib0, and its own parts (`@manypens/shell`) through
+`globalThis.ManyPens.modules`; [web/vite.tools.mjs](../web/vite.tools.mjs) builds a bundle that
+way. The workspace in the context (`workspace`, `setWorkspace`) is provisional.
+
+## Providers
+
+**Authentication** (`AuthProvider`): `name` and `routers()`. Its routes are added after those of the
+session and the setup, so for single sign-on one route can send people to the identity provider and
+another take its answer. It finds or creates the `Account` of a person and signs it in with
+`sign_in(request, response, db, account, method)`, which starts a session (also on a redirect) and
+reports `core.account.signed_in`. Only the routes of the chosen authentication exist: with another
+one, `POST /api/auth/login` answers 404. The session (`GET /api/session`) names the chosen
+authentication as `signIn`; with another one than `password`, the sign-in page of the web interface,
+its page for a forgotten password, and the reset link show a message instead of their forms. Setup
+and invitations stay with the platform. With another authentication than `password` the platform
+keeps no passwords: the setup and the page of an invitation ask for no password, and the account is
+created without one; the endpoints that set or check a password (the password reset and the reset
+link of an administrator) answer 409 `password_sign_in_disabled` without doing anything, and so do
+the setup and the registration when a password is given. Such an account has no password after a
+switch back to `password` either: it signs in once a password is set through a reset link.
+
+```python
+from manypens.extensions import AuthProvider
+
+
+class SingleSignOn(AuthProvider):
+    name = "sso"
+
+    def __init__(self, settings): ...
+    def routers(self):
+        return (router,)  # /api/auth/sso/start, /api/auth/sso/callback
+```
+
+**Image store** (`ImageStore`): `save(name, content)`, `load(name)` (None if missing), and
+optionally `file(name)`, a local file the server sends as it is. Names are made of letters,
+digits, dots, underscores, and hyphens; Draw names an image `<sha256>.<extension>`, so equal names
+mean equal content. The built-in store keeps the files in `<data_dir>/images`.
+
+**Quota policy** (`QuotaPolicy`): `limit(quota)` gets a `Quota` (its name, the built-in value, the
+workspace and the account as text or None) and returns a `Limit(value, message=None)`. With a
+message, the refusal carries it as `message` next to its code, and the web interface shows it in
+place of its own text, untranslated and in full: for a limit of requests it replaces the text with
+the waiting time too, so a message there should say how long to wait (the waiting time stays in the
+header `Retry-After`). The platform asks for its limits
+once at the start: `core.login_failures`, `core.api_requests`, `core.mcp_calls`,
+`core.invalid_keys`, `core.reset_requests` (the rate limits of the configuration; the limit of sign-ins
+and reset requests per client address, `signin_ip_rate_limit`, is the setting alone). Draw asks per
+request: `draw.image_bytes` (an uploaded image, 10 MB), `draw.import_bytes` (an imported file, the
+setting `import_max_bytes`, 100 MB), `draw.import_document_bytes` (an imported file without the
+data of its embedded images, the setting `import_document_max_bytes`, 25 MB), and `draw.boards`
+(the number of boards in a workspace, without a limit built in: the built-in value is 2^53 − 1).
+The MCP tools ask for the same quotas: `draw_upload_image` for `draw.image_bytes`,
+`draw_copy_board` for both import quotas, measured on the board as a file, and `draw_create_board`
+and `draw_copy_board` for `draw.boards`; for an access key there is no account (`account_id` is
+None). `draw.boards` applies wherever a board is created (a new board, the import of a file as a
+new board, a copy) and is checked under a lock of the workspace, so boards created at the same time
+cannot go past it; the refusal is 409 `too_many_boards` with the limit. A tool asks with
+`quota(app, name, limit, workspace_id=..., account_id=...)` and refuses with
+`exceeded(status, detail, limit)`.
+
+**Receivers of events** (`EventSink`): `receive(event)`, called in a thread of the thread pool after
+the change is stored. A receiver that fails is logged; the request and the other receivers go on.
+The admin log is always a receiver.
+
+```python
+from manypens.extensions import EventSink
+
+
+class Webhooks(EventSink):
+    def __init__(self, settings): ...
+    def receive(self, event):
+        queue.put(event.as_json())  # {"id", "name", "version", "at", "data"}
+```
+
+## Events
+
+Every event has a fixed name that starts with the name of its tool (`core.` for the platform), a
+version, an ID, the time (ISO-8601 in UTC), and data that JSON represents without loss: IDs are
+text, there are no other objects. A new required field or a new meaning makes a new version; an
+optional field may be added to a version, so a receiver ignores fields it does not know. Events
+hold no secrets: no password, token, link with a token, or key. A value that does not apply is
+shown in one of two ways: a required field that is null (`target` of `core.mcp.called`), or an
+optional field that is missing, never null (`copied_from` of `draw.board.created`). A tool
+declares its events in `Tool.event_types` as
+`EventType(name, version, fields, description, optional=())` and reports them with
+`emitter(app, name).emit(event_type, **data)` (or `await ... .publish(...)` from the event loop);
+it can only report the events it declared, each with its own name in front.
+
+`actor` is `{kind, id, name}`, with the kind `account`, `key`, or `system` and the name at that
+time; `account` and `workspace` are `{id, name}`.
+
+| Event | Version | Fields |
+|---|---|---|
+| `core.account.signed_in` | 1 | actor, method |
+| `core.member.added` | 1 | actor, workspace, account, role |
+| `core.member.role_changed` | 1 | actor, workspace, account, role_before, role |
+| `core.mcp.called` | 1 | actor, workspace_id, tool, action, target, result |
+| `core.account.reset_link_created` | 1 | actor, account |
+| `core.account.disabled` | 1 | actor, account, revoked_keys |
+| `core.account.enabled` | 1 | actor, account |
+| `draw.board.created` | 1 | actor, workspace_id, board; optional: copied_from |
+| `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
+| `draw.image.uploaded` | 1 | actor, workspace_id, board_id, image |
+
+- `method`: the name of the authentication (`password`, or that of a provider).
+  `core.account.signed_in` is reported for a sign-in through the authentication only, not for the
+  setup of the first account or a registration with an invitation, which start a session as well.
+- `role`, `role_before`: `owner`, `editor`, or `viewer`.
+- `tool`, `action`, `target`, `result` of `core.mcp.called`: the tool, the MCP tool, the target as
+  `{id, name}` or null, and the result as in the action log (`ok`, `denied`, `invalid`,
+  `not_found`, `error`, `rate_limited`).
+- `revoked_keys`: the number of access keys revoked with the account.
+- `board`: `{id, name}`; `image`: `{id, mime_type, size, width, height}`.
+  `draw.board.created` is reported for an empty board, an imported file, and a copy of a board;
+  only for a copy it has `copied_from`, the ID of the board it was copied from (other boards do not
+  have the field, it is not null); `draw.board.renamed` names the board with its new name and
+  `name_before`, and is reported only when the name changed.
+
+The admin log keeps `core.account.reset_link_created`, `core.account.disabled`,
+`core.account.enabled`, and `core.member.role_changed`.
+
+## Names
+
+- A tool has a name of lower case letters and digits, at most 40, starting with a letter, without
+  an underscore, so that the prefix of one tool never begins that of another.
+- Reserved, never the name of a tool: `admin`, `agent`, `alembic`, `api`, `assets`, `core`,
+  `manypens`, `mcp`, `password`, `setup`, `shell`, `system`, `ws`.
+- The tables of a tool start with `<name>_`, its version table is `<name>_alembic_version`, and the
+  revisions of its chain follow `<name>_0001`.
+- MCP tools are named `<name>_...`, with lower case letters, digits, and underscores, at most 64
+  characters. Every tool with MCP tools has a frame (`Tools`); a tool whose `mcp` returns none is
+  refused. MCP prompts (`server.prompt(...)`) follow the same rule for their names.
+- Events are named `<name>.<words>`, with lower case letters, digits, and underscores, at most 64
+  characters.
+- The actors of the action log of the agents and of the admin log are `key`, `account`, and
+  `system`.

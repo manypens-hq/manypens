@@ -1,0 +1,187 @@
+"""The tool switcher of the shell: with a second tool (the notes of the tests, tests/tools/notes, whose
+bundle is one ES module without a build) both tools are reachable from the navigation, in the
+order of the tools and in the language of the account, with the keyboard and a visible focus like
+the other links; the bundle of the notes loads through the registry and runs on the React of the
+shell; switching between the tools keeps the page (no reload) and hands the workspace over. With
+the whiteboard alone there is no switcher.
+"""
+
+import re
+from collections.abc import Iterator
+
+import pytest
+from playwright.sync_api import Browser, Page, expect
+
+from conftest import (
+    Instance,
+    _free_port,
+    api_set_language,
+    browser_setup_admin,
+    cli_environment,
+    interface_texts,
+    start_serve,
+    stop_serve,
+)
+from tool_site import NOTES, distribution
+
+pytestmark = pytest.mark.e2e
+
+SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
+
+
+@pytest.fixture
+def with_notes(tmp_path) -> Iterator[Instance]:
+    """`manypens serve` with the whiteboard and the notes, on SQLite in its data directory."""
+    site = distribution(tmp_path / "site", "manypens-notes", {"tool.notes": "notes.tool:tool"}, [NOTES])
+    data = tmp_path / "data"
+    env = {**cli_environment(tmp_path / "home"), "PYTHONPATH": str(site), "MP_SECRET_KEY": SECRET_KEY,
+           "MP_SMTP_HOST": ""}
+    port = _free_port()
+    log = tmp_path / "serve.log"
+    proc, url = start_serve(["--data-dir", str(data), "--port", str(port)], env, log, port)
+    try:
+        text = log.read_text()
+        assert proc.poll() is None, text[-3000:]
+        key = re.search(r"Setup key[^:]*: (\S+)", text).group(1)
+        yield Instance(url=url, database_url=f"sqlite:///{data / 'manypens.sqlite3'}", setup_key=key, log=log)
+    finally:
+        stop_serve(proc)
+
+
+def scripts(page: Page) -> list[str]:
+    """Notes the addresses of the scripts the page loads from now on."""
+    found: list[str] = []
+    page.on("request", lambda r: found.append(r.url) if r.resource_type == "script" else None)
+    return found
+
+
+def outline(page: Page) -> dict:
+    return page.evaluate("""() => {
+        const e = document.activeElement, s = getComputedStyle(e);
+        return { testid: e.dataset.testid, visible: e.matches(":focus-visible"),
+                 outline: [s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset].join(" ") };
+    }""")
+
+
+def notes_counts(page: Page, unmounted: int) -> dict:
+    """How often the notes were mounted and unmounted (tests/tools/notes/web/index.js), once they were unmounted
+    `unmounted` times or after 5 s. The shell unmounts a tool right after it leaves its page (a microtask)."""
+    for _ in range(50):
+        counts = page.evaluate("window.__notes")
+        if counts["unmounted"] >= unmounted:
+            break
+        page.wait_for_timeout(100)
+    return counts
+
+
+def tab_to(page: Page, testid: str) -> dict:
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.dataset.testid") == testid:
+            return outline(page)
+    raise AssertionError(f"{testid} is not reached with the keyboard")
+
+
+def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
+    page = browser.new_context().new_page()
+    browser_setup_admin(page, with_notes)
+    switcher = page.get_by_test_id("tool-switcher")
+    expect(switcher.get_by_role("link")).to_have_text(["Draw", "Notes"])
+    expect(page.get_by_test_id("tool-draw")).to_have_attribute("href", "/draw")
+    expect(page.get_by_test_id("tool-notes")).to_have_attribute("href", "/notes")
+    expect(page.get_by_role("group", name="Tools")).to_be_visible()
+
+    # The start page is that of the first tool
+    page.goto(with_notes.url)
+    expect(page).to_have_url(f"{with_notes.url}/draw")
+    expect(page.get_by_test_id("home")).to_be_visible()
+    expect(page.get_by_test_id("tool-draw")).to_have_attribute("aria-current", "page")
+    page.locator("#ws-name").fill("Team")
+    page.get_by_test_id("home").locator("form button[type=submit]").click()
+    expect(page).to_have_url(re.compile(r"/draw/w/[0-9a-f-]{36}$"))
+    workspace = page.url.rsplit("/", 1)[1]
+
+    # To the notes: the same page (no reload), only the bundle of the notes is loaded, on the React of the shell
+    page.evaluate("window.__shell = 'kept'")
+    loaded = scripts(page)
+    page.get_by_test_id("tool-notes").click()
+    expect(page).to_have_url(f"{with_notes.url}/notes")
+    expect(page.get_by_test_id("notes")).to_be_visible()
+    expect(page.get_by_test_id("tool-notes")).to_have_attribute("aria-current", "page")
+    expect(page.get_by_test_id("tool-draw")).not_to_have_attribute("aria-current", "page")
+    assert page.evaluate("window.__shell") == "kept"
+    assert loaded == [f"{with_notes.url}/assets/tools/notes/index.js"]
+    assert page.evaluate(
+        "import('/assets/tools/notes/index.js').then(m => m.React === globalThis.ManyPens.modules.react)"
+    )
+    assert page.evaluate("window.__notes") == {"mounted": 1, "unmounted": 0}
+    page.get_by_test_id("notes-count").click()
+    expect(page.get_by_test_id("notes-count")).to_have_text("Count 1")  # a hook of the shared React
+    expect(page.get_by_test_id("notes-workspace")).to_have_text(workspace)  # handed over by the shell
+    expect(page.get_by_test_id("notes-path")).to_have_text("/")
+    expect(page).to_have_title("Notes · ManyPens")
+
+    # Back to Draw, with the keyboard; the focus looks like that of the other links of the navigation
+    page.get_by_test_id("header-logo").focus()
+    notes_focus = tab_to(page, "tool-notes")
+    draw_focus = tab_to(page, "nav-settings")
+    assert notes_focus["visible"] and draw_focus["visible"], (notes_focus, draw_focus)
+    assert notes_focus["outline"] == draw_focus["outline"] and "none" not in notes_focus["outline"]
+    page.get_by_test_id("header-logo").focus()
+    tab_to(page, "tool-draw")
+    page.keyboard.press("Enter")
+    expect(page).to_have_url(f"{with_notes.url}/draw")
+    expect(page.get_by_test_id("home")).to_be_visible()
+    expect(page.get_by_test_id("notes")).to_have_count(0)
+    # The shell told the notes that their page was left (unmount), once
+    assert notes_counts(page, 1) == {"mounted": 1, "unmounted": 1}
+    assert page.evaluate("window.__shell") == "kept"
+    assert loaded == [f"{with_notes.url}/assets/tools/notes/index.js"]  # Draw was loaded already
+    page.go_back()
+    expect(page.get_by_test_id("notes")).to_be_visible()
+    expect(page.get_by_test_id("notes-count")).to_have_text("Count 0")  # a new page of the notes
+    assert page.evaluate("window.__notes") == {"mounted": 2, "unmounted": 1}
+    # To a page of the shell: the notes are unmounted again
+    page.get_by_test_id("nav-settings").click()
+    expect(page).to_have_url(f"{with_notes.url}/settings")
+    assert notes_counts(page, 2) == {"mounted": 2, "unmounted": 2}
+    page.context.close()
+
+
+def test_the_switcher_follows_the_language_of_the_account(browser: Browser, with_notes):
+    page = browser.new_context().new_page()
+    browser_setup_admin(page, with_notes)
+    api_set_language(with_notes.url, "admin@example.test", "de")
+    page.goto(f"{with_notes.url}/notes")
+    german = interface_texts("de")
+    expect(page.get_by_role("group", name=german["app.tools"]).get_by_role("link")).to_have_text(["Draw", "Notizen"])
+    expect(page.get_by_test_id("notes-language")).to_have_text("de")
+    page.get_by_test_id("tool-draw").click()
+    expect(page.get_by_role("heading", name=german["ws.listTitle"], level=1)).to_be_visible()  # Draw in German
+    page.context.close()
+
+
+def test_the_pages_of_a_tool_are_open_only_with_an_account(browser: Browser, with_notes):
+    page = browser.new_context().new_page()
+    browser_setup_admin(page, with_notes)
+    page.get_by_test_id("logout").click()
+    expect(page).to_have_url(f"{with_notes.url}/login")
+    page.goto(f"{with_notes.url}/notes")
+    expect(page).to_have_url(f"{with_notes.url}/login")
+    expect(page.get_by_test_id("notes")).to_have_count(0)
+    page.context.close()
+
+
+def test_with_the_whiteboard_alone_there_is_no_switcher(browser: Browser, fresh_instance):
+    page = browser.new_context().new_page()
+    browser_setup_admin(page, fresh_instance)
+    expect(page.get_by_test_id("nav-settings")).to_be_visible()
+    expect(page.get_by_test_id("tool-switcher")).to_have_count(0)
+    expect(page.get_by_test_id("tool-draw")).to_have_count(0)
+    expect(page.locator("header.topbar nav a").first).to_have_text("Home")
+    page.locator("header.topbar nav a").first.click()
+    expect(page).to_have_url(f"{fresh_instance.url}/draw")
+    expect(page.get_by_test_id("home")).to_be_visible()
+    expect(page.locator("header.topbar nav a").first).to_have_attribute("aria-current", "page")
+    page.context.close()
+

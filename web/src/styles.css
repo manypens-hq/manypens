@@ -1,0 +1,509 @@
+/* Brand colors: the variables --mp-ink, --mp-paper, --mp-coral, and --mp-blue come from the brand package.
+
+   Interface: paper and ink. Surfaces stay neutral, from a warm gray scale; blue marks only selection and active
+   state, coral is reserved for the focus ring. Color comes from the content: the canvas, the drawing next to the
+   login form, and the hatched tile of a workspace (sketch.tsx).
+
+   Two schemes: light (paper, ink as text) and dark (ink as surface, paper as text). Every color of the interface is
+   a variable in :root; the dark scheme sets the same variables again under [data-theme="dark"] (theme.ts,
+   public/theme.js). The canvas converts its colors for the dark scheme itself (renderer.ts). */
+@import "../../brand/manypens-brand/tokens.css";
+@font-face { font-family: Kalam; src: url("../../assets/fonts/Kalam-Regular.ttf") format("truetype"); font-display: block; }
+/* Schibsted Grotesk: the same family as the wordmark of the brand (OFL-1.1, assets/fonts/OFL-SchibstedGrotesk.txt) */
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("../../assets/fonts/SchibstedGrotesk-Variable.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  /* Gray scale, slightly warm like paper */
+  --bg: var(--mp-paper);
+  --surface: #fffefb;
+  --surface-2: #f9f7f3;
+  --surface-3: #f0ede6;
+  --field: #fffefb;
+  --well: #f0ede6;
+  --chip: #fffefb;
+  --line: rgba(27, 26, 24, 0.09);
+  --line-strong: rgba(27, 26, 24, 0.16);
+  --line-hover: rgba(27, 26, 24, 0.3);
+  --text: var(--mp-ink);
+  --text-2: #5d5953;
+  --text-3: #767067;
+  /* Islands above the canvas, menus, dialogs */
+  --island: #fffefb;
+  --island-hover: #f6f3ee;
+  --island-active: #ece8e1;
+  --canvas: #ffffff;
+  --scene: #fffefb;
+  /* Dot grid: lighter than the limit for ink in the image comparison (gray 220), about 232 on white */
+  --dot: rgba(27, 26, 24, 0.1);
+  --sketch-ink: #1e1e1e;
+  /* Primary button: ink on paper */
+  --btn-bg: var(--mp-ink);
+  --btn-fg: var(--mp-paper);
+  --btn-hover: #33312d;
+  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 2px rgba(27, 26, 24, 0.16);
+  /* One accent */
+  --accent: var(--mp-blue);
+  --accent-ink: #1c62c0;
+  --accent-wash: rgba(49, 134, 233, 0.1);
+  --accent-tint: rgba(49, 134, 233, 0.16);
+  /* Meaning */
+  --danger: #c0392b;
+  --danger-wash: rgba(192, 57, 43, 0.07);
+  --danger-line: rgba(192, 57, 43, 0.28);
+  --success: #2f7a45;
+  --ok: #3aa45c;
+  --pending: #d7a03b;
+  --warning: #a35a0f;
+  --warning-wash: #fdf3e5;
+  --warning-line: rgba(163, 90, 15, 0.25);
+  /* Shape */
+  --r-control: 8px;
+  --r-panel: 12px;
+  --r-card: 14px;
+  --shadow-card: 0 1px 2px rgba(27, 26, 24, 0.04);
+  --shadow-chip: 0 1px 2px rgba(27, 26, 24, 0.1), 0 0 0 1px rgba(27, 26, 24, 0.05);
+  --shadow-float: 0 1px 2px rgba(27, 26, 24, 0.05), 0 4px 14px rgba(27, 26, 24, 0.06);
+  --shadow-pop: 0 2px 4px rgba(27, 26, 24, 0.05), 0 12px 32px rgba(27, 26, 24, 0.12);
+  --backdrop: rgba(27, 26, 24, 0.32);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --fast: 120ms;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  font-family: "Schibsted Grotesk", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 0;
+}
+
+/* Dark scheme: the ink of the brand as surface, paper as text. Depth comes from steps of the surface and fine
+   lines; the canvas lies deepest, cards and islands above it. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131211;
+  --surface: var(--mp-ink);
+  --surface-2: #242220;
+  --surface-3: #2e2c29;
+  --field: #141312;
+  --well: #121110;
+  --chip: #302e2b;
+  --line: rgba(246, 244, 239, 0.08);
+  --line-strong: rgba(246, 244, 239, 0.15);
+  --line-hover: rgba(246, 244, 239, 0.32);
+  --text: #f1eee8;
+  --text-2: #b3ada3;
+  --text-3: #8f897f;
+  --island: #211f1d;
+  --island-hover: #2c2a27;
+  --island-active: #383532;
+  --canvas: #121212;
+  --scene: #121212;
+  --dot: rgba(246, 244, 239, 0.16);
+  --sketch-ink: #d3d3d3;
+  --btn-bg: var(--mp-paper);
+  --btn-fg: var(--mp-ink);
+  --btn-hover: #ffffff;
+  --btn-shadow: none;
+  --accent-ink: #7db5f5;
+  --accent-wash: rgba(74, 151, 238, 0.16);
+  --accent-tint: rgba(74, 151, 238, 0.26);
+  --danger: #f0786b;
+  --danger-wash: rgba(240, 120, 107, 0.1);
+  --danger-line: rgba(240, 120, 107, 0.32);
+  --success: #62bb7f;
+  --ok: #4fb872;
+  --pending: #dba648;
+  --warning: #e3a550;
+  --warning-wash: #2a2217;
+  --warning-line: rgba(227, 165, 80, 0.3);
+  --shadow-card: none;
+  --shadow-chip: 0 0 0 1px rgba(246, 244, 239, 0.07);
+  --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 6px 20px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.55);
+  --backdrop: rgba(0, 0, 0, 0.6);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); }
+h1, h2, h3 { font-weight: 600; line-height: 1.2; color: var(--text); }
+h1 { font-size: 30px; letter-spacing: -0.015em; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 16px; }
+h3 { font-size: 15px; margin: 0 0 12px; }
+p { margin: 0 0 12px; }
+
+a { color: var(--text); text-decoration-color: var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+  transition: color var(--fast) var(--ease), text-decoration-color var(--fast) var(--ease); }
+a:hover { color: var(--accent-ink); }
+code { font-family: var(--mono); font-size: 0.92em; }
+
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 40px 32px 64px; }
+/* The page of a tool lies in two elements without a box of their own (tools.ts): for the layout it is a child of
+   <main> like every other page */
+.tool-host, .tool-root { display: contents; }
+
+/* ── Top bar ───────────────────────────────────────────────────────────────────────────────────── */
+/* Logo in the top bar: horizontal lockup, 26 px high (= 149 px wide, minimum width 140 px); the color variant on
+   a light surface, the reversed variant on a dark one. Clear space all around: the radius of the disc = half the
+   height = 13 px (brand/manypens-brand/README.md). */
+.brand-home { display: flex; flex: none; padding: 13px 13px 13px 0; border-radius: var(--r-control); }
+.brand-home img { display: block; height: 26px; width: auto; }
+.brand-home:focus-visible { outline-offset: -2px; }
+.topbar { display: flex; gap: 12px; align-items: center; padding: 0 24px; background: var(--surface);
+  border-bottom: 1px solid var(--line); position: relative; z-index: 5; }
+.topbar nav { display: flex; gap: 4px; flex: 1; margin-left: 8px; }
+/* The tool switcher: one link per tool, laid out like the other links of the navigation */
+.tool-switcher { display: contents; }
+.topbar nav a { position: relative; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+  border-radius: var(--r-control); color: var(--text-2); font-size: 14px; font-weight: 500; text-decoration: none;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.topbar nav a:hover { background: var(--surface-2); color: var(--text); }
+/* Active entry: calm surface, no accent */
+.topbar nav a[aria-current="page"], .topbar nav a[aria-current="page"]:hover { background: var(--surface-3); color: var(--text); }
+/* In a board: one bar instead of two. The board head (back, name, layout, read links) takes the place of the
+   navigation; the account name and the logout button are left out there, the initials stay. The area below belongs
+   to the board. */
+.topbar-slot { flex: 1; min-width: 0; display: flex; margin-left: 8px; }
+.in-board .account-name, .in-board .topbar [data-testid="logout"] { display: none; }
+.topbar-error { font-size: 13.5px; }
+.account { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; }
+.avatar { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--surface-3); color: var(--text); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
+.avatar::before { content: attr(data-initials); }
+/* Logging out is rare and not a destination of the page: a calm button instead of the dark primary button */
+.topbar [data-testid="logout"] { height: 32px; padding: 0 10px; font-size: 13.5px; background: transparent; color: var(--text-2);
+  border-color: transparent; box-shadow: none; }
+.topbar [data-testid="logout"]:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: transparent; }
+
+/* ── Building blocks ───────────────────────────────────────────────────────────────────────────── */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 24px;
+  width: 100%; max-width: 420px; box-shadow: var(--shadow-card); }
+.card h1 { margin: 0 0 20px; font-size: 24px; }
+/* Logo of the login page: stacked lockup, 160 px wide (minimum width 96 px);
+   clear space = radius of the disc = 0.21 x width = 34 px (padding of the card + margin of the logo). */
+.brand-stacked { display: block; width: 160px; height: auto; margin: 4px auto 36px; }
+
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.field label { font-size: 13px; font-weight: 500; color: var(--text-2); }
+.field input, .inline-form input, select { font: inherit; font-size: 15px; color: var(--text); background-color: var(--field);
+  border: 1px solid var(--line-strong); border-radius: var(--r-control);
+  transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+.field input, .inline-form input { height: 40px; padding: 0 12px; }
+select { height: 36px; padding: 0 32px 0 10px; font-size: 14px; appearance: none; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238a857c' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; }
+.field input:hover, .inline-form input:hover, select:hover { border-color: var(--line-hover); }
+.field input:focus, .inline-form input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); outline: none; }
+.field input:focus-visible, .inline-form input:focus-visible, select:focus-visible { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+.field input[readonly] { background-color: var(--surface-2); color: var(--text-2); }
+/* Password field with a button at the right edge of the field that shows the characters */
+.field-reveal { position: relative; display: flex; }
+.field-reveal input { flex: 1; min-width: 0; padding-right: 44px; }
+.field-reveal button { position: absolute; right: 4px; top: 50%; width: 34px; height: 34px; padding: 0; transform: translateY(-50%); color: var(--text-3); }
+.field-reveal button:active:not(:disabled) { transform: translateY(-50%); }
+.field-reveal button[aria-pressed="true"] { color: var(--text); }
+/* Fields filled in by the browser keep the surface and the text color of the scheme */
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus { -webkit-text-fill-color: var(--text);
+  caret-color: var(--text); box-shadow: 0 0 0 1000px var(--field) inset; }
+input:-webkit-autofill:focus { box-shadow: 0 0 0 1000px var(--field) inset, 0 0 0 3px var(--accent-wash); }
+
+button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px;
+  font: inherit; font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; border-radius: var(--r-control);
+  border: 1px solid var(--btn-bg); background: var(--btn-bg); color: var(--btn-fg); cursor: pointer; box-shadow: var(--btn-shadow);
+  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--fast) var(--ease); }
+button:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--btn-hover); }
+button:active:not(:disabled) { transform: scale(0.98); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.secondary { background: var(--surface); color: var(--text); border-color: var(--line-strong); box-shadow: none; }
+button.secondary:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line-hover); }
+button.danger { background: transparent; color: var(--danger); border-color: var(--danger-line); box-shadow: none; }
+button.danger:hover:not(:disabled) { background: var(--danger-wash); border-color: var(--danger); }
+/* Calm action in rows: without surface and border until the pointer is on it. Delete shows its color only then. */
+button.ghost { background: transparent; color: var(--text-2); border-color: transparent; box-shadow: none; }
+button.ghost:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: transparent; }
+button.ghost.danger:hover:not(:disabled), button.ghost.danger:focus-visible { background: var(--danger-wash); color: var(--danger); }
+:focus-visible { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+
+.error { color: var(--danger); font-size: 14px; }
+.notice, .success { color: var(--success); font-size: 14px; }
+.hint { color: var(--text-3); font-size: 13px; }
+.muted { color: var(--text-3); }
+.form-after { margin: 16px 0 0; font-size: 14px; }
+.card > button[type="submit"] { margin-top: 4px; }
+form.card > button[type="submit"] { min-width: 120px; }
+
+/* Confirmation before disabling, removing, or demoting, if the change revokes access keys */
+.confirm { border: 1px solid var(--danger-line); background: var(--danger-wash); border-radius: var(--r-panel);
+  padding: 16px; margin: 16px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.confirm p { margin: 0 0 4px; flex-basis: 100%; font-size: 14px; }
+
+/* ── Pages ─────────────────────────────────────────────────────────────────────────────────────── */
+.page { width: 100%; max-width: 1120px; display: flex; flex-direction: column; gap: 24px; }
+.page > h1 { margin: 8px 0; }
+.page-head { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 8px; }
+.page-head p { margin: 0; font-size: 14px; }
+/* Workspace: its tile stands next to the name */
+.page-head.with-tile { flex-direction: row; align-items: center; gap: 16px; }
+.page-head.with-tile h1 { min-width: 0; }
+.page > .card, .split > .card { max-width: none; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+.split > form.card { max-width: none; position: sticky; top: 24px; }
+.card h2 { margin: 0 0 16px; }
+/* List directly in the card (home page): the page carries the heading, the card has no second one */
+.card > ul.plain:first-child { margin-top: -8px; margin-bottom: -8px; }
+.card > p.muted:first-of-type { margin-top: -8px; font-size: 14px; max-width: 72ch; }
+
+/* Form in a card (add a member, create a key): no second card, only a section */
+.card .card { border: none; border-top: 1px solid var(--line); border-radius: 0; padding: 24px 0 0; margin-top: 24px;
+  max-width: 520px; background: transparent; box-shadow: none; }
+.card .card h2 { font-size: 15px; margin-bottom: 8px; }
+.card .card > p:not(.error):not(.form-after) { color: var(--text-3); font-size: 14px; margin-bottom: 16px; }
+
+/* Tile of a workspace (sketch.tsx): hatching from Rough.js, the letter in the font of the canvas */
+.sketch-tile { position: relative; flex: none; display: inline-grid; place-items: center; }
+.sketch-tile svg { position: absolute; inset: 0; display: block; overflow: visible; }
+.sketch-letter { position: relative; font-family: Kalam, "Comic Sans MS", cursive; font-weight: 400; line-height: 1;
+  color: var(--sketch-ink); padding-top: 0.14em; letter-spacing: 0; }
+
+/* Loading state (Loading): nothing in the first 200 ms, so that fast loading does not flicker; then calm bars in
+   the shape of what is coming. No shimmer, no motion. */
+.skeleton { pointer-events: none; }
+.skeleton[data-late="false"] > :not(.visually-hidden) { visibility: hidden; }
+.skeleton i { display: block; height: 14px; border-radius: 7px; background: var(--surface-3); }
+.skeleton i:nth-of-type(1) { width: 44%; }
+.skeleton i:nth-of-type(2) { width: 30%; }
+.skeleton i:nth-of-type(3) { width: 38%; }
+.skeleton .sk-title { width: 300px; max-width: 60%; height: 30px; margin: 12px 0 8px; border-radius: 8px; background: var(--surface-3); }
+.skeleton .sk-card { display: flex; flex-direction: column; gap: 24px; padding: 30px 24px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-card); }
+.skeleton.rows { display: flex; flex-direction: column; gap: 24px; padding: 10px 0; }
+.skeleton.canvas { flex: 1; background: var(--canvas); }
+
+/* Empty list (sketch.tsx): a small sketch, below it the text of the list and a sentence on how to go on */
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px 16px 20px; text-align: center; }
+.empty-state svg { margin-bottom: 12px; overflow: visible; }
+.empty-state p { margin: 0; font-weight: 500; }
+.empty-state p.muted { font-weight: 400; font-size: 14px; }
+
+/* Lists */
+ul.plain { list-style: none; padding: 0; margin: 0 -12px; }
+ul.plain li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px;
+  border-radius: var(--r-control); border-bottom: 1px solid var(--line);
+  transition: background-color var(--fast) var(--ease); }
+ul.plain li:last-child { border-bottom-color: transparent; }
+ul.plain li:hover { background: var(--surface-2); }
+ul.plain li > a { font-weight: 500; text-decoration: none; }
+ul.plain li > a:hover { color: var(--text); }
+/* The whole row leads to the destination, not only the name: the link spans the row; actions lie above it. */
+ul.plain li { position: relative; }
+ul.plain li > a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+ul.plain li > a:focus-visible { outline: none; }
+ul.plain li:has(> a:focus-visible) { outline: 3px solid var(--mp-coral); outline-offset: -3px; }
+li.row .actions, li.row .inline-form { position: relative; z-index: 1; }
+/* Actions of a row appear only when the pointer is on it or the row has the focus. A confirmation (confirm
+   deletion) stays; without a pointer (phone, tablet) the actions are always visible. */
+@media (hover: hover) {
+  li.row .actions, table.list td:last-child > button { opacity: 0; transition: opacity var(--fast) var(--ease); }
+  li.row:hover .actions, li.row:focus-within .actions, li.row .actions:has(button:not(.ghost)),
+  table.list tr:hover td:last-child > button, table.list tr:focus-within td:last-child > button { opacity: 1; }
+}
+li.row { display: flex; align-items: center; gap: 12px; }
+li.row .actions { margin-left: auto; display: flex; gap: 4px; }
+li.row .actions button { height: 32px; padding: 0 10px; font-size: 13.5px; }
+.row-icon { flex: none; color: var(--text-3); }
+.row-chevron { margin-left: 4px; color: var(--text-3); flex: none; transition: transform var(--fast) var(--ease); }
+ul.plain li:hover .row-chevron { transform: translateX(2px); color: var(--text-2); }
+[data-testid="workspace-row"] { min-height: 60px; }
+[data-testid="workspace-row"] > a { flex: 1; }
+
+.inline-form { display: flex; gap: 8px; align-items: center; flex: 1; }
+.inline-form input { height: 36px; flex: 1; max-width: 360px; }
+.inline-form button { height: 36px; }
+.field.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin: 0 16px 16px 0; }
+.field.inline label { font-size: 13px; }
+td .field.inline { margin: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Tables */
+table.list { width: 100%; border-collapse: collapse; background: transparent; border: none; font-size: 14px;
+  font-variant-numeric: tabular-nums; }
+table.list th { text-align: left; padding: 0 12px 8px; font-size: 12.5px; font-weight: 500; color: var(--text-3);
+  border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.list td { text-align: left; padding: 10px 12px; height: 52px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.list tbody tr:last-child td { border-bottom: none; }
+table.list tbody tr { transition: background-color var(--fast) var(--ease); }
+table.list tbody tr:hover { background: var(--surface-2); }
+table.list th:first-child, table.list td:first-child { padding-left: 0; }
+table.list td:first-child { font-weight: 500; }
+table.list td code { color: var(--text-2); }
+/* Actions in table rows: calm as in lists. The action is at the far right; delete takes its color at the pointer. */
+table.list td button { height: 32px; padding: 0 10px; font-size: 13.5px; background: transparent; color: var(--text-2);
+  border-color: transparent; box-shadow: none; }
+table.list td button:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: transparent; }
+table.list td button.danger:hover:not(:disabled), table.list td button.danger:focus-visible { background: var(--danger-wash); color: var(--danger); }
+table.list td:last-child:has(> button) { text-align: right; padding-right: 0; }
+.card > table.list + * { margin-top: 16px; }
+/* State in tables (account, invitation, key): a colored dot before the word. Green: in effect; yellow: waiting;
+   red: disabled or revoked; gray: done or expired. */
+table.list td.status { white-space: nowrap; }
+table.list td.status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 8px 1px 0; border-radius: 50%;
+  background: var(--text-3); vertical-align: middle; }
+table.list td.status[data-status="ok"]::before, table.list td.status[data-status="active"]::before { background: var(--ok); }
+table.list td.status[data-status="open"]::before { background: var(--pending); }
+table.list td.status[data-status="off"]::before, table.list td.status[data-status="revoked"]::before { background: var(--danger); }
+
+/* Card with a form next to it (members, access keys): the list on the left, creating on the right. On narrow
+   screens the form stands below it. */
+@media (min-width: 1024px) {
+  .card.with-aside { display: grid; grid-template-columns: minmax(0, 1fr) 320px; column-gap: 32px; align-items: start; }
+  .card.with-aside > * { grid-column: 1; }
+  .card.with-aside > form.card { grid-column: 2; grid-row: 1 / span 12; align-self: stretch; margin: 0; padding: 0 0 0 32px;
+    max-width: none; border-top: none; border-left: 1px solid var(--line); }
+  .card.with-aside > form.card h2 { font-size: 17px; margin-bottom: 16px; }
+  .card.with-aside > form.card > p:not(.error):not(.form-after) { margin-top: -8px; }
+}
+
+/* Administration: workspaces one below the other, each as a section */
+.admin-workspace { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 20px 24px;
+  box-shadow: var(--shadow-card); }
+.admin-workspace h3 { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.admin-workspace h3 .muted { font-size: 13px; font-weight: 400; }
+.page > h2 { margin: 16px 0 -8px; }
+/* Empty list below a form (no invitations yet): a calm surface of its own instead of a loose line */
+[data-testid="admin-area"] > form.card + p { margin: 0; padding: 16px 24px; color: var(--text-3); font-size: 14px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-card); box-shadow: var(--shadow-card); }
+
+/* Settings: per row the label on the left, the choice on the right */
+.page > .card.settings { max-width: 640px; padding: 4px 24px; }
+.settings > .field { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px;
+  min-height: 72px; margin: 0; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.settings > .field:last-of-type { border-bottom: none; }
+.settings > .field > label, .settings .field-label { display: flex; flex-direction: column; gap: 2px; font-size: 15px;
+  font-weight: 500; color: var(--text); }
+.settings .field-label .hint { font-weight: 400; }
+.settings select { min-width: 200px; }
+.settings > .error { margin: 0 0 16px; }
+.settings .field-value { font-family: var(--mono); font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* Choice among a few options side by side (color scheme) */
+.segmented { display: inline-flex; gap: 2px; padding: 3px; background: var(--well); border-radius: 10px; }
+.segment { position: relative; display: inline-flex; cursor: pointer; }
+.segment input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.segment span { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 7px; font-size: 14px;
+  font-weight: 500; color: var(--text-2);
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+.segment:hover span { color: var(--text); }
+.segment input:checked + span { background: var(--chip); color: var(--text); box-shadow: var(--shadow-chip); }
+.segment input:focus-visible + span { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+
+/* File selection as a button; the input stays reachable by keyboard (focus visible on the border) */
+.file-button { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: var(--r-control);
+  border: 1px dashed var(--line-strong); background: transparent; color: var(--text-2); font-size: 14px; font-weight: 500; cursor: pointer;
+  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.file-button:hover { background: var(--surface-2); border-color: var(--line-hover); color: var(--text); }
+.file-button:focus-within { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+[data-testid="create-board"] { display: flex; flex-direction: column; }
+[data-testid="create-board"] > button[type="submit"] { align-self: flex-start; }
+[data-testid="create-board"] .form-after { order: 10; margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+
+/* ── Login, setup: form next to a drawing ──────────────────────────────────────────────────────── */
+main.auth { padding: 0; align-items: stretch; }
+.auth-layout { flex: 1; display: grid; grid-template-columns: minmax(400px, 1fr) minmax(0, 1.15fr); min-height: 100vh; }
+.auth-form { display: flex; align-items: center; justify-content: center; padding: 48px 32px; }
+.auth-form .card { max-width: 400px; padding: 32px; border: none; background: transparent; box-shadow: none; }
+.auth-form .card .brand-stacked { margin-top: 2px; }
+.auth-form .card h1 { font-size: 26px; }
+.auth-form form.card > button[type="submit"] { width: 100%; height: 44px; font-size: 15px; margin-top: 8px; }
+.auth-form .field input { height: 44px; }
+.auth-scene { position: relative; margin: 16px 16px 16px 0; border-radius: 20px; background-color: var(--scene);
+  border: 1px solid var(--line); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+/* Dot grid as on the canvas (same spacing, same color). It lies on a layer of its own with a margin to the edge
+   of the area: the dots spread evenly (space), the first and the last are 24 px from the edge, none on the
+   edge itself. */
+.auth-scene::before { content: ""; position: absolute; inset: 14px; pointer-events: none;
+  background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.5px); background-size: 20px 20px;
+  background-repeat: space; }
+.auth-scene-art { position: relative; width: 100%; height: 100%; max-height: 760px; padding: 6%; }
+
+/* ── Board and canvas ──────────────────────────────────────────────────────────────────────────── */
+main.full { padding: 0; align-items: stretch; }
+/* Hint on icon buttons (tooltip.ts): dark on a light interface, light on a dark one, with a key cap */
+.tip { position: fixed; z-index: 40; left: 0; top: 0; display: none; align-items: center; gap: 8px; max-width: 280px; padding: 5px 8px;
+  font-size: 12px; font-weight: 500; line-height: 16px; color: var(--bg); background: var(--text); border-radius: 7px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); pointer-events: none; animation: fade-in 100ms var(--ease); }
+/* Short hints stay on one line; what would be wider than the box wraps instead of being cut off */
+.tip > span { min-width: 0; overflow-wrap: anywhere; }
+.tip kbd { flex: none; }
+.tip.shown { display: inline-flex; }
+.tip.long { max-width: 320px; white-space: normal; font-weight: 400; line-height: 1.45; padding: 8px 10px; }
+/* Explanation on demand: a small sign next to a heading */
+.info-tip { width: 22px; height: 22px; padding: 0; margin-left: 6px; vertical-align: -4px; background: transparent; color: var(--text-3);
+  border: none; border-radius: 50%; box-shadow: none; }
+.info-tip:hover:not(:disabled), .info-tip:focus-visible { background: var(--surface-3); color: var(--text); }
+.tip kbd { min-width: 18px; padding: 0 5px; font-size: 10.5px; line-height: 16px; color: inherit; background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent); border-bottom-width: 1px; border-radius: 4px; opacity: 0.85; }
+/* Key cap: one key per cap (shortcut overview) */
+kbd { display: inline-block; min-width: 22px; padding: 1px 6px; font-family: var(--mono); font-size: 11px; line-height: 16px;
+  color: var(--text-2); text-align: center; background: var(--surface-2); border: 1px solid var(--line-strong);
+  border-bottom-width: 2px; border-radius: 5px; }
+.pointer-halo { fill: var(--canvas); stroke: var(--canvas); stroke-width: 4.5px; stroke-linejoin: round; }
+.auth-scene .pointer-halo { fill: var(--scene); stroke: var(--scene); }
+.share-fresh { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 16px 0; padding: 16px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-panel); }
+.share-fresh label { flex: 1 1 320px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.share-fresh input { width: 100%; height: 36px; padding: 0 10px; font-family: var(--mono); font-size: 13px; color: var(--text);
+  background: var(--field); border: 1px solid var(--line-strong); border-radius: var(--r-control); }
+.share-fresh > p { flex-basis: 100%; margin: 0; font-size: 13px; }
+/* No access or not found: the message as a card in the middle, with a way back */
+.state-card { max-width: 480px; margin: 48px auto; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.state-card p { margin: 0; font-size: 16px; font-weight: 500; }
+/* Administration: the table of accounts on the same surface as the cards */
+.page > table.list { border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-card); padding: 16px 24px 4px; box-shadow: var(--shadow-card); }
+.page > form.card { max-width: none; }
+.page > form.card .field { max-width: 480px; }
+
+/* ── Motion ────────────────────────────────────────────────────────────────────────────────────── */
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes pop-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+/* Drawing next to the login form: built up once when the page opens, no motion afterward */
+@keyframes scene-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes scene-glide { from { opacity: 0; transform: translate(34px, 26px); } to { opacity: 1; transform: none; } }
+.scene-part { animation: scene-in 460ms var(--ease) backwards; }
+.scene-cursor { animation: scene-glide 760ms var(--ease) backwards; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+main:not(.full) > *, main:not(.full) > .tool-host > .tool-root > * { animation: rise-in 220ms var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ── Small screens ─────────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 1023px) {
+  .auth-layout { grid-template-columns: 1fr; }
+  .auth-scene { display: none; }
+  .split { grid-template-columns: 1fr; }
+  .split > form.card { position: static; }
+}
+@media (max-width: 720px) {
+  main { padding: 24px 16px 48px; }
+  .topbar { padding: 0 16px; gap: 8px; flex-wrap: wrap; }
+  .brand-home { margin-right: auto; }
+  .topbar nav { order: 10; flex-basis: 100%; margin: 0 -8px; padding-bottom: 8px; overflow-x: auto; }
+  .topbar-slot { order: 10; flex-basis: 100%; margin: 0; padding-bottom: 8px; }
+  .account-name { display: none; }
+  .page, .split, .split > *, .card { min-width: 0; }
+  .inline-form { flex-wrap: wrap; }
+  h1 { font-size: 24px; }
+  .card { padding: 20px; }
+  .page > .card.settings { padding: 4px 20px; }
+  li.row { flex-wrap: wrap; }
+  table.list { display: block; overflow-x: auto; }
+}

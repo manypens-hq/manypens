@@ -1,0 +1,264 @@
+"""Data model of the platform: accounts and sessions, the setup key, invitations, workspaces and their members,
+password resets, access keys, the action log of the agents, and the admin log. The tables of a tool come with the
+tool (its `models`, manypens.core.registry.Tool); none of the tables here refers to one of them."""
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Dialect,
+    ForeignKey,
+    Integer,
+    String,
+    false,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
+
+from .db import Base
+from .texts import DEFAULT_LANGUAGE
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Point in time that is always read back as an aware datetime in UTC.
+
+    PostgreSQL stores it as `timestamp with time zone`. SQLite has no time zone type: SQLAlchemy stores the text of
+    the value and returns naive datetimes, also for values written by a server default (CURRENT_TIMESTAMP, which is
+    UTC). So every value is converted to UTC before it is written, and every value read is marked as UTC; comparisons
+    with utcnow() then work the same on both databases. Naive values are rejected when written, because their time
+    zone is unknown.
+
+    The `created_at` and `updated_at` columns get their value from utcnow() when the application writes a row, and
+    from the server default only when a row is written without it. On SQLite CURRENT_TIMESTAMP has whole seconds only:
+    rows created within the same second would have the same time and no order ("newest first")."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("naive datetime: the time zone of a stored point in time must be known")
+        value = value.astimezone(UTC)
+        return value.replace(tzinfo=None) if dialect.name == "sqlite" else value
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+# Primary key that counts up by itself: bigint with a sequence on PostgreSQL. On SQLite only a column of type
+# INTEGER becomes the row id and counts up; the tables with this key also set sqlite_autoincrement, so that SQLite,
+# like a sequence, never hands out the id of a deleted row again.
+ROW_ID = BigInteger().with_variant(Integer(), "sqlite")
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # always stored in lower case
+    name: Mapped[str] = mapped_column(String(100))
+    # None (NULL) for an account without a password, created with another authentication than the password: no
+    # password signs it in (manypens.core.security.verify_password) until one is set through a reset link
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    # server_default as the migration created the column; default for new rows from the code
+    language: Mapped[str] = mapped_column(String(5), default=DEFAULT_LANGUAGE, server_default="en")
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class Session(Base):
+    """Server-side session. The cookie holds the plain token; only its SHA-256 is stored here."""
+
+    __tablename__ = "sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+
+class SetupState(Base):
+    """Exactly one row (id = 1): the hash of the current setup key and the time it was redeemed."""
+
+    __tablename__ = "setup_state"
+    __table_args__ = (CheckConstraint("id = 1", name="setup_state_single_row"),)
+
+    # The only id is 1, written by the application; no sequence or other counter generates it.
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    key_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class Invitation(Base):
+    """Invitation to the instance: allows exactly one registration. Only the SHA-256 of the token is stored."""
+
+    __tablename__ = "invitations"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
+                                                          nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
+                                                          nullable=True)
+    # Language of the invitation mail and of the account created from it (server_default: as in the migration)
+    language: Mapped[str] = mapped_column(String(5), default=DEFAULT_LANGUAGE, server_default="en")
+
+
+class Workspace(Base):
+    """Workspace: what the tools hold belongs to exactly one workspace, and each member has a role in it."""
+
+    __tablename__ = "workspaces"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class Membership(Base):
+    """Role of an account in a workspace: owner, editor, or viewer. Every workspace has at least one owner."""
+
+    __tablename__ = "memberships"
+    __table_args__ = (CheckConstraint("role IN ('owner', 'editor', 'viewer')", name="memberships_role"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"),
+                                                    primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True,
+                                                  index=True)
+    role: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class PasswordReset(Base):
+    """Link from a "forgot password" request: single use, limited in time. Only the SHA-256 of the token is stored."""
+
+    __tablename__ = "password_resets"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class ApiKey(Base):
+    """Access key for MCP: bound to one workspace and one role (editor or viewer), with an expiry time and
+    revocation. Only the SHA-256 of the key and a prefix for recognizing it are stored; the plain key appears only in
+    the response that creates it."""
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    role: Mapped[str] = mapped_column(String(10))
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    prefix: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
+                                                          nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+# Who can act in the action log of the agents (AgentAction.actor_kind): an access key, an account, the platform.
+ACTOR_KEY = "key"
+ACTOR_ACCOUNT = "account"
+ACTOR_SYSTEM = "system"
+ACTOR_KINDS = (ACTOR_KEY, ACTOR_ACCOUNT, ACTOR_SYSTEM)
+# The tool of the entries of the platform itself (AgentAction.tool); no tool of the platform has this name
+# (manypens.core.registry.RESERVED_NAMES).
+CORE_TOOL = "core"
+
+
+class AgentAction(Base):
+    """Action log: every call of an MCP tool, including rejected calls, with its time, who acted (the access key, with
+    its name and prefix at that time), the tool of the platform and what was called, the target with its name, the
+    affected items, and the result. Entries the platform writes itself (a key revoked because of a change of roles)
+    have the tool `core` and the actor `system`; a key an owner revokes by hand has the tool `core` and that account as
+    its actor. The key itself is never stored.
+
+    `message` of a call of an MCP tool is a text for people (why a call was refused or failed). An entry of the
+    platform carries a code there instead, which the web client translates (manypens.core.apikeys): its `action` is
+    `key_revoked` and its `message` the reason, `owner_role_removed` (the account of the key is no longer an owner of
+    the workspace), `removed_from_workspace` (it was removed from the workspace), `account_disabled` (an administrator
+    disabled it), or `by_hand` (an owner revoked the key)."""
+
+    __tablename__ = "agent_actions"
+    __table_args__ = (
+        CheckConstraint(f"actor_kind IN ({', '.join(repr(k) for k in ACTOR_KINDS)})", name="agent_actions_actor_kind"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now(), index=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    # Who acted: an access key (its ID), an account (its ID), or the platform itself (system, without an ID). No
+    # foreign key, so that the entry outlives a deleted key or account.
+    actor_kind: Mapped[str] = mapped_column(String(10))
+    actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The access key of the entry: the one that acted, or the one a server entry is about; NULL once it is deleted.
+    key_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True,
+                                                      index=True)
+    key_name: Mapped[str] = mapped_column(String(100))
+    key_prefix: Mapped[str] = mapped_column(String(16))
+    # The tool of the platform (manypens.core.registry.Tool.name), `core` for the platform itself, and what was done:
+    # the name of the MCP tool, or the code of a server entry (key_revoked).
+    tool: Mapped[str] = mapped_column(String(40))
+    action: Mapped[str] = mapped_column(String(64))
+    # The target as the tool of the call found it. No foreign key: the id may name a deleted target or one of another
+    # workspace.
+    target_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
+    target_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    item_ids: Mapped[list] = mapped_column(JSON, default=list)
+    result: Mapped[str] = mapped_column(String(20))  # ok, denied, invalid, not_found, error, rate_limited, revoked
+    message: Mapped[str | None] = mapped_column(String(500), nullable=True)  # a text, or a code (see above)
+    # Name of the account of an entry, as it was at that time: the account an entry of the platform is about (a key
+    # revoked because its account was disabled), or the account that acted (an owner who revoked a key by hand);
+    # empty for every other entry.
+    account_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
+class AdminAction(Base):
+    """Admin log: what administrators did to accounts (a reset link created, an account disabled or enabled) and every
+    change of a role in a workspace, with its time, who acted (kind, ID, and name at that time), the event of the
+    action (manypens.core.events.ADMIN_EVENTS), and the account it was about with its name at that time. The entries
+    come from the events of the platform (manypens.core.adminlog); `details` holds the other fields of the event (the
+    workspace and the roles of a change of roles, the number of revoked keys). No foreign keys: an entry outlives the
+    accounts it names."""
+
+    __tablename__ = "admin_actions"
+    __table_args__ = (
+        CheckConstraint(f"actor_kind IN ({', '.join(repr(k) for k in ACTOR_KINDS)})", name="admin_actions_actor_kind"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now(), index=True)
+    actor_kind: Mapped[str] = mapped_column(String(10))
+    actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    actor_name: Mapped[str] = mapped_column(String(100))
+    action: Mapped[str] = mapped_column(String(64))
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    target_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)

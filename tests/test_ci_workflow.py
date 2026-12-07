@@ -1,0 +1,635 @@
+"""The workflows of the continuous integration pin every Docker image by its digest, as they pin
+every action by its commit: a tag can be moved to another image, a digest cannot. The tag stays in
+front of the digest (`name:tag@sha256:...`), so that people see which version the digest stands
+for; Docker pulls by the digest alone.
+
+Checked are the images of containers and services, actions from Docker (`docker://`), and the
+environment variables whose name ends in IMAGE (for example MP_NGINX_IMAGE, which the tests through
+nginx pull and run), and, in the text of each workflow, every line with an `image:` key (with or
+without quotes around the value). The local containers of scripts/dev.sh use the same images as the
+services of the continuous integration.
+
+Further checked for ci.yml (the decision on the Actions minutes): the jobs its matrices start for
+each event (the slim run of a push or pull request, the full run of workflow_dispatch), with the
+Python tests on 3.12 and 3.15 only and PostgreSQL only with 3.12; the files whose change starts no
+run (the filter `paths`): exactly the Markdown files that none of its checks, the build, or a script
+reads; and the time limit of every job. A reader counts when it names the file (its path, or its
+name together with its directory), so the files that checks read are named one by one, as the
+generated documents of the license check are (scripts/dependencies.py); a reader that finds
+Markdown files by a pattern is recognized as such and has to be listed (PATTERN_READERS).
+
+And for docs.yml, the small workflow for the documentation: it starts for every Markdown file, it
+runs the section "docs" of scripts/test.sh, and the tests of that section (DOCS_MODULES in
+tests/conftest.py) are the only readers that may read Markdown files without a run of ci.yml,
+whether they name the files or find them by a pattern.
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+import subprocess
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from conftest import DOCS_MODULES
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+# repository[:tag]@sha256:<64 hex digits>, with the tag
+PINNED = re.compile(
+    r"[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*"
+    r":[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[0-9a-f]{64}"
+)
+# The value of an `image:` key; quotes around it are YAML, not part of the reference
+IMAGE_LINE = re.compile(
+    r"""^\s*-?\s*image:\s*(?:"([^"]*)"|'([^']*)'|(.*?))\s*(?:\#.*)?$""", re.MULTILINE
+)
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+DEV = ROOT / "scripts" / "dev.sh"
+DEV_IMAGE = re.compile(r'^(DB_IMAGE|MAIL_IMAGE)="([^"]*)"$', re.MULTILINE)
+
+
+def _env(where: str, values: dict[str, Any] | None) -> Iterator[tuple[str, str]]:
+    for name, value in (values or {}).items():
+        if str(name).upper().endswith("IMAGE"):
+            yield f"{where}, environment variable {name}", str(value)
+
+
+def _image(spec: Any) -> str:
+    return str(spec if isinstance(spec, str) else (spec or {}).get("image"))
+
+
+def images(workflow: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    """(where, reference) for every image a workflow uses."""
+    yield from _env("workflow", workflow.get("env"))
+    for name, job in (workflow.get("jobs") or {}).items():
+        where = f"job {name}"
+        yield from _env(where, job.get("env"))
+        if "container" in job:
+            yield f"{where}, container", _image(job["container"])
+        for service, spec in (job.get("services") or {}).items():
+            yield f"{where}, service {service}", _image(spec)
+        for number, step in enumerate(job.get("steps") or [], start=1):
+            yield from _env(f"{where}, step {number}", step.get("env"))
+            uses = str(step.get("uses", ""))
+            if uses.startswith("docker://"):
+                yield f"{where}, step {number}", uses.removeprefix("docker://")
+
+
+def unpinned(text: str) -> list[str]:
+    """Every image of the workflow `text` that is not pinned by its digest, with the tag."""
+    found = list(images(yaml.safe_load(text)))
+    for match in IMAGE_LINE.finditer(text):
+        reference = next(group for group in match.groups() if group is not None)
+        found.append((f"line {text.count(chr(10), 0, match.start()) + 1}", reference))
+    return [f"{where}: {ref}" for where, ref in found if not PINNED.fullmatch(ref)]
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda p: p.name)
+def test_every_image_is_pinned_by_its_digest(workflow: Path) -> None:
+    assert unpinned(workflow.read_text(encoding="utf-8")) == []
+
+
+def test_the_images_of_the_ci_are_found() -> None:
+    ci = ROOT / ".github" / "workflows" / "ci.yml"
+    workflow = yaml.safe_load(ci.read_text(encoding="utf-8"))
+    references = {reference.split(":")[0] for _, reference in images(workflow)}
+    assert {"postgres", "axllent/mailpit", "nginx"} <= references
+
+
+EXAMPLE = """
+env:
+  BUILD_IMAGE: alpine:3.21
+jobs:
+  test:
+    container: node:24
+    env:
+      MP_NGINX_IMAGE: nginx:1.30.1-alpine
+    services:
+      db:
+        image: postgres:16-alpine
+      cache: redis:8@sha256:{digest}
+      mail:
+        image: axllent/mailpit@sha256:{digest}
+    steps:
+      - uses: docker://hadolint/hadolint:v2.14.0
+      - env:
+          STEP_IMAGE: busybox:1.37
+        run: true
+      - uses: docker://ghcr.io/owner/tool:1.0@sha256:{digest}
+""".format(digest="0" * 64)
+
+
+def test_a_tag_without_a_digest_and_a_digest_without_a_tag_are_found() -> None:
+    assert unpinned(EXAMPLE) == [
+        "workflow, environment variable BUILD_IMAGE: alpine:3.21",
+        "job test, environment variable MP_NGINX_IMAGE: nginx:1.30.1-alpine",
+        "job test, container: node:24",
+        "job test, service db: postgres:16-alpine",
+        f"job test, service mail: axllent/mailpit@sha256:{'0' * 64}",
+        "job test, step 1: hadolint/hadolint:v2.14.0",
+        "job test, step 2, environment variable STEP_IMAGE: busybox:1.37",
+        "line 11: postgres:16-alpine",
+        f"line 14: axllent/mailpit@sha256:{'0' * 64}",
+    ]
+
+
+def test_quotes_around_an_image_are_not_part_of_it() -> None:
+    pinned = f"postgres:16-alpine@sha256:{'0' * 64}"
+    quoted = f"""
+jobs:
+  test:
+    services:
+      double:
+        image: "{pinned}"
+      single:
+        image: '{pinned}'  # a comment
+      plain:
+        image: {pinned}
+"""
+    assert unpinned(quoted) == []
+    assert unpinned(quoted.replace(pinned, "postgres:16-alpine")) == [
+        "job test, service double: postgres:16-alpine",
+        "job test, service single: postgres:16-alpine",
+        "job test, service plain: postgres:16-alpine",
+        "line 6: postgres:16-alpine",
+        "line 8: postgres:16-alpine",
+        "line 10: postgres:16-alpine",
+    ]
+
+
+def test_the_local_containers_use_the_images_of_the_ci() -> None:
+    local = dict(DEV_IMAGE.findall(DEV.read_text(encoding="utf-8")))
+    assert set(local) == {"DB_IMAGE", "MAIL_IMAGE"}
+    workflow = yaml.safe_load(CI.read_text(encoding="utf-8"))
+    services = {ref for where, ref in images(workflow) if ", service " in where}
+    for reference in local.values():
+        assert PINNED.fullmatch(reference), reference
+        assert reference in services, reference
+
+
+# --- Matrix, triggers, and time limits of ci.yml ------------------------------------------------
+
+EVENTS = ("push", "pull_request", "workflow_dispatch")
+# The value of a matrix key that differs between the full and the slim run:
+# ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[full]' || '[slim]') }}
+SIZES = re.compile(
+    r"^\$\{\{ fromJSON\(github\.event_name == 'workflow_dispatch' && '(\[[^']*\])' "
+    r"\|\| '(\[[^']*\])'\) \}\}$"
+)
+# The filter of a push and a pull request: every file starts a run, except the Markdown files, and
+# of those again the ones that tests or scripts read (the last matching pattern wins)
+PATHS = [
+    "**",
+    ".github/**",
+    ".editorconfig",
+    ".gitignore",
+    "!**.md",
+    "docs/dependencies.md",
+    "docs/reverse-proxy.md",
+    "tests/**.md",
+    "THIRD_PARTY_NOTICES.md",
+]
+# The filter of docs.yml: every Markdown file, and the workflow itself
+DOCS_PATHS = ["**.md", ".github/workflows/docs.yml"]
+DOCS_WORKFLOW = ".github/workflows/docs.yml"
+DOCS = ROOT / DOCS_WORKFLOW
+# The checks of the documentation, which docs.yml runs (the section "docs" of scripts/test.sh): a
+# Markdown file that only they read needs no run of ci.yml
+DOCS_READERS = {"scripts/check_docs.py"} | {f"tests/{name}" for name in DOCS_MODULES}
+# Mentions of a left-out file that do not make a run necessary
+NOT_READ = {
+    # The workflow of the contributor license agreement names it for the contributors to sign;
+    # ci.yml and its filter do not concern that workflow
+    "CLA.md": {".github/workflows/cla.yml"},
+    "README.md": {
+        # The build takes it as the long description of the package; no content of it fails the
+        # build (the hook in hatch_build.py rewrites its links and refuses nothing)
+        "pyproject.toml",
+        "hatch_build.py",
+        # Compares the description of the built packages with README.md. What README.md can get
+        # wrong there is checked without a build, with the same conditions, by
+        # tests/test_package_description.py, one of the checks of docs.yml: a link that stays
+        # relative, a link to a file that does not exist, no .png image, and no link to exactly
+        # docs/index.md (with an anchor it is another address)
+        "tests/unit/test_package.py",
+        # A file of that name in the examples of the hygiene check
+        "tests/test_check_clean.py",
+    },
+}
+NOT_READ |= {
+    # Named as addresses of the project (Project-URL of the package, the file `manypens init`
+    # writes): nothing reads their content. That the pages exist is checked by the link check of
+    # docs.yml, since README.md and the index link them
+    "CHANGELOG.md": {"tests/unit/test_package.py"},
+    "docs/index.md": {"pyproject.toml", "tests/unit/test_package.py"},
+    "docs/configuration.md": {"src/manypens/cli.py", "tests/unit/test_cli.py"},
+}
+NOT_READ |= {
+    # The notice on the name, the logo, and the icons, which the package carries as a license
+    # file: the build packs it whatever it says, and the tests of the package compare the packed
+    # file with this one byte for byte and name it as one of the license files. No content of it
+    # fails any of them
+    "TRADEMARKS.md": {
+        "pyproject.toml",
+        "tests/unit/test_package.py",
+        "tests/test_check_package.py",
+    },
+}
+# Readers outside the checks of the documentation that find Markdown files by a pattern, with the
+# files they find: none today. A new one is added here, and its files to the filter of ci.yml.
+PATTERN_READERS: dict[str, list[str]] = {}
+# A file that looks for Markdown files by a pattern instead of naming them
+MARKDOWN_PATTERN = re.compile(
+    r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|endswith\(\s*["']\.md["']|suffix[^\n]{0,40}["']\.md["']"""
+    r"""|-name\s+["']?\*\.md"""
+)
+# The time limit of every job, in minutes. The Python tests (unit) took up to about 56 minutes
+# (PostgreSQL in the full run); a limit is raised when a job takes more than 75 % of it.
+LIMITS = {
+    "lint": 10,
+    "unit": 80,
+    "web": 10,
+    "e2e": 60,
+    "proxy": 20,
+    "install": 15,
+    "install-macos": 20,
+    "licenses": 5,
+    "check-clean": 10,
+}
+LONGEST_PYTHON_JOB_MIN = 56
+
+
+def ci() -> dict[str, Any]:
+    return yaml.safe_load(CI.read_text(encoding="utf-8"))
+
+
+def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
+    # YAML 1.1 (PyYAML) reads the key `on` as the boolean true
+    return workflow["on"] if "on" in workflow else workflow[True]
+
+
+def values(value: Any, event: str) -> list[str]:
+    """The values of a matrix key for an event."""
+    if isinstance(value, list):
+        return [str(v) for v in value]
+    found = SIZES.fullmatch(value)
+    assert found, value
+    return [str(v) for v in yaml.safe_load(found.group(1 if event == "workflow_dispatch" else 2))]
+
+
+def started(job: str, event: str) -> set[tuple[tuple[str, str], ...]]:
+    """The jobs GitHub starts from the matrix of `job` for `event`: every combination of the values
+    of its keys, less the combinations that match an entry of `exclude` (in all of its keys)."""
+    matrix = dict(ci()["jobs"][job]["strategy"]["matrix"])
+    exclude = matrix.pop("exclude", [])
+    assert "include" not in matrix, "include is not modelled here"
+    keys = sorted(matrix)
+    for entry in exclude:
+        assert set(entry) <= set(keys), entry
+    jobs = set()
+    for combination in itertools.product(*(values(matrix[key], event) for key in keys)):
+        job_values = dict(zip(keys, combination, strict=True))
+        if not any(all(job_values[k] == str(v) for k, v in entry.items()) for entry in exclude):
+            jobs.add(tuple(sorted(job_values.items())))
+    return jobs
+
+
+def python_jobs(event: str) -> set[tuple[str, str]]:
+    """(Python version, database) of every job of the Python tests."""
+    return {(dict(job)["python-version"], dict(job)["database"]) for job in started("unit", event)}
+
+
+@pytest.mark.parametrize("event", ["push", "pull_request"])
+def test_the_slim_run_tests_python_3_12_on_sqlite(event: str) -> None:
+    assert python_jobs(event) == {("3.12", "sqlite")}
+    assert started("install", event) == {(("python-version", "3.12"),)}
+    assert started("e2e", event) == {(("database", "sqlite"),)}
+
+
+def test_the_full_run_tests_python_3_12_on_both_databases_and_3_15_on_sqlite() -> None:
+    assert python_jobs("workflow_dispatch") == {
+        ("3.12", "sqlite"),
+        ("3.12", "postgresql"),
+        ("3.15", "sqlite"),
+    }
+    # Python 3.13 and 3.14 in the installation test
+    assert started("install", "workflow_dispatch") == {
+        (("python-version", version),) for version in ("3.12", "3.13", "3.14", "3.15")
+    }
+    assert started("e2e", "workflow_dispatch") == {
+        (("database", "postgresql"),),
+        (("database", "sqlite"),),
+    }
+
+
+@pytest.mark.parametrize("event", EVENTS)
+def test_python_3_13_and_3_14_and_postgresql_beyond_3_12_are_not_in_the_python_tests(
+    event: str,
+) -> None:
+    jobs = python_jobs(event)
+    assert not {version for version, _ in jobs} & {"3.13", "3.14"}
+    assert {version for version, database in jobs if database == "postgresql"} <= {"3.12"}
+
+
+def test_macos_runs_only_in_a_manual_run_when_asked_for() -> None:
+    workflow = ci()
+    assert workflow["jobs"]["install-macos"]["if"] == (
+        "github.event_name == 'workflow_dispatch' && inputs.macos"
+    )
+    assert triggers(workflow)["workflow_dispatch"]["inputs"]["macos"]["default"] is False
+
+
+def test_markdown_starts_no_run_and_a_manual_run_always_runs() -> None:
+    on = triggers(ci())
+    assert on["push"] == {"branches": ["main"], "paths": PATHS}
+    assert on["pull_request"] == {"paths": PATHS}
+    assert set(on["workflow_dispatch"]) == {"inputs"}  # no filter on files
+
+
+def matches(pattern: str, path: str) -> bool:
+    """A pattern of a path filter of GitHub Actions: `*` within a path component, `**` across
+    them."""
+    assert not set(pattern) & set("?+[]!"), f"not modelled here: {pattern}"
+    expression = "".join(
+        ".*" if part == "**" else "[^/]*" if part == "*" else re.escape(part)
+        for part in re.split(r"(\*\*|\*)", pattern)
+    )
+    return re.fullmatch(expression, path) is not None
+
+
+def starts_a_run(patterns: list[str], path: str) -> bool:
+    """Whether a change of `path` starts a run under the filter `paths`: the patterns are matched in
+    order, one with "!" leaves the file out, a later one without it takes it in again; the last
+    matching pattern decides, and a file no pattern matches is left out."""
+    taken = False
+    for pattern in patterns:
+        if matches(pattern.removeprefix("!"), path):
+            taken = not pattern.startswith("!")
+    return taken
+
+
+def tracked() -> list[str]:
+    """The files of the repository: the tracked ones and the new ones that are not ignored, so
+    that a new file counts from the moment it exists, before its first commit."""
+    run = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return sorted({path for path in run.stdout.split("\0") if path and (ROOT / path).is_file()})
+
+
+# The files that read others: code, scripts, tests, configuration (not this test and ci.yml,
+# which name the files of the filter to describe it)
+READERS = re.compile(
+    r"^(src|tests|scripts|web|\.github)/.*\.(py|sh|ts|tsx|js|mjs|cjs|json|toml|ya?ml|html)$"
+    r"|^(pyproject\.toml|hatch_build\.py)$"
+)
+
+
+def readers_of(path: str, texts: dict[str, str]) -> set[str]:
+    """The files that name `path`: by its path, or (in a subdirectory) by its file name together
+    with the name of its directory (as in `ROOT / "docs" / "extending.md"`)."""
+    mention = re.compile(r"(?<![\w./-])" + re.escape(path) + r"(?![\w-])")
+    found = {reader for reader, text in texts.items() if mention.search(text)}
+    if "/" in path:
+        directory, name = path.rsplit("/", 1)
+        named = re.compile(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])")
+        parent = re.compile(r"(?<![\w.-])" + re.escape(directory.rsplit("/", 1)[-1]) + r"(?![\w-])")
+        found |= {r for r, text in texts.items() if named.search(text) and parent.search(text)}
+    return found
+
+
+def reader_texts(files: list[str]) -> dict[str, str]:
+    return {
+        reader: (ROOT / reader).read_text(encoding="utf-8", errors="replace")
+        for reader in files
+        if READERS.match(reader)
+        and reader not in ("tests/test_ci_workflow.py", ".github/workflows/ci.yml", DOCS_WORKFLOW)
+    }
+
+
+def heavy_readers(path: str, texts: dict[str, str]) -> set[str]:
+    """The readers of a Markdown file that make a run of ci.yml necessary: not the checks of the
+    documentation, which docs.yml runs, and not the mentions in NOT_READ."""
+    return readers_of(path, texts) - DOCS_READERS - NOT_READ.get(path, set())
+
+
+def test_exactly_the_markdown_files_none_of_its_tests_reads_start_no_run() -> None:
+    """Under the filter of ci.yml: every file that is not Markdown starts a run; a Markdown file
+    starts one exactly when a test outside the checks of the documentation, the build, or a script
+    reads it (the mentions in NOT_READ do not count)."""
+    on = triggers(ci())
+    assert on["push"]["paths"] == on["pull_request"]["paths"]
+    patterns = on["push"]["paths"]
+    files = tracked()
+    texts = reader_texts(files)
+    assert not [p for p in files if not p.endswith(".md") and not starts_a_run(patterns, p)]
+    markdown = [path for path in files if path.endswith(".md")]
+    read = {path for path in markdown if heavy_readers(path, texts)}
+    started = {path for path in markdown if starts_a_run(patterns, path)}
+    assert "docs/reverse-proxy.md" in read
+    assert {"docs/dependencies.md", "THIRD_PARTY_NOTICES.md"} <= read  # the license check
+    assert {"README.md", "CLA.md", "TRADEMARKS.md", "docs/extending.md"} <= set(markdown) - read
+    assert started == read
+
+
+def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:
+    """docs.yml starts for every Markdown file, tracked or new, on a push to main and on a pull
+    request, and runs the section "docs" of scripts/test.sh, which runs the link check and the
+    tests with the marker "docs"."""
+    workflow = yaml.safe_load(DOCS.read_text(encoding="utf-8"))
+    on = triggers(workflow)
+    assert on["push"] == {"branches": ["main"], "paths": DOCS_PATHS}
+    assert on["pull_request"] == {"paths": DOCS_PATHS}
+    assert on["workflow_dispatch"] is None  # a manual run, without a filter on files
+    markdown = [path for path in tracked() if path.endswith(".md")]
+    assert len(markdown) > 10
+    new = ["docs/a-new-page.md", "A-NEW-FILE.md", "docs/deep/er/page.md", "tests/fixtures/new.md"]
+    assert not [path for path in markdown + new if not starts_a_run(DOCS_PATHS, path)]
+    assert starts_a_run(DOCS_PATHS, ".github/workflows/docs.yml")
+    assert not starts_a_run(DOCS_PATHS, "src/manypens/cli.py")
+    assert not starts_a_run(DOCS_PATHS, "docs/images/diagram.png")
+    assert {name: job["timeout-minutes"] for name, job in workflow["jobs"].items()} == {"docs": 10}
+    assert workflow["permissions"] == {"contents": "read"}
+    steps = workflow["jobs"]["docs"]["steps"]
+    assert [step["run"] for step in steps if "run" in step] == ["scripts/test.sh docs"]
+    for step in steps:  # every action pinned by its commit, as in ci.yml
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step.get("uses", "a/b@" + "0" * 40))
+    used = {step["uses"] for step in steps if "uses" in step}
+    assert used <= set(re.findall(r"uses: (\S+)", CI.read_text(encoding="utf-8")))
+    script = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
+    section = script[script.index("if selected docs; then") :].split("\nfi\n", 1)[0]
+    assert "scripts/check_docs.py" in section
+    assert "pytest -q -m docs " in section
+    assert "dev.sh" not in section  # no development environment
+
+
+def test_the_checks_of_the_documentation_exist_and_carry_their_marker() -> None:
+    """Every module in DOCS_MODULES is a file directly under tests/ (tests/conftest.py gives those
+    the marker "docs"), and this module is one of them: a new Markdown file read by a test, or a
+    new reader, is noticed in the run that a change of Markdown starts."""
+    for name in DOCS_MODULES:
+        assert (ROOT / "tests" / name).is_file(), name
+    assert Path(__file__).name in DOCS_MODULES
+    assert (ROOT / "scripts" / "check_docs.py").is_file()
+
+
+def pattern_readers(texts: dict[str, str]) -> set[str]:
+    """The readers that look for Markdown files by a pattern (`glob("*.md")`, a suffix, find)."""
+    return {reader for reader, text in texts.items() if MARKDOWN_PATTERN.search(text)}
+
+
+def test_only_the_checks_of_the_documentation_find_markdown_files_by_a_pattern() -> None:
+    """A reader that names no file is not found by its mentions. Outside the checks of the
+    documentation there is none, except those listed with their files, which start ci.yml."""
+    files = tracked()
+    texts = reader_texts(files)
+    found = pattern_readers(texts)
+    assert "scripts/check_docs.py" in found
+    assert "tests/test_docs_match_code.py" in found
+    # The hygiene check reads every file, whatever its kind; see the comment in ci.yml
+    assert found - DOCS_READERS == set(PATTERN_READERS)
+    patterns = triggers(ci())["push"]["paths"]
+    for reader, read in PATTERN_READERS.items():
+        for path in files:
+            if path.endswith(".md") and any(matches(pattern, path) for pattern in read):
+                assert starts_a_run(patterns, path), (reader, path)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'for page in DOCS.glob("*.md"):',
+        'files = sorted(root.rglob("*.md"))',
+        "pages = glob.glob('docs/**/*.md', recursive=True)",
+        'if path.suffix == ".md":',
+        'if path.suffix.lower() in (".md", ".markdown"):',
+        'markdown = [p for p in files if p.endswith(".md")]',
+        "find docs -name '*.md' | xargs wc",
+        'include = ["/docs/*.md"]',
+    ],
+)
+def test_a_reader_by_pattern_is_recognized(line: str) -> None:
+    assert pattern_readers({"reader.py": line}) == {"reader.py"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'text = (ROOT / "docs" / "extending.md").read_text()',
+        'archive.extractfile(f"{NAME}/README.md").read()',
+        '(out / "report.md").write_text(report)',
+        "# see docs/reverse-proxy.md",
+        'files = sorted(root.glob("*.json"))',
+    ],
+)
+def test_a_reader_by_name_is_not_taken_for_one_by_pattern(line: str) -> None:
+    assert pattern_readers({"reader.py": line}) == set()
+
+
+def test_the_files_with_a_dot_in_front_are_named_in_the_filter() -> None:
+    """Whether `**` of a path filter matches a file or directory whose name starts with a dot is
+    not documented. Every file whose path starts with a dot (the workflows above all) is therefore
+    taken in by a pattern that names that first part itself."""
+    patterns = triggers(ci())["push"]["paths"]
+    dotted = [p for p in tracked() if p.startswith(".")]
+    assert ".github/workflows/ci.yml" in dotted
+    for path in dotted:
+        part = path.split("/")[0]
+        named = [p for p in patterns if not p.startswith("!") and p.split("/")[0] == part]
+        assert any(matches(pattern, path) for pattern in named), path
+    assert starts_a_run(patterns, ".github/workflows/a-new-workflow.yml")
+    assert starts_a_run(patterns, ".github/dependabot.yml")
+    assert not starts_a_run(patterns, ".github/PULL_REQUEST_TEMPLATE.md")
+
+
+def test_the_filter_is_read_as_github_reads_it() -> None:
+    """The order of the patterns of the filter, on paths that are not in the repository (yet)."""
+    for path, runs in {
+        "docs/a-new-page.md": False,
+        "README.md": False,
+        "CONTRIBUTING.md": False,
+        "docs/extending.md": False,
+        "docs/reverse-proxy.md": True,
+        "docs/dependencies.md": True,
+        "THIRD_PARTY_NOTICES.md": True,
+        "docs/THIRD_PARTY_NOTICES.md": False,
+        "docs/images/diagram.png": True,
+        "docs/.gitkeep": True,
+        "tests/e2e/fixtures/a-new-list.md": True,
+        "src/manypens/cli.py": True,
+        ".github/workflows/ci.yml": True,
+    }.items():
+        assert starts_a_run(PATHS, path) is runs, path
+    # The last matching pattern wins
+    assert starts_a_run(["**", "!**.md"], "a.md") is False
+    assert starts_a_run(["!**.md", "**"], "a.md") is True
+    assert starts_a_run(["!**.md"], "a.py") is False  # no pattern takes it in
+
+
+def test_the_files_read_by_tests_are_found() -> None:
+    """The check above finds the readers of the Markdown files under docs/ and tests/, and the
+    mentions of README.md that do not read it."""
+    texts = reader_texts(tracked())
+    assert "tests/test_extending_docs.py" in readers_of("docs/extending.md", texts)
+    assert heavy_readers("docs/extending.md", texts) == set()
+    assert "tests/nginx_proxy.py" in readers_of("docs/reverse-proxy.md", texts)
+    assert "tests/e2e/test_shortcuts.py" in readers_of("tests/e2e/fixtures/shortcut_list.md", texts)
+    assert readers_of("README.md", texts) - DOCS_READERS == NOT_READ["README.md"]
+    assert "tests/test_package_description.py" in readers_of("README.md", texts) & DOCS_READERS
+    assert heavy_readers("README.md", texts) == set()
+    # The notice that the package carries as a license file: named, and its content read by no one
+    assert readers_of("TRADEMARKS.md", texts) - DOCS_READERS == NOT_READ["TRADEMARKS.md"]
+    # A reader that is not a check of the documentation makes a run of ci.yml necessary
+    assert heavy_readers("README.md", {**texts, "tests/unit/test_new.py": '"README.md"'}) == {
+        "tests/unit/test_new.py"
+    }
+    # The generated documents: the script that writes and compares them, and the build, which
+    # packs the notices as a license file. The link check reads them too, which changes nothing
+    assert "scripts/dependencies.py" in heavy_readers("docs/dependencies.md", texts)
+    assert {"scripts/dependencies.py", "pyproject.toml"} <= heavy_readers(
+        "THIRD_PARTY_NOTICES.md", texts
+    )
+    # A file in a subdirectory is also named by its file name and its directory, as a path is built
+    # in Python; its file name alone, or the same name in another directory, is not it
+    joined = {"a.py": 'DOC = ROOT / "docs" / "extending.md"'}
+    assert readers_of("docs/extending.md", joined) == {"a.py"}
+    assert readers_of("docs/extending.md", {"b.py": 'NAME = "extending.md"'}) == set()
+    assert (
+        readers_of("tests/fixtures/reference-image/README.md", {"c.toml": 'readme = "README.md"'})
+        == set()
+    )
+    assert readers_of("README.md", {"d.py": '"tests/fixtures/reference-image/README.md"'}) == set()
+    assert matches("*.md", "README.md")
+    assert not matches("*.md", "docs/extending.md")
+    assert matches("**.md", "docs/extending.md")
+    assert matches("**.md", "README.md")
+    assert matches("tests/**.md", "tests/e2e/fixtures/shortcut_list.md")
+
+
+def test_the_license_check_runs_in_every_size_and_fails_with_its_findings() -> None:
+    """Nothing skips the job or lets it pass with findings: no condition, no dependency on
+    another job, no tolerated failure, and its command is the section alone."""
+    job = ci()["jobs"]["licenses"]
+    assert job["name"] == "Licenses"
+    assert not {"if", "needs", "continue-on-error", "strategy"} & set(job), sorted(job)
+    for step in job["steps"]:
+        assert not {"if", "continue-on-error"} & set(step), step
+    assert [step["run"] for step in job["steps"] if "run" in step] == ["scripts/test.sh licenses"]
+    # The other jobs are not all without a condition: the rule is one of this job
+    assert any("if" in other for other in ci()["jobs"].values())
+
+
+def test_every_job_has_its_time_limit() -> None:
+    limits = {name: job["timeout-minutes"] for name, job in ci()["jobs"].items()}
+    assert limits == LIMITS
+    # The longest Python job stays under 75 % of its limit
+    assert LONGEST_PYTHON_JOB_MIN / limits["unit"] < 0.75

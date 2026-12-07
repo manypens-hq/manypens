@@ -1,0 +1,875 @@
+"""Import and export in the manypens-board/v1 format.
+
+Export: elements from the Yjs document of the board, cleaned the way the editor reads them, each one validated
+against the schema; images are embedded. Import: the whole file is validated against the schema, plus unique ids,
+every imageId present in `images`, and every image passed through the image validation. Only then is anything
+written, in one transaction: new ids, groups and bindings rewritten, images with a new imageId (SHA-256 of the
+re-encoded content). An error names the position as a JSON path; the board then stays unchanged.
+
+Large imports: at most IMPORT_SLOTS imports run at a time in the process (a further one is refused at once with 503,
+code import_busy), and the slot is taken before the body is read, so that the bodies in memory are limited as well.
+The body is refused at the limit of the quota draw.import_bytes: at once if Content-Length announces more, otherwise as
+soon as more arrives; the same while it arrives for the document without the data of its embedded images (the
+quota draw.import_document_bytes); a body that stalls is ended after BODY_IDLE_S (BODY_TOTAL_S in all). Once parsed,
+the number of elements is compared with the board. Parsing, the check (exactly once per import), the images, and
+building the new elements in a copy of the board run in the thread pool, the elements reach the room in parts
+(Hub.add). The export reads and checks a copy of the board in the thread pool as well, at most EXPORT_SLOTS at a time
+(export_busy): the event loop stays free for the realtime channel of every board.
+"""
+
+import asyncio
+import base64
+import binascii
+import hashlib
+import json
+import logging
+import math
+import re
+import threading
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from functools import cache
+from typing import Any
+
+import jsonschema
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pycrdt import Doc, Map
+from sqlalchemy import select
+from sqlalchemy.orm import Session as DbSession
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
+
+from manypens.core import bodylimit
+from manypens.core.auth import CurrentSession, Db, error, require_csrf
+from manypens.core.config import Settings
+from manypens.core.db import insert_ignore
+from manypens.core.models import Account
+from manypens.core.permissions import Action, Forbidden, NotFound, check_workspace
+from manypens.core.quotas import Limit, exceeded
+from manypens.core.workspaces import Me, _name, _ws
+
+from . import images
+from .boards import (
+    TooManyBoards,
+    _board,
+    board_created,
+    board_json,
+    boards_limit,
+    check_board,
+    check_room,
+    make_room,
+    too_many_boards,
+)
+from .limits import limits, non_finite, schema, violations
+from .models import Board, BoardImage, Image
+from .readlinks import board_for_viewing
+
+log = logging.getLogger("manypens")
+
+router = APIRouter(prefix="/api")
+
+FORMAT = "manypens-board/v1"
+# The defaults of the settings import_max_bytes (the whole file, its embedded images included) and
+# import_document_max_bytes (the file without the data of its images), the built-in values of the quotas
+MAX_IMPORT_BYTES = Settings.model_fields["import_max_bytes"].default
+MAX_DOCUMENT_BYTES = Settings.model_fields["import_document_max_bytes"].default
+IMPORT_QUOTA = "draw.import_bytes"
+DOCUMENT_QUOTA = "draw.import_document_bytes"
+STYLE_KEYS = ("strokeColor", "fill", "strokeWidth", "strokeStyle", "opacity")
+DEFAULT_STYLE = {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
+                 "strokeStyle": "solid", "opacity": 1}
+TWO_PI = 2 * math.pi
+
+
+@cache
+def validator() -> jsonschema.Draft202012Validator:
+    return jsonschema.Draft202012Validator(schema())
+
+
+@cache
+def element_validator() -> jsonschema.Draft202012Validator:
+    s = schema()
+    return jsonschema.Draft202012Validator({"$defs": s["$defs"], "$ref": "#/$defs/element"})
+
+
+# --- Errors with a position -------------------------------------------------------------------------------------
+
+
+MAX_DEPTH = 16  # deepest position in the format: $.elements[i].points[j][k] (level 5); more is never valid
+
+
+def json_path(parts) -> str:
+    """JSON path for the message. Keys with characters other than letters, digits, _ and - are put in brackets so
+    that the position stays unambiguous (for example an unexpected image key)."""
+    out = "$"
+    for p in parts:
+        if isinstance(p, int):
+            out += f"[{p}]"
+        elif re.fullmatch(r"[A-Za-z0-9_-]+", str(p)):
+            out += f".{p}"
+        else:
+            out += f"[{json.dumps(str(p), ensure_ascii=False)}]"
+    return out
+
+
+def too_deep(value, limit: int = MAX_DEPTH) -> list | None:
+    """Path to the first position that is nested deeper than limit (without recursion, so that a deeply nested
+    file cannot exhaust the stack)."""
+    stack = [(value, [])]
+    while stack:
+        v, path = stack.pop()
+        if len(path) > limit:
+            return path
+        if isinstance(v, dict):
+            stack.extend((c, [*path, k]) for k, c in v.items())
+        elif isinstance(v, list):
+            stack.extend((c, [*path, i]) for i, c in enumerate(v))
+    return None
+
+
+def import_error(path: str, kind: str, field: str = "", limit: int | None = None) -> HTTPException:
+    """422 with the position and the kind of the error; the web client translates `kind` (the messages of the
+    schema validator are not passed on)."""
+    detail = {"code": "import_invalid", "path": path, "kind": kind, "field": field}
+    if limit is not None:
+        detail["limit"] = limit
+    return HTTPException(status_code=422, detail=detail)
+
+
+def _limit_of(el: dict, path: tuple) -> int | None:
+    """Maximum for a limit on a count or a length (for the message)."""
+    lim = limits()
+    match path:
+        case ("groupIds",):
+            return lim.group_depth
+        case ("points",):
+            return lim.points.get(el.get("type"))
+        case ("text",):
+            return lim.text_length
+        case ("label", "text"):
+            return lim.label_length
+    return None
+
+
+def _deepest(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
+    """For oneOf/anyOf (element types) take the error of the matching branch, not "matches no type"."""
+    while error.context:
+        same_type = [e for e in error.context
+                     if not (e.validator in ("const", "enum") and list(e.relative_path) == ["type"])]
+        error = max(same_type or error.context, key=lambda e: len(e.absolute_path))
+    return error
+
+
+def schema_error(error: jsonschema.ValidationError) -> HTTPException:
+    error = _deepest(error)
+    parts = list(error.absolute_path)
+    field = ""
+    if error.validator == "required":
+        kind = "missing_field"
+        field = error.message.split("'")[1] if "'" in error.message else ""
+        parts = parts + [field] if field else parts
+    elif error.validator in ("additionalProperties", "unevaluatedProperties"):
+        kind = "unknown_field"
+        extra = re.findall(r"'([^']*)'", error.message)
+        field = extra[0] if extra else ""
+        parts = parts + [field] if field else parts
+    elif parts == ["format"]:
+        kind = "format_version"
+    elif error.validator == "type":
+        kind = "wrong_type"
+    else:
+        kind = "invalid_value"
+    return import_error(json_path(parts), kind, field)
+
+
+# --- Export -----------------------------------------------------------------------------------------------------
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _style(raw) -> dict:
+    """Like cleanStyle in the editor: invalid values fall back to the default."""
+    v = raw if isinstance(raw, dict) else {}
+    fill = v.get("fill") if isinstance(v.get("fill"), dict) else {}
+    color_ok = isinstance(fill.get("color"), str) and len(fill["color"]) == 7 and fill["color"].startswith("#")
+    style = {
+        "strokeColor": v["strokeColor"] if isinstance(v.get("strokeColor"), str) and len(v["strokeColor"]) == 7
+        and v["strokeColor"].startswith("#") else DEFAULT_STYLE["strokeColor"],
+        "fill": {"color": fill["color"] if color_ok else None,
+                 "pattern": fill.get("pattern") if fill.get("pattern") in ("solid", "hachure", "cross-hatch", "dots")
+                 else "hachure"},
+        "strokeWidth": v["strokeWidth"] if v.get("strokeWidth") in (1, 2, 4) else 2,
+        "strokeStyle": v.get("strokeStyle") if v.get("strokeStyle") in ("solid", "dashed", "dotted") else "solid",
+        "opacity": v["opacity"] if _number(v.get("opacity")) and 0.1 <= v["opacity"] <= 1 else 1,
+    }
+    return style
+
+
+def _finite(value) -> bool:
+    """No NaN or infinity, not even nested; the schema validator would accept NaN as a number."""
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(_finite(v) for v in value.values())
+    if isinstance(value, list):
+        return all(_finite(v) for v in value)
+    return True
+
+
+def _int_if_whole(v):
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def _clean(raw: dict, element_id: str) -> dict:
+    el = {k: v for k, v in raw.items() if k != "style"}
+    el["id"] = element_id
+    el["style"] = _style(raw.get("style"))
+    el.setdefault("groupIds", [])
+    angle = el.get("angle", 0)
+    el["angle"] = angle % TWO_PI if _number(angle) else 0
+    for key in ("seed", "z", "fontSize"):
+        if key in el:
+            el[key] = _int_if_whole(el[key])
+    if isinstance(el.get("label"), dict) and "fontSize" in el["label"]:
+        el["label"] = {**el["label"], "fontSize": _int_if_whole(el["label"]["fontSize"])}
+    return el
+
+
+def elements_of(doc: Doc) -> list[dict]:
+    """All valid elements of the document, sorted by layer (with the number of skipped ones: `export_elements`)."""
+    return export_elements(doc)[0]
+
+
+def export_elements(doc: Doc) -> tuple[list[dict], int]:
+    """Valid elements of the document sorted by layer, and the number of skipped ones. Whatever violates the schema
+    (stored before the limits existed, or written by another client) is left out of the export; the web client
+    reports the number."""
+    return clean_raw(raw_elements(doc))
+
+
+def raw_elements(doc: Doc) -> dict:
+    """The elements of the document as Python values, unchecked (fast; they are checked outside the event loop)."""
+    return doc.get("elements", type=Map).to_py() if "elements" in doc.keys() else {}
+
+
+def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
+    """Like export_elements, from the raw values of raw_elements."""
+    out = []
+    skipped = 0
+    for element_id, raw in raw_map.items():
+        if not isinstance(raw, dict):
+            skipped += 1
+            continue
+        el = _clean(raw, element_id)
+        if _finite(el) and not violations(el) and element_validator().is_valid(el):
+            out.append(el)
+        else:
+            skipped += 1
+            log.info("Export: invalid element skipped")
+    ids = {el["id"] for el in out}
+    for el in out:  # bindings to elements that do not exist (anymore) are null
+        for key in ("startBinding", "endBinding"):
+            if isinstance(el.get(key), dict) and el[key].get("elementId") not in ids:
+                el[key] = None
+    return sorted(out, key=lambda el: (el["z"], el["id"])), skipped
+
+
+def export_document(request: Request, db: Db, board: Board, elements: list[dict]) -> tuple[dict, int]:
+    """The file and the number of image elements left out because their image is missing or too large."""
+    wanted = {el["imageId"] for el in elements if el["type"] == "image"}
+    embedded = {}
+    if wanted:
+        rows = db.scalars(select(Image).join(BoardImage, BoardImage.image_id == Image.id)
+                          .where(BoardImage.board_id == board.id, Image.id.in_(wanted))).all()
+        lim = limits()
+        for image in rows:
+            if max(image.width, image.height) > lim.image_side:
+                continue
+            content = images.store(request).load(images.file_name(image.id, image.mime_type))
+            if content is not None:
+                data = base64.b64encode(content).decode("ascii")
+                if len(data) > lim.image_base64_length:
+                    continue
+                embedded[image.id] = {"mimeType": image.mime_type, "width": image.width, "height": image.height,
+                                      "data": data}
+    # Nobody can see an image element without an image in the board; without an embedded image the file would be
+    # invalid
+    kept = [el for el in elements if el["type"] != "image" or el["imageId"] in embedded]
+    doc = {"format": FORMAT, "name": board.name, "elements": kept}
+    if embedded:
+        doc["images"] = embedded
+    return doc, len(elements) - len(kept)
+
+
+SKIPPED_HEADER = "X-Manypens-Skipped"
+
+
+@router.get("/boards/{board_id}/export")
+async def export_board(board_id: uuid.UUID, request: Request, db: Db, sess: CurrentSession) -> JSONResponse:
+    """The file; if elements are left out, their number is in the X-Manypens-Skipped header (the web client reports
+    it). Everyone who can view the board may export it, including guests with a read link."""
+    # In the event loop only the state of the board is taken (hub.read, the room is held for that alone). Reading and
+    # checking every element (about 1 ms each, minutes for a large board), the database, the image files, and the JSON
+    # in the thread pool, on a copy of the board.
+    # At most EXPORT_SLOTS exports at a time (503, export_busy).
+    board = await run_in_threadpool(board_for_viewing, request, db, sess, board_id)
+    if not EXPORTS.take():
+        raise export_busy()
+    try:
+        state = await request.app.state.hub.read(board_id, lambda ydoc: ydoc.get_update())
+    except BaseException:
+        EXPORTS.give_back()
+        raise
+
+    def build() -> JSONResponse:
+        copy = Doc()
+        copy.apply_update(state)
+        elements, skipped = export_elements(copy)
+        doc, missing_images = export_document(request, db, board, elements)
+        return JSONResponse(doc, headers={SKIPPED_HEADER: str(skipped + missing_images)})
+
+    return await _to_the_end(EXPORTS, run_in_threadpool(build))
+
+
+# --- Import -----------------------------------------------------------------------------------------------------
+
+
+def import_limits(request: Request, workspace_id: uuid.UUID, me: Account) -> tuple[Limit, Limit]:
+    """The quotas draw.import_bytes and draw.import_document_bytes for the workspace and the account, the settings
+    import_max_bytes and import_document_max_bytes built in (thread pool)."""
+    settings = request.app.state.settings
+    quotas = request.app.state.quotas
+    return (quotas.limit(IMPORT_QUOTA, settings.import_max_bytes, workspace_id=workspace_id, account_id=me.id),
+            quotas.limit(DOCUMENT_QUOTA, settings.import_document_max_bytes, workspace_id=workspace_id,
+                         account_id=me.id))
+
+
+# Imports at a time in the process. Peak memory of one import (resident, measured): about 0.3 GB for 92 MB of
+# embedded images, 1 to 1.5 GB for 50,000 elements (21 MB, the board included); the largest document part
+# (import_document_max_bytes) is the worst case. One at a time keeps it the worst case of the process.
+IMPORT_SLOTS = 1
+BUSY_RETRY_AFTER_S = 10
+
+
+class Slots:
+    """Imports or exports running in the process, at most size() at a time. `take` does not wait: without a free
+    slot the request is refused, so that waiting requests hold neither memory nor a thread."""
+
+    def __init__(self, size: Callable[[], int]) -> None:
+        self._lock = threading.Lock()  # the test client runs every app in a thread of its own
+        self.size = size
+        self.busy = 0
+
+    def take(self) -> bool:
+        with self._lock:
+            if self.busy >= self.size():
+                return False
+            self.busy += 1
+            return True
+
+    def give_back(self) -> None:
+        with self._lock:
+            self.busy -= 1
+
+
+SLOTS = Slots(lambda: IMPORT_SLOTS)
+# Exports at a time in the process. Everyone who may view a board may export it, guests with a read link included; an
+# export holds a thread of the shared thread pool (40, for every synchronous route and the realtime channel) while it
+# checks the board, up to minutes, and about 0.4 GB for 50,000 elements. Two keep that to 0.8 GB and two threads; an
+# ordinary board is exported in well under a second, so two at a time are rarely both taken.
+EXPORT_SLOTS = 2
+EXPORTS = Slots(lambda: EXPORT_SLOTS)
+
+
+async def _to_the_end(slots: Slots, work: Awaitable) -> Any:
+    """Await `work` (a slot of `slots` already taken) as a task of its own: it runs to its end even if the request is
+    cancelled (its threads cannot be stopped anyway), and the slot is given back only then, also after an error."""
+    task = asyncio.ensure_future(work)
+    _working.add(task)
+
+    def done(t: asyncio.Task) -> None:
+        _working.discard(t)
+        slots.give_back()
+        if not t.cancelled():
+            t.exception()  # retrieved: a cancelled request does not leave "exception was never retrieved"
+
+    task.add_done_callback(done)
+    return await asyncio.shield(task)
+
+
+def export_busy() -> HTTPException:
+    return HTTPException(status_code=503, detail={"code": "export_busy"},
+                         headers={"Retry-After": str(BUSY_RETRY_AFTER_S)})
+
+
+def import_busy() -> HTTPException:
+    return HTTPException(status_code=503, detail={"code": "import_busy"},
+                         headers={"Retry-After": str(BUSY_RETRY_AFTER_S)})
+
+
+# Reading the body: a pause of more than BODY_IDLE_S between two blocks, or more than BODY_TOTAL_S for the whole body,
+# ends the import (400, import_timeout) and frees the slot. A client that sends its file does not pause for 30 s; 300 s
+# take 100 MB at 2.7 Mbit/s. Behind a proxy that buffers the body (the nginx example) both are never reached.
+BODY_IDLE_S = 30.0
+BODY_TOTAL_S = 300.0
+
+
+def import_timeout() -> HTTPException:
+    """400, not 408: Chromium sends a request again by itself when it gets 408 on a connection it has used before (it
+    takes 408 for a server that closed an idle connection), so one import would take the slot up to three times."""
+    return HTTPException(status_code=400, detail={"code": "import_timeout"}, headers={"Connection": "close"})
+
+
+async def _read_body(request: Request, limit: Limit, document: Limit) -> bytearray:
+    """The body, at most limit.value bytes and at most document.value bytes outside the data of embedded images:
+    refused at once if Content-Length announces more than the whole file may have, otherwise as soon as more arrives
+    (also without Content-Length, chunked); within BODY_IDLE_S per block and BODY_TOTAL_S in all. Nothing is parsed
+    before the whole body is in and within both limits."""
+    bodylimit.allow(request, None)  # counted here, with the answers of the import
+    too_large = exceeded(422, import_error("$", "too_large", limit=limit.value).detail, limit)
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit.value:
+        raise too_large
+    body = bytearray()
+    counter = DocumentCounter()
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + BODY_TOTAL_S
+    stream = request.stream().__aiter__()
+    while True:
+        try:
+            async with asyncio.timeout(min(BODY_IDLE_S, max(0.0, deadline - loop.time()))):
+                chunk = await anext(stream)
+        except StopAsyncIteration:
+            return body
+        except TimeoutError:
+            raise import_timeout() from None
+        if len(body) + len(chunk) > limit.value:
+            raise too_large
+        body += chunk
+        if counter.feed(body) > document.value:
+            raise exceeded(422, import_error("$", "document_too_large", limit=document.value).detail, document)
+
+
+class DocumentCounter:
+    """Counts the bytes of a body outside the data of its embedded images while it arrives, without parsing it.
+
+    Image data is a JSON string of base64 text after a key named data: "data": "<base64>". Inside a JSON string every
+    quote is escaped, so the key is found only where it is a key (one in an element is refused by the schema anyway);
+    the string counts as image data if it holds base64 text only and ends with its quote, as far as it has arrived.
+    Base64 text needs no more memory than its size, so nothing that costs memory is left out. The body is scanned once
+    (a key cut off at the end of a block is looked at again with the next one)."""
+
+    KEY = re.compile(rb'"data"\s*:\s*"')
+    # Base64 text ends at the first other character; "\/" is a slash as well (JSON may escape it), any other escape
+    # ends it. A backslash at the very end of what has arrived waits for the next block.
+    NOT_BASE64 = re.compile(rb"[^A-Za-z0-9+/=\\]|\\(?!/)")
+    TAIL = 64  # bytes at the end of a block in which a key may be cut off (more blanks than that: counted as document)
+
+    def __init__(self) -> None:
+        self.pos = 0  # scanned up to here
+        self.image = 0  # bytes of image data so far (the open string included)
+        self.open_at: int | None = None  # start of the string being read, while it may be image data
+
+    def feed(self, body: bytes | bytearray) -> int:
+        """The bytes of `body` (all that has arrived so far) outside the data of embedded images."""
+        while True:
+            if self.open_at is not None:
+                end = self.NOT_BASE64.search(body, self.pos)
+                if end is None:
+                    self.image += len(body) - self.pos
+                    self.pos = len(body)
+                    break
+                self.image += end.start() - self.pos
+                if end.start() == len(body) - 1 and body[-1] == ord("\\"):  # "\/" or not: the next block says
+                    self.pos = end.start()
+                    break
+                if body[end.start()] != ord('"'):  # not base64 text alone: it counts as document
+                    self.image -= end.start() - self.open_at
+                self.pos, self.open_at = end.start(), None
+                continue
+            key = self.KEY.search(body, self.pos)
+            if key is None:
+                self.pos = max(self.pos, len(body) - self.TAIL)
+                break
+            self.pos = self.open_at = key.end()
+        return len(body) - self.image
+
+
+def document_bytes(body: bytes | bytearray) -> int:
+    """Size of a whole body without the data of its embedded images."""
+    return DocumentCounter().feed(body)
+
+
+# The document part without the image data decides the memory and the time of an import: in memory about 40 to 50
+# times its size for elements and points, 3 times for image data. 50,000 elements of an ordinary board take about
+# 21 MB.
+
+
+def parse_document(body: bytearray) -> dict:
+    """The JSON of the file (thread pool). The body is emptied once it is decoded: the bytes and the text are never
+    in memory at the same time as the parsed document."""
+
+    def no_constant(name: str):
+        raise ValueError(name)  # NaN and Infinity are not JSON (RFC 8259) and not a valid number
+
+    try:
+        text = body.decode(json.detect_encoding(body), "surrogatepass")  # what json.loads does with bytes
+        body.clear()
+        doc = json.loads(text, parse_constant=no_constant)
+    except (ValueError, UnicodeDecodeError):
+        raise import_error("$", "not_json") from None
+    except RecursionError:  # nested deeper than the parser can follow
+        raise import_error("$", "too_deep", limit=MAX_DEPTH) from None
+    return doc
+
+
+async def parse_and_check(request: Request, body: bytearray, board_id: uuid.UUID | None) -> tuple[dict, list]:
+    """Parse and check the file, the one check of an import, both in the thread pool. In between, as soon as the
+    number of elements is known: does it still fit into the board (board_id; None: a new board)?"""
+    doc = await run_in_threadpool(parse_document, body)
+    elements = doc.get("elements") if isinstance(doc, dict) else None
+    if board_id is not None and isinstance(elements, list):
+        await _fits(request, board_id, len(elements))
+    return doc, await run_in_threadpool(check_document, doc)
+
+
+async def _fits(request: Request, board_id: uuid.UUID, added: int) -> None:
+    if await request.app.state.hub.read(board_id, _count) + added > limits().elements:
+        raise import_error("$.elements", "too_many_elements", limit=limits().elements)
+
+
+async def _in_slot(request: Request, limits_: tuple[Limit, Limit], work: Callable[[bytearray], Awaitable[dict]],
+                   status: int = 200) -> JSONResponse:
+    """Run an import in a slot: read the body, then `work(body)`. The work runs as a task of its own to its end even
+    if the request is cancelled (its threads cannot be stopped anyway), and the slot stays taken until then. The
+    answer is rendered in the thread pool: it names every new id (50,000 at most)."""
+    if not SLOTS.take():
+        raise import_busy()
+    try:
+        body = await _read_body(request, *limits_)
+    except ClientDisconnect:  # gone before the file was complete: nobody reads the answer, no traceback in the log
+        SLOTS.give_back()
+        raise import_error("$", "not_json") from None
+    except BaseException:
+        SLOTS.give_back()
+        raise
+    return await run_in_threadpool(JSONResponse, await _to_the_end(SLOTS, work(body)), status_code=status)
+
+
+_working: set[asyncio.Task] = set()  # references, so that running imports and exports are not garbage collected
+
+
+def check_document(doc) -> list[tuple[str, bytes]]:
+    """Checks everything before anything is written. Result: embedded images as (old imageId, bytes)."""
+    # The depth first: all further checks work recursively
+    if (deep := too_deep(doc)) is not None:
+        raise import_error(json_path(deep[:MAX_DEPTH + 1]), "too_deep", limit=MAX_DEPTH)
+    # 1e999 is valid JSON and becomes infinity; where the schema has no limit (z) it would pass otherwise
+    if (bad := non_finite(doc)) is not None:
+        raise import_error(json_path(bad), "invalid_value")
+    # Limits before the schema validator: for the element types (oneOf) it does not always name the right position
+    elements = doc.get("elements") if isinstance(doc, dict) else None
+    if isinstance(elements, list) and len(elements) > limits().elements:
+        raise import_error("$.elements", "too_many_elements", limit=limits().elements)
+    for i, el in enumerate(elements if isinstance(elements, list) else []):
+        for path, kind in violations(el) if isinstance(el, dict) else []:
+            parts = ["elements", i, *path]
+            if kind in ("not_finite", "out_of_range"):
+                raise import_error(json_path(parts), "invalid_value")
+            raise import_error(json_path(parts), kind, limit=_limit_of(el, path))
+    # An embedded image above the maximum size: report the size instead of "invalid value"
+    images_raw = doc.get("images") if isinstance(doc, dict) else None
+    for key, img in (images_raw.items() if isinstance(images_raw, dict) else []):
+        data = img.get("data") if isinstance(img, dict) else None
+        # Exact decoded length: 3 bytes per 4 characters, minus the padding characters "="
+        too_big = isinstance(data, str) and (len(data) > limits().image_base64_length
+                                             or len(data) // 4 * 3 - len(data[-2:]) + len(data[-2:].rstrip("="))
+                                             > images.MAX_BYTES)
+        if too_big:
+            raise import_error(json_path(["images", key, "data"]), "image_too_large")
+    errors = sorted(validator().iter_errors(doc), key=lambda e: list(map(str, e.absolute_path)))
+    # An image key that is not an imageId: the message names the key (otherwise only "$.images")
+    embedded_raw = doc.get("images") if isinstance(doc, dict) else None
+    if errors and isinstance(embedded_raw, dict):
+        for key in embedded_raw:
+            if not re.search(schema()["$defs"]["imageId"]["pattern"], key):
+                raise import_error(json_path(["images", key]), "invalid_value")
+    if errors:
+        # If one part fails (for example a missing required field), all fields count as "unevaluated"; the actual
+        # error is then the other one.
+        primary = [e for e in errors if e.validator != "unevaluatedProperties"
+                   and not any(c.validator == "unevaluatedProperties" for c in (e.context or []))] or errors
+        top = jsonschema.exceptions.best_match(primary)
+        raise schema_error(top)
+    seen = set()
+    for i, el in enumerate(doc["elements"]):
+        if el["id"] in seen:
+            raise import_error(json_path(["elements", i, "id"]), "duplicate_id")
+        seen.add(el["id"])
+    embedded = doc.get("images", {})
+    for i, el in enumerate(doc["elements"]):
+        if el["type"] == "image" and el["imageId"] not in embedded:
+            raise import_error(json_path(["elements", i, "imageId"]), "image_missing")
+    out = []
+    for image_id, img in embedded.items():
+        try:
+            data = base64.b64decode(img["data"], validate=True)
+        except (binascii.Error, ValueError):
+            raise import_error(json_path(["images", image_id, "data"]), "image_invalid") from None
+        if len(data) > images.MAX_BYTES:
+            raise import_error(json_path(["images", image_id, "data"]), "image_too_large")
+        out.append((image_id, data))
+    return out
+
+
+@dataclass
+class EncodedImage:
+    """An embedded image of a file, checked and re-encoded, not stored yet."""
+
+    old_id: str
+    new_id: str  # SHA-256 of the content: the same image has the same id
+    content: bytes
+    mime: str
+    width: int
+    height: int
+
+
+def encode_images(embedded: list[tuple[str, bytes]]) -> list[EncodedImage]:
+    """Thread pool: every embedded image checked and re-encoded (see images.py); nothing is stored."""
+    encoded = []
+    for old_id, data in embedded:
+        try:
+            content, mime, width, height = images.reencode(data)
+        except images.ImageTooLarge:
+            raise import_error(json_path(["images", old_id]), "image_too_large_cleaned") from None
+        except images.ImageInvalid:
+            raise import_error(json_path(["images", old_id]), "image_invalid") from None
+        encoded.append(EncodedImage(old_id, hashlib.sha256(content).hexdigest(), content, mime, width, height))
+    return encoded
+
+
+def store_images(request: Request, db: DbSession, board_id: uuid.UUID,
+                 encoded: list[EncodedImage]) -> Callable[[], None]:
+    """The images of an import onto the board, in the transaction of `db` (the one of the elements, manypens.draw.
+    realtime.Hub.add): their rows now; the result writes their files into the image store (each under a name of its
+    own and then renamed), which Hub.add calls after the last check, right before the commit. The rows become visible
+    only with the commit, so a stored row never lacks its file, and an import refused at the last check writes no
+    file."""
+    for image in encoded:
+        insert_ignore(db, Image, id=image.new_id, mime_type=image.mime, width=image.width, height=image.height,
+                      size=len(image.content))
+        insert_ignore(db, BoardImage, board_id=board_id, image_id=image.new_id)
+
+    def files() -> None:
+        for image in encoded:
+            images.store(request).save(images.file_name(image.new_id, image.mime), image.content)
+
+    return files
+
+
+def remap(elements: list[dict], image_ids: dict[str, str], z_above: float | None) -> tuple[list[dict], dict[str, str]]:
+    """New ids for elements and groups; bindings to elements imported along are rewritten, others become null.
+    z_above None: the z values of the file (empty board, round trip). Otherwise the elements are placed above in
+    their order (z_above + 1, + 2, …), so that no offset from large z values of the file can become infinite."""
+    order = sorted(range(len(elements)), key=lambda i: (elements[i]["z"], elements[i]["id"]))
+    rank = {i: r for r, i in enumerate(order)}
+    ids = {el["id"]: str(uuid.uuid4()) for el in elements}
+    groups: dict[str, str] = {}
+    out = []
+    for i, el in enumerate(elements):
+        new = json.loads(json.dumps(el))  # deep copy
+        new["id"] = ids[el["id"]]
+        new["groupIds"] = [groups.setdefault(g, str(uuid.uuid4())) for g in el["groupIds"]]
+        z = el["z"] if z_above is None else z_above + 1 + rank[i]
+        new["z"] = float(z) if isinstance(z, int) and abs(z) > 2**53 else z  # Yjs does not store large integers
+        for key in ("startBinding", "endBinding"):
+            b = new.get(key)
+            if isinstance(b, dict):
+                new[key] = {**b, "elementId": ids[b["elementId"]]} if b["elementId"] in ids else None
+        if new["type"] == "image":
+            new["imageId"] = image_ids[el["imageId"]]
+        out.append(new)
+    return out, ids
+
+
+def write_elements(doc: Doc, elements: list[dict]) -> None:
+    """Stored the way the editor does it: one Y.Map per element, style as a Y.Map of its own, the rest as JSON
+    values."""
+    if "elements" not in doc.keys():
+        doc["elements"] = Map()
+    target = doc.get("elements", type=Map)
+    for el in elements:
+        fields = {k: v for k, v in el.items() if k not in ("id", "style")}
+        fields["id"] = el["id"]
+        fields["style"] = Map({k: el["style"][k] for k in STYLE_KEYS})
+        target[el["id"]] = Map(fields)
+
+
+PART_ELEMENTS = 500  # elements per part of an import (Hub.add): every part is applied in the event loop
+PART_POINTS = 50_000  # points per part at most, an element with many points makes a part of its own
+
+
+def parts(elements: list[dict]) -> list[list[dict]]:
+    """The elements in parts of at most PART_ELEMENTS elements and PART_POINTS points (at least one element)."""
+    out: list[list[dict]] = []
+    current: list[dict] = []
+    points = 0
+    for el in elements:
+        n = len(el.get("points", ()))
+        if current and (len(current) >= PART_ELEMENTS or points + n > PART_POINTS):
+            out.append(current)
+            current, points = [], 0
+        current.append(el)
+        points += n
+    if current:
+        out.append(current)
+    return out
+
+
+def _max_z(doc: Doc) -> float | None:
+    """Highest z on the board, read from the stored values without checking each element against the schema (that
+    took minutes on a large board). An element the export would leave out counts as well; the import then only goes
+    higher."""
+    if "elements" not in doc.keys():
+        return None
+    zs = []
+    for raw in doc.get("elements", type=Map).values():
+        z = raw.get("z") if isinstance(raw, (Map, dict)) else None
+        if _number(z):
+            zs.append(z)
+    return max(zs) if zs else None
+
+
+def _count(doc: Doc) -> int:
+    return len(doc.get("elements", type=Map)) if "elements" in doc.keys() else 0
+
+
+def may_still_import(request: Request, me: Account, workspace_id: uuid.UUID | None = None,
+                     board_id: uuid.UUID | None = None, db: DbSession | None = None) -> None:
+    """Thread pool, right before an import writes (its images, its elements, a new board): whoever imports may
+    still edit the board (or create one in the workspace). The check at the start of the import lies before the
+    upload of the file (up to BODY_TOTAL_S), its parsing and its check, seconds to minutes for a large file; a role
+    lowered to viewer, a membership ended, or an account disabled meanwhile ends the import with 403 forbidden before
+    anything is written. In a session of its own (the one of the request may still see the data of its first
+    query), or in `db`: the last check runs in the transaction that writes the import, right before its commit
+    (manypens.draw.realtime.Hub.add)."""
+    if db is not None:
+        _may_still_import(db, me, workspace_id, board_id)
+        return
+    with request.app.state.sessionmaker() as own:
+        _may_still_import(own, me, workspace_id, board_id)
+
+
+def _may_still_import(db: DbSession, me: Account, workspace_id: uuid.UUID | None,
+                      board_id: uuid.UUID | None) -> None:
+    try:
+        if db.scalar(select(Account.disabled).where(Account.id == me.id)) is not False:
+            raise Forbidden  # disabled or deleted
+        if board_id is not None:
+            check_board(db, me.id, board_id, Action.EDIT_CONTENT)
+        else:
+            assert workspace_id is not None
+            check_workspace(db, me.id, workspace_id, Action.EDIT_CONTENT)
+    except (Forbidden, NotFound):
+        raise error(403, "forbidden") from None
+
+
+async def import_into(request: Request, db: Db, board_id: uuid.UUID, doc: dict,
+                      embedded: list[tuple[str, bytes]], me: Account) -> dict[str, str]:
+    """The checked file (parse_and_check) into the board, if `me` may still edit it (may_still_import: before the
+    work, and again in the transaction that writes it, right before its commit). Its images are stored only then,
+    with its elements (Hub.add): an import that ends before (its permission gone, an error, a stop of the server)
+    leaves neither an image row nor a file."""
+    elements = doc["elements"]
+    await _fits(request, board_id, len(elements))
+
+    def encode() -> list[EncodedImage]:
+        may_still_import(request, me, board_id=board_id)
+        return encode_images(embedded)
+
+    encoded = await run_in_threadpool(encode)  # re-encoding, see images.py
+    image_ids = {image.old_id: image.new_id for image in encoded}
+
+    def too_many(count: int) -> None:
+        if count + len(elements) > limits().elements:  # the board could not be exported anymore otherwise
+            raise import_error("$.elements", "too_many_elements", limit=limits().elements)
+
+    def prepare(copy: Doc) -> tuple[dict[str, str], list[Callable[[Doc], None]]]:
+        """In a copy of the board (thread pool): into an empty board with the z values of the file (round trip),
+        otherwise above everything present; the new elements in parts."""
+        too_many(_count(copy))
+        new, ids = remap(elements, image_ids, _max_z(copy))
+        return ids, [lambda d, part=part: write_elements(d, part) for part in parts(new)]
+
+    ids = await request.app.state.hub.add(board_id, prepare, lambda shadow: too_many(_count(shadow)),
+                                          lambda db: may_still_import(request, me, board_id=board_id, db=db),
+                                          lambda session: store_images(request, session, board_id, encoded))
+    log.info("Import: %d elements into board %s", len(elements), board_id)
+    return ids
+
+
+@router.post("/boards/{board_id}/import", dependencies=[Depends(require_csrf)])
+async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> JSONResponse:
+    """The elements of a file are added to the board (with new ids)."""
+
+    def check() -> tuple[Limit, Limit]:
+        board, _ = _board(db, me, board_id, Action.EDIT_CONTENT)
+        return import_limits(request, board.workspace_id, me)
+
+    async def work(body: bytearray) -> dict:
+        doc, embedded = await parse_and_check(request, body, board_id)
+        ids = await import_into(request, db, board_id, doc, embedded, me)
+        return {"imported": len(ids), "ids": ids}
+
+    return await _in_slot(request, await run_in_threadpool(check), work)
+
+
+@router.post("/workspaces/{workspace_id}/boards/import", status_code=201, dependencies=[Depends(require_csrf)])
+async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me: Me) -> JSONResponse:
+    """A file as a new board; the name comes from the file. On an error no board is created. Within the quota
+    draw.boards (409 too_many_boards): checked before the file is read, and again when the board is created, under
+    the lock of the workspace (manypens.draw.boards.make_room)."""
+    boards: list[Limit] = []
+
+    def check() -> tuple[Limit, Limit]:
+        _ws(db, me, workspace_id, Action.EDIT_CONTENT)
+        boards.append(boards_limit(request.app, workspace_id, me.id))
+        try:
+            check_room(db, workspace_id, boards[0])
+        except TooManyBoards as exc:
+            raise too_many_boards(exc.limit) from None
+        return import_limits(request, workspace_id, me)
+
+    async def work(body: bytearray) -> dict:
+        doc, embedded = await parse_and_check(request, body, None)
+        board = Board(workspace_id=workspace_id, name=_name(doc["name"][:100]), created_by=me.id)
+
+        def create() -> None:  # in the thread pool, it waits for the write lock (see manypens.core.db)
+            may_still_import(request, me, workspace_id=workspace_id)
+            try:
+                make_room(db, workspace_id, boards[0])
+            except TooManyBoards as exc:
+                db.rollback()
+                raise too_many_boards(exc.limit) from None
+            db.add(board)
+            db.commit()
+            db.refresh(board)
+
+        def remove() -> None:
+            db.delete(board)
+            db.commit()
+
+        await run_in_threadpool(create)
+        try:
+            ids = await import_into(request, db, board.id, doc, embedded, me)
+        except Exception:
+            await run_in_threadpool(remove)
+            raise
+        await run_in_threadpool(board_created, request, me, board)
+        return {**board_json(board), "imported": len(ids), "ids": ids}
+
+    return await _in_slot(request, await run_in_threadpool(check), work, status=201)

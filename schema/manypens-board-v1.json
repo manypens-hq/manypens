@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:manypens-board:schema:v1",
+  "title": "ManyPens board interchange format v1",
+  "description": "A board in the format manypens-board/v1. Coordinates are in board units (1 unit = 1 px at 100 % zoom); angles are in radians, clockwise around the center of the element. Unknown properties are not allowed, so script and event attributes are rejected on import.",
+  "type": "object",
+  "required": ["format", "name", "elements"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "manypens-board/v1" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "elements": {
+      "type": "array",
+      "maxItems": 50000,
+      "items": { "$ref": "#/$defs/element" }
+    },
+    "images": {
+      "description": "Embedded images, keyed by the imageId of the image elements. Always present in an export if the board contains images.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/imageId" },
+      "additionalProperties": { "$ref": "#/$defs/embeddedImage" }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "imageId": {
+      "description": "SHA-256 of the re-encoded image content, in hexadecimal.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+    "coordinate": { "type": "number", "minimum": -1000000000, "maximum": 1000000000 },
+    "size": { "type": "number", "minimum": 0, "maximum": 1000000000 },
+    "point": {
+      "description": "Point [x, y] relative to the position (x, y) of the element.",
+      "type": "array",
+      "prefixItems": [{ "$ref": "#/$defs/coordinate" }, { "$ref": "#/$defs/coordinate" }],
+      "items": false,
+      "minItems": 2
+    },
+    "pressurePoint": {
+      "description": "Point [x, y, pressure] relative to the position of the element; pressure ranges from 0 to 1.",
+      "type": "array",
+      "prefixItems": [
+        { "$ref": "#/$defs/coordinate" },
+        { "$ref": "#/$defs/coordinate" },
+        { "type": "number", "minimum": 0, "maximum": 1 }
+      ],
+      "items": false,
+      "minItems": 3
+    },
+    "style": {
+      "description": "The five style properties of an element: stroke color, fill, stroke width, stroke style, and opacity.",
+      "type": "object",
+      "required": ["strokeColor", "fill", "strokeWidth", "strokeStyle", "opacity"],
+      "additionalProperties": false,
+      "properties": {
+        "strokeColor": { "$ref": "#/$defs/color" },
+        "fill": {
+          "type": "object",
+          "required": ["color", "pattern"],
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "description": "Fill color, or null for no fill.",
+              "oneOf": [{ "$ref": "#/$defs/color" }, { "type": "null" }]
+            },
+            "pattern": { "enum": ["solid", "hachure", "cross-hatch", "dots"] }
+          }
+        },
+        "strokeWidth": { "enum": [1, 2, 4] },
+        "strokeStyle": { "enum": ["solid", "dashed", "dotted"] },
+        "opacity": { "type": "number", "minimum": 0.1, "maximum": 1 }
+      }
+    },
+    "label": {
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "type": "string", "maxLength": 10000 },
+        "fontSize": { "type": "number", "minimum": 8, "maximum": 200, "default": 20 }
+      }
+    },
+    "binding": {
+      "description": "Binding of an arrow end to a shape. anchor is the position of the end point relative to the bounding box of the shape (0,0 is the top left corner, 1,1 the bottom right corner); the arrow ends at the outline of the shape in the direction of this point.",
+      "type": "object",
+      "required": ["elementId", "anchor"],
+      "additionalProperties": false,
+      "properties": {
+        "elementId": { "$ref": "#/$defs/uuid" },
+        "anchor": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number", "minimum": 0, "maximum": 1 },
+            { "type": "number", "minimum": 0, "maximum": 1 }
+          ],
+          "items": false,
+          "minItems": 2
+        }
+      }
+    },
+    "arrowhead": { "enum": ["none", "arrow", "triangle"] },
+    "base": {
+      "type": "object",
+      "required": ["id", "type", "x", "y", "width", "height", "angle", "z", "groupIds", "style", "seed"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "type": { "enum": ["rectangle", "ellipse", "diamond", "line", "arrow", "freehand", "text", "image"] },
+        "x": { "$ref": "#/$defs/coordinate" },
+        "y": { "$ref": "#/$defs/coordinate" },
+        "width": { "$ref": "#/$defs/size" },
+        "height": { "$ref": "#/$defs/size" },
+        "angle": { "type": "number", "minimum": 0, "exclusiveMaximum": 6.283185307179586 },
+        "z": {
+          "description": "Stacking order: higher values are on top. Elements with equal values are ordered by id.",
+          "type": "number"
+        },
+        "groupIds": {
+          "description": "Groups the element belongs to, innermost first.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/uuid" }
+        },
+        "style": { "$ref": "#/$defs/style" },
+        "seed": {
+          "description": "Seed of the random generator for the hand-drawn look, so that the element looks the same every time it is drawn.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "element": {
+      "allOf": [{ "$ref": "#/$defs/base" }],
+      "oneOf": [
+        { "$ref": "#/$defs/shape" },
+        { "$ref": "#/$defs/line" },
+        { "$ref": "#/$defs/arrow" },
+        { "$ref": "#/$defs/freehand" },
+        { "$ref": "#/$defs/text" },
+        { "$ref": "#/$defs/image" }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shape": {
+      "properties": {
+        "type": { "enum": ["rectangle", "ellipse", "diamond"] },
+        "label": { "$ref": "#/$defs/label" }
+      }
+    },
+    "line": {
+      "required": ["points"],
+      "properties": {
+        "type": { "const": "line" },
+        "points": { "type": "array", "minItems": 2, "maxItems": 10000, "items": { "$ref": "#/$defs/point" } }
+      }
+    },
+    "arrow": {
+      "required": ["points", "startArrowhead", "endArrowhead"],
+      "properties": {
+        "type": { "const": "arrow" },
+        "points": { "type": "array", "minItems": 2, "maxItems": 10000, "items": { "$ref": "#/$defs/point" } },
+        "startBinding": { "oneOf": [{ "$ref": "#/$defs/binding" }, { "type": "null" }] },
+        "endBinding": { "oneOf": [{ "$ref": "#/$defs/binding" }, { "type": "null" }] },
+        "startArrowhead": { "$ref": "#/$defs/arrowhead" },
+        "endArrowhead": { "$ref": "#/$defs/arrowhead" },
+        "label": { "$ref": "#/$defs/label" }
+      }
+    },
+    "freehand": {
+      "required": ["points"],
+      "properties": {
+        "type": { "const": "freehand" },
+        "points": { "type": "array", "minItems": 1, "maxItems": 20000, "items": { "$ref": "#/$defs/pressurePoint" } }
+      }
+    },
+    "text": {
+      "required": ["text", "fontSize", "textAlign"],
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string", "maxLength": 10000 },
+        "fontSize": { "type": "number", "minimum": 8, "maximum": 200 },
+        "textAlign": { "enum": ["left", "center", "right"] }
+      }
+    },
+    "image": {
+      "required": ["imageId"],
+      "properties": {
+        "type": { "const": "image" },
+        "imageId": { "$ref": "#/$defs/imageId" }
+      }
+    },
+    "embeddedImage": {
+      "type": "object",
+      "required": ["mimeType", "width", "height", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "mimeType": { "enum": ["image/png", "image/jpeg", "image/webp"] },
+        "width": { "type": "integer", "minimum": 1, "maximum": 20000 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 20000 },
+        "data": {
+          "description": "Image content in Base64 (without a data: prefix), at most 10 MB before encoding.",
+          "type": "string",
+          "contentEncoding": "base64",
+          "maxLength": 13981016,
+          "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+        }
+      }
+    }
+  }
+}

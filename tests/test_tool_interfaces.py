@@ -1,0 +1,243 @@
+"""The web interfaces of the tools (manypens.core.registry.Interface, manypens.core.interfaces).
+
+- The manifest of a tool names its display name per language (English at least), its path, its
+  entry module, its style sheets, and the pages open without an account; its files lie in the
+  directory of the entry (its bundle). An interface that breaks these rules, or a path of the
+  shell or a former address of the whiteboard as its path, stops the platform with a message.
+- GET /api/tools lists the manifest of every tool whose bundle is there, without an account; a tool
+  whose bundle is missing is named in the log and not listed. The bundle is served under
+  /assets/tools/<name>/ and checked again by the browser on every load (Cache-Control: no-cache);
+  nothing else of the package of the tool is reachable there.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from importlib import metadata
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from manypens.app import create_app
+from manypens.core import interfaces, registry
+from manypens.core.config import Settings
+from manypens.core.headers import CSP
+from manypens.core.registry import ExtensionError, Interface, Parts, Tool
+from manypens.draw import tool as draw_tool
+
+SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
+TITLE = {"en": "Gadget", "de": "Gadget (de)"}
+
+TOOL_MODULE = """
+from pathlib import Path
+from manypens.core.registry import Interface, Parts, Tool
+tool = Tool(name={name!r}, tool_interface=1, files=Path(__file__).parent, start=lambda app: Parts(),
+            interface=Interface({interface}))
+"""
+
+
+def entry(name: str, value: str) -> metadata.EntryPoint:
+    return metadata.EntryPoint(name=name, value=value, group=registry.GROUP)
+
+
+@pytest.fixture
+def load(tmp_path, monkeypatch):
+    """Loads a tool `gadget` whose interface has the given arguments (Python source)."""
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    def run(interface: str) -> tuple[registry.Tool, ...]:
+        module = f"gadget_{uuid.uuid4().hex[:8]}"
+        source = TOOL_MODULE.format(name="gadget", interface=interface)
+        (tmp_path / f"{module}.py").write_text(source)
+        return registry.load([entry("tool.gadget", f"{module}:tool")])
+
+    return run
+
+
+VALID = (
+    f"path='/gadget', title={TITLE!r}, entry='web/gadget.js', css=('web/gadget.css',), "
+    "public=('/x',)"
+)
+
+
+def test_an_interface_names_itself_its_bundle_and_its_open_pages(load):
+    (tool,) = load(VALID)
+    assert tool.interface == Interface(
+        path="/gadget",
+        title=TITLE,
+        entry="web/gadget.js",
+        css=("web/gadget.css",),
+        public=("/x",),
+    )
+    assert tool.interface.bundle == "web"
+    assert tool.interface.url("gadget", "web/gadget.css") == "/assets/tools/gadget/gadget.css"
+    # Without an entry, no pages: then neither a title nor files are needed
+    (bare,) = load("path='/gadget'")
+    assert bare.interface == Interface(path="/gadget")
+    assert bare.interface.bundle is None
+
+
+INVALID = {
+    "no title": ("path='/gadget', entry='web/gadget.js'", r"has to name it in English at least"),
+    "no English title": (
+        "path='/gadget', title={'de': 'Gadget'}, entry='web/gadget.js'",
+        r"has to name it in English at least",
+    ),
+    "empty title": (
+        "path='/gadget', title={'en': ' '}, entry='web/gadget.js'",
+        r"has to name it in English at least",
+    ),
+    "title not a mapping": (
+        "path='/gadget', title='Gadget', entry='web/gadget.js'",
+        r"has to name it in English at least",
+    ),
+    "entry outside the tool": (
+        "path='/gadget', title={'en': 'G'}, entry='../gadget.js'",
+        r"'\.\./gadget\.js' cannot be a file of its interface",
+    ),
+    "entry with ..": (
+        "path='/gadget', title={'en': 'G'}, entry='web/../gadget.js'",
+        r"'web/\.\./gadget\.js' cannot be a file of its interface",
+    ),
+    "absolute entry": (
+        "path='/gadget', title={'en': 'G'}, entry='/web/gadget.js'",
+        r"'/web/gadget\.js' cannot be a file of its interface",
+    ),
+    "entry next to the code": (
+        "path='/gadget', title={'en': 'G'}, entry='gadget.js'",
+        r"'gadget\.js' cannot be a file of its interface",
+    ),
+    "style sheet outside the bundle": (
+        "path='/gadget', title={'en': 'G'}, entry='web/gadget.js', css=('other/gadget.css',)",
+        r"'other/gadget\.css' is not in the bundle of its interface, the directory web",
+    ),
+    "style sheet without an entry": (
+        "path='/gadget', css=('web/gadget.css',)",
+        r"its interface has style sheets but no entry",
+    ),
+    "open page not below the path": (
+        "path='/gadget', title={'en': 'G'}, entry='web/gadget.js', public=('x',)",
+        r"'x' cannot be a page of its interface open without an account",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", INVALID)
+def test_an_interface_that_breaks_the_rules_is_refused(load, case):
+    interface, message = INVALID[case]
+    with pytest.raises(ExtensionError, match=message):
+        load(interface)
+
+
+SHELL = ["/setup", "/login", "/register", "/forgot", "/reset", "/admin", "/settings"]
+FORMER = ["/b", "/w", "/r"]
+
+
+@pytest.mark.parametrize("path", [*SHELL, *FORMER, "/api", "/assets", "/mcp", "/ws"])
+def test_the_pages_of_the_shell_and_the_former_addresses_are_no_path_of_a_tool(load, path):
+    with pytest.raises(ExtensionError, match=rf"'{path}' cannot be the path of its interface"):
+        load(f"path={path!r}")
+
+
+# --- GET /api/tools and the bundles ---------------------------------------------------------------
+
+
+@pytest.fixture
+def client(tmp_path):
+    app = create_app(
+        Settings(database_url=f"sqlite:///{tmp_path / 'db.sqlite3'}", secret_key=SECRET_KEY),
+        announce_setup_key=False,
+    )
+    with TestClient(app) as c:
+        yield c
+
+
+def test_the_tools_are_listed_with_their_manifest_without_an_account(client):
+    assert draw_tool.tool.interface is not None
+    r = client.get("/api/tools")
+    assert r.status_code == 200
+    assert r.json() == {
+        "tools": [
+            {
+                "name": "draw",
+                "title": {"en": "Draw", "de": "Draw"},
+                "path": "/draw",
+                "entry": "/assets/tools/draw/draw.js",
+                "css": ["/assets/tools/draw/draw.css"],
+                "public": ["/r"],
+                "toolInterface": 1,
+            }
+        ]
+    }
+
+
+def test_the_bundle_of_a_tool_is_served_and_checked_again_on_every_load(client):
+    files = draw_tool.tool.files / "static"
+    for address, file, kind in (
+        ("/assets/tools/draw/draw.js", "draw.js", "javascript"),
+        ("/assets/tools/draw/draw.css", "draw.css", "text/css"),
+    ):
+        r = client.get(address)
+        assert r.status_code == 200, address
+        assert r.content == (files / file).read_bytes()
+        assert kind in r.headers["content-type"]
+        assert r.headers["cache-control"] == "no-cache"
+        assert r.headers["content-security-policy"] == CSP
+        again = client.get(address, headers={"If-None-Match": r.headers["etag"]})
+        assert again.status_code == 304
+    # Nothing outside the bundle: not the code of the tool, not another tool
+    for address in (
+        "/assets/tools/draw/tool.py",
+        "/assets/tools/draw/../tool.py",
+        "/assets/tools/draw/%2E%2E/tool.py",
+        "/assets/tools/draw/static/draw.js",
+        "/assets/tools/notes/index.js",
+    ):
+        assert client.get(address).status_code == 404, address
+
+
+def bundle(directory: Path, *files: str) -> Path:
+    for file in files:
+        (directory / file).parent.mkdir(parents=True, exist_ok=True)
+        (directory / file).write_text("export function mount() {}\n")
+    return directory
+
+
+def tool(name: str, files: Path, interface: Interface | None) -> Tool:
+    return Tool(
+        name=name, tool_interface=1, files=files, start=lambda app: Parts(), interface=interface
+    )
+
+
+def test_a_tool_whose_bundle_is_missing_is_named_in_the_log_and_not_offered(tmp_path, caplog):
+    full = Interface(path="/full", title={"en": "Full"}, entry="web/a.js", css=("web/a.css",))
+    tools = [
+        tool("complete", bundle(tmp_path / "complete", "web/a.js", "web/a.css"), full),
+        tool("nostyle", bundle(tmp_path / "nostyle", "web/a.js"), full),
+        tool("nothing", tmp_path / "nothing", full),
+        tool("pageless", tmp_path / "pageless", Interface(path="/pageless")),
+        tool("noface", tmp_path / "noface", None),
+    ]
+    with caplog.at_level(logging.WARNING, logger="manypens"):
+        offered = interfaces.served(tools)
+    assert [t.name for t, _, _ in offered] == ["complete"]
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages == [
+        f"The web interface of the tool nostyle is incomplete (missing in {tmp_path / 'nostyle'}: "
+        "web/a.css); its pages are not offered",
+        f"The web interface of the tool nothing is incomplete (missing in {tmp_path / 'nothing'}: "
+        "web/a.js, web/a.css); its pages are not offered",
+    ]
+    (complete, interface, files) = offered[0]
+    assert files == "web"
+    assert interfaces.manifest(complete, interface, "web/a.js") == {
+        "name": "complete",
+        "title": {"en": "Full"},
+        "path": "/full",
+        "entry": "/assets/tools/complete/a.js",
+        "css": ["/assets/tools/complete/a.css"],
+        "public": [],
+        "toolInterface": 1,
+    }

@@ -1,0 +1,135 @@
+# Explicit exceptions for scripts/check_clean.py.
+#
+# Each [[allow]] entry needs:
+#   path    glob for the file path relative to the repository root
+#           ("*" also matches across directory separators)
+#   reason  why the exception exists
+# and may narrow the exception with:
+#   rules    list of rule names; without it the entry covers every rule
+#   pattern  regular expression; only findings on matching lines are ignored
+#
+# Rule names: german-chars, german-words, undecodable, german-path,
+# embedded-metadata, and the names of additional rules while they are loaded.
+#
+# Findings in a path are matched against the path of the directory or file
+# they are reported under; a directory ends with "/".
+
+[[allow]]
+path = "scripts/check_clean.py"
+rules = ["german-chars", "german-words"]
+reason = "The checker defines the characters and words it searches for."
+
+[[allow]]
+path = "scripts/check_clean.py"
+rules = ["embedded-metadata"]
+pattern = '^_(PROVENANCE_MARKS|XMP_MARKS) = '
+reason = "The checker defines the byte marks it searches for."
+
+[[allow]]
+path = "tests/test_check_clean.py"
+rules = ["german-chars", "german-words"]
+reason = "The checker's tests contain examples of these findings."
+
+[[allow]]
+path = "tests/test_check_clean.py"
+rules = ["embedded-metadata"]
+pattern = '^(PROVENANCE_MARKS|XMP_MARKS) = '
+reason = "Test data: the byte marks the checker has to find."
+
+[[allow]]
+path = "src/manypens/core/texts_de.py"
+rules = ["german-chars", "german-words"]
+reason = "The German mail texts; German is a supported language for mails."
+
+[[allow]]
+path = "src/manypens/core/config.py"
+rules = ["german-words"]
+pattern = '^PLACEHOLDER = '
+reason = "The placeholder check also rejects German placeholder words in secrets."
+
+[[allow]]
+path = "web/src/locales/de.ts"
+rules = ["german-chars", "german-words"]
+reason = "The German interface texts; German is a supported language of the interface."
+
+[[allow]]
+path = "web/draw/locales/de.ts"
+rules = ["german-chars", "german-words"]
+reason = "The German texts of Draw; German is a supported language of the interface."
+
+[[allow]]
+path = "web/src/locales/en.ts"
+rules = ["german-words"]
+pattern = '^  "lang\.de": '
+reason = "The name of the German language in its own spelling, as the language choice shows it."
+
+[[allow]]
+path = "web/src/i18n.test.ts"
+rules = ["german-chars", "german-words"]
+pattern = '(\.not\.toMatch\(|\.test\(m\[2\]\)|^    expect\(t\("app\.logout"\)\)\.toBe\("Ab)'
+reason = "The tests search the code and the English texts for German spellings and expect one German text."
+
+[[allow]]
+path = "web/textcheck.ts"
+rules = ["german-chars", "german-words"]
+pattern = '(\.test\(m\[2\]\)|\.test\(text\))'
+reason = "The checks of the interface texts search the code and the English texts for German spellings."
+
+[[allow]]
+path = "web/draw/i18n.test.ts"
+rules = ["german-chars", "german-words"]
+pattern = '(germanInEnglish\(\{ a: "R|^    expect\(t\("edit\.undo"\)\)\.toBe\("R|germanStrings\(\{ "a\.ts": .const a = "L)'
+reason = "The tests of the texts of Draw give German examples to the checks and expect one German text."
+
+[[allow]]
+path = "tests/unit/test_account_language.py"
+rules = ["german-words"]
+pattern = '"(Mit diesem Link|Einladung zu ManyPens)'
+reason = "Expected German mail texts: the tests check the German language version."
+
+[[allow]]
+path = "tests/unit/test_password_reset.py"
+rules = ["german-chars", "german-words"]
+pattern = '"(Mit diesem Link|Neues Passwort für ManyPens)'
+reason = "Expected German mail texts: the tests check the German language version."
+
+[[allow]]
+path = "schema/examples/reference-board.json"
+rules = ["german-chars"]
+pattern = '^ +"text": "Text Äöü ß",$'
+reason = "One text of the reference board shows that characters outside ASCII are rendered in the hand-drawn font."
+
+[[allow]]
+path = "tests/fixtures/reference-image/reference-image.svg"
+rules = ["german-chars"]
+pattern = '>Text Äöü ß</text>'
+reason = "The reference image is generated from the reference board and contains its text with characters outside ASCII."
+
+[[allow]]
+path = "web/package-lock.json"
+rules = ["german-words"]
+pattern = '^[ \t]*"integrity": "sha512-[A-Za-z0-9+/]{86}==",?$'
+reason = "Integrity hashes of npm packages (Base64) contain word-like letter sequences by chance."
+
+[[allow]]
+path = "web/package-lock.json"
+rules = ["german-words"]
+pattern = '^ +"url": "https://github\.com/sponsors/jonschlinkert"$'
+reason = "Funding link of an npm package; the user name of its maintainer looks like a German word."
+
+[[allow]]
+path = "scripts/check_clean_allow.toml"
+rules = ["german-chars", "german-words"]
+pattern = '^pattern = .*(Mit diesem Link|Text Äöü ß|jonschlinkert)'
+reason = "The entries above have to name what they allow."
+
+[[allow]]
+path = "THIRD_PARTY_NOTICES.md"
+rules = ["german-chars", "german-words"]
+reason = "License texts and copyright notices of third parties, reproduced word for word (scripts/dependencies.py); they contain names of people and organizations."
+
+[[allow]]
+path = "docs/dependencies.md"
+rules = ["german-words"]
+pattern = '^\| es-module-lexer \| '
+reason = "The name of an npm package in the generated list of dependencies."

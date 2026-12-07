@@ -1,0 +1,69 @@
+// Texts of ManyPens Draw. Every visible text of Draw comes from the files under locales/ here or, for texts the
+// shell has as well (roles, Cancel, the general errors), from the shell; none is fixed in the code (i18n.test.ts).
+// The language is the one of the shell (getLanguage), so switching it there switches Draw as well.
+import { ApiError, errorText as shellErrorText, getLanguage, locale, policyMessage, t as shellText, type Language, type TextKey as ShellTextKey } from "@manypens/shell";
+import { de } from "./locales/de";
+import { en, type DrawTextKey } from "./locales/en";
+
+/** A text of Draw or one of the shell. */
+export type TextKey = DrawTextKey | ShellTextKey;
+export type { DrawTextKey };
+const DICTS: Record<Language, Record<DrawTextKey, string>> = { de, en };
+
+/** The texts of Draw in every language, for the tests that compare them. */
+export const dictionaries = DICTS;
+
+export { locale };
+
+function own(key: string): key is DrawTextKey {
+  return key in en;
+}
+
+export function t(key: TextKey, params: Record<string, string> = {}): string {
+  if (!own(key)) return shellText(key, params);
+  return DICTS[getLanguage()][key].replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? "");
+}
+
+/** A text of Draw that names a number ({count}): its variant `<key>One` for exactly one, the text itself for any other
+ * number (like tCount of the shell). Every such text has the variant (i18n.test.ts). */
+export function tCount(key: DrawTextKey, count: number, params: Record<string, string> = {}): string {
+  const one = `${key}One`;
+  return t(count === 1 && own(one) ? one : key, { ...params, count: String(count) });
+}
+
+/** Message for an error answer of the API: the one of the quota policy if it gives one (policyMessage), otherwise the
+ * text of the code, those of Draw from here, every other one from the shell. */
+export function errorText(code: string | undefined, detail: Record<string, unknown> = {}): string {
+  const key = `error.${code}`;
+  return policyMessage(detail) ?? (own(key) ? t(key) : shellErrorText(code, detail));
+}
+
+/** Message for a failed request: errorText for an error answer of the API (with its details), the general one for
+ * anything else. */
+export function errorMessage(err: unknown): string {
+  return err instanceof ApiError ? errorText(err.code, err.detail) : errorText(undefined);
+}
+
+const IMPORT_KINDS = ["format_version", "missing_field", "unknown_field", "wrong_type", "invalid_value", "duplicate_id",
+  "image_missing", "image_invalid", "image_too_large", "image_too_large_cleaned", "too_large", "document_too_large", "not_json", "too_many", "too_long", "too_many_elements", "too_deep"] as const;
+// Kinds whose limit is a number of bytes: named in MB (decimal, like the limits of the server), below 1 MB in kB.
+const BYTE_KINDS = ["too_large", "document_too_large"];
+
+function bytes(n: number): string {
+  const mb = n >= 1_000_000;
+  const value = (mb ? n / 1_000_000 : n / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 });
+  return `${value} ${mb ? "MB" : "kB"}`;
+}
+
+/** Message for a rejected import: the message of the quota policy if it gives one (an import above its limit),
+ * otherwise the location as a JSON path and the kind of error in the current language. */
+export function importErrorText(detail: Record<string, unknown>): string {
+  const fromPolicy = policyMessage(detail);
+  if (fromPolicy) return fromPolicy;
+  const kind = String(detail.kind ?? "");
+  if (detail.code !== "import_invalid" || !(IMPORT_KINDS as readonly string[]).includes(kind))
+    return errorText(typeof detail.code === "string" ? detail.code : undefined, detail);
+  const limit = typeof detail.limit !== "number" ? "" : BYTE_KINDS.includes(kind) ? bytes(detail.limit) : detail.limit.toLocaleString(locale());
+  const reason = t(`import.kind.${kind}` as TextKey, { field: String(detail.field ?? ""), limit });
+  return t("import.error", { path: String(detail.path ?? "$"), reason });
+}

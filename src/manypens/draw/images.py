@@ -1,0 +1,252 @@
+"""Image upload with validation: only PNG, JPEG, and WebP up to 10 MB (the quota draw.image_bytes of the quota policy
+of the application, manypens.core.quotas), type detected from the content, re-encoded without metadata.
+
+The imageId is the SHA-256 of the re-encoded content; the content is kept in the image store of the application
+(manypens.core.images) under the name `<imageId>.<extension>`. An image is served only from a board it was uploaded to
+and that the account may view.
+"""
+
+import asyncio
+import base64
+import hashlib
+import io
+import re
+import threading
+import uuid
+import warnings
+import weakref
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, Response
+from PIL import Image as PilImage
+from PIL import ImageOps
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+
+from manypens.core import bodylimit, events
+from manypens.core.auth import CurrentSession, Db, error, require_csrf
+from manypens.core.db import insert_ignore
+from manypens.core.images import ImageStore
+from manypens.core.models import ACTOR_ACCOUNT
+from manypens.core.permissions import Action
+from manypens.core.quotas import Limit, exceeded
+from manypens.core.workspaces import Me
+
+from .boards import _board
+from .events import IMAGE_UPLOADED
+from .limits import limits
+from .models import BoardImage, Image
+from .readlinks import board_for_viewing
+
+router = APIRouter(prefix="/api")
+
+MAX_BYTES = 10_000_000  # 10 MB, decimal; the built-in value of the quota draw.image_bytes
+# Room in the body of an upload beyond the image itself: the boundaries and headers of the multipart form (a few
+# hundred bytes from a browser)
+FORM_BYTES = 64 * 1024
+QUOTA = "draw.image_bytes"
+# The ID of an image: SHA-256 of its content, hexadecimal ($defs.imageId of schema/manypens-board-v1.json). Any other
+# ID in a path names no image; it is answered like an unknown one without a query (PostgreSQL cannot compare a text
+# with NUL).
+IMAGE_ID = re.compile(r"[0-9a-f]{64}")
+MAX_PIXELS = 40_000_000  # guard against decompression bombs (for example 8000 × 5000)
+QUALITIES = (90, 85, 80, 75, 70)  # JPEG and WebP when re-encoding: the first one that fits the limit
+FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp",
+           "MPO": "image/jpeg"}  # MPO: JPEG with additional frames (cameras, phones); the first frame is stored
+EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+
+
+class ImageTooLarge(Exception):
+    """Valid image that stays larger than the format allows even after cleaning."""
+
+
+class ImageInvalid(Exception):
+    pass
+
+
+# Re-encode at most two images at a time (upload and import, in the thread pool): a decoded 40-megapixel image takes
+# more than 100 MB, and without a limit a dozen concurrent uploads could exhaust the memory. Uploads wait in the event
+# loop first (reencode_limited), the JSON import waits in the thread pool.
+_REENCODE_SLOTS = threading.BoundedSemaphore(2)
+
+
+def reencode(data: bytes) -> tuple[bytes, str, int, int]:
+    with _REENCODE_SLOTS:
+        return _reencode(data)
+
+
+UPLOAD_SLOTS = 2
+_UPLOAD_SLOTS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+
+
+async def reencode_limited(data: bytes) -> tuple[bytes, str, int, int]:
+    """Upload: wait for a slot in the event loop first, then re-encode in the thread pool. Waiting uploads then hold
+    no thread of the shared thread pool, which also runs all synchronous routes and the realtime channel (otherwise
+    40 concurrent uploads would hold all 40 threads)."""
+    loop = asyncio.get_running_loop()  # separate slots per event loop (in production exactly one)
+    slots = _UPLOAD_SLOTS.get(loop)
+    if slots is None:
+        slots = _UPLOAD_SLOTS[loop] = asyncio.Semaphore(UPLOAD_SLOTS)
+    async with slots:
+        return await run_in_threadpool(reencode, data)
+
+
+def _reencode(data: bytes) -> tuple[bytes, str, int, int]:
+    """Checks the content and re-encodes it. Result: bytes, MIME type, width, height. Metadata (EXIF with location
+    data, text chunks, ICC profiles) is dropped; an EXIF rotation is applied to the pixels first."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", PilImage.DecompressionBombWarning)
+            with PilImage.open(io.BytesIO(data)) as probe:
+                if probe.format not in FORMATS:
+                    raise ImageInvalid
+                if probe.width * probe.height > MAX_PIXELS:
+                    raise ImageInvalid
+                if max(probe.width, probe.height) > limits().image_side:  # could not be exported otherwise (schema)
+                    raise ImageInvalid
+                probe.verify()
+            with PilImage.open(io.BytesIO(data)) as img:
+                fmt = img.format
+                img.seek(0)
+                img.load()
+                img = ImageOps.exif_transpose(img)
+    except ImageInvalid:
+        raise
+    except Exception as exc:  # corrupt, truncated, not an image, bomb
+        raise ImageInvalid from exc
+
+    # Keep only the pixels: clear info so that neither EXIF nor an ICC profile nor text chunks are written
+    transparency = img.info.get("transparency")
+    img.info = {}
+    # Re-encode; if the result is larger than allowed (for example a photo that was saved with quality 75), try again
+    # with decreasing quality. PNG is lossless: one more attempt with stronger compression.
+    if fmt in ("JPEG", "MPO"):
+        if img.mode not in ("L", "RGB"):
+            img = img.convert("RGB")
+        attempts = [lambda o, q=q: img.save(o, "JPEG", quality=q) for q in QUALITIES]
+    elif fmt == "PNG":
+        if img.mode not in ("1", "L", "LA", "P", "RGB", "RGBA"):
+            img = img.convert("RGBA")
+        extra = {"transparency": transparency} if transparency is not None else {}
+        attempts = [lambda o: img.save(o, "PNG", **extra), lambda o: img.save(o, "PNG", optimize=True, **extra)]
+    else:
+        if img.mode not in ("RGB", "RGBA"):
+            img = img.convert("RGBA")
+        attempts = [lambda o, q=q: img.save(o, "WEBP", quality=q) for q in QUALITIES]
+    for attempt in attempts:
+        out = io.BytesIO()
+        attempt(out)
+        content = out.getvalue()
+        if len(base64.b64encode(content)) <= limits().image_base64_length:
+            break
+    else:
+        raise ImageTooLarge
+    return content, FORMATS[fmt], img.width, img.height  # MPO is re-encoded as JPEG
+
+
+def file_name(image_id: str, mime: str) -> str:
+    """The name of an image in the image store (manypens.core.images): `<imageId>.<extension>`, which is also the
+    name of its file in `<data_dir>/images` with the built-in store."""
+    return f"{image_id}.{EXTENSIONS[mime]}"
+
+
+def store(request: Request) -> ImageStore:
+    return request.app.state.images
+
+
+@router.post("/boards/{board_id}/images", status_code=201, dependencies=[Depends(require_csrf)])
+async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
+    """The image is the part `file` of a multipart form. The body is read only after the check of the role, and at
+    most the quota draw.image_bytes plus FORM_BYTES of it (manypens.core.bodylimit): a client that may not upload has
+    nothing read or written to a temporary file."""
+    # Every database access runs in the thread pool: storing waits for the write lock (see manypens.core.db), and in the
+    # event loop that would stop the realtime channel of every board meanwhile.
+    def check() -> tuple[uuid.UUID, Limit]:
+        board, _ = _board(db, me, board_id, Action.EDIT_CONTENT)
+        limit = request.app.state.quotas.limit(QUOTA, MAX_BYTES, workspace_id=board.workspace_id, account_id=me.id)
+        # Return the database connection before waiting and re-encoding: otherwise 15 waiting uploads would hold all
+        # connections of the pool and every other request would stall (measured: 8–37 s from about 20 concurrent
+        # uploads on).
+        db.commit()
+        return board.workspace_id, limit
+
+    workspace_id, limit = await run_in_threadpool(check)
+    too_large = exceeded(413, {"code": "image_too_large"}, limit)
+    bodylimit.allow(request, limit.value + FORM_BYTES, too_large)
+    form = await request.form()
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise RequestValidationError([{"type": "missing", "loc": ("body", "file"), "msg": "Field required"}])
+        data = await file.read(limit.value + 1)
+    finally:
+        await form.close()
+    if len(data) > limit.value:
+        raise too_large
+    try:
+        # in the thread pool: re-encoding large images takes seconds and would otherwise block the event loop and
+        # with it the realtime channel of all boards
+        content, mime, width, height = await reencode_limited(data)
+    except ImageTooLarge:
+        raise error(413, "image_too_large_cleaned") from None
+    except ImageInvalid:
+        raise error(422, "image_invalid") from None
+
+    def keep() -> str:
+        _board(db, me, board_id, Action.EDIT_CONTENT)  # again: the permissions may have changed in the meantime
+        image_id = hashlib.sha256(content).hexdigest()
+        store(request).save(file_name(image_id, mime), content)
+        insert_ignore(db, Image, id=image_id, mime_type=mime, width=width, height=height, size=len(content))
+        insert_ignore(db, BoardImage, board_id=board_id, image_id=image_id)
+        db.commit()
+        request.app.state.events.emitter("draw").emit(
+            IMAGE_UPLOADED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name), workspace_id=str(workspace_id),
+            board_id=str(board_id), image={"id": image_id, "mime_type": mime, "size": len(content), "width": width,
+                                           "height": height})
+        return image_id
+
+    image_id = await run_in_threadpool(keep)
+    return {"imageId": image_id, "mimeType": mime, "width": width, "height": height}
+
+
+def _on_board(db: Db, board_id: uuid.UUID, image_id: str) -> bool:
+    """Whether the board holds the image; an ID that is not one of an image (IMAGE_ID) holds none."""
+    return IMAGE_ID.fullmatch(image_id) is not None and db.get(BoardImage, (board_id, image_id)) is not None
+
+
+class ImageCopy(BaseModel):
+    sourceBoardId: uuid.UUID
+
+
+@router.post("/boards/{board_id}/images/{image_id}/copy", dependencies=[Depends(require_csrf)])
+def copy_image(board_id: uuid.UUID, image_id: str, body: ImageCopy, db: Db, me: Me) -> dict:
+    """Make an image from a visible board available in the target board too (pasting into another board). Requires
+    the right to edit the target and the right to view the source board that holds the image; the content stays the
+    same."""
+    _board(db, me, board_id, Action.EDIT_CONTENT)
+    _board(db, me, body.sourceBoardId, Action.VIEW)
+    if not _on_board(db, body.sourceBoardId, image_id):
+        raise error(404, "not_found")
+    image = db.get(Image, image_id)
+    insert_ignore(db, BoardImage, board_id=board_id, image_id=image_id)
+    db.commit()
+    return {"imageId": image.id, "mimeType": image.mime_type, "width": image.width, "height": image.height}
+
+
+@router.get("/boards/{board_id}/images/{image_id}")
+def get_image(board_id: uuid.UUID, image_id: str, request: Request, db: Db, sess: CurrentSession) -> Response:
+    board_for_viewing(request, db, sess, board_id)  # member or guest with a read link
+    if not _on_board(db, board_id, image_id):
+        raise error(404, "not_found")
+    image = db.get(Image, image_id)
+    headers = {"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"}
+    name = file_name(image.id, image.mime_type)
+    path = store(request).file(name)
+    if path is not None:  # the built-in store: the file as it is
+        return FileResponse(path, media_type=image.mime_type, headers=headers)
+    content = store(request).load(name)
+    if content is None:
+        raise error(404, "not_found")
+    return Response(content, media_type=image.mime_type, headers=headers)

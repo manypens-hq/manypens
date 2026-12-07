@@ -1,0 +1,1030 @@
+"""scripts/check_package.py unpacks the built packages and checks what is in them.
+
+The packages here are written by hand, small and without a build or a network: a repository with
+one commit, and a wheel and a source distribution that hold what a build of that commit would put
+into them. Each test changes one thing and expects the finding that names it; the last tests tie
+the script to this repository (the build configuration it reads, the workflow and the installation
+test that run it).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import os
+import subprocess
+import tarfile
+import zipfile
+from collections.abc import Iterator
+from pathlib import Path
+
+import check_clean
+import check_package
+import pytest
+from test_package_description import BUILD
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = "1.2.3"
+WHEEL = f"manypens-{VERSION}-py3-none-any.whl"
+SDIST = f"manypens-{VERSION}.tar.gz"
+INFO = f"manypens-{VERSION}.dist-info"
+PYPROJECT = f"""\
+[project]
+name = "manypens"
+version = "{VERSION}"
+license-files = ["LICENSE"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/manypens"]
+exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"schema/board.json" = "manypens/schema/board.json"
+"assets/fonts" = "manypens/fonts"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
+"""
+# The files of the commit
+TRACKED = {
+    "pyproject.toml": PYPROJECT,
+    "LICENSE": "The license.\n",
+    "ABOUT.md": "# ManyPens\n\nA whiteboard.\n",
+    ".gitignore": "src/manypens/static/\nsrc/manypens/draw/static/\n.env\ndist/\nbuild/\n",
+    ".env.example": "# MP_SECRET_KEY=\n",
+    "src/manypens/__init__.py": '"""The package."""\n',
+    "src/manypens/app.py": "def app() -> None:\n    return None\n",
+    "schema/board.json": '{"type": "object"}\n',
+    "assets/fonts/OFL.txt": "The license of the fonts.\n",
+    "assets/fonts/Mini.ttf": "The data of a font.\n",
+    "web/public/favicon.svg": "<svg/>\n",
+    "web/public/theme.js": "document.documentElement.dataset.theme = 'light';\n",
+    "tests/test_app.py": "def test_app() -> None:\n    assert True\n",
+    "scripts/tool.sh": "#!/bin/sh\nexit 0\n",
+}
+# What the build of the web interface writes: the files with fixed names, files with hashed names
+# (the entry names the script, the script the font, which is a copy of a file of the commit), and
+# copies of the public files
+INDEX = '<title>ManyPens</title>\n<script src="/assets/index-AbCd1234.js"></script>\n'
+BUILT = {
+    "src/manypens/static/index.html": INDEX,
+    "src/manypens/static/assets/index-AbCd1234.js": 'const font = "Mini-EfGh5678.ttf";\n',
+    "src/manypens/static/assets/Mini-EfGh5678.ttf": TRACKED["assets/fonts/Mini.ttf"],
+    "src/manypens/static/favicon.svg": TRACKED["web/public/favicon.svg"],
+    "src/manypens/static/theme.js": TRACKED["web/public/theme.js"],
+    "src/manypens/draw/static/draw.js": 'import "./chunks/board-IjKl9012.js";\n',
+    "src/manypens/draw/static/draw.css": ".board {}\n",
+    "src/manypens/draw/static/chunks/board-IjKl9012.js": "export const board = 1;\n",
+}
+# A line of the German translation that the web interface bundles: the hygiene check reports it
+# anywhere else
+GERMAN = next(
+    line
+    for line in (ROOT / "web" / "src" / "locales" / "de.ts")
+    .read_text(encoding="utf-8")
+    .splitlines()
+    if check_clean.scan_text("page.txt", line)
+)
+RULES = """
+import re
+
+
+def extension(api):
+    return api.Extension(
+        name="example",
+        rules=[api.Rule.from_pattern("code-name", re.compile("bluebird"), {api.SCOPE_CONTENT})],
+    )
+"""
+
+
+def metadata(version: str = VERSION, metadata_version: str = "2.4", name: str = "manypens") -> str:
+    return (
+        f"Metadata-Version: {metadata_version}\nName: {name}\nVersion: {version}\n"
+        "License-File: LICENSE\n\n# ManyPens\n"
+    )
+
+
+def wheel_files(version: str = VERSION, **kwargs: str) -> dict[str, str]:
+    """What a wheel of the commit holds."""
+    info = f"manypens-{version}.dist-info"
+    return {
+        "manypens/__init__.py": TRACKED["src/manypens/__init__.py"],
+        "manypens/app.py": TRACKED["src/manypens/app.py"],
+        **{path.removeprefix("src/"): content for path, content in BUILT.items()},
+        "manypens/schema/board.json": TRACKED["schema/board.json"],
+        "manypens/fonts/OFL.txt": TRACKED["assets/fonts/OFL.txt"],
+        "manypens/fonts/Mini.ttf": TRACKED["assets/fonts/Mini.ttf"],
+        f"{info}/METADATA": metadata(version, **kwargs),
+        f"{info}/WHEEL": "Wheel-Version: 1.0\n",
+        f"{info}/RECORD": "manypens/__init__.py,sha256=abc,1\n",
+        f"{info}/entry_points.txt": "[console_scripts]\nmanypens = manypens.app:app\n",
+        f"{info}/licenses/LICENSE": TRACKED["LICENSE"],
+    }
+
+
+def sdist_files(version: str = VERSION, **kwargs: str) -> dict[str, str]:
+    """What a source distribution of the commit holds."""
+    return TRACKED | BUILT | {"PKG-INFO": metadata(version, **kwargs)}
+
+
+def write_wheel(directory: Path, files: dict[str, str | bytes], name: str = WHEEL) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(directory / name, "w") as archive:
+        for path, content in files.items():
+            archive.writestr(path, content)
+    return directory / name
+
+
+def write_sdist(directory: Path, files: dict[str, str | bytes], name: str = SDIST) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    top = name.removesuffix(".tar.gz")
+    with tarfile.open(directory / name, "w:gz") as archive:
+        for path, content in files.items():
+            data = content.encode() if isinstance(content, str) else content
+            member = tarfile.TarInfo(f"{top}/{path}")
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    return directory / name
+
+
+@pytest.fixture(autouse=True)
+def built_in_rules_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The rule sets of the hygiene check are those of the test, whatever the run has configured."""
+    monkeypatch.delenv(check_clean.RULES_ENV, raising=False)
+    yield
+    check_clean.use_extension(None)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A repository with one commit that holds TRACKED, and an ignored and an untracked file in
+    its work tree that no package may hold."""
+    root = tmp_path / "repo"
+    for path, content in TRACKED.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(content, encoding="utf-8")
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_AUTHOR_NAME": "Ada Example",
+        "GIT_AUTHOR_EMAIL": "ada@example.com",
+        "GIT_COMMITTER_NAME": "Ada Example",
+        "GIT_COMMITTER_EMAIL": "ada@example.com",
+    }
+    for args in (
+        ["init", "--quiet", "--initial-branch", "main"],
+        ["add", "-A"],
+        ["commit", "--quiet", "-m", "chore: add files"],
+    ):
+        subprocess.run(["git", "-C", str(root), *args], env=env, check=True, capture_output=True)
+    (root / ".env").write_text("MP_SECRET_KEY=x\n", encoding="utf-8")
+    (root / "notes.txt").write_text("Not for anyone else.\n", encoding="utf-8")
+    return root
+
+
+def run(repo: Path, *args: str | Path) -> int:
+    return check_package.main(["--root", str(repo), *map(str, args)])
+
+
+def dist(tmp_path: Path, wheel: dict[str, str | bytes], sdist: dict[str, str | bytes]) -> Path:
+    write_wheel(tmp_path / "dist", wheel)
+    write_sdist(tmp_path / "dist", sdist)
+    return tmp_path / "dist"
+
+
+# --- Clean packages ------------------------------------------------------------------------------
+
+
+def test_clean_packages_pass_and_are_named_with_their_sha256(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = dist(tmp_path, wheel_files(), sdist_files())
+    assert run(repo, directory) == 0
+    out = capsys.readouterr().out
+    for name in (WHEEL, SDIST):
+        digest = hashlib.sha256((directory / name).read_bytes()).hexdigest()
+        assert f"{digest}  {name}  (" in out
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert f"check_package: compared with the commit {head} of {repo}\n" in out
+    assert "check_package: rule sets of the hygiene check: built-in\n" in out
+    assert out.endswith("check_package: 2 package(s) clean\n")
+    # Each file on its own, and both named one by one
+    assert run(repo, directory / WHEEL) == 0
+    assert run(repo, directory / SDIST, directory / WHEEL) == 0
+    assert "2 package(s) clean" in capsys.readouterr().out
+
+
+def test_nothing_is_left_behind_and_nothing_is_written_next_to_the_packages(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = dist(tmp_path, wheel_files(), sdist_files())
+    temporary = tmp_path / "tmp"
+    temporary.mkdir()
+    monkeypatch.setenv("TMPDIR", str(temporary))
+    monkeypatch.setattr("tempfile.tempdir", None)
+    assert run(repo, directory) == 0
+    assert list(temporary.iterdir()) == []
+    assert sorted(p.name for p in directory.iterdir()) == sorted([WHEEL, SDIST])
+    assert os.environ.get("GIT_CEILING_DIRECTORIES") is None
+
+
+# --- The repository ------------------------------------------------------------------------------
+
+
+def findings(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """The lines of the findings: everything between the lines of the packages and the result."""
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1].startswith("check_package: ")
+    return [
+        line for line in lines[:-1] if not line.startswith("check_package: ") and "  (" not in line
+    ]
+
+
+def test_an_untracked_file_in_the_source_distribution_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What a build from a work tree with an untracked file takes along."""
+    directory = dist(tmp_path, wheel_files(), sdist_files() | {"notes.txt": "Not for anyone.\n"})
+    assert run(repo, directory) == 1
+    found = findings(capsys)
+    assert len(found) == 1
+    assert found[0].startswith(f"{SDIST}: notes.txt: not a file of the commit ")
+    assert found[0].endswith(": untracked, ignored, or not committed")
+
+
+def test_a_change_that_is_not_committed_and_a_missing_file_are_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changed = sdist_files() | {"src/manypens/app.py": "def app() -> None:\n    return 1\n"}
+    del changed["schema/board.json"]
+    del changed["src/manypens/draw/static/draw.css"]
+    wheel = wheel_files() | {"manypens/app.py": "def app() -> None:\n    return 1\n"}
+    del wheel["manypens/fonts/OFL.txt"]
+    assert run(repo, dist(tmp_path, wheel, changed)) == 1
+    found = findings(capsys)
+    assert [line.split(" of the commit")[0].split(": built from")[0] for line in found] == [
+        f"{WHEEL}: manypens/app.py: differs from src/manypens/app.py",
+        f"{WHEEL}: manypens/fonts/OFL.txt: is missing (assets/fonts/OFL.txt",
+        f"{SDIST}: src/manypens/app.py: differs from src/manypens/app.py",
+        f"{SDIST}: schema/board.json: is missing (schema/board.json",
+        f"{SDIST}: src/manypens/draw/static/draw.css: the built web interface is missing",
+    ]
+
+
+def test_an_untracked_module_in_the_wheel_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wheel = wheel_files() | {"manypens/draft.py": "VALUE = 1\n"}
+    assert run(repo, write_wheel(tmp_path, wheel)) == 1
+    (found,) = findings(capsys)
+    assert found.startswith(f"{WHEEL}: manypens/draft.py: not a file of the commit ")
+
+
+@pytest.mark.parametrize("how", ["no repository", "--no-tree"])
+def test_without_a_repository_the_comparison_is_skipped_and_the_output_says_so(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str
+) -> None:
+    """A package that was downloaded, or one built on purpose from a work tree with changes: the
+    other checks run."""
+    files = sdist_files("1.2.4") | {"src/manypens/draft.py": "VALUE = 1\n"}
+    package = write_sdist(tmp_path, files, "manypens-1.2.4.tar.gz")
+    if how == "--no-tree":
+        assert run(repo, "--no-tree", package) == 0
+        said = "check_package: not compared with the repository (--no-tree)\n"
+    else:
+        copy = tmp_path / "copy"
+        copy.mkdir()
+        (copy / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+        assert run(copy, package) == 0
+        said = f"check_package: not compared with the repository: {copy} is not a Git work tree, or"
+    out = capsys.readouterr().out
+    assert said in out
+    assert "compared with the commit" not in out
+    # The other checks still run
+    files = sdist_files() | {"src/manypens/draft.py": "VALUE = 1\n", "a.sqlite3": "x"}
+    assert run(repo, "--no-tree", write_sdist(tmp_path / "b", files)) == 1
+    assert findings(capsys) == [f"{SDIST}: a.sqlite3: a database: never part of a package"]
+
+
+def test_a_directory_inside_another_repository_is_not_taken_for_its_work_tree(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The unpacked sources of a package that lie inside some repository are not compared with
+    the commit of that repository."""
+    inside = repo / "unpacked"
+    inside.mkdir()
+    (inside / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    assert run(inside, write_sdist(tmp_path, sdist_files())) == 0
+    assert (
+        f"not compared with the repository: {inside} is not the root of a Git work tree\n"
+        in capsys.readouterr().out
+    )
+
+
+# --- What a wheel holds --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("member", "message"),
+    [
+        ("manypens/tests/test_app.py", "a test: not part of a wheel"),
+        ("manypens/test_app.py", "a test: not part of a wheel"),
+        ("manypens/conftest.py", "a test: not part of a wheel"),
+        ("manypens/scripts/run.py", "a script: not part of a wheel"),
+        ("manypens/static/assets/index.js.map", "a source map: not part of a wheel"),
+        ("manypens/static/main.tsx", "a source of the web interface: not part of a wheel"),
+        ("manypens/pyproject.toml", "a file of the development: not part of a wheel"),
+        ("tests/test_app.py", f"outside the package (manypens) and {INFO}"),
+        ("scripts/tool.sh", f"outside the package (manypens) and {INFO}"),
+        ("other/__init__.py", f"outside the package (manypens) and {INFO}"),
+        (f"{INFO}/direct_url.json", f"not expected in {INFO}"),
+    ],
+)
+def test_a_wheel_holds_the_package_and_its_metadata_and_nothing_else(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], member: str, message: str
+) -> None:
+    wheel = write_wheel(tmp_path, wheel_files() | {member: "x = 1\n"})
+    assert run(repo, "--no-tree", wheel) == 1
+    found = findings(capsys)
+    assert f"{WHEEL}: {member}: {message}" in found
+    # A file inside the built web interface is also not one of its files
+    assert len(found) == (2 if member.startswith("manypens/static/") else 1)
+
+
+@pytest.mark.parametrize("member", ["licenses/LICENSE", "METADATA", "RECORD", "entry_points.txt"])
+def test_a_wheel_without_its_license_or_a_file_of_its_metadata_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], member: str
+) -> None:
+    files = wheel_files()
+    del files[f"{INFO}/{member}"]
+    assert run(repo, "--no-tree", write_wheel(tmp_path, files)) == 1
+    assert f"{WHEEL}: {INFO}/{member}: is missing" in findings(capsys)
+
+
+# --- What no package holds -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("member", "kind"),
+    [
+        (".env", "a file with settings of one machine"),
+        (".env.local", "a file with settings of one machine"),
+        ("manypens.toml", "a file with settings of one machine"),
+        ("data/manypens.sqlite3", "a database"),
+        ("manypens.db", "a database"),
+        ("manypens.sqlite3-wal", "a database"),
+        ("tls/server.pem", "a key or certificate"),
+        ("server.KEY", "a key or certificate"),
+        ("id_ed25519", "a key or certificate"),
+        ("__pycache__/app.cpython-312.pyc", "compiled Python"),
+        ("app.pyc", "compiled Python"),
+        (".DS_Store", "a leftover of an editor or operating system"),
+        (".vscode/settings.json", "a leftover of an editor or operating system"),
+        ("app.py.swp", "a leftover of an editor or operating system"),
+        ("app.py~", "a leftover of an editor or operating system"),
+        ("app.py.bak", "a backup or leftover of a merge"),
+        ("app.py.orig", "a backup or leftover of a merge"),
+        ("node_modules/x/index.js", "a directory of a tool"),
+        (".git/config", "a directory of a tool"),
+    ],
+)
+def test_files_that_never_belong_into_a_package_are_found_in_both(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], member: str, kind: str
+) -> None:
+    sdist = write_sdist(tmp_path, sdist_files() | {f"src/manypens/{member}": "x"})
+    wheel = write_wheel(tmp_path, wheel_files() | {f"manypens/{member}": "x"})
+    assert run(repo, "--no-tree", wheel, sdist) == 1
+    found = findings(capsys)
+    assert f"{WHEEL}: manypens/{member}: {kind}: never part of a package" in found
+    assert f"{SDIST}: src/manypens/{member}: {kind}: never part of a package" in found
+
+
+def test_the_template_of_the_settings_is_not_one_of_them(repo: Path, tmp_path: Path) -> None:
+    assert ".env.example" in sdist_files()
+    assert run(repo, write_sdist(tmp_path, sdist_files())) == 0
+
+
+def test_an_outlier_in_size_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    large = "x = 1\n" * 200
+    sdist = write_sdist(tmp_path, sdist_files() | {"tests/data.py": large})
+    monkeypatch.setattr(check_package, "MAX_FILE_BYTES", 1000)
+    assert run(repo, "--no-tree", sdist) == 1
+    assert findings(capsys) == [f"{SDIST}: tests/data.py: 1200 bytes, more than 1000"]
+    monkeypatch.setattr(check_package, "MAX_FILE_BYTES", 4 * 1024 * 1024)
+    monkeypatch.setattr(check_package, "MAX_PACKAGE_BYTES", 100)
+    assert run(repo, "--no-tree", sdist) == 1
+    assert findings(capsys) == [f"{SDIST}: {sdist.stat().st_size} bytes, more than 100"]
+
+
+def test_a_link_and_a_path_that_leaves_the_archive_are_found_and_not_unpacked(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sdist = write_sdist(tmp_path, sdist_files())
+    with tarfile.open(sdist, "w:gz") as archive:
+        for path, content in sdist_files().items():
+            member = tarfile.TarInfo(f"manypens-{VERSION}/{path}")
+            member.size = len(content.encode())
+            archive.addfile(member, io.BytesIO(content.encode()))
+        link = tarfile.TarInfo(f"manypens-{VERSION}/passwd")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        archive.addfile(link)
+        for name in (f"manypens-{VERSION}/../outside.txt", "elsewhere/file.txt"):
+            member = tarfile.TarInfo(name)
+            member.size = 1
+            archive.addfile(member, io.BytesIO(b"x"))
+    assert run(repo, sdist) == 1
+    assert findings(capsys) == [
+        f"{SDIST}: manypens-{VERSION}/passwd: a link, or a path that leaves the archive",
+        f"{SDIST}: manypens-{VERSION}/../outside.txt: a link, or a path that leaves the archive",
+        f"{SDIST}: elsewhere/file.txt: outside the directory manypens-{VERSION}/",
+    ]
+    assert not (tmp_path / "outside.txt").exists()
+
+
+# --- The built web interface ---------------------------------------------------------------------
+
+
+def in_both(member: str, content: str) -> tuple[dict[str, str | bytes], dict[str, str | bytes]]:
+    """A wheel and a source distribution with one more file in the built web interface."""
+    return (
+        wheel_files() | {f"manypens/{member}": content},
+        sdist_files() | {f"src/manypens/{member}": content},
+    )
+
+
+def test_a_file_that_git_ignores_in_the_public_directory_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The build of the web interface copies its public directory as it is. A note there that Git
+    ignores (the pattern build/) is in no commit and in `git status`, and in both packages."""
+    note = f"A note.\n\n{GERMAN}\n"
+    (repo / "web" / "public" / "build").mkdir()
+    (repo / "web" / "public" / "build" / "note.md").write_text(note, encoding="utf-8")
+    status = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain", "web"], capture_output=True, text=True
+    )
+    assert status.stdout == ""
+    directory = dist(tmp_path, *in_both("static/build/note.md", note))
+    assert run(repo, "--require-tree", directory) == 1
+    found = findings(capsys)
+    for package, member in ((WHEEL, "manypens"), (SDIST, "src/manypens")):
+        assert any(
+            line.startswith(
+                f"{package}: {member}/static/build/note.md: web/public/build/note.md is not a file "
+                "of the commit "
+            )
+            for line in found
+        )
+        # Not one of the generated files: the rules about the language apply to it
+        assert any(
+            line.startswith(f"{package}: {member}/static/build/note.md:3:") and ": german-" in line
+            for line in found
+        )
+    # Without the comparison with the commit: not a kind of file the interface holds, and German
+    assert run(repo, "--no-tree", directory) == 1
+    found = findings(capsys)
+    for package, member in ((WHEEL, "manypens"), (SDIST, "src/manypens")):
+        where = f"{package}: {member}/static/build/note.md"
+        assert f"{where}: not a kind of file the built web interface holds" in found
+        assert any(line.startswith(f"{where}:3:") and ": german-" in line for line in found)
+
+
+@pytest.mark.parametrize(
+    ("member", "with_commit", "without"),
+    [
+        (
+            "static/tool.py",
+            "web/public/tool.py is not a file of the commit",
+            "not a kind of file the built web interface holds",
+        ),
+        ("static/extra.svg", "web/public/extra.svg is not a file of the commit", None),
+        (
+            "static/assets/index-AbCd1234.js.map",
+            "not a kind of file the build of the web interface writes",
+            "not a kind of file the build of the web interface writes",
+        ),
+        (
+            "static/assets/other-MnOp3456.js",
+            "not named by any file of the built web interface",
+            "not named by any file of the built web interface",
+        ),
+        (
+            "static/assets/notes.txt",
+            "not a kind of file the build of the web interface writes",
+            "not a kind of file the build of the web interface writes",
+        ),
+        (
+            "draw/static/extra.js",
+            "not a file the build of the web interface writes",
+            "not a file the build of the web interface writes",
+        ),
+        (
+            "draw/static/draw.js.map",
+            "not a file the build of the web interface writes",
+            "not a file the build of the web interface writes",
+        ),
+    ],
+)
+def test_the_built_web_interface_holds_only_what_its_build_writes(
+    repo: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    member: str,
+    with_commit: str,
+    without: str | None,
+) -> None:
+    directory = dist(tmp_path, *in_both(member, "x\n"))
+    assert run(repo, directory) == 1
+    found = findings(capsys)
+    for where in (f"{WHEEL}: manypens/{member}", f"{SDIST}: src/manypens/{member}"):
+        assert any(line.startswith(f"{where}: {with_commit}") for line in found), found
+    if without is None:
+        # A kind of file the public directory holds: only the comparison with the commit finds it
+        assert run(repo, "--no-tree", directory) == 0
+        out = capsys.readouterr().out
+        for package in (WHEEL, SDIST):
+            assert (
+                f"check_package: {package}: 3 file(s) of the built web interface not compared "
+                "with the public files of a commit\n"
+            ) in out
+    else:
+        assert run(repo, "--no-tree", directory) == 1
+        found = findings(capsys)
+        for where in (f"{WHEEL}: manypens/{member}", f"{SDIST}: src/manypens/{member}"):
+            assert f"{where}: {without}" in found
+
+
+def test_a_public_file_with_another_content_and_a_font_that_is_no_file_of_the_commit_are_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wheel = wheel_files() | {
+        "manypens/static/favicon.svg": "<svg><!-- changed --></svg>\n",
+        "manypens/static/assets/Mini-EfGh5678.ttf": "The data of another font.\n",
+    }
+    assert run(repo, write_wheel(tmp_path, wheel)) == 1
+    commit = [line.split(" of the commit")[0] for line in findings(capsys)]
+    assert commit == [
+        f"{WHEEL}: manypens/static/assets/Mini-EfGh5678.ttf: not a copy of a file",
+        f"{WHEEL}: manypens/static/favicon.svg: differs from web/public/favicon.svg",
+    ]
+
+
+def test_german_text_in_a_file_of_the_interface_that_is_no_bundle_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The exception for the rules about the language is for the generated files, not for the
+    directories: a copy of a public file and a file nothing names are checked with all rules."""
+    for member in ("static/theme.js", "static/assets/other-MnOp3456.js", "draw/static/more.css"):
+        directory = dist(tmp_path / member.replace("/", "-"), *in_both(member, f"// {GERMAN}\n"))
+        assert run(repo, "--no-tree", directory) == 1
+        found = findings(capsys)
+        for where in (f"{WHEEL}: manypens/{member}", f"{SDIST}: src/manypens/{member}"):
+            assert any(line.startswith(f"{where}:1:") and ": german-" in line for line in found)
+    # The same text in generated files, reached from the files with fixed names
+    for member in ("static/assets/index-AbCd1234.js", "draw/static/chunks/board-IjKl9012.js"):
+        content = BUILT[f"src/manypens/{member}"] + f"// {GERMAN}\n"
+        directory = dist(tmp_path / member.replace("/", "+"), *in_both(member, content))
+        assert run(repo, directory) == 0
+        capsys.readouterr()
+
+
+def test_a_missing_file_of_the_bundle_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wheel = wheel_files()
+    del wheel["manypens/static/index.html"]
+    assert run(repo, "--no-tree", write_wheel(tmp_path, wheel)) == 1
+    assert findings(capsys) == [
+        f"{WHEEL}: src/manypens/static/index.html: the built web interface is missing",
+        f"{WHEEL}: manypens/static/assets/Mini-EfGh5678.ttf: "
+        "not named by any file of the built web interface",
+        f"{WHEEL}: manypens/static/assets/index-AbCd1234.js: "
+        "not named by any file of the built web interface",
+    ]
+
+
+# --- The comparison is required ------------------------------------------------------------------
+
+
+def test_with_require_tree_the_comparison_has_run_or_nothing_passes(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = dist(tmp_path, wheel_files(), sdist_files())
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    compared = f"check_package: compared with the commit {head} of {repo}\n"
+    assert run(repo, "--require-tree", directory) == 0
+    assert compared in capsys.readouterr().out
+
+    # No repository
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    (copy / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    assert run(copy, directory) == 0
+    assert "not compared with the repository" in capsys.readouterr().out
+    assert run(copy, "--require-tree", directory) == 2
+    captured = capsys.readouterr()
+    assert "check_package: error: the packages cannot be compared with a commit: " in captured.err
+    assert "(--require-tree)" in captured.err
+    assert "clean" not in captured.out
+
+    # A repository Git cannot read
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    (broken / ".git").mkdir()
+    (broken / ".git" / "HEAD").write_text("nothing\n", encoding="utf-8")
+    assert run(broken, "--require-tree", directory) == 2
+    assert "cannot be compared with a commit" in capsys.readouterr().err
+
+    # Git is not installed
+    empty = tmp_path / "bin"
+    empty.mkdir()
+    with monkeypatch.context() as patch:
+        patch.setenv("PATH", str(empty))
+        assert run(repo, "--require-tree", directory) == 2
+        assert "git is not installed (--require-tree)" in capsys.readouterr().err
+        assert run(repo, directory) == 0
+        assert "not compared with the repository: git is not installed" in capsys.readouterr().out
+
+    # Both at once is no choice
+    with pytest.raises(SystemExit) as stopped:
+        run(repo, "--require-tree", "--no-tree", directory)
+    assert stopped.value.code == 2
+
+
+def test_variables_that_point_git_elsewhere_change_nothing(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As in a hook of Git, which sets GIT_DIR: the comparison is with the repository of --root,
+    and the hygiene check still reads every unpacked file."""
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "rules.py").write_text(RULES, encoding="utf-8")
+    other = tmp_path / "other"
+    other.mkdir()
+    subprocess.run(["git", "-C", str(other), "init", "--quiet"], check=True, capture_output=True)
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    wheel, sdist = in_both("static/index.html", "<title>bluebird</title>\n" + INDEX)
+    directory = dist(tmp_path, wheel, sdist)
+    assert run(repo, "--require-tree", directory) == 0
+    assert "compared with the commit" in capsys.readouterr().out
+    assert run(repo, "--require-tree", "--rules", rules, directory) == 1
+    assert findings(capsys) == [
+        f"{WHEEL}: manypens/static/index.html:1:8: code-name: bluebird",
+        f"{SDIST}: src/manypens/static/index.html:1:8: code-name: bluebird",
+    ]
+    assert os.environ["GIT_DIR"] == str(other / ".git")
+    assert "GIT_CEILING_DIRECTORIES" not in os.environ
+
+
+def test_a_hashed_file_of_another_kind_is_found_even_if_the_bundle_names_it(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = 'const font = "Mini-EfGh5678.ttf";\n//# sourceMappingURL=notes-QrSt7890.md\n'
+    wheel, sdist = in_both("static/assets/notes-QrSt7890.md", "x\n")
+    wheel["manypens/static/assets/index-AbCd1234.js"] = script
+    sdist["src/manypens/static/assets/index-AbCd1234.js"] = script
+    for how in ((), ("--no-tree",)):
+        assert run(repo, *how, dist(tmp_path, wheel, sdist)) == 1
+        assert [line.split(": ", 1)[1] for line in findings(capsys)] == [
+            f"{prefix}manypens/static/assets/notes-QrSt7890.md: not a kind of file the build of "
+            "the web interface writes"
+            for prefix in ("", "src/")
+        ]
+
+
+def test_other_excluded_directories_than_the_parts_of_the_interface_are_wrong_usage(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What the source distribution leaves out of the comparison with the commit is what the
+    check of the built web interface covers, or nothing runs."""
+    for excluded in ('"/src/manypens/static"', '"/src/manypens/static", "/src/manypens/data"'):
+        both = '"/src/manypens/static", "/src/manypens/draw/static"'
+        assert PYPROJECT.count(both) == 2
+        changed = PYPROJECT.replace(both, excluded)
+        (repo / "pyproject.toml").write_text(changed, encoding="utf-8")
+        assert run(repo, "--no-tree", dist(tmp_path, wheel_files(), sdist_files())) == 2
+        assert "the parts of the built web interface are" in capsys.readouterr().err
+
+
+def test_a_directory_with_anything_but_packages_is_wrong_usage(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = dist(tmp_path, wheel_files(), sdist_files())
+    (directory / ".gitignore").write_text("*\n", encoding="utf-8")  # the build tool writes one
+    assert run(repo, directory) == 0
+    capsys.readouterr()
+    for name in ("manypens-1.2.2.zip", "notes.txt", "manypens-1.2.3-py3.egg"):
+        (directory / name).write_text("x", encoding="utf-8")
+        assert run(repo, directory) == 2
+        assert f"holds more than packages ({name})" in capsys.readouterr().err
+        (directory / name).unlink()
+    (directory / "old").mkdir()
+    assert run(repo, directory) == 2
+    assert "holds more than packages (old)" in capsys.readouterr().err
+
+
+# --- The hygiene check over the unpacked content -------------------------------------------------
+
+
+def test_a_finding_of_the_hygiene_check_in_the_unpacked_content_is_reported(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """German text in a file of the package, under the name the file has in the package."""
+    page = f"A page.\n\n{GERMAN}\n"
+    sdist = write_sdist(tmp_path, sdist_files() | {"docs/page.txt": page})
+    wheel = write_wheel(tmp_path, wheel_files() | {"manypens/page.txt": page})
+    assert run(repo, "--no-tree", sdist, wheel) == 1
+    found = findings(capsys)
+    assert len(found) >= 2
+    assert all(": german-" in line for line in found)
+    assert any(line.startswith(f"{SDIST}: docs/page.txt:3:") for line in found)
+    assert any(line.startswith(f"{WHEEL}: manypens/page.txt:3:") for line in found)
+
+
+def test_the_metadata_are_checked_too(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The description of the package is part of the metadata."""
+    sdist = sdist_files()
+    wheel = wheel_files()
+    sdist["PKG-INFO"] += f"\n{GERMAN}\n"
+    wheel[f"{INFO}/METADATA"] += f"\n{GERMAN}\n"
+    assert run(repo, "--no-tree", dist(tmp_path, wheel, sdist)) == 1
+    found = findings(capsys)
+    assert any(line.startswith(f"{SDIST}: PKG-INFO:8:") for line in found)
+    assert any(line.startswith(f"{WHEEL}: {INFO}/METADATA:8:") for line in found)
+
+
+def test_the_built_web_interface_may_hold_the_german_translation_but_nothing_else_may(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bundle = f"{INDEX}<script>const text = {GERMAN!r}</script>\n"
+    sdist = sdist_files() | {"src/manypens/static/index.html": bundle}
+    wheel = wheel_files() | {"manypens/static/index.html": bundle}
+    assert run(repo, dist(tmp_path, wheel, sdist)) == 0
+    capsys.readouterr()
+    # The same text in the package itself, next to the built interface
+    wheel = wheel_files() | {"manypens/statics.py": f"TEXT = {GERMAN!r}\n"}
+    assert run(repo, "--no-tree", write_wheel(tmp_path / "b", wheel)) == 1
+    assert all(f"{WHEEL}: manypens/statics.py:1:" in line for line in findings(capsys))
+
+
+def test_additional_rules_apply_to_the_unpacked_content_and_to_the_built_interface(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rule sets are those the hygiene check loads for the repository: named with --rules or
+    in the environment. Rules that are not about the language apply to the built interface."""
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "rules.py").write_text(RULES, encoding="utf-8")
+    sdist = sdist_files() | {
+        "src/manypens/static/index.html": "<title>bluebird</title>\n" + INDEX,
+        "docs/plan.txt": "The plan of bluebird.\n",
+    }
+    wheel = wheel_files() | {"manypens/static/index.html": "<title>bluebird</title>\n" + INDEX}
+    directory = dist(tmp_path, wheel, sdist)
+    assert run(repo, "--no-tree", directory) == 0
+    capsys.readouterr()
+    expected = [
+        f"{WHEEL}: manypens/static/index.html:1:8: code-name: bluebird",
+        f"{SDIST}: docs/plan.txt:1:13: code-name: bluebird",
+        f"{SDIST}: src/manypens/static/index.html:1:8: code-name: bluebird",
+    ]
+    assert run(repo, "--no-tree", "--rules", rules, directory) == 1
+    out = capsys.readouterr().out
+    assert "check_package: rule sets of the hygiene check: built-in, example\n" in out
+    assert [line for line in out.splitlines() if "code-name" in line] == expected
+    monkeypatch.setenv(check_clean.RULES_ENV, str(rules))
+    assert run(repo, "--no-tree", directory) == 1
+    assert [
+        line for line in capsys.readouterr().out.splitlines() if "code-name" in line
+    ] == expected
+
+
+def test_the_allow_list_applies_to_the_files_of_the_wheel_under_their_paths_in_the_repository(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An exception for src/manypens/texts.py covers manypens/texts.py of the wheel, and no other
+    file."""
+    allow = tmp_path / "allow.toml"
+    allow.write_text(
+        '[[allow]]\npath = "src/manypens/texts.py"\nreason = "The German texts."\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_clean, "DEFAULT_ALLOW_FILE", allow)
+    text = f"TEXT = {GERMAN!r}\n"
+    wheel = wheel_files() | {"manypens/texts.py": text}
+    assert run(repo, "--no-tree", write_wheel(tmp_path, wheel)) == 0
+    capsys.readouterr()
+    wheel = wheel_files() | {"manypens/texts.py": text, "manypens/other.py": text}
+    assert run(repo, "--no-tree", write_wheel(tmp_path, wheel)) == 1
+    assert all(f"{WHEEL}: manypens/other.py:1:" in line for line in findings(capsys))
+
+
+# --- The version ---------------------------------------------------------------------------------
+
+
+def test_a_version_in_the_metadata_that_is_not_the_one_of_the_file_name_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sdist = write_sdist(tmp_path, TRACKED | BUILT | {"PKG-INFO": metadata("1.2.4")})
+    wheel = write_wheel(tmp_path, wheel_files() | {f"{INFO}/METADATA": metadata("1.2.4")})
+    assert run(repo, sdist, wheel) == 1
+    assert findings(capsys) == [
+        f"{SDIST}: PKG-INFO: Version: 1.2.4, but the file name says {VERSION}",
+        f"{WHEEL}: {INFO}/METADATA: Version: 1.2.4, but the file name says {VERSION}",
+    ]
+
+
+def test_another_metadata_version_another_name_and_another_version_than_pyproject_are_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sdist = write_sdist(tmp_path, sdist_files(metadata_version="2.5"))
+    assert run(repo, sdist) == 1
+    (found,) = findings(capsys)
+    assert found.startswith(f"{SDIST}: PKG-INFO: Metadata-Version: 2.5, expected 2.4 ")
+
+    assert run(repo, write_sdist(tmp_path, sdist_files(name="manypens-next"))) == 1
+    assert findings(capsys) == [f"{SDIST}: PKG-INFO: Name: manypens-next, expected manypens"]
+
+    newer = write_sdist(tmp_path / "newer", sdist_files("1.2.4"), "manypens-1.2.4.tar.gz")
+    assert run(repo, newer) == 1
+    assert findings(capsys) == [
+        "manypens-1.2.4.tar.gz: version 1.2.4, but pyproject.toml says 1.2.3"
+    ]
+
+
+def test_packages_of_different_versions_are_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_wheel(tmp_path / "dist", wheel_files())
+    write_sdist(tmp_path / "dist", sdist_files("1.2.4"), "manypens-1.2.4.tar.gz")
+    assert run(repo, "--no-tree", tmp_path / "dist") == 1
+    assert findings(capsys) == [
+        f"the packages: have different versions ({WHEEL}: {VERSION}, manypens-1.2.4.tar.gz: 1.2.4)"
+    ]
+
+
+def test_a_package_without_metadata_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = sdist_files()
+    del files["PKG-INFO"]
+    assert run(repo, "--no-tree", write_sdist(tmp_path, files)) == 1
+    assert findings(capsys)[0].startswith(f"{SDIST}: has no metadata")
+
+
+# --- Wrong usage ---------------------------------------------------------------------------------
+
+
+def test_what_cannot_be_checked_is_exit_code_2(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cases: dict[str, Path] = {}
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / WHEEL).write_bytes(b"not an archive")
+    cases["not a readable wheel"] = broken / WHEEL
+    (broken / SDIST).write_bytes(b"not an archive")
+    cases["not a readable source distribution"] = broken / SDIST
+    cut = write_sdist(tmp_path / "cut", sdist_files())
+    cut.write_bytes(cut.read_bytes()[:200])
+    cases["not a readable source distribution: "] = cut
+    damaged = write_wheel(tmp_path / "damaged", wheel_files())
+    content = bytearray(damaged.read_bytes())
+    at = content.index(b"The package.")
+    content[at : at + 3] = b"XXX"
+    damaged.write_bytes(bytes(content))
+    cases["the archive is damaged at manypens/__init__.py"] = damaged
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    cases["no wheel (.whl) and no source distribution (.tar.gz)"] = empty
+    cases["no such file or directory"] = tmp_path / "missing"
+    other = tmp_path / "notes.txt"
+    other.write_text("x", encoding="utf-8")
+    cases["neither a wheel (.whl) nor a source distribution (.tar.gz)"] = other
+    for message, path in cases.items():
+        assert run(repo, path) == 2, message
+        captured = capsys.readouterr()
+        assert message in captured.err, message
+        assert "clean" not in captured.out
+    with zipfile.ZipFile(tmp_path / WHEEL, "w"):
+        pass
+    assert run(repo, tmp_path / WHEEL) == 2
+    assert "the archive holds no file" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as stopped:
+        check_package.main([])
+    assert stopped.value.code == 2
+
+
+def test_the_same_package_twice_and_a_broken_build_configuration_are_wrong_usage(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sdist = write_sdist(tmp_path / "dist", sdist_files())
+    assert run(repo, tmp_path / "dist", sdist) == 2
+    assert "a package is named twice" in capsys.readouterr().err
+    assert run(tmp_path, sdist) == 2
+    assert "the build configuration cannot be read" in capsys.readouterr().err
+    rules = tmp_path / "no-rules"
+    rules.mkdir()
+    assert run(repo, "--rules", rules, sdist) == 2
+    assert "check_package: error: hygiene check: " in capsys.readouterr().err
+
+
+# --- This repository -----------------------------------------------------------------------------
+
+
+def test_the_script_reads_the_build_configuration_of_this_repository() -> None:
+    config = check_package.Config.read(ROOT)
+    assert config.name == "manypens"
+    assert config.packages == ("src/manypens",)
+    # The built web interface: the parts the build hook adds
+    assert set(config.built) == {f"{BUILD.PACKAGE}/{part}" for part in BUILD.PARTS}
+    parts = {part.directory: part for part in check_package.PARTS}
+    assert set(parts) == set(config.built)
+    for part, marker in BUILD.PARTS.items():
+        assert marker in parts[f"{BUILD.PACKAGE}/{part}"].entries
+    assert config.wheel_excluded == config.built
+    assert config.license_files == ("LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md")
+    assert config.in_wheel("src/manypens/cli.py") == "manypens/cli.py"
+    assert config.in_wheel("src/manypens/static/index.html") is None
+    assert config.in_wheel("assets/fonts/OFL.txt") == "manypens/draw/fonts/OFL.txt"
+    assert config.in_wheel("tests/conftest.py") is None
+    info = "manypens-0.1.0.dist-info"
+    for path in ("src/manypens/cli.py", "assets/fonts/OFL.txt", "schema/manypens-board-v1.json"):
+        target = config.in_wheel(path)
+        assert target is not None
+        assert config.in_repository(target, info) == path
+    assert config.in_repository(f"{info}/licenses/LICENSE", info) == "LICENSE"
+    assert config.in_repository(f"{info}/METADATA", info) == f"{info}/METADATA"
+    assert config.in_repository("elsewhere/file.py", info) is None
+
+
+def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations() -> None:
+    """What the script takes for generated is what the build writes: the names of the bundle of a
+    tool, no public directory for a tool, the public directory of the shell with the kinds of
+    files it holds today, and no manifest or other directory in between."""
+    web = ROOT / "web"
+    tools = (web / "vite.tools.mjs").read_text(encoding="utf-8")
+    assert "    publicDir: false,\n" in tools
+    assert "entryFileNames: `${options.name}.js`" in tools
+    assert 'chunkFileNames: "chunks/[name]-[hash].js"' in tools
+    assert '`${options.name}.css` : "assets/[name]-[hash][extname]"' in tools
+    shell = (web / "vite.config.mjs").read_text(encoding="utf-8")
+    for setting in ("publicDir", "assetsDir", "manifest", "assetFileNames", "chunkFileNames"):
+        assert setting not in shell, setting
+    build = (web / "scripts" / "build.mjs").read_text(encoding="utf-8")
+    assert '["vite.config.mjs", "static"]' in build
+    assert '["vite.draw.config.mjs", join("draw", "static")]' in build
+    by_directory = {part.directory: part for part in check_package.PARTS}
+    assert by_directory["src/manypens/static"].public == "web/public"
+    assert by_directory["src/manypens/static"].entries == ("index.html",)
+    assert by_directory["src/manypens/draw/static"].public is None
+    assert by_directory["src/manypens/draw/static"].entries == ("draw.js", "draw.css")
+    public = [path for path in (web / "public").rglob("*") if path.is_file()]
+    assert len(public) >= 10
+    for path in public:
+        assert path.name.endswith(check_package.PUBLIC_SUFFIXES), path.name
+    for name in (
+        "assets/index-T1NS-wMP.js",
+        "assets/Kalam-Regular-CTj8dsEg.ttf",
+        "chunks/a-b_c-12345678.js",
+    ):
+        assert check_package.HASHED.fullmatch(name), name
+    for name in (
+        "assets/notes.txt",
+        "index-T1NS-wMP.js",
+        "assets/deep/a-12345678.js",
+        "assets/a.js",
+    ):
+        assert not check_package.HASHED.fullmatch(name), name
+
+
+def test_the_expected_metadata_version_is_the_one_the_other_checks_expect() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "testpypi.yml").read_text(encoding="utf-8")
+    assert f'"Metadata-Version: {check_package.METADATA_VERSION}"' in workflow
+    package_tests = (ROOT / "tests" / "unit" / "test_package.py").read_text(encoding="utf-8")
+    assert f'METADATA_VERSION = "{check_package.METADATA_VERSION}"\n' in package_tests
+
+
+def test_the_installation_test_checks_the_wheel_it_installs() -> None:
+    """Before the virtual environment is made; without the comparison with the commit, because the
+    installation test also runs on a work tree with changes."""
+    script = (ROOT / "scripts" / "install_test.py").read_text(encoding="utf-8")
+    call = '[sys.executable, ROOT / "scripts" / "check_package.py", "--no-tree", wheel]'
+    assert script.count(call) == 1
+    body = script[script.index("def install_test(") :]
+    check = body.index("        check_wheel_content(wheel)\n")
+    assert body.index("wheel = build_wheel(") < check < body.index('run([base, "-m", "venv", venv]')
+    section = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
+    assert "scripts/install_test.py --python" in section

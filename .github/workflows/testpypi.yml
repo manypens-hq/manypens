@@ -1,0 +1,148 @@
+name: TestPyPI
+
+# A trial upload of the package to TestPyPI (test.pypi.org), the test instance
+# of the Python package index: it shows how the package and its description
+# look on an index and lets `pip install` be tried from there, before anything
+# is released. This workflow never uploads to the real package index: the one
+# upload command below names the upload address of TestPyPI, and
+# tests/test_testpypi_workflow.py checks that no workflow uploads anywhere
+# else.
+#
+# It only runs by hand (workflow_dispatch), on the branch or tag chosen there,
+# and costs about three Actions minutes: one job on Linux that builds the web
+# interface twice, once for each file.
+#
+# The steps: build the wheel with the command of the installation test of CI
+# (scripts/install_test.py: `uv build --wheel`), so that the uploaded wheel is
+# built like the tested one, and the source distribution next to it; check
+# that exactly these two files exist, that their names and their metadata
+# carry the version of pyproject.toml, that the metadata have the version the
+# pinned build backend writes (build-system.requires in pyproject.toml), and
+# that the index can render the description (`twine check --strict`); unpack
+# both files and check what is in them (scripts/check_package.py: exactly the
+# files of the commit and the built web interface, nothing that never belongs
+# into a package, the hygiene check over the unpacked content); write the
+# SHA-256 of both files to the log and to the summary of the run; upload both.
+# Nothing is uploaded that was not unpacked and checked: the upload is the
+# last step, and every step before it has to pass.
+#
+# The input "dry_run" stops before the upload; such a run needs no token.
+#
+# The token is the repository secret TESTPYPI_TOKEN, an API token of TestPyPI
+# (the user name of an API token is always `__token__`). Only the upload step
+# gets it, as an environment variable that twine reads; it is on no command
+# line. The step that stops a run without the token only gets to know whether
+# the secret is set.
+#
+# An index never takes a file name twice, not even after the file was deleted
+# there. A second upload of the same version therefore fails, and it is meant
+# to: nothing here skips files that exist. For another trial, raise the
+# version (for example with a suffix like `.dev1`) on a branch and run the
+# workflow there.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and check only, upload nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One upload at a time; a second run waits instead of cancelling the first.
+  group: testpypi
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # Named, so that every step runs with `-e -o pipefail`.
+    shell: bash
+
+jobs:
+  upload:
+    name: Build and upload to TestPyPI
+    runs-on: ubuntu-latest
+    # The job takes about three minutes; a limit is raised when a job takes
+    # more than 75 % of it.
+    timeout-minutes: 10
+    steps:
+      - name: Stop without the token
+        if: ${{ !inputs.dry_run }}
+        env:
+          TOKEN_IS_SET: ${{ secrets.TESTPYPI_TOKEN != '' }}
+        run: |
+          if [ "$TOKEN_IS_SET" != "true" ]; then
+            echo "::error::The repository secret TESTPYPI_TOKEN is not set or is empty. Add an API token of TestPyPI under Settings > Secrets and variables > Actions, or run with dry_run checked."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      # Node.js builds the web interface that both files carry.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the wheel and the source distribution
+        run: |
+          uv build --wheel --out-dir dist
+          uv build --sdist --out-dir dist
+      - name: Check the names, the versions, and the description
+        run: |
+          version="$(uv run --no-project python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          wheel="manypens-$version-py3-none-any.whl"
+          sdist="manypens-$version.tar.gz"
+          echo "Version of pyproject.toml: $version"
+          if [ "$(ls dist | sort | tr '\n' ' ')" != "$wheel $sdist " ]; then
+            echo "::error::Expected exactly $wheel and $sdist in dist/, found: $(ls dist | tr '\n' ' ')"
+            exit 1
+          fi
+          unzip -p "dist/$wheel" "manypens-$version.dist-info/METADATA" > "$RUNNER_TEMP/wheel-metadata"
+          tar -xzOf "dist/$sdist" "manypens-$version/PKG-INFO" > "$RUNNER_TEMP/sdist-metadata"
+          for metadata in "$RUNNER_TEMP/wheel-metadata" "$RUNNER_TEMP/sdist-metadata"; do
+            if ! grep -qxF "Version: $version" "$metadata" || ! grep -qxF "Name: manypens" "$metadata"; then
+              echo "::error::$(basename "$metadata") does not say Name: manypens and Version: $version"
+              exit 1
+            fi
+            if ! grep -qxF "Metadata-Version: 2.4" "$metadata"; then
+              echo "::error::$(basename "$metadata") does not say Metadata-Version: 2.4, which the pinned build backend writes (build-system.requires in pyproject.toml)"
+              exit 1
+            fi
+          done
+          uvx twine==7.0.0 check --strict "dist/$wheel" "dist/$sdist"
+      # What is uploaded is what is in the files, so they are unpacked and
+      # looked at; no upload without this step. --require-tree: the step fails
+      # if it cannot compare the files with the commit that is checked out.
+      - name: Check the unpacked packages
+        run: uv run --no-project python scripts/check_package.py --require-tree dist/
+      - name: Write the SHA-256 of both files
+        run: |
+          (cd dist && sha256sum -- *) | tee "$RUNNER_TEMP/sha256"
+          {
+            echo "### Files"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/sha256"
+            echo '```'
+            echo
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Dry run: nothing was uploaded."
+            else
+              echo "Upload to TestPyPI: see the next step."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+      - name: Upload to TestPyPI
+        if: ${{ !inputs.dry_run }}
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.TESTPYPI_TOKEN }}
+        run: uvx twine==7.0.0 upload --non-interactive --disable-progress-bar --repository-url https://test.pypi.org/legacy/ dist/*

@@ -1,0 +1,68 @@
+# ManyPens documentation
+
+ManyPens is a self-hosted platform on which people and agents work together.
+ManyPens Core is the platform: accounts, workspaces, access keys, the MCP
+server, and the extension points. ManyPens Draw is its first tool, a
+collaborative whiteboard. Both come in one package, `manypens`, and run as one
+server.
+
+## For operators
+
+- [Installation](installation.md): requirements, install, first admin
+  account, PostgreSQL, updates, running as a service, backups.
+- [Configuration](configuration.md): every setting, where settings come from,
+  mail, limits.
+- [Running behind nginx](reverse-proxy.md): https, the proxy configuration,
+  `trusted_proxies`.
+- [Operations](operations.md): starting and stopping, accounts and
+  invitations, links without a mail server, known limits, moving to another
+  installation.
+- [Security](security.md): what the operator is responsible for and what
+  ManyPens does.
+
+## For agents and their developers
+
+- [MCP](mcp.md): connecting an agent, every tool, limits, errors.
+- [Board format](data-format.md): `manypens-board/v1`, the format of exported
+  and imported boards.
+
+## For developers
+
+- [Extending ManyPens](extending.md): tools, sign-in providers, image stores,
+  quota policies, receivers of events.
+- [Development](development.md): the development environment, the tests, the
+  layout of the repository.
+- [Dependencies](dependencies.md): the packages ManyPens uses and their
+  licenses.
+
+## What is stable
+
+Releases 0.1.x bring fixes. The parts under "Stable" are meant to be built
+on; if a later version changes one of them, the
+[changelog](../CHANGELOG.md) names the change. The parts under "Not stable"
+change without notice.
+
+Stable:
+
+- **The MCP tools**: their names (each starts with the name of its tool, for
+  example `draw_read_board`), their arguments, and the meaning of their
+  results. See [MCP](mcp.md).
+- **The board format** `manypens-board/v1`: its fields and their meaning.
+  See [Board format](data-format.md).
+- **The commands** `manypens init`, `manypens serve`, and `manypens migrate`
+  with their options. See [Installation](installation.md).
+- **The settings**: their names in `manypens.toml`, the `MP_*` variables, and
+  their meaning. See [Configuration](configuration.md).
+- **The extension interface**: what `manypens.extensions` exports, with the
+  version number of the tool interface (`TOOL_INTERFACE`, today 1), the names
+  of the entry points, and the events with their versions. See
+  [Extending ManyPens](extending.md).
+
+Not stable:
+
+- **The HTTP API** under `/api/` and the realtime channel under `/ws/`. In
+  0.1.0 they are internal: the web interface uses them, and they change
+  together with it, without notice. Agents and scripts use MCP.
+- **The database schema.** Read and write the data through ManyPens, not
+  through the database: tables and columns change with migrations.
+- Everything in the Python package that `manypens.extensions` does not export.

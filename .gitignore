@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+
+# Tool caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+# The built web interface: the shell and the bundle of Draw (web/scripts/build.mjs)
+src/manypens/static/
+src/manypens/draw/static/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+
+# Development and test runs
+.dev/
+test-results/
+playwright-report/
+web/*.tsbuildinfo

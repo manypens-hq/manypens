@@ -1,0 +1,808 @@
+"""Realtime channel /ws/boards/{id}: Yjs sync and awareness protocol.
+
+A sync handler of its own on top of pycrdt: one room per board in the process, one pycrdt document per room. Every
+update that passes the permission check is first appended in the database and then distributed to the other
+participants. After 500 updates, after 60 s of silence, or when the last participant leaves, the server compacts the
+updates of a board into one snapshot.
+
+Permissions: session, origin, and membership (permissions.Action.VIEW) when the connection is opened. An update from
+someone without the right to edit is dropped before it reaches the document, and the connection is closed.
+
+Check before applying: every room has a shadow copy of its document. An update first goes into the shadow copy; there
+everything that changed is checked against the storage layout of the editor and the schema. Only a valid update is
+stored, applied to the room, and distributed. An invalid one is neither applied nor distributed, the connection ends
+with CLOSE_REJECTED (the editor discards its state and reloads), and the shadow copy is rebuilt from the room. Every
+exception during processing counts as invalid. Room and database never diverge: the update is stored first, then
+applied.
+
+Requests for the state (SYNC_STEP1): the answer is computed and sent in the event loop, and for an empty state vector
+it is the whole board (tens of megabytes for a large one, with its compression). Clients send one when they connect
+(y-websocket: when the connection opens; its periodic resync is off in the editor, and its broadcast channel too). The
+first request of a connection is answered at once; after it, the answers of a connection may take on average at most
+SYNC_ANSWER_BYTES_PER_S, with a burst of SYNC_ANSWER_BURST_BYTES (each answer counts with its size). A request above
+that is answered as soon as the allowance permits, with the state of the board then; requests arriving meanwhile are
+answered together with it (one answer for the last of them: a client's state only grows). No request goes unanswered,
+and the updates of the others reach the connection meanwhile as usual.
+"""
+
+import asyncio
+import contextlib
+import logging
+import time
+import uuid
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pycrdt import (
+    Decoder,
+    Doc,
+    Map,
+    MapEvent,
+    YMessageType,
+    YSyncMessageType,
+    create_sync_message,
+    create_update_message,
+    handle_sync_message,
+)
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.orm import Session as DbSession
+from starlette.concurrency import run_in_threadpool
+from starlette.websockets import WebSocketDisconnected
+
+from manypens.core import auth, guests, permissions, presence, ratelimit
+from manypens.core import realtime as foundation
+from manypens.core.models import Account, utcnow
+from manypens.core.permissions import Action, Role
+from manypens.core.realtime import (
+    CLOSE_FORBIDDEN,
+    CLOSE_INVALID,
+    CLOSE_LINK_REVOKED,
+    CLOSE_NOT_FOUND,
+    CLOSE_REJECTED,
+    CLOSE_ROLE_CHANGED,
+    CLOSE_SESSION_ENDED,
+    HEARTBEAT,
+    HEARTBEAT_S,
+    _origin_ok,
+)
+
+from . import boards, readlinks, yupdate
+from .boardio import element_validator
+from .limits import limits, violations
+from .models import Board, BoardUpdate
+
+log = logging.getLogger("manypens.realtime")
+
+COMPACT_AFTER_UPDATES = 500
+COMPACT_AFTER_IDLE_S = 60.0
+EMPTY_UPDATE = b"\x00\x00"
+ROOTS = frozenset({"elements"})  # the only root the editor creates (elementsMap in the web client)
+# Answers to SYNC_STEP1 per connection after the first (see the module): on average at most this many bytes a second,
+# with a burst of SYNC_ANSWER_BURST_BYTES. A whole board of 5,000 elements (2.9 MB, about 55 ms of the event loop with
+# its compression) can then be sent again about every 11 s; a request whose answer is small is answered at once.
+SYNC_ANSWER_BYTES_PER_S = 256 * 1024
+SYNC_ANSWER_BURST_BYTES = 1024 * 1024
+
+router = APIRouter()
+
+
+class Room(foundation.Room):
+    def __init__(self, board_id: uuid.UUID) -> None:
+        super().__init__(board_id)
+        self.doc = Doc()
+        self.shadow = Doc()  # shadow copy: an update is checked here before it reaches the room
+        self.loaded = False
+        self.since_compaction = 0
+        self.last_id = 0
+        self.idle: asyncio.TimerHandle | None = None
+        self.touched_at = 0.0
+
+    def rebuild_shadow(self) -> None:
+        self.shadow = Doc()
+        self.shadow.apply_update(self.doc.get_update())
+
+
+# --- Check before applying ----------------------------------------------------------------------------------------
+
+
+def _json(v) -> bool:
+    """A JSON value without shared types (the editor stores fields as JSON values)."""
+    if v is None or isinstance(v, (str, bool, int, float)):
+        return True
+    if isinstance(v, list):
+        return all(_json(x) for x in v)
+    if isinstance(v, dict):
+        return all(isinstance(k, str) and _json(x) for k, x in v.items())
+    return False
+
+
+def element_error(eid, m) -> str | None:
+    """Why an entry under `elements` does not match the storage layout of the editor (toYMap in the web client) and
+    the schema, or None. Layout: one Y.Map per element, `style` as a Y.Map of JSON values, all other fields JSON
+    values."""
+    if not isinstance(eid, str) or not isinstance(m, Map):
+        return "element is not a Y.Map"
+    plain: dict = {}
+    for key in list(m.keys()):
+        value = m[key]
+        if key == "style":
+            if not isinstance(value, Map):
+                return "style is not a Y.Map"
+            style = {}
+            for k in list(value.keys()):
+                if not _json(value[k]):
+                    return f"style.{k} is not a JSON value"
+                style[k] = value[k]
+            plain[key] = style
+        elif _json(value):
+            plain[key] = value
+        else:
+            return f"{key} is not a JSON value"
+    if plain.get("id") != eid:
+        return "id does not match the key"
+    if v := violations(plain):
+        return f"limit {'.'.join(map(str, v[0][0]))}"
+    if not element_validator().is_valid(plain):
+        return "schema"
+    return None
+
+
+def stage(shadow: Doc, write) -> None:
+    """Run `write(shadow)` and check everything that changes in the process; raises on anything invalid. The shadow
+    copy is modified afterward and has to be rebuilt after an exception."""
+    elements = shadow.get("elements", type=Map)
+    touched: set = set()
+    problems: list[str] = []
+    added = False
+
+    def record(events) -> None:
+        nonlocal added
+        try:
+            for event in events:
+                if not isinstance(event, MapEvent):  # Y.Array, Y.Text, … are not part of the storage layout
+                    problems.append(type(event).__name__)
+                    continue
+                path = list(event.path)
+                if path:
+                    touched.add(path[0])
+                    continue
+                for key, info in event.keys.items():
+                    touched.add(key)
+                    added = added or info["action"] == "add"
+        except Exception as exc:  # noqa: BLE001
+            problems.append(repr(exc))
+
+    sub = elements.observe_deep(record)
+    try:
+        write(shadow)
+    finally:
+        elements.unobserve(sub)
+    if problems:
+        raise yupdate.Invalid(problems[0])
+    if foreign := set(shadow.keys()) - ROOTS:
+        raise yupdate.Invalid(f"root type {sorted(foreign)[0]!r}")
+    for eid in touched:
+        if eid in elements and (error := element_error(eid, elements[eid])):
+            raise yupdate.Invalid(error)
+    if added and len(elements) > limits().elements:
+        raise yupdate.Invalid("too many elements")
+
+
+def check_update(shadow: Doc, update_bytes: bytes) -> bytes:
+    """Apply the update of a client to the shadow copy and check it (content kinds, list content, missing
+    dependencies through yupdate; storage layout, limits, and schema through stage).
+
+    The result is the difference of the shadow copy, not the raw update: the shadow copy garbage collects deleted
+    content (such as earlier values of a map entry that are deleted in the same update, or an element created and
+    deleted in the same update); the difference only carries their IDs. This way no hidden value of a foreign client
+    reaches the database or other participants."""
+    parsed = yupdate.parse(update_bytes)
+    before = shadow.get_state()
+    stage(shadow, lambda d: d.apply_update(update_bytes))
+    if yupdate.pending(parsed, yupdate.state(shadow.get_state())):
+        raise yupdate.Invalid("missing dependency")
+    return shadow.get_update(before)
+
+
+async def _unbroken(coro):
+    """Run the coroutine to its end as a task of its own, even if the caller is cancelled."""
+    task = asyncio.ensure_future(coro)
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    return await asyncio.shield(task)
+
+
+_running: set[asyncio.Task] = set()  # references, so that running tasks are not garbage collected
+
+
+class Hub(foundation.Hub):
+    """All rooms of the process."""
+
+    def __init__(self, sessionmaker) -> None:
+        super().__init__(sessionmaker)
+        # revoked read links: likewise for a connection between the check and joining
+        self.revoked_links: set[uuid.UUID] = set()
+
+    # --- Database (synchronous, in the thread pool) -------------------------------------------------------------
+
+    def _fetch(self, board_id: uuid.UUID) -> tuple[bytes, int, int]:
+        """State of the board from the database: (state, last update ID, number of rows). Does not change any room:
+        a cancelled load (the thread keeps running) must not overwrite a room that has been loaded anew in the
+        meantime; the assignment only happens in the event loop with `_install`."""
+        with self.sessionmaker() as db:
+            rows = db.execute(select(BoardUpdate.id, BoardUpdate.data).where(BoardUpdate.board_id == board_id)
+                              .order_by(BoardUpdate.id)).all()
+        loaded = Doc()
+        for row in rows:
+            loaded.apply_update(row.data)
+        return loaded.get_update(), (rows[-1].id if rows else 0), len(rows)
+
+    @staticmethod
+    def _install(room: Room, fetched: tuple[bytes, int, int]) -> None:
+        """Room and shadow copy from the same state. Pending parts of stored updates are dropped in the process, so
+        that room and shadow copy are equal."""
+        state, last_id, count = fetched
+        room.doc = Doc()
+        room.doc.apply_update(state)
+        room.shadow = Doc()
+        room.shadow.apply_update(state)
+        room.last_id = last_id
+        room.since_compaction = count
+
+    async def _load(self, room: Room) -> None:
+        self._install(room, await run_in_threadpool(self._fetch, room.board_id))
+
+    def _append(self, room: Room, data: bytes, touch: bool) -> None:
+        with self.sessionmaker() as db, db.begin():
+            room.last_id = db.scalar(insert(BoardUpdate).values(board_id=room.board_id, data=data)
+                                     .returning(BoardUpdate.id))
+            if touch:
+                db.execute(update(Board).where(Board.id == room.board_id).values(updated_at=utcnow()))
+
+    def _append_parts(self, room: Room, parts: list[bytes], store=None, allowed=None) -> None:
+        """Several updates in one transaction: all of them are stored or none. `store(db)` (optional) writes the rows
+        that go with them in the same transaction (the images of an import) and returns what to write outside the
+        database (their files) or None. `allowed(db)` (optional) is the last check, in this transaction after every
+        row: if it raises, nothing is committed and no file written; the files come after it, right before the
+        commit."""
+        last = room.last_id
+        with self.sessionmaker() as db, db.begin():
+            for data in parts:
+                last = db.scalar(insert(BoardUpdate).values(board_id=room.board_id, data=data)
+                                 .returning(BoardUpdate.id))
+            db.execute(update(Board).where(Board.id == room.board_id).values(updated_at=utcnow()))
+            files = store(db) if store is not None else None
+            if allowed is not None:
+                allowed(db)
+            if files is not None:
+                files()
+        room.last_id = last
+
+    def _compact(self, room: Room, state: bytes, upto: int) -> None:
+        with self.sessionmaker() as db, db.begin():
+            db.execute(delete(BoardUpdate).where(BoardUpdate.board_id == room.board_id, BoardUpdate.id <= upto))
+            db.execute(insert(BoardUpdate).values(board_id=room.board_id, data=state))
+
+    # --- Rooms ------------------------------------------------------------------------------------------------------
+
+    @contextlib.asynccontextmanager
+    async def _locked(self, board_id: uuid.UUID):
+        """The registered room of the board, with its lock held. Whoever waits for the lock is not in the room yet;
+        if the room has been removed from `rooms` in the meantime (last client left, a read without a connection
+        finished), the caller starts over with the current room. Otherwise two documents would exist side by side
+        for one board, and compacting one would delete the updates of the other."""
+        while True:
+            room = self.rooms.setdefault(board_id, Room(board_id))
+            await room.lock.acquire()
+            if self.rooms.get(board_id) is room:
+                break
+            room.lock.release()
+        try:
+            yield room
+        finally:
+            room.lock.release()
+
+    async def join(self, board_id: uuid.UUID, ws: WebSocket) -> Room:
+        async with self._locked(board_id) as room:
+            if not room.loaded:
+                await self._load(room)
+                room.loaded = True
+            room.clients.add(ws)
+            for key_id, agent in self.agents.get(board_id, {}).items():  # newcomers see the active agents too
+                room.presence.put_agent(presence.agent_client_id(key_id), agent.identity, agent.pointer, agent)
+        return room
+
+    async def disconnect_read_link(self, link_id: uuid.UUID) -> int:
+        """Close all connections through a revoked read link with CLOSE_LINK_REVOKED."""
+        self.revoked_links.add(link_id)
+        closed = 0
+        for room in list(self.rooms.values()):
+            for client in list(room.clients):
+                if getattr(client.state, "read_link_id", None) == link_id:
+                    with contextlib.suppress(Exception):
+                        await client.close(code=CLOSE_LINK_REVOKED)
+                    closed += 1
+        return closed
+
+    async def leave(self, room: Room, ws: WebSocket) -> None:
+        async with room.lock:
+            room.clients.discard(ws)
+            if room.clients:
+                return
+            await self._compact_locked(room)
+            if not room.clients and self.rooms.get(room.board_id) is room:
+                if room.idle:
+                    room.idle.cancel()
+                del self.rooms[room.board_id]
+
+    async def _compact_locked(self, room: Room) -> None:
+        """Compaction is maintenance: if it fails (database error), all updates are kept; the error is logged and
+        not passed on. Otherwise a change that is already stored and distributed would be reported as "nothing
+        changed", and an agent would then create it a second time."""
+        if room.since_compaction <= 1:
+            return
+        try:
+            await run_in_threadpool(self._compact, room, room.doc.get_update(), room.last_id)
+        except Exception:
+            log.exception("Compaction failed, updates are kept (board %s)", room.board_id)
+            return
+        room.since_compaction = 1
+
+    async def compact(self, room: Room) -> None:
+        async with room.lock:
+            if self.rooms.get(room.board_id) is not room:  # already removed (and compacted then): write nothing
+                return
+            await self._compact_locked(room)
+
+    def _schedule_idle_compaction(self, room: Room) -> None:
+        if room.idle:
+            room.idle.cancel()
+        loop = asyncio.get_running_loop()
+        room.idle = loop.call_later(COMPACT_AFTER_IDLE_S, lambda: asyncio.ensure_future(self.compact(room)))
+
+    async def _take_over(self, room: Room, update_bytes: bytes) -> bool:
+        """Apply a stored and checked update to the room. If that fails (it must not happen, the shadow copy has
+        just applied it), the room reloads from the database, and all participants are disconnected with
+        CLOSE_REJECTED so that they load the stored state. Result: applied."""
+        try:
+            room.doc.apply_update(update_bytes)
+            return True
+        except Exception:
+            log.exception("Update could not be applied to the room, reloading the room (board %s)",
+                          room.board_id)
+        await self._load(room)
+        for client in list(room.clients):
+            with contextlib.suppress(Exception):
+                await client.close(code=CLOSE_REJECTED)
+        return False
+
+    async def apply(self, room: Room, sender: WebSocket, update_bytes: bytes) -> bool:
+        """Like `_apply`, but it cannot be cancelled: if the client disconnects in the middle of processing, it runs
+        to its end, so that room and database do not diverge between storing and applying."""
+        return await _unbroken(self._apply(room, sender, update_bytes))
+
+    async def _apply(self, room: Room, sender: WebSocket, update_bytes: bytes) -> bool:
+        """Update of a client: check it in the shadow copy, store it, apply it, distribute it to the others.
+        Result False: rejected, nothing applied and nothing distributed; the caller disconnects the sender.
+
+        If the room is no longer registered when the lock is acquired (the sender left while its update was waiting,
+        for example after a dropped connection), the update goes into the current room of the board. Written into
+        the old one, it would be deleted again when a room loaded in the meantime is compacted."""
+        stale = False
+        target = room
+        async with room.lock:
+            if self.rooms.get(room.board_id) is room:
+                ok = await self._apply_locked(room, sender, update_bytes)
+            else:
+                stale = True
+        if stale:
+            async with self._locked(room.board_id) as target:
+                try:
+                    if not target.loaded:
+                        await self._load(target)
+                        target.loaded = True
+                    ok = await self._apply_locked(target, sender, update_bytes)
+                finally:
+                    await self._release(target)
+        if ok is None:
+            return False
+        others = [c for c in target.clients if c is not sender]
+        if self.rooms.get(target.board_id) is target:
+            self._schedule_idle_compaction(target)
+        message = create_update_message(ok)
+        for client in others:
+            with contextlib.suppress(Exception):
+                await client.send_bytes(message)
+        return True
+
+    async def _apply_locked(self, room: Room, sender: WebSocket, update_bytes: bytes) -> bytes | None:
+        """Core of `_apply` with the lock of a registered room held. Result: the stored update or None
+        (rejected)."""
+        if not getattr(sender.state, "can_edit", False):  # role removed while waiting (role_changed)
+            return None
+        try:
+            # In the thread pool: about 0.4 ms per changed element (schema validator), other boards keep running.
+            # What is stored, applied, and distributed is the checked difference, not the raw update.
+            update_bytes = await run_in_threadpool(check_update, room.shadow, update_bytes)
+            now = asyncio.get_running_loop().time()
+            touch = now - room.touched_at > 10
+            await run_in_threadpool(self._append, room, update_bytes, touch)
+            if touch:
+                room.touched_at = now
+        except Exception as exc:  # noqa: BLE001  (every exception counts as invalid)
+            log.info("Update rejected (board %s): %s", room.board_id, exc)
+            room.rebuild_shadow()
+            return None
+        if not await self._take_over(room, update_bytes):
+            return None
+        room.since_compaction += 1
+        if room.since_compaction >= COMPACT_AFTER_UPDATES:
+            await self._compact_locked(room)
+        return update_bytes
+
+    # --- Changes and reads without a connection of their own (import, export, MCP) --------------------------------
+
+    async def _release(self, room: Room) -> None:
+        if not room.clients and self.rooms.get(room.board_id) is room:
+            await self._compact_locked(room)
+            if room.idle:
+                room.idle.cancel()
+            del self.rooms[room.board_id]
+
+    async def read(self, board_id: uuid.UUID, fn):
+        """Run `fn(doc)` on the current state of the board (read only)."""
+        async with self._locked(board_id) as room:
+            if not room.loaded:
+                await self._load(room)
+                room.loaded = True
+            try:
+                return fn(room.doc)
+            finally:
+                await self._release(room)
+
+    async def snapshot(self, board_id: uuid.UUID) -> list[bytes]:
+        """The state of the board as Yjs updates, for work outside the event loop (a document built from them
+        holds every element). Of a loaded room its state (`get_update`, the room is held for that alone, about 0.1 s
+        for 50,000 elements); otherwise the stored updates as they are, read in the thread pool, without loading a
+        room: applying them takes seconds for a large board, and pycrdt holds the GIL meanwhile."""
+        room = self.rooms.get(board_id)
+        if room is not None and room.loaded:
+            async with self._locked(board_id) as locked:
+                if locked.loaded:
+                    return [locked.doc.get_update()]
+                if not locked.clients and self.rooms.get(board_id) is locked:
+                    del self.rooms[board_id]  # a new room, not loaded: no state of its own, nobody in it
+
+        def stored() -> list[bytes]:
+            with self.sessionmaker() as db:
+                return list(db.scalars(select(BoardUpdate.data).where(BoardUpdate.board_id == board_id)
+                                       .order_by(BoardUpdate.id)))
+
+        return await run_in_threadpool(stored)
+
+    async def change(self, board_id: uuid.UUID, fn, storing=None):
+        """Like `_change`, but it cannot be cancelled (for example when the HTTP request of an import is aborted)."""
+        return await _unbroken(self._change(board_id, fn, storing))
+
+    async def _change(self, board_id: uuid.UUID, fn, storing=None):
+        """Run `fn(doc)` as one transaction on the board, store it, and distribute it to all participants.
+        `fn` writes into the shadow copy; the check is the same as for a client (stage). If `fn` or the check
+        raises, the board stays unchanged and the exception goes to the caller. `storing()`, if given, is called
+        right before the change is stored: from then on an error may come after the change was saved."""
+        async with self._locked(board_id) as room:
+            try:
+                if not room.loaded:
+                    await self._load(room)
+                    room.loaded = True
+                before = room.shadow.get_state()
+                result = None
+
+                def write(doc: Doc) -> None:
+                    nonlocal result
+                    with doc.transaction():
+                        result = fn(doc)
+
+                try:
+                    await run_in_threadpool(stage, room.shadow, write)
+                    update_bytes = room.shadow.get_update(before)
+                    changed = bool(update_bytes) and update_bytes != EMPTY_UPDATE
+                    if changed:
+                        if storing is not None:
+                            storing()
+                        await run_in_threadpool(self._append, room, update_bytes, True)
+                except Exception:
+                    room.rebuild_shadow()
+                    raise
+                if changed and await self._take_over(room, update_bytes):
+                    room.since_compaction += 1
+                    message = create_update_message(update_bytes)
+                    for client in list(room.clients):
+                        with contextlib.suppress(Exception):
+                            await client.send_bytes(message)
+                return result
+            finally:
+                await self._release(room)
+
+    async def add(self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None):
+        """Like `_add`, but it cannot be cancelled."""
+        return await _unbroken(self._add(board_id, prepare, admit, allowed, store))
+
+    async def _add(self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None):
+        """A large change that only adds new elements (the import), without holding the room while it is built and
+        checked, and without holding the event loop while it is applied.
+
+        `prepare(copy)` runs in the thread pool on a copy of the board and returns (result, writes); every write adds
+        a part of the new elements and is checked like the update of a client (stage), in the copy. The room is held
+        only to take the copy and, at the end, to apply the parts: `admit(shadow)` raises if the board has changed
+        so that they no longer fit (number of elements); all parts go into the database in one transaction, then
+        into the room one at a time with the event loop free in between, then to the participants. New elements are
+        new keys of the map `elements`: changes of others since the copy do not touch them. If anything raises
+        before the parts are stored, the board stays unchanged. `store(db)` (optional) writes what belongs to the
+        parts in their transaction (the images of an import): it is written only if they are. `allowed(db)` (thread
+        pool, optional) raises if the change may no longer be made (the permissions of whoever makes it); it runs in
+        the transaction of the parts, right before its commit (_append_parts)."""
+        async with self._locked(board_id) as room:
+            try:
+                if not room.loaded:
+                    await self._load(room)
+                    room.loaded = True
+                state = room.doc.get_update()
+            finally:
+                await self._release(room)
+        result, parts, copy, base = await run_in_threadpool(_prepare, state, prepare)
+        async with self._locked(board_id) as room:
+            try:
+                if not room.loaded:
+                    await self._load(room)
+                    room.loaded = True
+                admit(room.shadow)
+                # The copy with the parts becomes the shadow copy: what the room got since the copy was taken goes
+                # into it as well (checked already), so that it equals the room with the parts, as if they had gone
+                # into the shadow copy themselves. The present shadow copy stays until the parts are stored.
+                copy.apply_update(room.doc.get_update(base))
+                if parts or store is not None or allowed is not None:
+                    await run_in_threadpool(self._append_parts, room, parts, store, allowed)
+                room.shadow = copy
+                applied = []
+                for data in parts:
+                    if not await self._take_over(room, data):  # reloaded from the database, which has every part
+                        break
+                    room.since_compaction += 1
+                    applied.append(create_update_message(data))
+                    await asyncio.sleep(0)
+                clients = list(room.clients)
+                if room.since_compaction >= COMPACT_AFTER_UPDATES:
+                    await self._compact_locked(room)
+            finally:
+                await self._release(room)
+        # Distributed after the room is free again, to every participant on its own: a participant that reads slowly
+        # holds up neither the room nor the others (the parts of a large import are many megabytes).
+        for client in clients:
+            _in_background(_send_all(client, applied))
+        return result
+
+
+async def _send_all(client: WebSocket, messages: list[bytes]) -> None:
+    """The messages in their order, with the event loop free in between (sending compresses the message in the event
+    loop); ends at the first one that cannot be sent (connection gone)."""
+    for message in messages:
+        try:
+            await client.send_bytes(message)
+        except Exception:  # noqa: BLE001  (closed meanwhile: it loads the state when it connects again)
+            return
+        await asyncio.sleep(0)
+
+
+def _in_background(coro) -> None:
+    task = asyncio.ensure_future(coro)
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+
+
+def _prepare(state: bytes, prepare) -> tuple:
+    """Thread pool: the copy of the board, the writes of `prepare`, each checked with stage. Result: (result of
+    prepare, the updates of the writes, the copy with them, the state vector of the copy before them)."""
+    copy = Doc()
+    copy.apply_update(state)
+    base = copy.get_state()
+    result, writes = prepare(copy)
+    parts = []
+    for write in writes:
+        before = copy.get_state()
+
+        def transaction(doc: Doc, write=write) -> None:
+            with doc.transaction():
+                write(doc)
+
+        stage(copy, transaction)
+        data = copy.get_update(before)
+        if data and data != EMPTY_UPDATE:
+            parts.append(data)
+    return result, parts, copy, base
+
+
+def _role_for(ws: WebSocket, board_id: uuid.UUID) -> Role | int:
+    """Role of the participant or a close code. Member with a session: their role in the workspace. Otherwise a
+    guest with a valid read link cookie for this board: read only, as a viewer. Remembers the account or the link on
+    the connection (ws.state), so that disabling or revoking can disconnect it, and the identity for the presence."""
+    settings = ws.app.state.settings
+    secure = auth.secure_cookies(ws)
+    token = ws.cookies.get(auth.session_cookie_name(ws))
+    # Before the session is read: a session that ends from now on is caught after joining (Hub.session_ended_since).
+    ws.state.checked_at = time.monotonic()
+    with ws.app.state.sessionmaker() as db:
+        db: DbSession
+        sess = auth.session_for_token(db, token)
+        code = CLOSE_FORBIDDEN
+        if sess is not None:
+            try:
+                board, role = boards.check_board(db, sess.account_id, board_id, Action.VIEW)
+                ws.state.account_id = sess.account_id
+                ws.state.workspace_id = board.workspace_id
+                account = db.get(Account, sess.account_id)
+                ws.state.identity = presence.Identity(id=str(account.id), name=account.name)
+                return role
+            except permissions.NotFound:
+                code = CLOSE_NOT_FOUND
+            except permissions.Forbidden:
+                code = CLOSE_FORBIDDEN
+        link = readlinks.link_from_cookie(db, ws.cookies, secure, board_id)
+        if link is None:
+            return code
+        ws.state.read_link_id = link.id
+        address = ratelimit.client_ip(ws.scope)
+        ident = guests.guest_id(settings.secret_key, ws.cookies.get(guests.guest_cookie_name(secure)))
+        ws.state.identity = presence.Identity(id=ident or f"guest:{uuid.uuid4()}", name="Guest", guest=True,
+                                              group=f"link:{link.id}:{address}",
+                                              max_entries=presence.GUEST_MAX_PER_ADDRESS, outer=f"link:{link.id}",
+                                              outer_max=presence.GUEST_MAX_PER_LINK)
+        return Role.VIEWER
+
+
+def _current_role(ws: WebSocket, board_id: uuid.UUID) -> Role | None:
+    """Current role of the connection's account in the workspace of the board, None without access."""
+    with ws.app.state.sessionmaker() as db:
+        try:
+            return boards.check_board(db, ws.state.account_id, board_id, Action.VIEW)[1]
+        except (permissions.NotFound, permissions.Forbidden):
+            return None
+
+
+class SyncAnswers:
+    """The answers to the requests for the state (SYNC_STEP1) of one connection, limited as the module describes."""
+
+    def __init__(self, ws: WebSocket, room: Room) -> None:
+        self.ws = ws
+        self.room = room
+        self.first = True
+        self.due = 0.0  # time.monotonic() from which the allowance is used up (the answers sent, at the average rate)
+        self.pending: bytes | None = None  # the last request not answered yet
+        self.task: asyncio.Task | None = None
+
+    def _allowed_at(self) -> float:
+        return self.due - SYNC_ANSWER_BURST_BYTES / SYNC_ANSWER_BYTES_PER_S
+
+    async def request(self, message: bytes) -> None:
+        """A request of the connection (the whole message, with its type)."""
+        if self.task is None and (self.first or time.monotonic() >= self._allowed_at()):
+            await self._answer(message)
+            return
+        self.pending = message  # answered later, together with those arriving until then
+        if self.task is None:
+            self.task = asyncio.ensure_future(self._later())
+
+    async def _answer(self, message: bytes) -> None:
+        self.first = False
+        reply = handle_sync_message(message[1:], self.room.doc)
+        if reply:
+            self.due = max(self.due, time.monotonic()) + len(reply) / SYNC_ANSWER_BYTES_PER_S
+            await self.ws.send_bytes(reply)
+
+    async def _later(self) -> None:
+        try:
+            while self.pending is not None:
+                await asyncio.sleep(max(0.0, self._allowed_at() - time.monotonic()))
+                message, self.pending = self.pending, None
+                await self._answer(message)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001  (closed meanwhile: the connection ends in board_channel)
+            log.debug("Delayed answer to a request for the state not sent (board %s)", self.room.board_id)
+        finally:
+            self.task = None
+
+    def close(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
+
+
+@router.websocket("/ws/boards/{board_id}")
+async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
+    if not _origin_ok(ws):
+        await ws.close(code=CLOSE_FORBIDDEN)
+        return
+    role = await run_in_threadpool(_role_for, ws, board_id)
+    if not isinstance(role, Role):
+        await ws.close(code=role)
+        return
+    # The right to edit is kept on the connection: role_changed resets it at once, and every update checks it.
+    ws.state.can_edit = permissions.allowed(role, Action.EDIT_CONTENT)
+    hub: Hub = ws.app.state.hub
+    await ws.accept()
+    room = await hub.join(board_id, ws)
+    answers: SyncAnswers | None = None
+    try:
+        # The session ended (account disabled, new password set) between its check in _role_for and joining: such a
+        # connection is not reached by end_sessions, because it was not in the room yet; later ends do reach it.
+        account_id = getattr(ws.state, "account_id", None)
+        if account_id is not None and hub.session_ended_since(account_id, ws.state.checked_at):
+            ws.state.can_edit = False
+            await ws.close(code=CLOSE_SESSION_ENDED)
+            return
+        if getattr(ws.state, "read_link_id", None) in hub.revoked_links:
+            await ws.close(code=CLOSE_LINK_REVOKED)
+            return
+        # Send the state first (before the first await, so that no distributed update arrives ahead of it).
+        await ws.send_bytes(create_sync_message(room.doc))
+        if (present := room.presence.snapshot()) is not None:
+            await ws.send_bytes(present)
+        # Read the role again after joining: a change between _role_for and joining does not reach role_changed,
+        # because the connection was not in the room yet; later changes do. Updates of this connection are only
+        # read by the loop below, that is after this check.
+        if getattr(ws.state, "account_id", None) is not None:
+            now = await run_in_threadpool(_current_role, ws, board_id)
+            if now != role:
+                ws.state.can_edit = permissions.allowed(now, Action.EDIT_CONTENT)
+                await ws.close(code=CLOSE_ROLE_CHANGED if now is not None else CLOSE_FORBIDDEN)
+                return
+        heartbeat_at = time.monotonic()
+        answers = SyncAnswers(ws, room)
+        while True:
+            frame = await ws.receive()
+            if frame["type"] == "websocket.disconnect":
+                break
+            message = frame.get("bytes")
+            if message is None:  # text instead of binary: the protocol only knows binary frames
+                log.info("Text frame on the realtime channel, connection closed (board %s)", board_id)
+                await ws.close(code=CLOSE_INVALID)
+                return
+            if not message:
+                continue
+            kind = message[0]
+            if kind == YMessageType.SYNC and len(message) > 1:
+                sub = message[1]
+                if sub == YSyncMessageType.SYNC_STEP1:
+                    await answers.request(message)
+                elif sub in (YSyncMessageType.SYNC_STEP2, YSyncMessageType.SYNC_UPDATE):
+                    update_bytes = Decoder(message[2:]).read_message()
+                    if not update_bytes or update_bytes == EMPTY_UPDATE:
+                        continue
+                    if not ws.state.can_edit:
+                        log.info("Update without the right to edit dropped (board %s)", board_id)
+                        await ws.close(code=CLOSE_FORBIDDEN)
+                        return
+                    if not await hub.apply(room, ws, update_bytes):
+                        await ws.close(code=CLOSE_REJECTED)
+                        return
+            elif kind == YMessageType.AWARENESS:
+                hub.awareness(room, ws, message)
+                now = time.monotonic()
+                if now - heartbeat_at >= HEARTBEAT_S:
+                    heartbeat_at = now
+                    await ws.send_bytes(HEARTBEAT)
+    except (WebSocketDisconnect, WebSocketDisconnected):
+        # WebSocketDisconnected: a send from another task (such as the batched pointers) has noticed the connection
+        # that is already closed; that is a normal end too, not an invalid message.
+        pass
+    except Exception as exc:  # message cannot be read: one line with the reason, no traceback
+        log.warning("Connection to board %s closed because of an invalid message: %r", board_id, exc)
+        with contextlib.suppress(Exception):
+            await ws.close(code=CLOSE_INVALID)
+    finally:
+        if answers is not None:
+            answers.close()
+        with contextlib.suppress(Exception):
+            await hub.presence_gone(room, ws)
+        await hub.leave(room, ws)
+
+
+__all__ = ["Hub", "router"]

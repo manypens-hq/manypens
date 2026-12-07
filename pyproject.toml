@@ -1,0 +1,153 @@
+[build-system]
+# One version of the build backend, so that every build (here, in the continuous integration, and of the source
+# distribution on the machine of a user) writes the same metadata: Metadata-Version 2.4, which the checks and the
+# upload tools in use read. hatchling writes 2.5 from 1.32 on. tests/unit/test_package.py checks what the build wrote.
+requires = ["hatchling==1.31.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "manypens"
+version = "0.1.0"
+description = "A self-hosted collaborative whiteboard for people and agents."
+# The description is README.md with its relative links made absolute (hatch_build.py).
+dynamic = ["readme"]
+license = "AGPL-3.0-or-later"
+# THIRD_PARTY_NOTICES.md: the wheel carries third-party code and fonts (the bundled web interface, the fonts of
+# Draw); their license texts travel with it (scripts/dependencies.py writes the file). TRADEMARKS.md: the wheel
+# carries the logo and the icons of ManyPens (in the web interface); the notice on the name, the logo, and the
+# icons travels with them.
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md"]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy>=2.0",
+    "alembic>=1.14",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "argon2-cffi>=23.1",
+    "pycrdt>=0.14.13",
+    "pillow>=13.0.0",
+    "python-multipart>=0.0.34",
+    "jsonschema>=4.26.0",
+    "mcp>=2.3,<3",
+    "resvg-py>=0.5",
+    # Not used directly: FastAPI's telemetry needs it. With opentelemetry-api 1.46.0 every request of a FastAPI
+    # before 0.165.2 fails with a TypeError (get_logger with the old signature); opentelemetry-api 1.46.1 and
+    # FastAPI 0.165.2 both fix that, so only that one version is left out.
+    "opentelemetry-api>=1.44,!=1.46.0",
+]
+
+# SQLite needs nothing more; PostgreSQL needs its driver: pip install "manypens[postgres]".
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
+
+[project.scripts]
+manypens = "manypens.cli:main"
+
+# The tools of the platform announce themselves in this group (manypens.core.registry); the whiteboard is the first.
+[project.entry-points."manypens.extensions"]
+"tool.draw" = "manypens.draw.tool:tool"
+
+[project.urls]
+Repository = "https://github.com/manypens-hq/manypens"
+Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/index.md"
+Changelog = "https://github.com/manypens-hq/manypens/blob/main/CHANGELOG.md"
+Issues = "https://github.com/manypens-hq/manypens/issues"
+
+[dependency-groups]
+dev = [
+    # the certificate authority of the TLS tests (tests/smtp_test_server.py)
+    "cryptography>=50.0",
+    "httpx>=0.28",
+    # the HTTP client of the MCP SDK; the MCP client of the tests builds on it (tests/mcp_client.py)
+    "httpx2>=2.16",
+    "mypy>=1.13",
+    "numpy>=2.5.5",
+    "pytest>=8.3",
+    "pytest-playwright>=0.6",
+    "pytest-timeout>=2.3",
+    "pytest-xdist>=3.6",
+    "ruff>=0.8",
+]
+
+# The description of the package for the package index: README.md with absolute links (hatch_build.py).
+[tool.hatch.metadata.hooks.custom]
+
+# The package carries the built web interface (the shell as manypens/static, the bundle of Draw as
+# manypens/draw/static), the schema of the board format, and the fonts (manypens/draw/schema, manypens/draw/fonts);
+# the server finds them in the package (src/manypens/core/resources.py, src/manypens/draw/resources.py,
+# src/manypens/draw/tool.py). hatch_build.py builds the web interface, so a wheel built from a checkout needs Node.js
+# and npm; one built from the source distribution does not.
+[tool.hatch.build.targets.wheel]
+packages = ["src/manypens"]
+# The development build of the web interface; hatch_build.py adds a fresh build instead.
+exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"schema/manypens-board-v1.json" = "manypens/draw/schema/manypens-board-v1.json"
+"assets/fonts" = "manypens/draw/fonts"
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+# The source distribution: the sources, web/ with package-lock.json, and the built web interface as
+# src/manypens/static and src/manypens/draw/static (added by hatch_build.py).
+[tool.hatch.build.targets.sdist]
+exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
+
+[tool.hatch.build.targets.sdist.hooks.custom]
+
+# These rules apply to everything written for this repository. Code that was
+# carried over and is not reworked yet is excluded here and linted with
+# ruff-baseline.toml instead; scripts/areas.sh holds the matching path lists.
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [
+    "scripts/load_test.py",
+    "src",
+    "tests/unit",
+    "tests/e2e",
+    "tests/board_tools.py",
+    "tests/channel_attacks.py",
+    "tests/conftest.py",
+    "tests/image_compare.py",
+    "tests/leftovers.py",
+    "tests/mcp_client.py",
+    "tests/png_compare.py",
+    "tests/svg_safety.py",
+    "tests/yenc.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PT", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# The carried-over code is not type checked yet.
+files = ["scripts", "tests/test_check_clean.py"]
+exclude = ['^scripts/load_test\.py$']
+mypy_path = ["scripts"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+addopts = "-ra"
+# No test may wait forever: a test that waits for something that never
+# happens fails after ten minutes instead of blocking the whole run.
+timeout = 600
+markers = [
+    "e2e: browser tests with Playwright against the running application",
+    "csp_violation_expected: the test triggers a content security policy violation on purpose",
+    "serial: time-critical, runs without parallel workers (list in tests/conftest.py)",
+    "proxy: browser tests through nginx as the reverse proxy (needs nginx, tests/nginx_proxy.py)",
+]

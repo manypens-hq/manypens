@@ -1,0 +1,407 @@
+# Assessments of the Python packages whose wheels carry compiled parts.
+#
+# scripts/check_licenses.py demands an entry for every package of uv.lock that
+# has a platform-specific wheel; scripts/dependencies.py writes the entries
+# into docs/dependencies.md. An entry says what the wheels carry besides the
+# package's own code and under which licenses.
+#
+#   name        the package, as in uv.lock
+#   examined    the version whose wheels were examined; for packages that are
+#               installed with ManyPens it has to be the locked version, so an
+#               update means: examine the new wheels and update the entry
+#   contains    what the wheels carry
+#   bundled     third-party parts: component (with its version where the wheel
+#               records one), license (SPDX), how (how it is part of the wheel)
+#   libraries   the shared libraries next to the package in the Linux x86-64
+#               wheel (the directory NAME.libs, file names without the hash);
+#               compared with the installed wheel
+#   assessment  the conclusion for a work under AGPL-3.0-or-later
+#
+# How the wheels were examined: the wheels for CPython 3.12 (or the abi3
+# wheel) for Linux x86-64 (manylinux), macOS arm64, and Windows x86-64 were
+# downloaded from the package index and unpacked; looked at were the compiled
+# files, the bundled libraries, the license files and software bills of
+# materials (SBOM) in the metadata directory, and version strings in the
+# libraries. The wheels for the other Python versions of the same release come
+# from the same build and were not unpacked one by one.
+#
+# What an assessment covers: the wheels of the examined release for these
+# three platforms. The lock file names wheels for further platforms (Linux
+# with musl, other processor architectures, and more). They are built from the
+# same source by the same build of the package, but they were not unpacked,
+# and a wheel takes the libraries it bundles from the system it is built on,
+# so their versions can differ there. Where a wheel for another platform was
+# unpacked as well, the entry says so (psycopg-binary: Linux with musl).
+
+# --- Installed with ManyPens ---------------------------------------------------------------
+
+[[package]]
+name = "argon2-cffi-bindings"
+examined = "26.2.0"
+contains = "A CFFI extension module with the Argon2 reference implementation compiled in."
+assessment = """
+The reference implementation of Argon2 (with its BLAKE2 code) is offered under CC0-1.0 or \
+Apache-2.0, at the choice of the user; both are compatible. Nothing else is bundled, on all three \
+platforms."""
+bundled = [
+    { component = "Argon2 reference implementation (phc-winner-argon2, commit f57e61e)", license = "CC0-1.0 OR Apache-2.0", how = "compiled into the extension module" },
+]
+
+[[package]]
+name = "cffi"
+examined = "2.1.1"
+contains = "The extension module _cffi_backend with libffi compiled in."
+assessment = """
+libffi is under the MIT license. The wheel does not carry the license text of libffi; that \
+concerns the wheel of cffi, which ManyPens does not distribute. No shared library is bundled, on \
+all three platforms."""
+bundled = [
+    { component = "libffi", license = "MIT", how = "statically linked into the extension module" },
+]
+
+[[package]]
+name = "cryptography"
+examined = "50.0.2"
+contains = """
+One extension module written in Rust, with OpenSSL linked in statically. The wheel carries two \
+SBOMs: one for the Rust crates, one that names OpenSSL."""
+assessment = """
+OpenSSL 4 is under Apache-2.0 (as every OpenSSL since 3.0; the old OpenSSL/SSLeay license with \
+its advertising clause applied up to 1.1.1 and is not involved). The Rust crates are under MIT, \
+Apache-2.0, or BSD-3-Clause, most of them as a choice; one crate (self_cell) is offered under \
+Apache-2.0 or GPL-2.0-only, where Apache-2.0 is the choice that fits; unicode-ident carries Unicode \
+data under Unicode-3.0, a permissive license. All compatible. ManyPens does not use the package \
+itself: the MCP SDK needs it (PyJWT with its extra crypto). The same on all three platforms."""
+bundled = [
+    { component = "OpenSSL 4.0.3", license = "Apache-2.0", how = "statically linked" },
+    { component = "39 Rust crates (pyo3, openssl, asn1, ...)", license = "MIT OR Apache-2.0; Apache-2.0 OR BSD-3-Clause; BSD-3-Clause; MIT; Apache-2.0; Apache-2.0 WITH LLVM-exception; Unicode-3.0 (data)", how = "compiled into the extension module, listed in the SBOM of the wheel" },
+]
+
+[[package]]
+name = "httptools"
+examined = "0.9.0"
+contains = "Two extension modules (Cython) with the HTTP parsers llhttp and http-parser compiled in."
+assessment = """
+Both parsers are under the MIT license, and the wheel carries their license texts. Compatible. \
+The same on all three platforms."""
+bundled = [
+    { component = "llhttp", license = "MIT", how = "compiled into the extension module" },
+    { component = "http-parser (the URL parser)", license = "MIT", how = "compiled into the extension module" },
+]
+
+[[package]]
+name = "markupsafe"
+examined = "3.0.4"
+contains = "One small extension module in C (a faster escape function), the package's own code."
+assessment = "Nothing third-party is bundled. Compatible (BSD-3-Clause)."
+
+[[package]]
+name = "pillow"
+examined = "13.0.0"
+contains = """
+Eight extension modules in C and the image libraries they use: as shared libraries next to the \
+package on Linux (pillow.libs) and macOS (PIL/.dylibs), statically linked on Windows. The license \
+file of the wheel carries the license texts of the bundled libraries; the wheel also has an \
+SBOM."""
+assessment = """
+Every bundled library is under a permissive license. Looked at more closely: FreeType is offered \
+under the FreeType License (FTL) or GPL-2.0; the FTL is a BSD-style license with a credit clause \
+that the Free Software Foundation lists as compatible with GPL version 3 (not version 2), which is \
+what matters for AGPL-3.0. libjpeg-turbo is under the IJG license and BSD-3-Clause, with parts \
+under zlib; the IJG license asks to state in the documentation that the software is based in part \
+on the work of the Independent JPEG Group, which docs/dependencies.md and THIRD_PARTY_NOTICES.md \
+do by listing it. libtiff, libpng, and the X libraries are under historic permissive licenses \
+(libtiff, libpng-2.0, X11/MIT). libaom is under BSD-2-Clause with the Alliance for Open Media \
+Patent License 1.0, a patent grant that adds no condition on the code. Zstandard is offered under \
+BSD-3-Clause or GPL-2.0; bzip2 is under its own BSD-style license. The SBOM of the wheel also \
+names libimagequant (GPL-3.0-or-later) and FriBiDi (LGPL-2.1-or-later) as optional parts: neither \
+is in the wheels. The modules contain no libimagequant code (checked in the binaries of all three \
+platforms), and FriBiDi is only loaded at run time if the system has it. Both licenses would be \
+compatible with AGPL-3.0 as well. On macOS the same libraries are bundled (zlib-ng in addition as \
+a shared library); on Windows the same set is linked statically, without the X libraries. \
+Compatible."""
+libraries = [
+    "libXau.so.6.0.0",
+    "libavif.so.16.4.2",
+    "libbrotlicommon.so.1.2.0",
+    "libbrotlidec.so.1.2.0",
+    "libfreetype.so.6.20.6",
+    "libharfbuzz.so.0.61450.0",
+    "libjpeg.so.62.4.0",
+    "liblcms2.so.2.0.19",
+    "liblzma.so.5.8.4",
+    "libopenjp2.so.2.5.4",
+    "libpng16.so.16.58.0",
+    "libsharpyuv.so.0.1.2",
+    "libtiff.so.6.3.0",
+    "libwebp.so.7.2.0",
+    "libwebpdemux.so.2.0.17",
+    "libwebpmux.so.3.1.2",
+    "libxcb.so.1.1.0",
+    "libzstd.so.1.5.7",
+]
+bundled = [
+    { component = "libjpeg-turbo 3.2.0", license = "IJG AND BSD-3-Clause AND Zlib", how = "shared library (static on Windows)" },
+    { component = "zlib-ng 2.3.3", license = "Zlib", how = "linked into the libraries that use it (shared library on macOS)" },
+    { component = "libpng 1.6.58", license = "libpng-2.0", how = "shared library (static on Windows)" },
+    { component = "libtiff 4.7.2", license = "libtiff", how = "shared library (static on Windows)" },
+    { component = "libwebp 1.6.0 (with libsharpyuv)", license = "BSD-3-Clause", how = "shared libraries (static on Windows)" },
+    { component = "FreeType 2.14.3", license = "FTL OR GPL-2.0-only", how = "shared library (static on Windows)" },
+    { component = "HarfBuzz 14.5.0", license = "MIT-Modern-Variant", how = "shared library (static on Windows)" },
+    { component = "raqm 0.11.0", license = "MIT", how = "compiled into the font module" },
+    { component = "Little CMS 2.19.1", license = "MIT", how = "shared library (static on Windows)" },
+    { component = "OpenJPEG 2.5.4", license = "BSD-2-Clause", how = "shared library (static on Windows)" },
+    { component = "libavif 1.4.2", license = "BSD-2-Clause", how = "shared library (static on Windows)" },
+    { component = "libaom (AV1 codec in libavif)", license = "BSD-2-Clause", how = "linked into libavif" },
+    { component = "dav1d (AV1 decoder in libavif)", license = "BSD-2-Clause", how = "linked into libavif" },
+    { component = "libyuv (in libavif)", license = "BSD-3-Clause", how = "linked into libavif" },
+    { component = "Brotli 1.2.0", license = "MIT", how = "shared libraries (static on Windows)" },
+    { component = "XZ Utils (liblzma) 5.8.4", license = "0BSD", how = "shared library (static on Windows)" },
+    { component = "Zstandard 1.5.7", license = "BSD-3-Clause OR GPL-2.0-only", how = "shared library (Linux)" },
+    { component = "bzip2 1.0.8", license = "bzip2-1.0.6", how = "linked into FreeType (Linux, macOS)" },
+    { component = "libxcb 1.17.0, libXau, libXdmcp", license = "X11 AND MIT", how = "shared libraries (Linux, macOS)" },
+    { component = "Tcl/Tk headers", license = "TCL", how = "compiled against; Tcl/Tk itself is not bundled" },
+]
+
+[[package]]
+name = "pycrdt"
+examined = "0.14.13"
+contains = "One extension module written in Rust (bindings to yrs, the Rust implementation of Yjs)."
+assessment = """
+All 42 crates of the SBOM in the wheel are under MIT or Apache-2.0 (most as a choice, yrs itself \
+under MIT), one is offered under Unlicense or MIT, and unicode-ident carries Unicode data under \
+Unicode-3.0. Compatible. The same on all three platforms."""
+bundled = [
+    { component = "yrs 0.28.0 and 41 further Rust crates", license = "MIT; MIT OR Apache-2.0; Unlicense OR MIT; Apache-2.0 WITH LLVM-exception; Unicode-3.0 (data)", how = "compiled into the extension module, listed in the SBOM of the wheel" },
+]
+
+[[package]]
+name = "pydantic-core"
+examined = "2.50.5"
+contains = "One extension module written in Rust."
+assessment = """
+The crates of the SBOM in the wheel are under MIT or Apache-2.0 (most as a choice), a few offer \
+further choices (Unlicense, BSD-2-Clause, Zlib, LGPL-2.1-or-later for a crate that is only used on \
+UEFI targets); the ICU4X crates and their data are under Unicode-3.0, one crate carries Unicode \
+data under Unicode-DFS-2016, both permissive licenses of the Unicode Consortium that ask to keep \
+the notice. Compatible. The same on all three platforms."""
+bundled = [
+    { component = "101 Rust crates (pyo3, jiter, regex, speedate, url, idna, ICU4X, ...)", license = "MIT OR Apache-2.0; MIT; Unicode-3.0; Zlib; Unlicense OR MIT; Apache-2.0 WITH LLVM-exception; Unicode-DFS-2016 (data)", how = "compiled into the extension module, listed in the SBOM of the wheel" },
+]
+
+[[package]]
+name = "pywin32"
+examined = "312"
+contains = """
+Only installed on Windows (the MCP SDK needs it there). Extension modules and DLLs for the \
+Windows API, the editor Pythonwin with the Scintilla editing component, and two executables."""
+assessment = """
+The metadata names the license of the Python Software Foundation; the license texts in the wheel \
+are BSD-3-Clause style texts of the authors, the PSF license for the parts taken from IDLE, the \
+historic permissive license of Scintilla, and MIT for the MAPI stub library of Microsoft. All \
+permissive and compatible. The wheel bundles no runtime library of Microsoft (no MFC or Visual \
+C++ runtime DLL in version 312)."""
+bundled = [
+    { component = "Scintilla", license = "HPND", how = "scintilla.dll in the wheel" },
+    { component = "MAPI Stub Library", license = "MIT", how = "compiled into the MAPI module" },
+]
+
+[[package]]
+name = "pyyaml"
+examined = "6.0.4"
+contains = "One extension module (Cython) with libyaml compiled in."
+assessment = "libyaml is under the MIT license. Compatible. The same on all three platforms."
+bundled = [
+    { component = "libyaml 0.2.6", license = "MIT", how = "statically linked into the extension module" },
+]
+
+[[package]]
+name = "resvg-py"
+examined = "0.5.0"
+contains = """
+One extension module written in Rust (bindings to resvg, which renders SVG to PNG). The metadata \
+of the package names no license; the license file in the wheel is the MIT license."""
+assessment = """
+The crates of the SBOM in the wheel (74 on Linux) are under MIT, Apache-2.0, BSD-2-Clause, \
+BSD-3-Clause (tiny-skia), or Zlib, most of them as a choice; unicode-ident carries Unicode data \
+under Unicode-3.0. resvg itself is offered under Apache-2.0 or MIT. Compatible. The same on all \
+three platforms (two crates fewer on Windows)."""
+bundled = [
+    { component = "resvg 0.48.1, usvg, tiny-skia, fontdb, harfrust and further Rust crates", license = "MIT OR Apache-2.0; MIT; BSD-3-Clause; BSD-2-Clause; Zlib; Unlicense OR MIT; Apache-2.0 WITH LLVM-exception; Unicode-3.0 (data)", how = "compiled into the extension module, listed in the SBOM of the wheel" },
+]
+
+[[package]]
+name = "rpds-py"
+examined = "2026.9.1"
+contains = "One extension module written in Rust."
+assessment = """
+All 17 crates of the SBOM in the wheel are under MIT or Apache-2.0 (rpds 1.2.1 itself under MIT); \
+unicode-ident carries Unicode data under Unicode-3.0. Compatible. The same on all three \
+platforms."""
+bundled = [
+    { component = "rpds 1.2.1 and 16 further Rust crates", license = "MIT OR Apache-2.0; MIT; Apache-2.0 WITH LLVM-exception; Unicode-3.0 (data)", how = "compiled into the extension module, listed in the SBOM of the wheel" },
+]
+
+[[package]]
+name = "sqlalchemy"
+examined = "2.1.9"
+contains = "Eight extension modules (Cython), the package's own code."
+assessment = "Nothing third-party is bundled. Compatible (MIT)."
+
+[[package]]
+name = "uvloop"
+examined = "0.23.0"
+contains = """
+Not installed on Windows. One extension module (Cython) with libuv compiled in."""
+assessment = """
+libuv is under the MIT license (with small parts under BSD licenses and ISC). Compatible. The \
+wheel does not carry the license text of libuv; that concerns the wheel of uvloop, which ManyPens \
+does not distribute."""
+bundled = [
+    { component = "libuv 1.52.1", license = "MIT", how = "statically linked into the extension module" },
+]
+
+[[package]]
+name = "watchfiles"
+examined = "1.3.0"
+contains = "One extension module written in Rust."
+assessment = """
+The 26 crates of the SBOM in the wheel are under MIT or Apache-2.0 (most as a choice), ISC \
+(inotify), and CC0-1.0 (notify); one crate carries Unicode data under Unicode-DFS-2016. \
+Compatible. The same on all three platforms."""
+bundled = [
+    { component = "notify 8.0.0 and 25 further Rust crates", license = "MIT OR Apache-2.0; MIT; ISC; CC0-1.0; Unlicense OR MIT; Apache-2.0 WITH LLVM-exception; Unicode-DFS-2016 (data)", how = "compiled into the extension module, listed in the SBOM of the wheel" },
+]
+
+[[package]]
+name = "websockets"
+examined = "17.4"
+contains = "One small extension module in C (faster masking of frames), the package's own code."
+assessment = "Nothing third-party is bundled. Compatible (BSD-3-Clause)."
+
+# --- Installed with the extra postgres -----------------------------------------------------
+
+[[package]]
+name = "psycopg-binary"
+examined = "3.3.9"
+contains = """
+Two extension modules (Cython) and the PostgreSQL client library libpq with the libraries it \
+needs, as shared libraries next to the package: on Linux libpq, OpenSSL, MIT Kerberos, OpenLDAP, \
+Cyrus SASL, keyutils, and libcrypt (the wheel for Linux with musl: the same without libcrypt); on \
+macOS libpq, OpenSSL, MIT Kerberos, and OpenLDAP; on Windows libpq and OpenSSL. The wheel carries \
+the LGPL text of psycopg, but no license texts of the bundled libraries. Unpacked were the wheels \
+for Linux x86-64 with glibc (manylinux) and with musl (musllinux), macOS arm64, and Windows \
+x86-64; the wheels for the other architectures in the lock file (aarch64, ppc64le, riscv64, macOS \
+x86-64) were not."""
+assessment = """
+psycopg and its binary part are under LGPL-3.0-only, which a work under AGPL-3.0 may use. The \
+bundled OpenSSL is version 3.5.9 (3.5.7 in the wheel for musl, 3.6.5 on Windows), under \
+Apache-2.0 in every examined wheel: the old OpenSSL/SSLeay \
+license with its advertising clause, which needs an exception to be combined with the GPL, is not \
+involved. libpq is under the PostgreSQL license (BSD style), MIT Kerberos and libcom_err under \
+MIT-style licenses, OpenLDAP under the OpenLDAP Public License 2.8 (permissive; the Free Software \
+Foundation lists version 2.7 as compatible with the GPL), keyutils and libcrypt under \
+LGPL-2.1-or-later. The wheel for musl takes its libraries from Alpine Linux, in other versions \
+(MIT Kerberos 1.21.3, Cyrus SASL 2.1.28, OpenLDAP 2.6.8, keyutils 1.6.3) under the same licenses. \
+Cyrus SASL (Linux wheels only; in the wheel for glibc from the build system's CentOS 7 package, \
+version 2.1.26) is under a BSD-style license with an attribution clause \
+(BSD-3-Clause-Attribution): every redistribution has to keep the acknowledgment "This product \
+includes software developed by Computing Services at Carnegie Mellon University". That is a \
+notice to keep, not a restriction on use; whether it counts as a further restriction in the sense \
+of the GPL is not settled by a statement of the Free Software Foundation. ManyPens does not \
+distribute this wheel: pip installs it \
+unchanged from the package index, and only for the extra postgres. Who distributes an image or a \
+bundle that contains the wheel has to carry the notices of these libraries, because the wheel \
+itself does not. The plain package psycopg with the libpq of the operating system is the \
+alternative without bundled libraries. Assessed as compatible; the open point on Cyrus SASL is \
+named here on purpose."""
+libraries = [
+    "libcom_err.so.2.1",
+    "libcom_err.so.3.0",
+    "libcrypt.so.1",
+    "libcrypto.so.3",
+    "libgssapi_krb5.so.2.2",
+    "libk5crypto.so.3.1",
+    "libkeyutils.so.1.5",
+    "libkrb5.so.3.3",
+    "libkrb5support.so.0.1",
+    "liblber.so.2.0.200",
+    "libldap.so.2.0.200",
+    "libpq.so.5.18",
+    "libsasl2.so.3.0.0",
+    "libssl.so.3",
+]
+bundled = [
+    { component = "libpq 18 (PostgreSQL client library)", license = "PostgreSQL", how = "shared library" },
+    { component = "OpenSSL 3.5.9 (Linux with glibc, macOS), 3.5.7 (Linux with musl), 3.6.5 (Windows)", license = "Apache-2.0", how = "shared libraries libssl and libcrypto" },
+    { component = "MIT Kerberos 1.22.2, 1.21.3 with musl (libkrb5, libgssapi_krb5, libk5crypto, libkrb5support, libcom_err)", license = "MIT", how = "shared libraries (Linux, macOS)" },
+    { component = "OpenLDAP 2.6 (libldap, liblber)", license = "OLDAP-2.8", how = "shared libraries (Linux, macOS)" },
+    { component = "Cyrus SASL 2.1.26, 2.1.28 with musl (libsasl2)", license = "BSD-3-Clause-Attribution", how = "shared library (Linux)" },
+    { component = "keyutils 1.5.8 (libkeyutils)", license = "LGPL-2.1-or-later", how = "shared library (Linux)" },
+    { component = "libcom_err 1.42.9 (e2fsprogs)", license = "MIT", how = "shared library (Linux)" },
+    { component = "libxcrypt (libcrypt)", license = "LGPL-2.1-or-later", how = "shared library (Linux)" },
+]
+
+# --- Development and tests only ------------------------------------------------------------
+
+[[package]]
+name = "ast-serialize"
+examined = "0.13.1"
+contains = "One extension module written in Rust (the parser of mypy)."
+assessment = """
+The 96 crates of the SBOM in the wheel are under MIT or Apache-2.0 (most as a choice), with \
+further choices for a few (Unlicense, BSL-1.0, Zlib, BSD-2-Clause) and Unicode data under \
+Unicode-3.0 and Unicode-DFS-2016. A development tool, not distributed."""
+
+[[package]]
+name = "greenlet"
+examined = "3.5.6"
+contains = "Extension modules in C++, the package's own code (MIT, with parts under PSF-2.0)."
+assessment = "Nothing third-party is bundled. Used by the browser tests (Playwright), not distributed."
+
+[[package]]
+name = "librt"
+examined = "0.17.0"
+contains = "Extension modules in C, the runtime library of mypyc (MIT, with parts under PSF-2.0)."
+assessment = "Nothing else is bundled. A development tool, not distributed."
+
+[[package]]
+name = "mypy"
+examined = "2.4.1"
+contains = "mypy compiled with mypyc into one extension module, and the typeshed stubs."
+assessment = """
+mypy is under MIT, parts of the mypyc runtime under PSF-2.0, typeshed under Apache-2.0. A \
+development tool, not distributed."""
+
+[[package]]
+name = "numpy"
+examined = "2.5.5"
+contains = """
+Extension modules in C and C++ and OpenBLAS as a shared library (numpy.libs), which contains the \
+runtime library of GNU Fortran; the Windows wheel also carries the Visual C++ runtime \
+msvcp140.dll of Microsoft."""
+assessment = """
+NumPy is under BSD-3-Clause with parts under 0BSD, MIT, Zlib, and CC0-1.0; OpenBLAS is under \
+BSD-3-Clause; the GNU Fortran runtime is under GPL-3.0-or-later with the GCC Runtime Library \
+Exception. The tests use NumPy to compare images. It is not distributed with ManyPens and is not \
+installed by it."""
+libraries = ["libscipy_openblas64_.so"]
+
+[[package]]
+name = "playwright"
+examined = "1.65.2"
+contains = """
+The Playwright driver: a Node.js executable and the JavaScript package of Playwright with its \
+third-party notices."""
+assessment = """
+Playwright is under Apache-2.0, Node.js under MIT with its bundled parts (V8, OpenSSL, ICU, and \
+others) under permissive licenses. Used by the browser tests, not distributed."""
+
+[[package]]
+name = "ruff"
+examined = "0.17.6"
+contains = "One executable written in Rust."
+assessment = """
+Ruff is under MIT; the crates of the SBOM in the wheel are under MIT or Apache-2.0 (most), \
+MPL-2.0 (three), Unicode-3.0, ISC, Zlib, BSD, CC0-1.0, and WTFPL (one). A development tool that \
+is run, not linked, and not distributed."""

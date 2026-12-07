@@ -1,0 +1,832 @@
+#!/usr/bin/env python3
+"""Installation test: install the wheel as a user would and start an instance from it.
+
+Usage:
+    uv run python scripts/install_test.py [--python VERSION] [--wheel PATH]
+
+    --python VERSION   Python of the fresh virtual environment (default 3.12);
+                       uv finds it, or installs it if it is missing
+    --wheel PATH       the wheel to install; without it, the wheel is built
+                       from this checkout with `uv build --wheel`
+
+Steps:
+  1. Build the wheel (needs Node.js and npm), unless --wheel names one.
+     Unpack it and check what is in it (scripts/check_package.py; without the
+     comparison with the commit, since the work tree may have changes).
+  2. Create a virtual environment with the chosen Python in a temporary
+     directory and install the wheel into it with pip.
+  3. From here on every command runs with PATH set to the bin directory of
+     that virtual environment only, so Node.js is out of reach (checked), with
+     a home directory of its own (on Linux also XDG_DATA_HOME), and in a
+     working directory outside the repository. The commands see that home
+     directory, and pip keeps its cache there (checked).
+  4. `manypens --version` prints the version of pyproject.toml.
+  5. `manypens init` without --data-dir creates manypens.toml in the default
+     data directory of the platform (inside the temporary home directory).
+  6. `manypens serve --port PORT` starts; the setup key is read from its log.
+  7. Over HTTP: / serves the web interface, every file that index.html
+     refers to loads, /api/tools lists Draw and its bundle loads,
+     /api/health reports the version.
+  8. In Chromium (Playwright of the development environment): the web
+     interface opens the setup, the setup key creates the first admin account,
+     the start page shows the signed-in account, a workspace and a board are
+     created and the board opens; a rectangle with a label is drawn on it.
+  9. Over the API and MCP: the export of the board holds the labelled
+     rectangle; importing it as a new board passes the schema validation, an
+     invalid file is refused by it; draw_render_png renders the board as a PNG
+     (checked: a valid image of a plausible size, not blank).
+ 10. The server stops cleanly; its log has no errors; the database holds the
+     admin account and the two boards.
+
+The temporary directory is removed in the end, also after a failure and when
+the script is stopped with Ctrl+C, SIGTERM or SIGHUP. Exit code 0 only if every
+step passed, 1 if one failed, 2 for wrong usage, 128 + the signal number when
+stopped by a signal. Linux and macOS; the Playwright browsers must be installed
+(uv run playwright install chromium). pip in the virtual environment does not
+read a pip configuration file in the home directory (it has its own); set
+PIP_CONFIG_FILE or PIP_INDEX_URL to use another package index.
+"""
+
+import argparse
+import asyncio
+import base64
+import io
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+import traceback
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from types import FrameType
+from typing import Any
+
+import httpx
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+from PIL import Image
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page, expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SETUP_KEY = re.compile(r"Setup key \(one-time, for the first admin account\): (\S+)")
+# Files that index.html refers to on the same server (scripts, styles, icons, manifest).
+LOCAL_REFERENCE = re.compile(r"""(?:src|href)="(/[^"/][^"]*)\"""")
+# Log lines of a failure: the level prefix of the log format, or a traceback.
+LOG_ERROR = re.compile(r"^.*(?:\b(?:ERROR|CRITICAL):|Traceback \(most recent call last\)).*$", re.M)
+# Variables passed on to the commands in the virtual environment: what pip needs to reach the
+# package index (proxy, certificates, its own settings) and the locale. Nothing else: no PATH
+# entries, no MP_* settings, no data directory of the person running the test.
+PASSED_ON = {
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "LANG",
+    "TMPDIR",
+}
+PASSED_ON_PREFIXES = ("PIP_", "LC_")
+ADMIN_EMAIL = "admin@example.test"
+ADMIN_PASSWORD = "install-test-password"
+WORKSPACE = "Install test"
+BOARD = "First board"
+LABEL = "Hello from the installation test"
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+START_TIMEOUT = 60  # seconds for `manypens serve` to answer; the first start compiles the package
+STOP_TIMEOUT = 20
+SHUTDOWN = "Application shutdown complete."
+BROWSER_TIMEOUT = 15_000  # milliseconds for each expectation in the browser
+
+
+class Failure(Exception):
+    """A step failed; the message says what was expected and what happened."""
+
+
+def say(text: str) -> None:
+    print(text, flush=True)
+
+
+@contextmanager
+def step(title: str) -> Iterator[None]:
+    say(f"\n==> {title}")
+    start = time.monotonic()
+    yield
+    say(f"    ok ({time.monotonic() - start:.1f} s)")
+
+
+def project_version() -> str:
+    with (ROOT / "pyproject.toml").open("rb") as f:
+        version: str = tomllib.load(f)["project"]["version"]
+    return version
+
+
+def default_data_dir(platform: str, home: Path, xdg_data_home: Path | None) -> Path:
+    """The data directory `manypens init` uses without --data-dir and without MP_DATA_DIR, as the
+    documentation of the package describes it; written down here on its own, so that the test
+    does not take it from the package it checks."""
+    if platform == "darwin":
+        return home / "Library" / "Application Support" / "manypens"
+    if xdg_data_home is not None and xdg_data_home.is_absolute():
+        return xdg_data_home / "manypens"
+    return home / ".local" / "share" / "manypens"
+
+
+def local_references(index_html: str) -> list[str]:
+    """The paths of the files index.html loads from its own server, in order, without repeats."""
+    return list(dict.fromkeys(LOCAL_REFERENCE.findall(index_html)))
+
+
+def setup_key(log: str) -> str | None:
+    match = SETUP_KEY.search(log)
+    return match.group(1) if match else None
+
+
+def error_lines(log: str) -> list[str]:
+    return LOG_ERROR.findall(log)
+
+
+def tail(text: str, lines: int = 40) -> str:
+    return "\n".join("    | " + line for line in text.rstrip().splitlines()[-lines:])
+
+
+def run(
+    args: Sequence[str | Path],
+    *,
+    env: dict[str, str] | None = None,
+    cwd: Path,
+    timeout: float,
+    what: str,
+) -> subprocess.CompletedProcess[str]:
+    """Runs a command; an exit code other than 0 raises Failure with the end of its output."""
+    shown = " ".join(str(a) for a in args)
+    say(f"    $ {shown}")
+    try:
+        result = subprocess.run(
+            [str(a) for a in args],
+            env=env,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise Failure(f"{what}: no end after {timeout:.0f} s") from None
+    if result.returncode != 0:
+        raise Failure(
+            f"{what}: exit code {result.returncode}\n{tail(result.stdout + result.stderr)}"
+        )
+    return result
+
+
+def find_python(version: str, cwd: Path) -> Path:
+    """The interpreter for the virtual environment: one uv finds outside any virtual environment
+    (the development environment does not count), else one uv installs."""
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PYTHON")}
+    find = ["uv", "python", "find", "--system", version]
+    found = subprocess.run(find, env=env, cwd=cwd, capture_output=True, text=True, check=False)
+    if found.returncode != 0:
+        say(f"    Python {version} not found, installing it with uv")
+        run(
+            ["uv", "python", "install", version],
+            env=env,
+            cwd=cwd,
+            timeout=600,
+            what=f"uv python install {version}",
+        )
+        found = run(find, env=env, cwd=cwd, timeout=60, what=f"uv python find {version}")
+    return Path(found.stdout.strip())
+
+
+def build_wheel(out: Path, version: str) -> Path:
+    run(
+        ["uv", "build", "--wheel", "--out-dir", out], cwd=ROOT, timeout=900, what="uv build --wheel"
+    )
+    wheels = sorted(out.glob("*.whl"))
+    if len(wheels) != 1:
+        raise Failure(f"uv build wrote {len(wheels)} wheels to {out}, expected one")
+    return check_wheel_name(wheels[0], version)
+
+
+def check_wheel_content(wheel: Path) -> None:
+    """What is installed is what is in the wheel: unpack it and check the content. Without the
+    comparison with the commit that is checked out, because this test also runs on a work tree
+    with changes; before an upload the check runs with it."""
+    checked = run(
+        [sys.executable, ROOT / "scripts" / "check_package.py", "--no-tree", wheel],
+        cwd=ROOT,
+        timeout=300,
+        what="check_package.py",
+    )
+    for line in checked.stdout.splitlines():
+        say(f"    {line}")
+
+
+def check_wheel_name(wheel: Path, version: str) -> Path:
+    expected = f"manypens-{version}-py3-none-any.whl"
+    if wheel.name != expected:
+        raise Failure(f"the wheel is {wheel.name}, expected {expected} (version of pyproject.toml)")
+    return wheel
+
+
+def venv_environment(bin_dir: Path, home: Path, xdg_data_home: Path | None) -> dict[str, str]:
+    env = {
+        k: v for k, v in os.environ.items() if k in PASSED_ON or k.startswith(PASSED_ON_PREFIXES)
+    }
+    env.update(
+        {
+            "PATH": str(bin_dir),
+            "HOME": str(home),
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+            "PYTHONUNBUFFERED": "1",
+        }
+    )
+    if xdg_data_home is not None:
+        env["XDG_DATA_HOME"] = str(xdg_data_home)
+    return env
+
+
+def check_no_node(python: Path, env: dict[str, str], cwd: Path) -> None:
+    code = (
+        "import os, shutil; "
+        "print(os.environ['PATH']); print(shutil.which('node')); print(shutil.which('npm'))"
+    )
+    result = run(
+        [python, "-c", code], env=env, cwd=cwd, timeout=60, what="looking for node and npm"
+    )
+    path, node, npm = result.stdout.splitlines()
+    say(f"    PATH={path}")
+    found = [
+        f"{name} at {where}" for name, where in (("node", node), ("npm", npm)) if where != "None"
+    ]
+    if found:
+        raise Failure(
+            "the environment of the virtual environment reaches Node.js: "
+            + ", ".join(found)
+            + "; the installed package has to work without it"
+        )
+    say("    node: not found, npm: not found")
+
+
+def check_home(python: Path, env: dict[str, str], cwd: Path, home: Path) -> None:
+    """The commands of the virtual environment see the temporary home directory, and pip has put its
+    cache there (nothing in the real home directory)."""
+    code = "import os; print(os.path.expanduser('~'))"
+    seen = run([python, "-c", code], env=env, cwd=cwd, timeout=60, what="home directory")
+    cache = run(
+        [python, "-m", "pip", "cache", "dir"], env=env, cwd=cwd, timeout=60, what="pip cache dir"
+    )
+    seen_home, cache_dir = Path(seen.stdout.strip()), Path(cache.stdout.strip())
+    if seen_home != home:
+        raise Failure(f"the commands of the virtual environment see the home directory {seen_home}")
+    if not cache_dir.is_relative_to(home) or not any(cache_dir.rglob("*")):
+        raise Failure(f"pip keeps its cache in {cache_dir}, not filled inside {home}")
+    entries = sum(1 for _ in cache_dir.rglob("*"))
+    say(f"    HOME={seen_home}, pip cache {cache_dir} ({entries} entries)")
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port: int = s.getsockname()[1]
+        return port
+
+
+def wait_for_health(server: subprocess.Popen[bytes], url: str, log: Path) -> None:
+    deadline = time.monotonic() + START_TIMEOUT
+    with httpx.Client(trust_env=False, timeout=2) as client:
+        while time.monotonic() < deadline:
+            if server.poll() is not None:
+                raise Failure(
+                    f"manypens serve ended with exit code {server.returncode} before it "
+                    f"answered on {url}\n{tail(read(log))}"
+                )
+            try:
+                if client.get(f"{url}/api/health").status_code == 200:
+                    return
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.2)
+    raise Failure(
+        f"manypens serve did not answer on {url}/api/health within {START_TIMEOUT} s\n"
+        f"{tail(read(log))}"
+    )
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+
+def stop(server: subprocess.Popen[bytes]) -> int | None:
+    """Stops the server with SIGTERM, as a service manager does; returns its exit code, None if it
+    had to be killed."""
+    if server.poll() is not None:
+        return server.returncode
+    server.terminate()
+    try:
+        return server.wait(timeout=STOP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait()
+        return None
+
+
+def check_http(url: str, version: str) -> None:
+    with httpx.Client(base_url=url, trust_env=False, timeout=10) as client:
+        start = client.get("/")
+        if start.status_code != 200 or "text/html" not in start.headers.get("content-type", ""):
+            raise Failure(
+                f"GET / answered {start.status_code} "
+                f"({start.headers.get('content-type')}), expected the web interface"
+            )
+        if "<title>ManyPens</title>" not in start.text:
+            raise Failure("GET / is not the web interface (no <title>ManyPens</title>)")
+        references = local_references(start.text)
+        scripts = [r for r in references if r.startswith("/assets/") and r.endswith(".js")]
+        if not scripts:
+            raise Failure(f"index.html loads no script from /assets/ (references: {references})")
+        for reference in references:
+            response = client.get(reference)
+            if response.status_code != 200 or not response.content:
+                raise Failure(
+                    f"GET {reference} (named in index.html) answered "
+                    f"{response.status_code} with {len(response.content)} bytes"
+                )
+        say(f"    / and the {len(references)} files index.html refers to: 200")
+        # The interfaces of the tools (Draw): their entry modules and style sheets load
+        tools = client.get("/api/tools").json().get("tools", [])
+        if [tool["name"] for tool in tools] != ["draw"]:
+            raise Failure(f"GET /api/tools lists {[tool['name'] for tool in tools]}, expected Draw")
+        for address in (tools[0]["entry"], *tools[0]["css"]):
+            response = client.get(address)
+            if response.status_code != 200 or not response.content:
+                raise Failure(
+                    f"GET {address} (the interface of Draw) answered "
+                    f"{response.status_code} with {len(response.content)} bytes"
+                )
+        say(f"    /api/tools: the interface of Draw ({tools[0]['entry']}) loads")
+        health = client.get("/api/health")
+        expected = {"status": "ok", "database": "ok", "version": version}
+        if health.status_code != 200 or health.json() != expected:
+            raise Failure(
+                f"GET /api/health answered {health.status_code} {health.text!r}, "
+                f"expected {expected}"
+            )
+        say(f"    /api/health: {health.text}")
+
+
+def check_browser(url: str, key: str) -> tuple[str, str]:
+    """Returns the ids of the workspace and the board created in the browser."""
+    errors: list[str] = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_context().new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            expect.set_options(timeout=BROWSER_TIMEOUT)
+            try:
+                ids = browser_steps(page, url, key, say)
+            except (AssertionError, PlaywrightError) as exc:
+                raise Failure(f"in the browser at {page.url}: {exc}") from None
+        finally:
+            browser.close()
+    if errors:
+        raise Failure("errors in the web interface: " + "; ".join(errors))
+    return ids
+
+
+def browser_steps(page: Page, url: str, key: str, report: Callable[[str], None]) -> tuple[str, str]:
+    page.goto(url)
+    expect(page).to_have_url(f"{url}/setup")
+    report(f"    {url} opens the setup")
+    page.locator("#setupKey").fill(key)
+    page.locator("#email").fill(ADMIN_EMAIL)
+    page.locator("#name").fill("Ada Admin")
+    page.locator("#password").fill(ADMIN_PASSWORD)
+    page.locator("button[type=submit]").click()
+    expect(page).to_have_url(f"{url}/admin")
+    expect(page.get_by_test_id("admin-area")).to_contain_text(ADMIN_EMAIL)
+    report(f"    admin account {ADMIN_EMAIL} created with the setup key")
+
+    page.goto(url)
+    expect(page).to_have_url(f"{url}/draw")
+    expect(page.get_by_test_id("home")).to_be_visible()
+    expect(page.get_by_test_id("nav-settings")).to_be_visible()
+    report("    signed in on the start page")
+
+    page.locator("#ws-name").fill(WORKSPACE)
+    page.get_by_test_id("home").locator("form button[type=submit]").click()
+    expect(page.get_by_role("heading", name=WORKSPACE)).to_be_visible()
+    expect(page).to_have_url(re.compile(f"{re.escape(url)}/draw/w/{UUID}$"))
+    workspace_id = page.url.rsplit("/", 1)[1]
+    form = page.get_by_test_id("create-board")
+    form.locator("#board-name").fill(BOARD)
+    form.locator("button[type=submit]").click()
+    expect(page.get_by_test_id("board-row").filter(has_text=BOARD)).to_have_count(1)
+    page.get_by_role("link", name=BOARD).click()
+    expect(page.get_by_role("heading", name=BOARD)).to_be_visible()
+    expect(page.get_by_test_id("board-sync")).to_have_attribute("data-synced", "true")
+    expect(page.get_by_test_id("board-canvas")).to_be_visible()
+    expect(page).to_have_url(re.compile(f"{re.escape(url)}/draw/b/{UUID}$"))
+    board_id = page.url.rsplit("/", 1)[1]
+    report(f"    workspace {WORKSPACE!r} and board {BOARD!r} created, the board is open and synced")
+
+    # A rectangle, labelled with a double click: drawn like a person does it
+    box = page.get_by_test_id("board-canvas").bounding_box()
+    if box is None:
+        raise Failure("the canvas of the board has no size")
+    x0, y0 = box["x"] + 200, box["y"] + 150
+    page.get_by_test_id("tool-rectangle").click()
+    page.mouse.move(x0, y0)
+    page.mouse.down()
+    page.mouse.move(x0 + 260, y0 + 140, steps=8)
+    page.mouse.up()
+    page.mouse.dblclick(x0 + 130, y0 + 70)
+    editor = page.get_by_test_id("text-editor")
+    expect(editor).to_be_focused()
+    page.keyboard.type(LABEL)
+    page.keyboard.press("Escape")
+    expect(editor).to_have_count(0)
+    expect(page.get_by_test_id("board-sync")).to_have_attribute("data-synced", "true")
+    report(f"    rectangle labelled {LABEL!r} drawn")
+    return workspace_id, board_id
+
+
+def api_client(url: str) -> httpx.Client:
+    """Signed in as the admin account; sends the CSRF token of the session with every change."""
+    client = httpx.Client(base_url=url, trust_env=False, timeout=30)
+    csrf = client.get("/api/session").json()["csrfToken"]
+    client.headers["X-CSRF-Token"] = csrf
+    login = client.post("/api/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
+    if login.status_code != 200:
+        raise Failure(f"sign-in over the API answered {login.status_code} {login.text!r}")
+    client.headers["X-CSRF-Token"] = client.get("/api/session").json()["csrfToken"]
+    return client
+
+
+def labelled_rectangles(doc: Any) -> list[dict[str, Any]]:
+    elements = doc.get("elements") if isinstance(doc, dict) else None
+    return [
+        e
+        for e in (elements if isinstance(elements, list) else [])
+        if isinstance(e, dict)
+        and e.get("type") == "rectangle"
+        and isinstance(e.get("label"), dict)
+        and e["label"].get("text") == LABEL
+    ]
+
+
+def export_board(client: httpx.Client, board_id: str) -> dict[str, Any]:
+    response = client.get(f"/api/boards/{board_id}/export")
+    if response.status_code != 200:
+        raise Failure(f"the export of board {board_id} answered {response.status_code}")
+    doc: dict[str, Any] = response.json()
+    return doc
+
+
+def check_board_file(client: httpx.Client, workspace_id: str, board_id: str) -> None:
+    """Export, import as a new board (validated against the schema of the package), and an invalid
+    file that the schema validation refuses."""
+    deadline = time.monotonic() + 10  # the drawing reaches the server over the realtime connection
+    doc = export_board(client, board_id)
+    while not labelled_rectangles(doc) and time.monotonic() < deadline:
+        time.sleep(0.2)
+        doc = export_board(client, board_id)
+    if doc.get("format") != "manypens-board/v1" or len(labelled_rectangles(doc)) != 1:
+        raise Failure(
+            f"the export of the board is not a manypens-board/v1 file with the rectangle "
+            f"labelled {LABEL!r}: {json.dumps(doc)[:500]}"
+        )
+    say(f"    export: {doc['format']}, {len(doc['elements'])} element, the labelled rectangle")
+
+    imported = client.post(f"/api/workspaces/{workspace_id}/boards/import", json=doc)
+    if imported.status_code != 201 or imported.json().get("imported") != 1:
+        raise Failure(f"importing the export answered {imported.status_code} {imported.text!r}")
+    copy = export_board(client, imported.json()["id"])
+    if len(labelled_rectangles(copy)) != 1:
+        raise Failure(f"the imported board lacks the labelled rectangle: {json.dumps(copy)[:500]}")
+    say("    import as a new board: 1 element, the labelled rectangle")
+
+    invalid = json.loads(json.dumps(doc))
+    invalid["elements"][0]["unknownProperty"] = 1  # the schema allows no other properties
+    refused = client.post(f"/api/boards/{board_id}/import", json=invalid)
+    detail = refused.json().get("detail") if refused.status_code == 422 else None
+    if not isinstance(detail, dict) or detail.get("code") != "import_invalid":
+        raise Failure(
+            f"importing a file with an unknown property answered {refused.status_code} "
+            f"{refused.text!r}, expected 422 import_invalid from the schema validation"
+        )
+    say(f"    a file with an unknown property is refused: {detail['kind']} at {detail['path']}")
+
+
+def create_key(client: httpx.Client, workspace_id: str) -> str:
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/keys",
+        json={"name": "Renderer", "role": "viewer", "expiresInDays": 1},
+    )
+    if response.status_code != 201:
+        raise Failure(f"creating an API key answered {response.status_code} {response.text!r}")
+    key: str = response.json()["key"]
+    return key
+
+
+async def mcp_render_png(url: str, key: str, board_id: str) -> tuple[bool, bytes | None, str]:
+    """Calls the MCP tool draw_render_png like an agent; returns (is_error, PNG, text)."""
+    headers = {"Authorization": f"Bearer {key}"}
+    timeout = httpx2.Timeout(30.0, read=120.0)
+    async with (
+        httpx2.AsyncClient(headers=headers, timeout=timeout) as http,
+        Client(streamable_http_client(f"{url}/mcp", http_client=http)) as client,
+    ):
+        result = await client.call_tool("draw_render_png", {"board_id": board_id})
+    png, texts = None, []
+    for content in result.content:
+        if content.type == "image":
+            png = base64.b64decode(content.data)
+        elif content.type == "text":
+            texts.append(content.text)
+    return bool(result.is_error), png, "\n".join(texts)
+
+
+def check_png(png: bytes) -> str:
+    try:
+        image = Image.open(io.BytesIO(png))
+        image.load()
+    except Exception as exc:
+        raise Failure(f"draw_render_png returned no valid image: {exc}") from None
+    width, height = image.size
+    if image.format != "PNG" or not (100 <= width <= 4000 and 100 <= height <= 4000):
+        raise Failure(f"draw_render_png returned a {image.format} of {width} x {height} pixels")
+    gray = image.convert("L")
+    dark = sum(gray.histogram()[:128])
+    if not 200 <= dark <= width * height // 2:
+        raise Failure(
+            f"the PNG ({width} x {height}) has {dark} dark pixels, expected the outline and "
+            f"the label of the rectangle on a light background"
+        )
+    return f"PNG {width} x {height}, {dark} dark pixels"
+
+
+def check_api(url: str, workspace_id: str, board_id: str) -> None:
+    client = api_client(url)
+    try:
+        check_board_file(client, workspace_id, board_id)
+        key = create_key(client, workspace_id)
+    finally:
+        client.close()
+    is_error, png, text = asyncio.run(mcp_render_png(url, key, board_id))
+    if is_error or png is None:
+        raise Failure(f"draw_render_png failed: {text}")
+    say(f"    draw_render_png: {check_png(png)} ({text})")
+
+
+def check_database(database: Path) -> None:
+    with sqlite3.connect(database) as conn:
+        accounts = conn.execute("SELECT email, is_admin FROM accounts").fetchall()
+        boards = conn.execute("SELECT name FROM draw_boards").fetchall()
+    conn.close()
+    if accounts != [(ADMIN_EMAIL, 1)] or boards != [(BOARD,), (BOARD,)]:
+        raise Failure(
+            f"the database {database} holds the accounts {accounts} and the boards "
+            f"{boards}, expected [({ADMIN_EMAIL!r}, 1)] and the board and its imported copy"
+        )
+    say(f"    {database.name}: the admin account, the board and its imported copy")
+
+
+def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
+    version = project_version()
+    home, work = tmp / "home", tmp / "work"
+    home.mkdir()
+    work.mkdir()
+    xdg = tmp / "xdg-data" if sys.platform != "darwin" else None
+    data_dir = default_data_dir(sys.platform, home, xdg)
+
+    with step("Wheel"):
+        if wheel is None:
+            wheel = build_wheel(tmp / "dist", version)
+        else:
+            wheel = check_wheel_name(wheel.resolve(), version)
+        say(f"    {wheel} ({wheel.stat().st_size // 1024} KiB)")
+
+    with step("Wheel unpacked and checked"):
+        check_wheel_content(wheel)
+
+    venv = tmp / "venv"
+    bin_dir = venv / "bin"
+    env = venv_environment(bin_dir, home, xdg)
+    with step(f"Virtual environment with Python {python_version}, wheel installed with pip"):
+        base = find_python(python_version, tmp)
+        run([base, "-m", "venv", venv], env=env, cwd=work, timeout=300, what="python -m venv")
+        python = bin_dir / "python"
+        found = run(
+            [
+                python,
+                "-c",
+                "import sys; v = sys.version_info; print(f'{v[0]}.{v[1]}', sys.version)",
+            ],
+            env=env,
+            cwd=work,
+            timeout=60,
+            what="python --version",
+        ).stdout.strip()
+        say(f"    Python {found.split(' ', 1)[1]} ({base})")
+        if found.split(" ", 1)[0] != python_version:
+            raise Failure(
+                f"the virtual environment has Python {found.split(' ', 1)[0]}, "
+                f"expected {python_version}"
+            )
+        installed = run(
+            [python, "-m", "pip", "install", wheel],
+            env=env,
+            cwd=work,
+            timeout=900,
+            what="pip install",
+        )
+        done = [line for line in installed.stdout.splitlines() if line.startswith("Successfully")]
+        say(f"    {done[-1] if done else 'pip install: done'}")
+        manypens = bin_dir / "manypens"
+        if not manypens.is_file():
+            raise Failure(f"pip installed no command {manypens}")
+
+    with step("No Node.js in the environment of the installed package"):
+        check_no_node(python, env, work)
+
+    with step("A home directory of its own"):
+        check_home(python, env, work, home)
+
+    with step("manypens --version"):
+        printed = run(
+            [manypens, "--version"], env=env, cwd=work, timeout=60, what="manypens --version"
+        ).stdout.strip()
+        if printed != version:
+            raise Failure(f"manypens --version printed {printed!r}, expected {version!r}")
+        say(f"    {printed}")
+
+    with step("manypens init (default data directory)"):
+        init = run([manypens, "init"], env=env, cwd=work, timeout=120, what="manypens init")
+        config = data_dir / "manypens.toml"
+        if not config.is_file():
+            raise Failure(f"manypens init wrote no {config}\n{tail(init.stdout + init.stderr)}")
+        if f"Data directory: {data_dir}" not in init.stdout:
+            raise Failure(
+                f"manypens init does not name the data directory {data_dir}\n{tail(init.stdout)}"
+            )
+        mode = stat.S_IMODE(config.stat().st_mode)
+        if mode != 0o600:
+            raise Failure(f"{config} has the permissions {mode:o}, expected 600")
+        if any(work.iterdir()):
+            raise Failure(
+                f"manypens init wrote into the working directory: {sorted(work.iterdir())}"
+            )
+        say(f"    {config} (600)")
+
+    port = free_port()
+    url = f"http://127.0.0.1:{port}"
+    log = tmp / "serve.log"
+    server: subprocess.Popen[bytes] | None = None
+    try:
+        with step(f"manypens serve --port {port}"):
+            with log.open("wb") as out:
+                say(f"    $ {manypens} serve --port {port}")
+                server = subprocess.Popen(
+                    [str(manypens), "serve", "--port", str(port)],
+                    env=env,
+                    cwd=work,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                )
+            wait_for_health(server, url, log)
+            key = setup_key(read(log))
+            if key is None:
+                raise Failure(f"the log of manypens serve has no setup key\n{tail(read(log))}")
+            say(f"    answers on {url}, setup key in the log")
+
+        with step("Web interface and health over HTTP"):
+            check_http(url, version)
+
+        with step("In Chromium: setup, first admin account, start page, board, drawing"):
+            workspace_id, board_id = check_browser(url, key)
+
+        with step("Board file (export, import, schema) and PNG (MCP draw_render_png)"):
+            check_api(url, workspace_id, board_id)
+
+        with step("Server stops cleanly"):
+            code = stop(server)
+            text = read(log)
+            # Uvicorn shuts down on SIGTERM and then ends by the same signal.
+            if code not in (0, -signal.SIGTERM) or SHUTDOWN not in text:
+                ended = "had to be killed" if code is None else f"ended with exit code {code}"
+                raise Failure(
+                    f"manypens serve {ended} after SIGTERM, expected {SHUTDOWN!r} in "
+                    f"its log\n{tail(text)}"
+                )
+            errors = error_lines(text)
+            if errors:
+                raise Failure("the log of manypens serve has errors:\n" + "\n".join(errors))
+            # The worker processes of the MCP tools end with the application (the PNG above
+            # started them): Python reports a pool still there at the end as leaked semaphores.
+            leaked = [
+                line for line in text.splitlines() if "resource_tracker" in line or "leaked" in line
+            ]
+            if leaked:
+                raise Failure("manypens serve left resources behind:\n" + "\n".join(leaked))
+            say(f"    exit code {code}, {SHUTDOWN!r}, no errors or leaked resources in the log")
+            check_database(data_dir / "manypens.sqlite3")
+    except Failure:
+        if server is not None and server.poll() is None:
+            say(f"    (log of manypens serve)\n{tail(read(log))}")
+        raise
+    finally:
+        if server is not None:
+            stop(server)
+
+
+STOP_SIGNALS = [signal.SIGTERM] + ([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])
+
+
+def stop_on_signal(signum: int, frame: FrameType | None) -> None:
+    """SIGTERM and SIGHUP end the test like Ctrl+C: the cleanup runs (server, temporary directory),
+    further signals are ignored meanwhile, and the exit code is 128 + the signal number."""
+    for s in STOP_SIGNALS:
+        signal.signal(s, signal.SIG_IGN)
+    print(
+        f"\ninstall_test.py: stopped by {signal.Signals(signum).name}, cleaning up", file=sys.stderr
+    )
+    raise SystemExit(128 + signum)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="install_test.py", description=__doc__.split("\n\n")[0] if __doc__ else None
+    )
+    parser.add_argument(
+        "--python",
+        default="3.12",
+        metavar="VERSION",
+        help="Python version of the virtual environment (default: 3.12)",
+    )
+    parser.add_argument(
+        "--wheel",
+        type=Path,
+        metavar="PATH",
+        help="wheel to install (default: build one with uv build --wheel)",
+    )
+    args = parser.parse_args(argv)
+    if sys.platform == "win32":
+        print("install_test.py: runs on Linux and macOS only", file=sys.stderr)
+        return 2
+    if args.wheel is not None and not args.wheel.is_file():
+        print(f"install_test.py: --wheel: no file {args.wheel}", file=sys.stderr)
+        return 2
+    for s in STOP_SIGNALS:
+        signal.signal(s, stop_on_signal)
+    start = time.monotonic()
+    real_data_dir = default_data_dir(
+        sys.platform,
+        Path.home(),
+        Path(os.environ["XDG_DATA_HOME"]) if os.environ.get("XDG_DATA_HOME") else None,
+    )
+    real_data_dir_existed = real_data_dir.exists()
+    tmp = Path(tempfile.mkdtemp(prefix="manypens-install-test-")).resolve()
+    say(f"Installation test, Python {args.python}, temporary directory {tmp}")
+    failures = []
+    try:
+        install_test(args.python, args.wheel, tmp)
+    except Failure as exc:
+        failures.append(str(exc))
+    except Exception:
+        traceback.print_exc()
+        failures.append("an unexpected error (traceback above)")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        if tmp.exists():
+            print(f"install_test.py: could not remove {tmp}", file=sys.stderr)
+    if real_data_dir.exists() and not real_data_dir_existed:
+        failures.append(f"the test left {real_data_dir} behind, in the real home directory")
+    if failures:
+        print("\nFAILED: " + "\nFAILED: ".join(failures), file=sys.stderr, flush=True)
+        return 1
+    say(f"\nInstallation test passed (Python {args.python}, {time.monotonic() - start:.0f} s).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

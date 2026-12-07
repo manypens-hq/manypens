@@ -1,0 +1,132 @@
+"""The ManyPens brand in the interface: favicon, logo on the sign-in page and in the header, colors."""
+
+import re
+from pathlib import Path
+
+import httpx
+import pytest
+from playwright.sync_api import Page, expect
+
+from conftest import api_create_accounts, browser_setup_admin
+
+pytestmark = pytest.mark.e2e
+BRAND = Path(__file__).resolve().parents[2] / "brand" / "manypens-brand"
+
+
+def image_box(page: Page, test_id: str) -> dict:
+    """Rendered size, loaded image size and position of a logo."""
+    return page.get_by_test_id(test_id).evaluate("""el => {
+        const img = el.tagName === 'IMG' ? el : el.querySelector('img');
+        const r = img.getBoundingClientRect();
+        return { width: r.width, height: r.height, natural: img.naturalWidth, complete: img.complete,
+                 src: img.getAttribute('src'), alt: img.alt,
+                 top: r.top, left: r.left, bottom: r.bottom, right: r.right };
+    }""")
+
+
+def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
+    page.goto(f"{app_url}/login")
+    expect(page).to_have_title("ManyPens")
+    icons = page.eval_on_selector_all("link[rel~=icon], link[rel=apple-touch-icon], link[rel=manifest]",
+                                      "els => els.map(e => [e.rel, e.getAttribute('href')])")
+    assert ["icon", "/favicon.ico"] in icons and ["icon", "/favicon.svg"] in icons
+    assert ["apple-touch-icon", "/apple-touch-icon.png"] in icons and ["manifest", "/manifest.webmanifest"] in icons
+    # Served as in the brand package (ICO and PNG byte for byte)
+    for name, src, kind in [("favicon.ico", "favicon/favicon.ico", "image/"),
+                            ("apple-touch-icon.png", "favicon/apple-touch-icon.png", "image/png")]:
+        r = httpx.get(f"{app_url}/{name}")
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind)
+        assert r.content == (BRAND / src).read_bytes()
+    manifest = httpx.get(f"{app_url}/manifest.webmanifest")
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    assert manifest.json()["name"] == "ManyPens"
+    # The browser loads the SVG favicon as an image
+    assert page.evaluate("""async () => { const i = new Image(); i.src = '/favicon.svg';
+        await i.decode(); return i.naturalWidth; }""") > 0
+
+
+def test_login_page_shows_stacked_logo_with_clear_space(page: Page, fresh_instance):
+    # An instance of its own with completed setup; otherwise /login redirects to /setup
+    api_create_accounts(fresh_instance, [])
+    page.goto(f"{fresh_instance.url}/login")
+    logo = page.get_by_test_id("login-logo")
+    expect(logo).to_be_visible()
+    expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
+    # Right after it appears the card still moves by a few pixels under load (logo and heading were once measured
+    # in two queries at different times). So wait until the position stays the same across two frames, and measure
+    # logo, card and heading in one step.
+    box, card, heading = page.evaluate("""async () => {
+        const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const img = document.querySelector('[data-testid="login-logo"]');
+        const at = () => JSON.stringify([img.getBoundingClientRect(), document.querySelector('form.card h1')
+            .getBoundingClientRect()]);
+        for (let last = '', i = 0; i < 50; i++) {
+            await frame(); const now = at(); if (now === last) break; last = now;
+        }
+        const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width }; };
+        const r = img.getBoundingClientRect();
+        return [{ width: r.width, natural: img.naturalWidth, complete: img.complete, src: img.getAttribute('src'),
+                  alt: img.alt, top: r.top, left: r.left, bottom: r.bottom, right: r.right },
+                rect(document.querySelector('form.card')), rect(document.querySelector('form.card h1'))];
+    }""")
+    assert box["complete"] and box["natural"] > 0 and box["alt"] == "ManyPens"
+    assert box["src"] == "/logo-stacked.svg"
+    assert box["width"] == pytest.approx(160, abs=0.5)  # minimum width of the stacked logo: 96 px
+    clear = 0.21 * box["width"]  # radius of the disc = 42 % / 2 of the width
+    assert box["top"] - card["y"] >= clear - 0.5
+    assert heading["y"] - box["bottom"] >= clear - 0.5
+    assert box["left"] - card["x"] >= clear and card["x"] + card["width"] - box["right"] >= clear
+
+
+def test_header_shows_horizontal_logo_and_brand_colors(page: Page, fresh_instance):
+    browser_setup_admin(page, fresh_instance)
+    link = page.get_by_test_id("header-logo")
+    expect(link).to_be_visible()
+    box = image_box(page, "header-logo")
+    assert box["complete"] and box["natural"] > 0 and box["src"] == "/logo-horizontal.svg"
+    assert box["width"] >= 140  # minimum width of the horizontal logo
+    clear = box["height"] / 2  # radius of the disc = half the height of the combination
+    header = page.locator("header.topbar").bounding_box()
+    nav = page.locator("header.topbar nav").bounding_box()
+    assert box["top"] - header["y"] >= clear - 0.5 and header["y"] + header["height"] - box["bottom"] >= clear - 0.5
+    assert box["left"] - header["x"] >= clear and nav["x"] - box["right"] >= clear
+    # The logo leads to the start page
+    link.click()
+    expect(page).to_have_url(re.compile(r"/draw$"))
+    # Colors from tokens.css: page in paper, buttons in ink
+    tokens = dict(re.findall(r"(--mp-[a-z]+):\s*(#[0-9a-f]{6})", (BRAND / "tokens.css").read_text()))
+
+    def rgb(hex_color: str) -> str:
+        return "rgb({}, {}, {})".format(*(int(hex_color[i:i + 2], 16) for i in (1, 3, 5)))
+
+    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == rgb(tokens["--mp-paper"])
+    # Main button of the page (create workspace): ink; signing out is a quiet button without a background
+    primary = page.get_by_test_id("home").locator("button[type=submit]")
+    expect(primary).to_have_text("Create workspace")
+    assert primary.evaluate("e => getComputedStyle(e).backgroundColor") == rgb(tokens["--mp-ink"])
+    assert page.get_by_test_id("logout").evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
+    page.get_by_test_id("logout").focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    assert page.get_by_test_id("logout").evaluate("e => getComputedStyle(e).outlineColor") == rgb(tokens["--mp-coral"])
+
+
+@pytest.mark.parametrize("scheme, background", [("light", (0x1b, 0x1a, 0x18)), ("dark", (0xf6, 0xf4, 0xef))])
+def test_favicon_switches_with_color_scheme(browser, browser_name, app_url: str, scheme, background):
+    """The favicon is built from the two small marks of the brand package: dark on a light interface, light on a
+    dark one. Firefox: the color scheme emulation of Playwright does not reach SVG images; there the test checks
+    the rule in the served SVG (in a real Firefox the favicon follows the scheme)."""
+    if browser_name == "firefox" and scheme == "dark":
+        svg = httpx.get(f"{app_url}/favicon.svg").text
+        assert "@media (prefers-color-scheme:dark){.b{fill:#f6f4ef}" in svg
+        return
+    ctx = browser.new_context(color_scheme=scheme)
+    page = ctx.new_page()
+    page.goto(f"{app_url}/login")
+    rgb = page.evaluate("""async () => {
+        const i = new Image(); i.src = '/favicon.svg'; await i.decode();
+        const c = document.createElement('canvas'); c.width = 16; c.height = 16;
+        const g = c.getContext('2d'); g.drawImage(i, 0, 0, 16, 16);
+        return Array.from(g.getImageData(14, 2, 1, 1).data.slice(0, 3)); }""")
+    assert all(abs(a - b) <= 8 for a, b in zip(rgb, background, strict=True)), (scheme, rgb)
+    ctx.close()

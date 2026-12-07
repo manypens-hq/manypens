@@ -1,0 +1,113 @@
+{
+  "format": "manypens-board/v1",
+  "name": "Minimal example",
+  "elements": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "type": "rectangle",
+      "x": 40,
+      "y": 40,
+      "width": 180,
+      "height": 80,
+      "angle": 0,
+      "z": 1,
+      "groupIds": [],
+      "style": {
+        "strokeColor": "#1971c2",
+        "fill": { "color": "#a5d8ff", "pattern": "solid" },
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1
+      },
+      "seed": 1,
+      "label": { "text": "Draft", "fontSize": 20 }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "type": "ellipse",
+      "x": 400,
+      "y": 40,
+      "width": 180,
+      "height": 80,
+      "angle": 0,
+      "z": 2,
+      "groupIds": [],
+      "style": {
+        "strokeColor": "#2f9e44",
+        "fill": { "color": null, "pattern": "hachure" },
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1
+      },
+      "seed": 2,
+      "label": { "text": "Review", "fontSize": 20 }
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "type": "arrow",
+      "x": 220,
+      "y": 80,
+      "width": 180,
+      "height": 0,
+      "angle": 0,
+      "z": 3,
+      "groupIds": [],
+      "style": {
+        "strokeColor": "#1e1e1e",
+        "fill": { "color": null, "pattern": "hachure" },
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1
+      },
+      "seed": 3,
+      "points": [[0, 0], [180, 0]],
+      "startBinding": { "elementId": "11111111-1111-4111-8111-111111111111", "anchor": [1, 0.5] },
+      "endBinding": { "elementId": "22222222-2222-4222-8222-222222222222", "anchor": [0, 0.5] },
+      "startArrowhead": "none",
+      "endArrowhead": "arrow",
+      "label": { "text": "send", "fontSize": 16 }
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "type": "text",
+      "x": 40,
+      "y": 160,
+      "width": 300,
+      "height": 25,
+      "angle": 0,
+      "z": 4,
+      "groupIds": [],
+      "style": {
+        "strokeColor": "#1e1e1e",
+        "fill": { "color": null, "pattern": "hachure" },
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1
+      },
+      "seed": 4,
+      "text": "Two shapes and a bound arrow",
+      "fontSize": 20,
+      "textAlign": "left"
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "type": "diamond",
+      "x": 400,
+      "y": 150,
+      "width": 140,
+      "height": 90,
+      "angle": 0.5236,
+      "z": 5,
+      "groupIds": [],
+      "style": {
+        "strokeColor": "#e03131",
+        "fill": { "color": "#ffc9c9", "pattern": "solid" },
+        "strokeWidth": 2,
+        "strokeStyle": "dashed",
+        "opacity": 0.5
+      },
+      "seed": 5,
+      "label": { "text": "Open", "fontSize": 20 }
+    }
+  ]
+}

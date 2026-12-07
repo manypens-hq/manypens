@@ -1,0 +1,314 @@
+# Operations
+
+Day-to-day operation of a ManyPens installation: starting and stopping,
+accounts, mail, what to expect of large boards, and moving the data
+elsewhere. For the first installation see [Installation](installation.md).
+
+## Starting and stopping
+
+Start the server with `manypens serve`, and only with it (the reasons are in
+[Installation](installation.md#running-as-a-service)). It first runs pending
+migrations of the database, then listens. `GET /api/health` answers
+`{"status":"ok","database":"ok","version":"…"}` once it is ready, and 503 if
+the database cannot be reached.
+
+Stop it with SIGTERM or SIGINT (Ctrl+C). A stop takes at most 8 seconds from
+the signal to the end of the process:
+
+- The server accepts no new connections.
+- Open boards in browsers (WebSockets) and open streams of MCP clients are
+  closed at once. They do not hold the stop up.
+- Requests that are running may finish for up to 7 seconds. A request that
+  still runs then is cancelled and answers 503. In practice only long work is
+  affected: the export or import of a large board, a PNG of a large board.
+  When that happens uvicorn writes one line at the level ERROR,
+  `Cancel N running task(s), timeout graceful shutdown exceeded`. It is
+  expected and means that the requests named in the lines after it were cut
+  off. An import that was cut off is either stored completely or not at all.
+- Mail that is still being sent is cut off and not sent again after the
+  restart; see [below](#what-a-stop-or-crash-loses).
+
+The 8 seconds are below what service managers wait before they kill a
+stopping process: systemd waits 90 seconds by default (no `TimeoutStopSec`
+needed), Docker 10 seconds (no `stop_grace_period` needed). If you set a
+shorter time yourself, keep it above 8 seconds.
+
+A second stop signal during the stop changes nothing; the stop goes on and
+ends within the same 8 seconds.
+
+### Restarting with people and agents connected
+
+A restart is safe at any time. Every change to a board is stored before the
+others see it.
+
+- Browsers with an open board notice that the connection ended, reconnect by
+  themselves once the server is back, and bring along what was drawn in the
+  meantime.
+- MCP needs no session on the server: every request of an agent stands on
+  its own. A tool call that was running during the stop fails or answers 503,
+  and the agent repeats it. An MCP client that keeps a stream open sees it
+  end and connects again.
+- The counters of all [limits](configuration.md#limits) start again at zero.
+- People stay signed in.
+
+### What a stop or crash loses
+
+- **Mail in flight.** An invitation or reset mail that has not left when the
+  time of the stop is over is not sent, and not sent again later. The log
+  says so (without the address). The administrator sends the invitation
+  again; the person asks for a new reset link.
+- **Reset links in their first seconds.** After "Forgot your password?", the
+  link and its mail are created at a random moment 1 to 5 seconds after the
+  request (so that the answer does not reveal whether the address has an
+  account). On a stop this pending work starts at once and gets the time of
+  the stop. If the process is killed or crashes in that window, the link is
+  never created; the person asks again.
+- **Long requests**, as described above.
+
+## Mail and links without a mail server
+
+Without `smtp_host` ([Configuration](configuration.md#mail)) ManyPens sends
+no mail. It says so once at startup and then writes every link it would have
+mailed to its log, as one line:
+
+```text
+WARNING:  manypens.mail: MAIL (not sent, no SMTP server configured) to=ben@example.org subject="Invitation to ManyPens" link=http://127.0.0.1:8100/register#token=…
+```
+
+Whoever can read the log can use these links: an invitation link creates an
+account, a reset link sets a new password. **Protect the log like a
+password** (with systemd, the journal is readable by root and the group
+`systemd-journal`), or configure a mail server.
+
+Besides the log:
+
+- **Invitation links**: administrators always see the link of an invitation
+  they just created and can copy it, with or without a mail server (useful
+  when the mail ends up in spam).
+- **Reset links**: only without a mail server, an administrator can create a
+  reset link for an account in the administration area ("Create password
+  reset link") and pass it on. With a mail server this is refused; the person
+  uses "Forgot your password?" themselves. The page "Forgot your password?"
+  looks the same either way and does not tell whether mail is set up.
+
+## Accounts and invitations
+
+### Invitations
+
+New accounts are created only through invitations. An administrator enters an
+email address under Administration → Invitations; the person gets a link,
+chooses a name and a password, and has an account.
+
+- A link is valid for 14 days and works once.
+- A new invitation for the same address replaces the open one; the older link
+  stops working. If an administrator invites an address again at the very
+  moment the person is registering with the older link, that registration
+  fails (the page says the invitation is invalid); the person uses the new
+  link.
+- An address that already has an account cannot be invited.
+- The administration area lists the invitations with their state (open, used,
+  expired).
+
+An account is not in any workspace at first. Its owner can create workspaces
+or be added to one.
+
+### Adding members to a workspace
+
+The owners of a workspace add members by email address (workspace → Members →
+Add member) and give them a role: owner, editor, or viewer.
+
+An owner can add only people who already share some workspace with them.
+An administrator can add any account. For every other address the answer is
+the same, "No account you can add has this address", whether the address has
+no account, the account is disabled, or the two share no workspace; that way
+nobody can test which addresses have accounts.
+
+So a new team starts with an administrator:
+
+1. The administrator invites the people.
+2. The administrator creates a workspace, adds them, and makes at least one
+   of them an owner.
+3. The administrator can then remove themselves from the workspace. (The last
+   owner of a workspace cannot be removed or lose the role.)
+
+From then on the owners manage the workspace alone, and they can add each
+other to further workspaces. Someone who was removed from the only workspace
+they shared with the others can come back only through an administrator.
+
+Removing an owner from a workspace, or taking the owner role away, revokes
+the access keys that person created there; the web interface asks before it
+does that.
+
+### Disabled accounts
+
+An administrator disables an account under Administration → Accounts.
+
+- All its sessions end at once, open boards included.
+- All access keys the account created are revoked; agents that use them lose
+  access with their next call.
+- Signing in fails exactly like a wrong password: the same message ("Email
+  or password is wrong.") and the same error code (`invalid_credentials`).
+  The person is not told that the account is disabled; they learn it from
+  you.
+- No reset link is created for it, neither by mail nor by an administrator.
+- Administrators cannot disable themselves, so there is always one left.
+
+Enabling the account again lets the person sign in; revoked keys stay
+revoked. Accounts cannot be deleted in 0.1.0.
+
+### Password resets
+
+- A reset link is valid for 1 hour and works once. A newer link for the same
+  account replaces every older one, whoever created it: if a person asks for
+  a link while a link from an administrator is still open, the
+  administrator's link stops working.
+- Setting a new password ends all sessions of the account. Its access keys
+  stay valid; the page says so. If an account may have been taken over,
+  disable it instead ([Security](security.md#if-an-account-is-taken-over)).
+- At most 5 requests per email address and hour
+  ([Configuration](configuration.md#limits)).
+
+## Cleaning up old data
+
+The server removes data that has ended by itself, at its start and then once
+an hour:
+
+- sessions, once they have ended,
+- reset links, once they are used or expired,
+- invitations, 30 days after they were used or expired (until then the
+  administration area still shows what became of them).
+
+Nothing else is removed automatically. The action log of the agents and the
+admin log grow with use. Boards stay until an owner deletes them; the files
+of their images stay in `images/` after that.
+
+## Sign-ins need CPU and memory
+
+Passwords are hashed with Argon2id (time cost 3, 64 MiB of memory, 4 lanes).
+Every sign-in attempt computes one hash, for a wrong address too, so that the
+answer time reveals nothing: about a tenth of a second of four CPU cores and
+64 MiB of memory for its duration.
+
+- Setting passwords (setup, registration, reset) is limited to one hash at a
+  time per four CPUs available to the process; more wait in turn.
+- Checking passwords at sign-in is not limited that way, on purpose: a queue
+  there would make answer times depend on other people's sign-ins. What
+  bounds it are the limits on sign-ins: 30 attempts per client address and
+  minute, 10 per account and address in 15 minutes.
+
+Many sign-in attempts at the same moment from many addresses therefore use
+all CPU cores and 64 MiB each for a moment, and everything else gets slower
+meanwhile. A small server (2 cores, 4 GB) handles normal use; if you expect
+bursts of sign-ins or run in a container with a tight memory limit, plan for
+64 MiB per concurrent sign-in.
+
+## Known limits
+
+- **One board** holds at most 50,000 elements. A line or arrow has at most
+  10,000 points, a freehand stroke 20,000, a text 10,000 characters.
+- **Opening a very large board** pauses live updates for everyone on the
+  server for a moment. It becomes noticeable around 50,000 elements: about
+  half a second per person who opens it, up to about two seconds when four
+  open it at once.
+- **Importing** a file takes time in proportion to its size: seconds for
+  ordinary boards, up to about 11 minutes for a file at the default limit of
+  25 MB without its images. The request stays open that long, so the reverse
+  proxy has to wait ([Running behind nginx](reverse-proxy.md#nginx)). The
+  upload itself has to arrive within 5 minutes, and a stalled upload is ended
+  after 30 seconds without data.
+- **One import at a time** per server; a second one is refused at once ("Too
+  many imports are running") and can be repeated a few seconds later. Two
+  exports can run at a time.
+- **In Firefox, without a reverse proxy**, an import that the server refuses
+  early because the file is too large can show up as a network error instead
+  of the message that names the limit. Behind nginx with the documented
+  configuration the message arrives.
+- **PNG for agents** (`draw_render_png`): only a few renderings run at a
+  time on the server, and further ones wait; see [MCP](mcp.md#time-limits).
+- **Fonts in server-side PNGs**: the server draws text with the fonts that
+  come with ManyPens. Characters they do not contain (Chinese, Japanese, or
+  Korean text, for example) appear as empty boxes in a PNG rendered for an
+  agent, and emoji appear without color; in the browser both look right.
+
+## Exporting and importing single boards
+
+Every board can be saved as one file in the open format
+[`manypens-board/v1`](data-format.md) and loaded again, on the same or any
+other ManyPens installation.
+
+- **Export**: open the board and choose File → "Export as JSON" in its menu bar. The file holds
+  every element and, embedded, the images they show. Everyone who can view
+  the board can export it, including guests of a read link.
+- **Import as a new board**: on the page of a workspace, "Import board from
+  JSON file …". The new board gets the name stored in the file. Needs the
+  editor or owner role.
+- **Import into an open board**: File → "Import JSON …". The elements
+  are added on top of what is there.
+
+An import checks the whole file first. If anything is wrong, nothing is
+imported, and the message names the place in the file. Imported elements get
+new ids; groups and the bindings of arrows are kept.
+
+What a board file does not hold: members and roles, access keys, read links,
+and the action log. Those belong to the workspace and the installation, not
+to the board.
+
+## Moving to another installation
+
+There are two ways to move the data of a ManyPens installation to another
+one, for example to a new server or from SQLite to PostgreSQL.
+
+### The whole installation
+
+This moves everything: accounts, workspaces, boards, images, keys, logs.
+
+1. Install the same or a newer version of ManyPens on the new machine
+   ([Installation](installation.md)).
+2. Stop the old server, then copy its data directory:
+
+   ```bash
+   sudo systemctl stop manypens
+   sudo sh -c 'umask 077; tar -C /var/lib -czf manypens-data.tar.gz manypens'
+   ```
+
+3. Unpack it on the new machine and start the server with that directory:
+
+   ```bash
+   sudo tar -C /var/lib -xzf manypens-data.tar.gz
+   manypens serve --data-dir /var/lib/manypens
+   ```
+
+   The directory must belong to the user who runs the server. `manypens
+   serve` migrates the database if the new version is newer.
+
+With PostgreSQL, the database travels separately: dump it on the old server
+and restore it into an empty UTF8 database on the new one, then copy the data
+directory (for `manypens.toml` and `images/`) as above and correct
+`database_url` in `manypens.toml`:
+
+```bash
+(umask 077; pg_dump -Fc -f manypens.dump manypens)
+pg_restore --no-owner -d manypens manypens.dump
+```
+
+If the address changes, set `base_url` to the new one. People stay signed in,
+and access keys keep working; agents only need the new address.
+
+A copy made this way stays on the same kind of database. To change from
+SQLite to PostgreSQL or back, move the boards as described next.
+
+### Single boards
+
+This moves the content, board by board, between two installations, whichever
+database each of them uses. The importing installation has to know the format
+of the file ([Board format](data-format.md)):
+
+1. On the old installation, export each board
+   ([above](#exporting-and-importing-single-boards)).
+2. On the new installation, create the accounts and the workspace, and import
+   each file as a new board.
+
+The boards arrive complete: every element with its position, style, groups,
+and arrow bindings, and every image. Accounts, memberships, access keys, and
+read links are not part of a board file; set them up again on the new
+installation and give the agents new keys.

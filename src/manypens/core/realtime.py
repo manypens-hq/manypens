@@ -1,0 +1,223 @@
+"""Foundation of the realtime channels: rooms of connections, their presence (names and pointers, Yjs awareness),
+agents as participants, and the end of connections whose account lost its session or its role.
+
+A room holds the connections to one board; the board channel (manypens.draw.realtime) builds on the rooms and the
+hub here and adds the content of the board. The other parts of the platform reach the hubs of the tools through the
+registry of the application (app.state.registry, manypens.core.registry.Events) when an account is disabled or gets
+a new password, a role changes, or an access key is revoked.
+"""
+
+import asyncio
+import contextlib
+import time
+import uuid
+from urllib.parse import urlsplit
+
+from fastapi import WebSocket
+
+from . import permissions, presence
+from .permissions import Action, Role
+
+# Heartbeat: y-websocket in the browser reconnects when no message arrives for 30 s. Someone who is alone on a board
+# would otherwise get nothing from the server (pointers only go to the others) and would reconnect every 30 s. The
+# browser renews its awareness every 15 s; the server answers that at most every HEARTBEAT_S with an empty awareness
+# message (no participants, changes nothing).
+HEARTBEAT = b"\x01\x01\x00"
+HEARTBEAT_S = 10.0
+
+# Close codes (4000–4999 are free for applications)
+CLOSE_FORBIDDEN = 4403
+CLOSE_NOT_FOUND = 4404
+CLOSE_INVALID = 4400  # message cannot be read
+CLOSE_REJECTED = 4422  # update rejected: the editor discards its state and reloads the board
+CLOSE_SESSION_ENDED = 4401  # account disabled: the session is no longer valid, the editor goes to the login
+CLOSE_LINK_REVOKED = 4410  # read link revoked: the view loses access and shows a notice
+CLOSE_ROLE_CHANGED = 4409  # role in the workspace changed: the editor reloads and continues with the new role
+
+
+class AgentPresence:
+    """An agent in a board: identity, pointer, timer until it disappears."""
+
+    def __init__(self, identity: presence.Identity) -> None:
+        self.identity = identity
+        self.pointer: dict | None = None
+        self.timer: asyncio.TimerHandle | None = None
+
+
+class Room:
+    """The connections to one board and their presence."""
+
+    def __init__(self, board_id: uuid.UUID) -> None:
+        self.board_id = board_id
+        self.clients: set[WebSocket] = set()
+        self.lock = asyncio.Lock()
+        self.presence = presence.Board()  # names and pointers
+        self.presence_flush: asyncio.TimerHandle | None = None
+
+
+class Hub:
+    """All rooms of the process."""
+
+    def __init__(self, sessionmaker) -> None:
+        self.sessionmaker = sessionmaker
+        self.rooms: dict[uuid.UUID, Room] = {}
+        # Accounts whose sessions ended (disabled, new password set), with the time (time.monotonic()) it happened.
+        # Also closes a connection that was between the check of its session and joining (session_ended_since).
+        self.sessions_ended: dict[uuid.UUID, float] = {}
+        # revoked API keys: a call that is still running does not enter the agent again
+        self.revoked_keys: set[str] = set()
+        # active agents per board: key ID → (identity, pointer, expiry timer)
+        self.agents: dict[uuid.UUID, dict[str, AgentPresence]] = {}
+        self.agent_idle_s = presence.AGENT_IDLE_S
+
+    # --- Ending connections -----------------------------------------------------------------------------------------
+
+    async def disconnect_account(self, account_id: uuid.UUID) -> int:
+        """Close all connections of a disabled account with CLOSE_SESSION_ENDED. Returns their number."""
+        return await self.end_sessions(account_id)
+
+    async def end_sessions(self, account_id: uuid.UUID) -> int:
+        """Close all connections of the account with CLOSE_SESSION_ENDED, after its sessions were deleted and
+        committed (account disabled, new password set). Returns their number.
+
+        Without a gap: a connection already in a room is closed here; one whose session was checked before this call
+        but that joins only afterward is closed by board_channel after joining (session_ended_since)."""
+        self.sessions_ended[account_id] = time.monotonic()
+        affected = [c for room in list(self.rooms.values()) for c in list(room.clients)
+                    if getattr(c.state, "account_id", None) == account_id]
+        # Before the first await, as in role_changed: an update that already waits for the lock or sits in the
+        # receive buffer is rejected afterward.
+        for client in affected:
+            client.state.can_edit = False
+        for client in affected:
+            with contextlib.suppress(Exception):
+                await client.close(code=CLOSE_SESSION_ENDED)
+        return len(affected)
+
+    def session_ended_since(self, account_id: uuid.UUID, checked_at: float) -> bool:
+        """Whether the sessions of the account ended at or after `checked_at` (time.monotonic())."""
+        ended = self.sessions_ended.get(account_id)
+        return ended is not None and ended >= checked_at
+
+    async def role_changed(self, account_id: uuid.UUID, workspace_id: uuid.UUID, role: Role | None) -> int:
+        """The role of an account in a workspace changed, or its membership was removed (role None). From now on the
+        new permission applies to every further update (can_edit, set before the first await); the connections are
+        closed: with CLOSE_ROLE_CHANGED (the editor reloads with the new role) or CLOSE_FORBIDDEN (no access)."""
+        affected = [c for room in list(self.rooms.values()) for c in list(room.clients)
+                    if getattr(c.state, "account_id", None) == account_id
+                    and getattr(c.state, "workspace_id", None) == workspace_id]
+        for client in affected:
+            client.state.can_edit = permissions.allowed(role, Action.EDIT_CONTENT)
+        for client in affected:
+            with contextlib.suppress(Exception):
+                await client.close(code=CLOSE_ROLE_CHANGED if role is not None else CLOSE_FORBIDDEN)
+        return len(affected)
+
+    # --- Presence ---------------------------------------------------------------------------------------------------
+
+    def awareness(self, room: Room, sender: WebSocket, message: bytes) -> None:
+        """Accept the awareness of a participant (checked, name set by the server) and distribute it in batches."""
+        if room.presence.receive(sender, sender.state.identity, message):
+            self._schedule_presence(room)
+
+    def _schedule_presence(self, room: Room, delay: float = presence.FLUSH_INTERVAL_S) -> None:
+        if room.presence_flush is None:
+            loop = asyncio.get_running_loop()
+            room.presence_flush = loop.call_later(delay, lambda: asyncio.ensure_future(self._flush_presence(room)))
+
+    async def _flush_presence(self, room: Room) -> None:
+        room.presence_flush = None
+        dirty = room.presence.take_dirty()
+        if not dirty:
+            return
+
+        def message_for(client):
+            entries = [(cid, e.clock, e.state) for cid, e in dirty if e.owner is not client]
+            return presence.encode(entries) if entries else None
+
+        await presence.send_all(room.clients, message_for)
+
+    async def presence_gone(self, room: Room, ws: WebSocket) -> None:
+        """Connection ended: its entries disappear for all others at once."""
+        if room.presence.drop(ws):
+            if room.presence_flush is not None:
+                room.presence_flush.cancel()
+                room.presence_flush = None
+            await self._flush_presence(room)
+
+    # --- Agents as participants ------------------------------------------------------------------------------------
+
+    def agent_active(self, board_id: uuid.UUID, key_id: str, name: str, pointer: dict | None) -> None:
+        """An API key has worked in the board: participant with a name, pointer at the element it edited last
+        (pointer None: the pointer stays where it was). After AGENT_IDLE_S without a further action it disappears."""
+        if key_id in self.revoked_keys:  # the call was still running when the key was revoked
+            return
+        agents = self.agents.setdefault(board_id, {})
+        agent = agents.get(key_id)
+        if agent is None:
+            agent = agents[key_id] = AgentPresence(presence.Identity(id=f"agent:{key_id}", name=name, agent=True))
+        if pointer is not None:
+            agent.pointer = pointer
+        if agent.timer:
+            agent.timer.cancel()
+        loop = asyncio.get_running_loop()
+        agent.timer = loop.call_later(self.agent_idle_s, self._agent_idle, board_id, key_id)
+        room = self.rooms.get(board_id)
+        if room is not None:
+            room.presence.put_agent(presence.agent_client_id(key_id), agent.identity, agent.pointer, agent)
+            self._schedule_presence(room, 0)
+
+    def _agent_idle(self, board_id: uuid.UUID, key_id: str) -> None:
+        agents = self.agents.get(board_id, {})
+        agents.pop(key_id, None)
+        if not agents:
+            self.agents.pop(board_id, None)
+        room = self.rooms.get(board_id)
+        if room is not None and room.presence.remove_agent(presence.agent_client_id(key_id)):
+            self._schedule_presence(room, 0)
+
+    def agent_gone(self, key_id: str) -> None:
+        """Key revoked: its entry disappears in all boards at once and does not come back, not even through a call
+        that was still running when the key was revoked."""
+        self.revoked_keys.add(key_id)
+        for board_id in [b for b, agents in self.agents.items() if key_id in agents]:
+            agent = self.agents[board_id].get(key_id)
+            if agent and agent.timer:
+                agent.timer.cancel()
+            self._agent_idle(board_id, key_id)
+
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """Scheme, host, and port of an origin or URL, the default port filled in; None if it is none of http and
+    https (for example the origin "null" of a sandboxed page)."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:  # a port that is no number or out of range
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in DEFAULT_PORTS or not parts.hostname:
+        return None
+    return scheme, parts.hostname, port or DEFAULT_PORTS[scheme]
+
+
+def _origin_ok(ws: WebSocket) -> bool:
+    """Protection against cross-site WebSocket hijacking: the page that opens the connection must come from this
+    server. Its origin (scheme, host, and port) must be that of the base URL, or that of the request itself: the
+    address in Host with the scheme of the connection, which behind a trusted reverse proxy is the one the proxy
+    forwarded (manypens.core.proxy). Under an https base URL an http origin is never accepted: a page that came
+    unencrypted could have been changed on its way."""
+    origin = _origin(ws.headers.get("origin", ""))
+    if origin is None:
+        return False
+    base = _origin(ws.app.state.settings.base_url)
+    if base is not None and base[0] == "https" and origin[0] != "https":
+        return False
+    if origin == base:
+        return True
+    host = ws.headers.get("host", "")
+    scheme = "https" if ws.scope.get("scheme") == "wss" else "http"
+    return bool(host) and origin == _origin(f"{scheme}://{host}")

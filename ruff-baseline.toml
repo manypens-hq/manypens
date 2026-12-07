@@ -1,0 +1,13 @@
+# Lint rules for code that was carried over and is not reworked yet.
+# scripts/test.sh passes the paths explicitly (list in scripts/areas.sh).
+# Everything else is checked with the stricter rules in pyproject.toml.
+line-length = 120
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101"]
+
+[lint.per-file-ignores]
+"tests/**" = ["S"]

@@ -1,0 +1,415 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, loadSession, PASSWORD_SIGN_IN, setSessionEndedHandler, type SessionState } from "./api";
+import { DEFAULT_LANGUAGE, errorMessage, errorText, isLanguage, setLanguage, t, type TextKey } from "./i18n";
+import {
+  AdminPage,
+  Loading,
+  ForgotPasswordPage,
+  LoginPage,
+  ProviderSignInPage,
+  RegisterPage,
+  ResetPasswordPage,
+  SettingsPage,
+  SetupClosedPage,
+  SetupPage,
+} from "./pages";
+import { AuthScene } from "./scene";
+import { useDark } from "./theme";
+import { TOOL_INTERFACE } from "./shared-modules";
+import {
+  loadTool,
+  ToolHost,
+  toolAt,
+  toolTitle,
+  ToolVersionError,
+  type Layout,
+  type ToolContext,
+  type ToolManifest,
+  type ToolModule,
+} from "./tools";
+import { APP_NAME } from "./version";
+
+const AUTH_PAGES = ["login", "provider", "register", "forgot", "reset", "setup", "setup-closed"];
+
+/** Initials for the circle next to the name: the first letters of up to two words. */
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return parts.slice(0, 2).map((p) => Array.from(p)[0]?.toUpperCase() ?? "").join("") || "?";
+}
+
+function usePath(): [string, (p: string, replace?: boolean) => void] {
+  const [path, setPath] = useState(window.location.pathname);
+  useEffect(() => {
+    const onPop = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const nav = useCallback((p: string, replace = false) => {
+    if (p !== window.location.pathname) {
+      if (replace) window.history.replaceState(null, "", p);
+      else window.history.pushState(null, "", p);
+    }
+    setPath(p);
+  }, []);
+  return [path, nav];
+}
+
+export type Route = { page: string; redirect?: string; tool?: ToolManifest; path?: string };
+
+/** What the shell loads before its first page: the session and the installed tools. A failed request is passed on as
+ * it is, with the details of the error answer (the message of the quota policy, the waiting time). */
+export async function loadShell(): Promise<{ session: SessionState; tools: ToolManifest[] }> {
+  const [session, found] = await Promise.all([loadSession(), api<{ tools: ToolManifest[] }>("GET", "/api/tools")]);
+  return { session, tools: found.tools };
+}
+
+/** Whether people sign in with a password: the built-in authentication (SessionState.signIn; without it, as before). */
+export function passwordSignIn(session: SessionState | null): boolean {
+  return (session?.signIn ?? PASSWORD_SIGN_IN) === PASSWORD_SIGN_IN;
+}
+
+/** The session after a sign-in, the setup, or a registration: their answers do not name the authentication of the
+ * application (only GET /api/session does), which stays the one of the session before. */
+export function withSignIn(next: SessionState, before: SessionState | null): SessionState {
+  return next.signIn !== undefined || before?.signIn === undefined ? next : { ...next, signIn: before.signIn };
+}
+
+/** The heading of the message of another authentication (page "provider"): that of the page it stands for. */
+export function providerTitle(path: string): TextKey {
+  if (path === "/forgot") return "forgot.title";
+  if (path === "/reset") return "reset.title";
+  return "login.title";
+}
+
+/** The page for a session state and an address; redirects where necessary. The pages of a tool are under its path
+ * (tools.ts); the tool decides about the address below it.
+ *
+ * Another authentication than the password (`signIn`) signs people in through routes of its own: the sign-in page,
+ * the page for a forgotten password, and the reset link then show its message instead of a password form ("provider").
+ * The invitation stays (register): with it the invited person gets the account that the authentication signs in; its
+ * page then asks for no password (RegisterPage), and neither does the setup. */
+export function resolveRoute(session: SessionState, path: string, tools: ToolManifest[]): Route {
+  // A trailing slash counts like the address without it.
+  if (path.length > 1 && path.endsWith("/")) {
+    const clean = path.replace(/\/+$/, "") || "/";
+    const route = resolveRoute(session, clean, tools);
+    return { ...route, redirect: route.redirect ?? clean };
+  }
+  if (session.setupRequired) return { page: "setup", redirect: path === "/setup" ? undefined : "/setup" };
+  const password = passwordSignIn(session);
+  // The reset link from the mail also works while somebody is signed in in this browser.
+  if (path === "/reset") return { page: password ? "reset" : "provider" };
+  const at = toolAt(tools, path);
+  if (!session.account) {
+    // Pages of a tool that are open without an account (a read link)
+    if (at && at.tool.public.includes(at.sub)) return { page: "tool", tool: at.tool, path: at.sub };
+    if (path === "/setup") return { page: "setup-closed" };
+    if (path === "/register") return { page: "register" };
+    if (path === "/forgot") return { page: password ? "forgot" : "provider" };
+    return { page: password ? "login" : "provider", redirect: path === "/login" ? undefined : "/login" };
+  }
+  if (path === "/admin") return { page: "admin" };
+  if (path === "/settings") return { page: "settings" };
+  if (at) return { page: "tool", tool: at.tool, path: at.sub };
+  if (path === "/setup") return { page: "setup-closed" };
+  // The start page is that of the first tool; without a tool, a notice.
+  if (path === "/") return tools.length ? { page: "home", redirect: tools[0].path } : { page: "home" };
+  return { page: "home", redirect: "/" };
+}
+
+/** The pages that need no account: the sign-in page itself, the setup, the invitation, the page for a forgotten password,
+ * and the reset link. */
+const WITHOUT_ACCOUNT = new Set(["/login", "/setup", "/register", "/forgot", "/reset"]);
+
+/** Whether a page goes to the sign-in page when the server ends the session (a request answered with 401
+ * not_authenticated). A page that needs no account stays: such an answer can still arrive there for a request sent while
+ * signed in, for example after the sign-out, and the person has left the pages of the account already. */
+export function leavesForSignIn(path: string): boolean {
+  return !WITHOUT_ACCOUNT.has(path.length > 1 ? path.replace(/\/+$/, "") : path);
+}
+
+/** The page to return to after signing in, for an address that led to the sign-in page: a page of this site that
+ * needs an account. Not the start page (the sign-in leads to the start page of the account anyway), not a page
+ * without an account, and nothing that would leave the site: only a path that starts with a single slash ("//host"
+ * and "/\host" name another host). */
+export function signInReturn(path: string): string | null {
+  if (!path.startsWith("/") || /^\/[/\\]/.test(path) || path === "/") return null;
+  return leavesForSignIn(path) ? path : null;
+}
+
+export function App() {
+  // Version of the application for the settings (from /api/health); empty as long as it is unknown
+  const [version, setVersion] = useState("");
+  const [session, setSession] = useState<SessionState | null>(null);
+  // The installed tools (GET /api/tools), in a stable order
+  const [tools, setTools] = useState<ToolManifest[] | null>(null);
+  // Why the session or the tools could not be loaded (a network error, an error answer such as a quota of the policy)
+  const [loadError, setLoadError] = useState<{ error: unknown } | null>(null);
+  // The entry modules of the tools loaded so far, and a tool whose module failed to load (with the version of the tool
+  // interface it is built for, if that was the reason)
+  const [modules, setModules] = useState<Record<string, ToolModule>>({});
+  const [toolError, setToolError] = useState<{ name: string; version?: unknown } | null>(null);
+  // The workspace that a tool named last (tools.ts, ToolContext.workspace)
+  const [workspace, setWorkspace] = useState<string | null>(null);
+  // The slot in the top bar for the head of a page of a tool (Layout.head)
+  const [head, setHead] = useState<HTMLElement | null>(null);
+  const [path, nav] = usePath();
+  // Logo: the "reversed" variant of the brand package on a dark background
+  const dark = useDark();
+  // Notice on the login page after a new password was set; it lasts only as long as the page is open.
+  const [notice, setNotice] = useState<TextKey | null>(null);
+  // With it, after the reset: the access keys of the account stay valid
+  const [keysHint, setKeysHint] = useState(false);
+  // The page that led to the sign-in page, to return to after signing in (signInReturn)
+  const returnTo = useRef<string | null>(null);
+  // Why signing out failed (no connection): the session is still there, the person stays where they are
+  const [logoutError, setLogoutError] = useState("");
+  // Another invitation or reset link in the same tab changes only the fragment: rebuild the page then.
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const onHash = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (path !== "/login") {
+      setNotice(null);
+      setKeysHint(false);
+    }
+  }, [path]);
+
+  useEffect(() => {
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then((h: { version?: string }) => setVersion(h.version ?? ""))
+      .catch(() => setVersion(""));
+    // No content without a session: on an error show its message instead of loading forever.
+    loadShell()
+      .then((loaded) => {
+        setTools(loaded.tools);
+        setSession(loaded.session);
+      })
+      .catch((error: unknown) => setLoadError({ error }));
+  }, []);
+
+  // Session ended (account disabled, session expired): go to the login page, with fresh state from the server
+  useEffect(() => {
+    setSessionEndedHandler(() => {
+      if (!leavesForSignIn(window.location.pathname)) return;
+      window.location.assign("/login");
+    });
+  }, []);
+
+  // Language: the one of the signed-in account, otherwise the default. Set before rendering, so that t() uses it.
+  const account = session?.account;
+  const lang = account && isLanguage(account.language) ? account.language : DEFAULT_LANGUAGE;
+  setLanguage(lang);
+
+  const route = session && tools ? resolveRoute(session, path, tools) : null;
+  useEffect(() => {
+    if (route?.page === "login" && route.redirect) returnTo.current = signInReturn(path);
+  }, [route?.page, route?.redirect, path]);
+  useEffect(() => {
+    if (route?.redirect) nav(route.redirect, true);
+  }, [route?.redirect, nav]);
+  // Load the entry module of the tool of the page
+  const tool = route?.tool;
+  const module = tool ? modules[tool.name] : undefined;
+  useEffect(() => {
+    if (!tool || module) return;
+    let current = true;
+    setToolError(null);
+    loadTool(tool)
+      .then((m) => current && setModules((all) => ({ ...all, [tool.name]: m })))
+      .catch((error: unknown) => {
+        // The reason for the console (a module the shell does not provide, a network error); the page says less.
+        console.error(`The tool ${tool.name} could not be loaded: ${String(error)}`);
+        if (current) setToolError(error instanceof ToolVersionError ? { name: tool.name, version: error.version } : { name: tool.name });
+      });
+    return () => {
+      current = false;
+    };
+  }, [tool, module]);
+  const layout: Layout = (tool && module?.layout?.(route?.path ?? "/")) || {};
+  const context = useMemo<ToolContext | null>(
+    () =>
+      tool && session
+        ? { base: tool.path, path: route?.path ?? "/", session, language: lang, navigate: nav, workspace, setWorkspace, head: layout.head ? head : null }
+        : null,
+    [tool, route?.path, session, lang, nav, workspace, layout.head, head],
+  );
+
+  async function logout() {
+    setLogoutError("");
+    try {
+      await api("POST", "/api/auth/logout");
+      setSession(await loadSession());
+      nav("/login");
+    } catch (err) {
+      setLogoutError(errorMessage(err));
+    }
+  }
+
+  /** The session after a sign-in, the setup, or a registration, with the authentication of the application. */
+  function signedIn(s: SessionState) {
+    setSession((before) => withSignIn(s, before));
+  }
+
+  /** After signing in: the page that led to the sign-in page, otherwise the start page of the account. */
+  function afterSignIn(s: SessionState) {
+    const back = returnTo.current;
+    returnTo.current = null;
+    signedIn(s);
+    nav(back ?? (s.account?.isAdmin ? "/admin" : "/"));
+  }
+
+  let content = loadError ? (
+    <p className="error" role="alert" data-testid="load-error">
+      {errorMessage(loadError.error)}
+    </p>
+  ) : (
+    <Loading shape="blank" />
+  );
+  if (session && route) {
+    switch (route.page) {
+      case "setup":
+        content = <SetupPage password={passwordSignIn(session)} onDone={(s) => { signedIn(s); nav("/admin"); }} />;
+        break;
+      case "setup-closed":
+        content = <SetupClosedPage nav={nav} />;
+        break;
+      case "register":
+        content = <RegisterPage key={hash} password={passwordSignIn(session)} onDone={(s) => { signedIn(s); nav("/"); }} />;
+        break;
+      case "login":
+        content = <LoginPage nav={nav} notice={notice} keysHint={keysHint} onDone={afterSignIn} />;
+        break;
+      case "provider":
+        // Another authentication than the password: no form, its message (resolveRoute)
+        content = <ProviderSignInPage title={providerTitle(path)} />;
+        break;
+      case "forgot":
+        content = <ForgotPasswordPage nav={nav} />;
+        break;
+      case "reset":
+        // Setting a password ends all sessions of the account: reload the state, then go to the login page. Another
+        // account signed in in this browser keeps its session; the page of the link says so then (no login page).
+        content = (
+          <ResetPasswordPage
+            key={hash}
+            signedIn={session.account?.name ?? null}
+            onDone={async (accessKeysRemainValid) => {
+              const state = await loadSession();
+              setSession(state);
+              if (state.account) return;
+              setNotice("reset.done");
+              setKeysHint(accessKeysRemainValid);
+              nav("/login");
+            }}
+          />
+        );
+        break;
+      case "admin":
+        content = <AdminPage passwordSignIn={passwordSignIn(session)} />;
+        break;
+      case "settings":
+        content = <SettingsPage account={session.account!} version={version} onSaved={(a) => setSession({ ...session, account: a })} />;
+        break;
+      case "tool":
+        if (toolError?.name === route.tool!.name) {
+          content = (
+            <p className="error" role="alert" data-testid="load-error">
+              {"version" in toolError
+                ? t("app.toolVersion", { tool: toolTitle(route.tool!, lang), version: String(toolError.version), supported: String(TOOL_INTERFACE) })
+                : errorText(undefined)}
+            </p>
+          );
+        } else if (module && context) {
+          content = <ToolHost key={route.tool!.name} module={module} context={context} />;
+        } else {
+          content = <Loading />;
+        }
+        break;
+      default:
+        // Only without a tool: with one, the start page is that of the first tool (resolveRoute)
+        content = route.redirect ? (
+          <Loading />
+        ) : (
+          <section className="page" data-testid="no-tools">
+            <section className="card state-card">
+              <p role="status">{t("app.noTools")}</p>
+            </section>
+          </section>
+        );
+    }
+  }
+
+  const page = route?.page;
+  // Main section the current page belongs to (marked in the navigation): with one tool, its pages are "home"
+  const section = page === "admin" ? "admin" : page === "settings" ? "settings" : page === "home" || page === "tool" ? "home" : null;
+  // Pages without an account get the drawing next to the form
+  const auth = !!page && AUTH_PAGES.includes(page) && !session?.account;
+  // The tool switcher: only with more than one tool, in the order of the tools
+  const switcher = tools && tools.length > 1 ? tools : null;
+  const link = (to: string, label: string, current: boolean, testId?: string) => (
+    <a key={to} href={to} aria-current={current ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav(to); }} data-testid={testId}>
+      {label}
+    </a>
+  );
+
+  return (
+    <div className={layout.head ? "app in-board" : "app"}>
+      {session?.account && (
+        <header className="topbar">
+          <a href="/" className="brand-home" onClick={(e) => { e.preventDefault(); nav("/"); }} data-testid="header-logo">
+            <img src={dark ? "/logo-horizontal-reversed.svg" : "/logo-horizontal.svg"} alt={APP_NAME} />
+          </a>
+          {/* A page of a tool may put its head here (Layout.head, a board of Draw); there is no navigation then, the
+              logo leads to the home page */}
+          {layout.head && <div className="topbar-slot" data-topbar-slot="" ref={setHead} />}
+          {!layout.head && (
+          <nav>
+            {switcher ? (
+              <span className="tool-switcher" role="group" aria-label={t("app.tools")} data-testid="tool-switcher">
+                {switcher.map((tl) => link(tl.path, toolTitle(tl, lang), route?.tool?.name === tl.name, `tool-${tl.name}`))}
+              </span>
+            ) : (
+              <a href="/" aria-current={section === "home" ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav("/"); }}>{t("app.home")}</a>
+            )}
+            {session.account.isAdmin && (
+              <a href="/admin" aria-current={section === "admin" ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav("/admin"); }} data-testid="nav-admin">
+                {t("app.admin")}
+              </a>
+            )}
+            <a href="/settings" aria-current={section === "settings" ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav("/settings"); }} data-testid="nav-settings">
+              {t("app.settings")}
+            </a>
+          </nav>
+          )}
+          <span className="account">
+            <span className="avatar" aria-hidden="true" data-initials={initials(session.account.name)} />
+            <span className="account-name">{session.account.name}</span>
+          </span>
+          {logoutError && (
+            <span className="error topbar-error" role="alert" data-testid="logout-error">
+              {logoutError}
+            </span>
+          )}
+          <button type="button" onClick={() => void logout()} data-testid="logout">
+            {t("app.logout")}
+          </button>
+        </header>
+      )}
+      <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}>
+        {auth ? (
+          <div className="auth-layout">
+            <div className="auth-form">{content}</div>
+            <AuthScene />
+          </div>
+        ) : (
+          content
+        )}
+      </main>
+    </div>
+  );
+}
