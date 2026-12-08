@@ -4,7 +4,7 @@ Thank you for your interest in ManyPens.
 
 ManyPens is available under AGPL-3.0-or-later. Bug reports and feature
 suggestions are welcome. We are not accepting external code, documentation or
-design contributions yet. Please do not submit patches or sign the CLA. We
+design contributions yet. Please do not submit patches or accept the CLA. We
 will publish the contribution process before opening external contributions.
 
 ## Reporting bugs and suggesting features
@@ -52,9 +52,31 @@ scripts/test.sh       # run every check
 
 ## Contributor License Agreement
 
-[CLA.md](CLA.md) is the agreement that contributors will sign once external
-contributions open. Until then it cannot be signed. Under it, contributors
+[CLA.md](CLA.md) is the agreement that contributors will accept once external
+contributions open. Until then it cannot be accepted. Under it, contributors
 keep the copyright in their contributions and give the maintainer the rights
 to distribute them, under the license of the project and under other terms.
-Nothing in this repository asks for a signature, and the workflow that would
-record signatures is switched off.
+Nothing in this repository asks for acceptance, and the workflow that would
+record acceptances is switched off.
+
+The confidential contact for matters of the agreement, such as a notice under
+its section 5, is [cla@manypens.com](mailto:cla@manypens.com).
+
+For a company or another legal entity, a separate process agreed with the
+maintainer documents the entity, the role and power of representation of the
+person who accepts for it, its GitHub accounts, and the scope of the approval.
+
+### Template of the acceptance statement
+
+This template is not yet in use, and nobody is asked to post it. Once external
+contributions open, the request on a pull request will show the statement with
+every placeholder filled in for that pull request.
+
+```text
+I accept the ManyPens CLA version [version] at [immutable commit link]
+(SHA-256 [full checksum]) for my contributions in
+manypens-hq/manypens#[pull request number] with base revision
+[full base commit SHA] and offered revision [full head commit SHA]. I confirm
+that I am authorized to grant these rights, including the additional rights
+for proprietary licensing.
+```

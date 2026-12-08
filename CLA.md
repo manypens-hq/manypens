@@ -8,21 +8,24 @@ maintainer, Philipp Werdecker ("the Maintainer"). It protects you as a
 contributor as well as the Maintainer and the Project's users. It does not
 change your right to use your own contributions for any other purpose.
 
-You accept the following terms separately for your contributions in each pull
-request, as described in section 7.
+You accept this agreement separately for each identified Contribution as
+described in section 7.
 
-**In short.** Without payment or a share in any revenue, you allow the
-Maintainer to license your contributions under other terms, including
-proprietary ones, once the Maintainer has published the accepted parts under
-the GNU Affero General Public License (sections 2 and 3); you license your
-patents that your contribution necessarily infringes (section 4); and the
-Maintainer may transfer these rights to a successor who takes on all
-obligations of this agreement (section 8).
+## Summary for convenience
+
+Without payment or a share in any revenue, you allow the Maintainer to license
+your contributions under other terms, including proprietary ones, once the
+Maintainer has published the accepted parts under the GNU Affero General Public
+License (sections 2 and 3); you license your patents that your contribution
+necessarily infringes, and that license can end for a licensee who starts
+patent litigation (section 4); and the Maintainer may transfer these rights to
+a successor who takes on all obligations of this agreement (section 8). The
+full terms below govern.
 
 ## 1. Definitions
 
-"You" means the individual who signs this agreement, or the legal entity on
-whose behalf the individual signs.
+"You" means the individual who accepts this agreement, or the legal entity on
+whose behalf the individual accepts.
 
 "Contribution" means any original work of authorship, including any
 modification of or addition to existing work, that You intentionally Submit to
@@ -31,9 +34,11 @@ the Maintainer for inclusion in the Project.
 "Submit" means to propose changes for inclusion in the Project that You
 expressly identify as such, in a pull request or as a patch whose inclusion You
 separately confirm. General discussions, bug reports, and design ideas are not
-Submitted. Communication that You mark in writing as "Not a Contribution" is
-excluded; that mark concerns only this agreement and leaves licenses that exist
-independently of it in place.
+Submitted. Code from an issue or a bug report is Submitted only through a
+separate confirmation that expressly includes Your acceptance of this agreement
+under section 7. Communication that You mark in writing as
+"Not a Contribution" is excluded; that mark concerns only this agreement and
+leaves licenses that exist independently of it in place.
 
 "The Maintainer" includes a successor to whom the Project is transferred under
 section 8.
@@ -64,12 +69,11 @@ additional copyright license under this agreement. Nothing in this agreement
 restricts rights under AGPL-3.0-or-later or any other independently obtained
 license.
 
-You are named as an author under the name or pseudonym You choose, in the
-history of the Project's repository and, in releases without that history, in a
-credits file; this agreement does not waive Your moral rights.
-
-Where this agreement calls a license royalty-free or irrevocable, claims and
-rights that mandatory law grants You remain unaffected.
+The human authors of the parts of Your Contribution that the Maintainer
+includes in the Project are named under the name or pseudonym they choose, in
+the history of the Project's repository and, in releases without that history,
+in a credits file, unless they ask for anonymous publication; this agreement
+does not waive Your moral rights.
 
 ## 3. Open license for accepted contributions
 
@@ -89,18 +93,22 @@ remedies for breach of the archive obligation.
 
 ## 4. Patent license
 
-You grant the Maintainer a perpetual, worldwide, non-exclusive, no-charge,
-royalty-free, irrevocable (except as stated in this section) patent license,
-limited to Your Contribution and its authorized use in the Project, to make,
-have made, use, operate, offer to sell, sell, import, and otherwise transfer it
-and to practice patented methods. The Maintainer may grant sublicenses through
-multiple tiers to operators, distributors, and customers that the Maintainer
-authorizes.
+You grant the Maintainer a worldwide, non-exclusive, no-charge, royalty-free,
+irrevocable (except as stated in this section) patent license for the remaining
+term of each licensed patent claim, limited to Your Contribution and its
+authorized use in the Project, to make, have made, use, operate, offer to sell,
+sell, import, and otherwise transfer it and to practice patented methods. The
+Maintainer may grant sublicenses through multiple tiers to operators,
+distributors, and customers that the Maintainer authorizes. In commercial
+license agreements, the Maintainer will grant the patent sublicenses that the
+licensed use requires. Patent rights that exist independently under
+AGPL-3.0-or-later remain subject to its own terms.
 
 This license applies only to those patent claims licensable by You that are
 necessarily infringed by Your Contribution alone or by its combination with the
-Project at the base revision recorded for it. Claims that You acquire later are
-covered only to the extent that they necessarily concern that combination.
+Project at the base revision recorded for it under section 7. Claims that You
+acquire later are covered only to the extent that they necessarily concern that
+combination.
 
 For use under terms other than AGPL-3.0-or-later, this license arises on the
 same condition as the rights under section 2 (section 3); before that, it
@@ -125,8 +133,7 @@ unless its rights holder separately authorizes that grant.
 You represent that:
 
 - You are legally entitled to enter into this agreement and to grant the
-  licenses above. If You sign on behalf of a legal entity, You are authorized
-  to bind it.
+  licenses above.
 - If Your employer has rights to intellectual property that You create, You
   have received permission to make the Contributions on behalf of that
   employer, or Your employer has waived such rights for Your Contributions.
@@ -134,10 +141,12 @@ You represent that:
   party, and the licenses above do not conflict with rights You have granted to
   anyone else.
 
-You agree to notify the Maintainer confidentially, not in public, if You become
-aware of any facts or circumstances that would make these representations
-inaccurate. If You act for a legal entity, its Contributions are approved
-through a separate, documented process agreed with the Maintainer.
+You agree to notify the Maintainer through the confidential contact given in
+the Project's CONTRIBUTING.md if You become aware of any facts or circumstances
+that would make these representations inaccurate. If You accept this agreement
+on behalf of a legal entity, You expressly confirm that You are authorized to
+represent and bind it, and its Contributions are approved through a separate,
+documented process agreed with the Maintainer.
 
 ## 6. No warranty and no obligation
 
@@ -148,35 +157,47 @@ Your Contributions. The Maintainer is not obliged to include any Contribution
 in the Project.
 
 The representations in section 5 are not a guarantee that applies regardless of
-fault, and liability that cannot be excluded by law, for example for intent,
-remains unaffected.
+fault. Nothing in this agreement excludes or limits liability where prohibited
+by law, including liability for intentional misconduct.
 
 ## 7. How to accept
 
 Each request issued on behalf of the Maintainer identifies the agreement
-version, repository, pull request, and revision offered for acceptance. By
-posting the exact acceptance statement in response, You accept that version for
-the Contributions identified as Yours in that revision, including those already
-Submitted in that pull request. No one is obliged to Submit or license any
-future work. Later additions require separate acceptance by the relevant rights
-holders. A revised agreement does not change the terms already accepted for
-earlier Contributions.
+version, with an immutable link to the commit that contains it and the full
+SHA-256 checksum of the agreement, and the repository, pull request, base
+revision, and revision offered for acceptance. The base revision is the common
+starting commit of the diff; the revision offered for acceptance is the specific
+head commit of the pull request. By posting the exact acceptance statement in
+response, You accept that version for the Contributions identified as Yours in
+that revision, including those already Submitted in that pull request. The
+record of Your acceptance includes both revisions. For a patch Submitted outside
+a pull request, You accept in the same way: the request identifies the patch and
+its base revision instead of the pull request and its head commit, and Your
+separate confirmation of its inclusion contains the exact acceptance statement.
+No one is obliged to Submit or license any future work. Later additions require
+separate acceptance by the relevant rights holders. A revised agreement does not
+change the terms already accepted for earlier Contributions.
 
 ## 8. Transfer of the Project
 
 The Maintainer may transfer the rights under this agreement, including those
 under section 4, to an identifiable acquirer of the Project only if the
 acquirer takes on all obligations of this agreement in a documented form,
-including the archive under section 3, makes its identity known in the Project,
-and continues the records of acceptance. Such a transfer does not by itself
-release the Maintainer from personal liability under this agreement.
+including the archive under section 3, makes its identity known publicly in
+the Project and directly to contributors as far as reasonably possible, and
+continues the records of acceptance. The transfer does not depend on each
+contributor receiving that notice. Such a transfer does not by itself release
+the Maintainer from personal liability under this agreement.
 
-## 9. Governing law
+## 9. Governing law and mandatory rights
 
 German law governs this agreement. If You are a consumer, this choice does not
 deprive You of the protection of mandatory provisions of the law that would
 otherwise apply, including, where applicable, the law of Your habitual
 residence.
+
+Nothing in this agreement, including where it calls a license royalty-free or
+irrevocable, affects claims and rights that mandatory law grants You.
 
 ---
 
