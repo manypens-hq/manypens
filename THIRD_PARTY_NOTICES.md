@@ -797,7 +797,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Part 2: Python packages installed together with ManyPens
 
-`pip install manypens` installs these packages from the package index; the ones marked with "extra postgres" only with `pip install "manypens[postgres]"`. Wheels with compiled parts can bundle further libraries; where a wheel carries their license texts, they are part of its license file below, and `docs/dependencies.md` lists them.
+`pip install manypens` installs these packages from the package index; the ones marked with "extra postgres" only with `pip install "manypens[postgres]"`. Wheels with compiled parts can bundle further libraries; where a wheel carries their license texts, they are part of its license file below, and `docs/dependencies.md` lists them. The packages are listed in the versions of `uv.lock`, the versions this file is written from; pip resolves the requirements itself and can install newer ones, which carry their own license files.
 
 ### alembic 1.20.1
 
