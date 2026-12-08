@@ -8,8 +8,9 @@ visitor reads (the documentation, the other pages at the top of the repository, 
 invites code, a signature, or acceptance of the agreement beside it; CLA.md, the agreement
 contributors will accept, carries no note of a draft, keeps the terms of its recorded checksum, ends
 with the source of its text, describes acceptance without asking for it and without a word of
-signing, and points to the confidential contact that CONTRIBUTING.md names; the template of the
-acceptance statement in CONTRIBUTING.md says that it is not yet in use;
+signing, and names the confidential contact, as CONTRIBUTING.md does; the template of the
+acceptance statement in CONTRIBUTING.md says that it is not yet in use and writes Contributions as
+the agreement defines the term;
 and every workflow that uses the action of the agreement or asks for a signature or acceptance
 stays switched off unless the repository variable CLA_ENABLED is set.
 
@@ -76,12 +77,14 @@ ATTRIBUTION = (
 )
 # Words of a text that is not final yet, looked for in CLA.md without regard to case
 NOT_FINAL = ("draft", "not in effect", "do not sign", "not final", "pending", "do not rely")
-# The confidential contact for matters of the agreement, named in CONTRIBUTING.md, and the words
-# with which CLA.md points to it
+# The confidential contact for matters of the agreement, which CONTRIBUTING.md names as well, and
+# the words with which CLA.md names it
 CONTACT = "cla@manypens.com"
-CONTACT_REFERENCE = "through the confidential contact given in the Project's CONTRIBUTING.md"
+CONTACT_REFERENCE = f"notify the Maintainer confidentially at {CONTACT}"
 # The words with which CONTRIBUTING.md marks the template of the acceptance statement
 TEMPLATE_NOT_IN_USE = "This template is not yet in use, and nobody is asked to post it."
+# The words of the template with "Contributions", the term the agreement defines
+TEMPLATE_CONTRIBUTIONS = "for my Contributions in manypens-hq/manypens#"
 # A word of signing: the agreement is accepted, not signed
 SIGNING_WORD = r"\bsign(?:s|ed|ing|atures?)?\b"
 # The SHA-256 checksum of the terms of CLA.md (its title and every section before the note on its
@@ -89,7 +92,7 @@ SIGNING_WORD = r"\bsign(?:s|ed|ing|atures?)?\b"
 # lines differently keeps it. Once contributions open, any change to the terms makes a new version
 # of the agreement, which contributors accept separately: this value is changed on purpose, then
 # together with the version.
-TERMS_SHA256 = "285e43ff4bb65f993e05963948ec9f716f4d76f23afaf71d4d24ec7edba05466"
+TERMS_SHA256 = "de3ac8187130cfe4b3f2cd1360a595f37699a1c14515408655194839749bcfc0"
 
 # A request for a signature
 SIGNING = (
@@ -311,7 +314,7 @@ def test_the_agreement_describes_acceptance_without_asking_for_it() -> None:
     assert re.findall(SIGNING_WORD, "The design is signed.", re.IGNORECASE) == ["signed"]
 
 
-def test_the_confidential_contact_is_named_where_the_agreement_points() -> None:
+def test_the_agreement_and_contributing_md_name_the_confidential_contact() -> None:
     terms, _ = agreement()
     assert CONTACT_REFERENCE in squeezed(terms)
     assert CONTACT in squeezed(visible(read("CONTRIBUTING.md")))
@@ -319,6 +322,10 @@ def test_the_confidential_contact_is_named_where_the_agreement_points() -> None:
 
 def test_the_template_of_the_acceptance_statement_is_not_in_use() -> None:
     assert squeezed(visible(read("CONTRIBUTING.md"))).count(TEMPLATE_NOT_IN_USE) == 1
+
+
+def test_the_template_uses_the_defined_term_for_contributions() -> None:
+    assert TEMPLATE_CONTRIBUTIONS in squeezed(visible(read("CONTRIBUTING.md")))
 
 
 def condition_on_the_variable(condition: str) -> bool:

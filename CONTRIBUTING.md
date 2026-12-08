@@ -74,7 +74,7 @@ every placeholder filled in for that pull request.
 
 ```text
 I accept the ManyPens CLA version [version] at [immutable commit link]
-(SHA-256 [full checksum]) for my contributions in
+(SHA-256 [full checksum]) for my Contributions in
 manypens-hq/manypens#[pull request number] with base revision
 [full base commit SHA] and offered revision [full head commit SHA]. I confirm
 that I am authorized to grant these rights, including the additional rights

@@ -17,10 +17,10 @@ Without payment or a share in any revenue, you allow the Maintainer to license
 your contributions under other terms, including proprietary ones, once the
 Maintainer has published the accepted parts under the GNU Affero General Public
 License (sections 2 and 3); you license your patents that your contribution
-necessarily infringes, and that license can end for a licensee who starts
-patent litigation (section 4); and the Maintainer may transfer these rights to
-a successor who takes on all obligations of this agreement (section 8). The
-full terms below govern.
+necessarily infringes, and that license can end, only for the use attacked, for
+a licensee who starts patent litigation (section 4); and the Maintainer may
+transfer these rights to a successor who takes on all obligations of this
+agreement (section 8). The full terms below govern.
 
 ## 1. Definitions
 
@@ -73,7 +73,7 @@ The human authors of the parts of Your Contribution that the Maintainer
 includes in the Project are named under the name or pseudonym they choose, in
 the history of the Project's repository and, in releases without that history,
 in a credits file, unless they ask for anonymous publication; this agreement
-does not waive Your moral rights.
+does not waive the moral rights of any human author.
 
 ## 3. Open license for accepted contributions
 
@@ -141,9 +141,9 @@ You represent that:
   party, and the licenses above do not conflict with rights You have granted to
   anyone else.
 
-You agree to notify the Maintainer through the confidential contact given in
-the Project's CONTRIBUTING.md if You become aware of any facts or circumstances
-that would make these representations inaccurate. If You accept this agreement
+You agree to notify the Maintainer confidentially at cla@manypens.com if You
+become aware of any facts or circumstances that would make these
+representations inaccurate. If You accept this agreement
 on behalf of a legal entity, You expressly confirm that You are authorized to
 represent and bind it, and its Contributions are approved through a separate,
 documented process agreed with the Maintainer.
@@ -184,7 +184,7 @@ The Maintainer may transfer the rights under this agreement, including those
 under section 4, to an identifiable acquirer of the Project only if the
 acquirer takes on all obligations of this agreement in a documented form,
 including the archive under section 3, makes its identity known publicly in
-the Project and directly to contributors as far as reasonably possible, and
+the Project and, as far as reasonably possible, directly to contributors, and
 continues the records of acceptance. The transfer does not depend on each
 contributor receiving that notice. Such a transfer does not by itself release
 the Maintainer from personal liability under this agreement.
