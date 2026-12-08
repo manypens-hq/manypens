@@ -584,7 +584,7 @@ def test_a_diamond_of_the_size_in_the_guide_holds_its_label(label: str) -> None:
 def test_an_editor_key_creates_a_board(team: Team, site: Site) -> None:
     result = ok(team.editor.call("draw_create_board", {"name": "  Roadmap 2027  "}))
     board = result["id"]
-    assert result == {"id": board, "name": "Roadmap 2027"}
+    assert result == {"id": board, "name": "Roadmap 2027", "url": f"{site.url}/draw/b/{board}"}
     assert team.boards()[board] == "Roadmap 2027"
     listed = ok(team.editor.call("draw_list_boards"))["boards"]
     assert board in {b["id"] for b in listed}
@@ -770,17 +770,18 @@ def test_a_viewer_key_and_a_revoked_key_create_no_board(team: Team) -> None:
 def test_an_editor_key_renames_a_board_once(team: Team, site: Site) -> None:
     created = site.admin.get(f"/api/boards/{team.board}").json()["updatedAt"]
     result = ok(team.editor.call("draw_rename_board", {"board_id": team.board, "name": " Plan B "}))
-    assert result == {"id": team.board, "name": "Plan B", "changed": True}
+    url = f"{site.url}/draw/b/{team.board}"
+    assert result == {"id": team.board, "name": "Plan B", "changed": True, "url": url}
     assert team.boards()[team.board] == "Plan B"
     # A new name is a change of the board: its time of the last change moves on, as in the web
     # interface (draw_list_boards shows it)
     stamp = site.admin.get(f"/api/boards/{team.board}").json()["updatedAt"]
     assert stamp > created
     listed = ok(team.editor.call("draw_list_boards"))["boards"]
-    assert {"id": team.board, "name": "Plan B", "updatedAt": stamp} in listed
+    assert {"id": team.board, "name": "Plan B", "updatedAt": stamp, "url": url} in listed
     # Idempotent: the same name again changes nothing, not even the time of the last change
     again = team.editor.call("draw_rename_board", {"board_id": team.board, "name": "Plan B"})
-    assert ok(again) == {"id": team.board, "name": "Plan B", "changed": False}
+    assert ok(again) == {"id": team.board, "name": "Plan B", "changed": False, "url": url}
     assert "nothing changed" in text_of(again)
     assert site.admin.get(f"/api/boards/{team.board}").json()["updatedAt"] == stamp
     renamed = site.events_of("draw.board.renamed", **{"board.id": team.board})
@@ -1139,6 +1140,7 @@ def test_a_copy_holds_every_element_and_image_and_is_independent(team: Team, sit
         "elements": 5,
         "images": 1,
         "skipped": 0,
+        "url": f"{site.url}/draw/b/{copy}",
     }
     assert team.boards()[copy] == "Plan copy"
     copied = ok(team.editor.call("draw_read_board", {"board_id": copy}))

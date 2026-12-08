@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, PrivateAttr, ValidationError, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, NoDecode, PydanticBaseSettingsSource, SettingsConfigDict
 from sqlalchemy.engine import make_url
@@ -248,6 +248,15 @@ class Settings(BaseSettings):
     # The address people use to reach the application, for links in mails and the origin checks. Not given: the
     # address of host and port (default_base_url).
     base_url: str = ""
+    # Whether base_url was given rather than filled in from host and port: only a given one is an address the server
+    # hands out on its own, such as the links to boards in the answers of the MCP tools (the address of host and port
+    # is a guess, and the loopback address for a server that listens on every address).
+    _base_url_given: bool = PrivateAttr(False)
+
+    @property
+    def base_url_given(self) -> bool:
+        return self._base_url_given
+
     # Reverse proxies whose X-Forwarded-For and X-Forwarded-Proto headers count (manypens.core.proxy): IP addresses or
     # networks, in manypens.toml a list, in MP_TRUSTED_PROXIES separated by commas. Empty: nobody's, not even those
     # of this machine. An entry that is neither an address nor a network stops the start.
@@ -411,6 +420,7 @@ class Settings(BaseSettings):
         self.data_dir = self.data_dir.expanduser().absolute()
         if not self.database_url:
             self.database_url = default_database_url(self.data_dir)
+        self._base_url_given = bool(self.base_url)
         if not self.base_url:
             self.base_url = default_base_url(self.host, self.port)
         return self

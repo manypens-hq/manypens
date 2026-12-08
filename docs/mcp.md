@@ -332,8 +332,8 @@ server sends to every client say so.
 ### `draw_list_boards`
 
 No arguments. Returns the boards sorted by name, as text and as structured
-content `{boards: [{id, name, updatedAt}]}`. The `id` is the `board_id` of
-the other tools.
+content `{boards: [{id, name, updatedAt, url}]}`. The `id` is the `board_id` of
+the other tools; `url` is the [link to the board](#links-to-boards).
 
 ### `draw_read_board`
 
@@ -342,7 +342,8 @@ the other tools.
 Returns a description in words (how many elements of which type, the texts
 of shapes, text elements, and arrows, which shapes the arrows connect;
 shortened for large boards), then the complete board as `manypens-board/v1`
-JSON. Structured content: `{board, images, summary}`.
+JSON. Structured content: `{board, images, summary, url}`; `url` is the
+[link to the board](#links-to-boards) and not part of the board format.
 
 Images are not included as data. `images` names, for each image, its type,
 its size, and the image elements that show it; to see one, render those
@@ -383,7 +384,8 @@ with it. The result maps each reference to the real id.
 All elements of a call are created as one change, visible to everyone on the
 board at once, or none is: if one element is invalid, the error names the
 place (for example `$.elements[0].points[0]`). One call takes at most 4 MiB
-of elements as JSON; send more in several calls.
+of elements as JSON; send more in several calls. The answer ends with the
+[link to the board](#links-to-boards) (`url`).
 
 ```json
 {
@@ -404,7 +406,8 @@ of elements as JSON; send more in several calls.
 Fields that are not given keep their value; `style` is changed field by
 field; the `type` cannot be changed. `label` null or `""` removes a label;
 `text` `""` deletes a text element. Arrows bound to a moved shape follow it.
-One change for the whole call, or none, as for creating.
+One change for the whole call, or none, as for creating. The answer ends with
+the [link to the board](#links-to-boards) (`url`).
 
 ### `draw_delete_elements`
 
@@ -418,16 +421,17 @@ not exist, nothing is deleted.
 
 - `name`: 1 to 100 characters, one line
 
-Creates an empty board and returns `{id, name}`. Names need not be unique;
-every call creates a board.
+Creates an empty board and returns `{id, name, url}`, with the
+[link to the board](#links-to-boards). Names need not be unique; every call
+creates a board.
 
 ### `draw_rename_board`
 
 - `board_id`
 - `name`
 
-Returns `{id, name, changed}`; `changed` is false if the board already had
-that name.
+Returns `{id, name, changed, url}`; `changed` is false if the board already
+had that name, and `url` is the [link to the board](#links-to-boards).
 
 ### `draw_copy_board`
 
@@ -438,7 +442,9 @@ Copies every element (with new ids; groups and arrow bindings kept) and the
 images they show into a new board of the same workspace. The copy is
 independent of the original. A copy counts like an import of the board as a
 file: a board too large to import cannot be copied
-([Configuration](configuration.md#imports)).
+([Configuration](configuration.md#imports)). Returns `{id, name, source,
+elements, images, skipped, url}`: `id`, `name`, and `url` (the
+[link](#links-to-boards)) are those of the copy.
 
 ### `draw_upload_image`
 
@@ -452,12 +458,41 @@ stored again without its metadata. Returns `{imageId, mimeType, width,
 height, size}`; show the image with an element
 `{"type": "image", "imageId": …, "x": …, "y": …, "width": …, "height": …}`.
 
+## Links to boards
+
+`draw_create_board`, `draw_copy_board`, `draw_rename_board`,
+`draw_list_boards`, `draw_read_board`, `draw_create_elements`, and
+`draw_update_elements` answer with the address of the board in the browser:
+`url` in the structured content (per board for `draw_list_boards`), and a
+sentence in the text. It is the base URL with the page of the board,
+`https://board.example.org/draw/b/<id>`. `draw_delete_elements` and
+`draw_render_png` give no link. The instructions of the server and the
+drawing guide tell an agent to give the person the link once at the end of a
+change (a board created, copied, or renamed, elements drawn or changed), and
+when the person asks where a board is.
+
+The link exists only if the server has a [`base_url`](configuration.md#server)
+set (`MP_BASE_URL`, or `base_url` in `manypens.toml`). Without it `url` is
+missing, and the text of the answer says that there is no link, that
+`base_url` gives links, and that the board is found by its name in the list
+of boards of the workspace. The address that stands in for a missing
+`base_url` (host and port) gives no link: on a server that listens on every
+address it is the loopback address, which nobody else can open. The link
+comes from the configuration alone, never from the `Host`, `Origin`, or
+forwarded headers of a request.
+
+The link opens the board for the members of the workspace after they sign in.
+It is not a read link: read links, which show a board without an account,
+are created and shown only in the web interface; no tool shows or creates
+one.
+
 ## The drawing guide
 
 The drawing guide tells an agent how to produce a diagram people can read:
 look at the board first, use a grid and equal sizes, readable text sizes, few
-colors, arrows bound to shapes, labels inside shapes, and a look at the
-result with `draw_render_png`. It contains one complete example call.
+colors, arrows bound to shapes, labels inside shapes, a look at the result
+with `draw_render_png`, and the link to the board for the person at the end.
+It contains one complete example call.
 
 The same text is available in two ways:
 
