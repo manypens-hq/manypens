@@ -44,6 +44,7 @@ from .events import IMAGE_UPLOADED
 from .limits import limits
 from .models import Board, BoardImage, BoardUpdate, Image
 from .summary import counted
+from .tool import board_url
 
 INSTRUCTIONS = """ManyPens is a whiteboard. This server gives access to the boards of one workspace: the one the
 access key is bound to. A key with the viewer role can read (draw_list_boards, draw_read_board, draw_render_png,
@@ -57,6 +58,12 @@ details. Other missing fields get the defaults of the editor. Arrows with startB
 "id" (e.g. "start") are valid within one call.
 A key with the editor role can also create boards (draw_create_board), rename and copy them (draw_rename_board,
 draw_copy_board), and upload images to show with image elements (draw_upload_image). Boards cannot be deleted here.
+When you have created, copied, or renamed a board, or drawn or changed elements, give the person the link to the
+board once at the end of the change, not after every call: url from the last answer that has one (draw_create_board,
+draw_copy_board, draw_rename_board, draw_list_boards, draw_read_board, draw_create_elements, draw_update_elements;
+draw_render_png and draw_delete_elements return none). When the person asks where a board is, take its url from
+draw_list_boards. Only if none of these answers had a url, the server has no base_url set: then give the name of the
+board.
 
 """ + guide.SHORT
 
@@ -96,6 +103,14 @@ class BoardTools(Tools):
         pointer = {"x": focus[0], "y": focus[1]} if focus else None
         self.hub.agent_active(board[0], str(key["id"]), key["name"], pointer)
 
+    def link(self, board_id: uuid.UUID | str) -> str | None:
+        """The address of the page of a board in the browser, for the answers of the board tools; None if no base URL
+        is configured. It comes from the configuration alone, never from the request: its Host, Origin, and forwarded
+        headers are whatever the client sends, and a link built from them could lead the person elsewhere. The
+        address of host and port that stands in for a missing base URL is a guess and gives no link either."""
+        settings = self.app.state.settings
+        return board_url(settings.base_url, board_id) if settings.base_url_given else None
+
     # --- Tools --------------------------------------------------------------------------------------------------
 
     async def list_boards(self, ctx: Context) -> CallToolResult:
@@ -107,8 +122,13 @@ class BoardTools(Tools):
                     return [{"id": str(b.id), "name": b.name, "updatedAt": b.updated_at.isoformat()} for b in rows]
 
             boards = await run_in_threadpool(query)
-            lines = [f"- {b['name']} (id {b['id']}, changed {b['updatedAt']})" for b in boards] or ["(no boards)"]
+            for b in boards:
+                b.update(_url(self.link(b["id"])))
+            lines = [f"- {b['name']} (id {b['id']}, changed {b['updatedAt']})" + (f": {b['url']}" if "url" in b else "")
+                     for b in boards] or ["(no boards)"]
             text = f"{counted(len(boards), 'board')} in the workspace:\n" + "\n".join(lines)
+            if any("url" not in b for b in boards):
+                text += "\n" + NO_LINKS
             return _ok(text, {"boards": boards}), []
 
         return await self.run(ctx, "draw_list_boards", Action.VIEW, None, work)
@@ -140,8 +160,10 @@ class BoardTools(Tools):
                     shown.setdefault(e["imageId"], []).append(e["id"])
             images = await run_in_threadpool(self._image_refs, board[0], shown)
             self.presence(key, board, None)
-            structured = {"board": doc, "images": images, "summary": text}
-            return _ok(text + "\n\nBoard as manypens-board/v1:\n" + board_json, structured), []
+            url = self.link(board[0])
+            structured = {"board": doc, "images": images, "summary": text} | _url(url)
+            where = _where("the board", board[1], url)
+            return _ok(f"{text}\n\n{where}\n\nBoard as manypens-board/v1:\n{board_json}", structured), []
 
         return await self.run(ctx, "draw_read_board", Action.VIEW, board_id, work)
 
@@ -158,7 +180,10 @@ class BoardTools(Tools):
             return {i.id: {"mimeType": i.mime_type, "width": i.width, "height": i.height, "elementIds": shown[i.id]}
                     for i in rows}
 
-    async def _edit(self, ctx, tool: str, board_id: str, fn, elements: list | None = None) -> CallToolResult:
+    async def _edit(self, ctx, tool: str, board_id: str, fn, elements: list | None = None,
+                    linked: bool = False) -> CallToolResult:
+        """A change of elements as one call; `linked`: the answer names the address of the board (after creating and
+        changing, where the person may want to look; not after deleting)."""
         async def work(key, board):
             if elements is not None:
                 _within_call(elements)
@@ -181,17 +206,21 @@ class BoardTools(Tools):
                 text += "\nStored:\n" + "\n".join(_describe(d, names.get(d["id"])) for d in res.details)
             if res.hints:
                 text += "\nHints:\n" + "\n".join(f"- {h}" for h in res.hints)
+            if linked:
+                url = self.link(board[0])
+                data |= _url(url)
+                text += "\n" + _where("the board", board[1], url)
             return _ok(text, data), res.ids
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, board_id, work)
 
     async def create_elements(self, ctx: Context, board_id: str, elements: list[dict[str, Any]]) -> CallToolResult:
         return await self._edit(ctx, "draw_create_elements", board_id,
-                                lambda doc, images: agent_edits.create(doc, elements, images), elements)
+                                lambda doc, images: agent_edits.create(doc, elements, images), elements, linked=True)
 
     async def update_elements(self, ctx: Context, board_id: str, elements: list[dict[str, Any]]) -> CallToolResult:
         return await self._edit(ctx, "draw_update_elements", board_id,
-                                lambda doc, images: agent_edits.update(doc, elements, images), elements)
+                                lambda doc, images: agent_edits.update(doc, elements, images), elements, linked=True)
 
     async def delete_elements(self, ctx: Context, board_id: str, ids: list[str]) -> CallToolResult:
         return await self._edit(ctx, "draw_delete_elements", board_id,
@@ -287,8 +316,11 @@ class BoardTools(Tools):
                 return board
 
             board = await run_in_threadpool(create)
-            text = f'Board "{board.name}" created (id {board.id}). It is empty; add elements with draw_create_elements.'
-            return _ok(text, {"id": str(board.id), "name": board.name}), [str(board.id)], (board.id, board.name)
+            url = self.link(board.id)
+            text = (f'Board "{board.name}" created (id {board.id}). It is empty; add elements with '
+                    f'draw_create_elements. {_where("the board", board.name, url)}')
+            structured = {"id": str(board.id), "name": board.name} | _url(url)
+            return _ok(text, structured), [str(board.id)], (board.id, board.name)
 
         return await self.run(ctx, "draw_create_board", Action.EDIT_CONTENT, None, work)
 
@@ -319,7 +351,9 @@ class BoardTools(Tools):
                 text = f'Board {board[0]} is already named "{clean}"; nothing changed.'
             else:
                 text = f'Board {board[0]} renamed from "{before}" to "{clean}".'
-            structured = {"id": str(board[0]), "name": clean, "changed": before is not None}
+            url = self.link(board[0])
+            text += " " + _where("the board", clean, url)
+            structured = {"id": str(board[0]), "name": clean, "changed": before is not None} | _url(url)
             return _ok(text, structured), [], (board[0], clean)
 
         return await self.run(ctx, "draw_rename_board", Action.EDIT_CONTENT, board_id, work)
@@ -367,8 +401,10 @@ class BoardTools(Tools):
                 skipped = counted(copy["skipped"], "invalid element was", "invalid elements were")
                 text += f" {skipped} left out, as in an export."
             text += " The copy has new element ids; read it with draw_read_board."
+            url = self.link(new.id)
+            text += " " + _where("the copy", new.name, url)
             structured = {"id": str(new.id), "name": new.name, "source": {"id": str(board[0]), "name": board[1]},
-                          "elements": count, "images": len(copy["images"]), "skipped": copy["skipped"]}
+                          "elements": count, "images": len(copy["images"]), "skipped": copy["skipped"]} | _url(url)
             return _ok(text, structured), [str(new.id)]
 
         return await self.run(ctx, "draw_copy_board", Action.EDIT_CONTENT, board_id, work)
@@ -470,6 +506,27 @@ class BoardTools(Tools):
         return found
 
 
+# Without a configured base URL the answers name no address: the text says so, how the server gets links, and where
+# a person finds a board.
+SETTING = "MP_BASE_URL or base_url in manypens.toml"
+NO_LINK = ("There is no link to {what}: the server has no base_url set (" + SETTING + " gives links). People find it "
+           "by its name \"{name}\" in the list of boards of the workspace.")
+NO_LINKS = ("There are no links to the boards: the server has no base_url set (" + SETTING + " gives links). People "
+            "find a board by its name in the list of boards of the workspace.")
+
+
+def _where(what: str, name: str, url: str | None) -> str:
+    """One sentence for the text of an answer: where a person opens the board (`what`: "the board", "the copy")."""
+    if url is None:
+        return NO_LINK.format(what=what, name=name)
+    return f"{what.capitalize()} in the browser: {url}"
+
+
+def _url(url: str | None) -> dict[str, str]:
+    """The field url of a structured answer: only with an address, never null or empty."""
+    return {} if url is None else {"url": url}
+
+
 def _board_name(name: str) -> str:
     """The name of a board by the rules of the web interface (manypens.core.workspaces._name): without leading and
     trailing spaces, 1 to NAME_MAX characters, no control characters."""
@@ -534,6 +591,14 @@ def _describe(d: dict, ref: str | None) -> str:
         line += " (bound arrow, follows the shape)"
     return line
 
+
+# What the descriptions of the tools that answer with the address of a board say about it (BoardTools.link).
+URL_FIELD = ("url is the address of the board in the browser, there only if the server has a base_url set "
+             "(MP_BASE_URL). It opens the board for signed-in members of the workspace; it is not a read link for "
+             "people without an account. No tool shows or creates read links; people create them in the web "
+             "interface.")
+TELL_LINK = ("Tell the person the link (or the name of the board if there is no url) once at the end of a change, "
+             "not after every call.")
 
 BoardId = Annotated[str, Field(description="ID of the board (a UUID, as returned by draw_list_boards).")]
 BoardName = Annotated[str, Field(description=(
@@ -608,8 +673,9 @@ def add_tools(server, tools: BoardTools) -> None:
 
     @server.tool(name="draw_list_boards",
                  description="List the boards of the workspace the access key is bound to. Returns for every board "
-                 "its id, name, and time of the last change (updatedAt, ISO 8601), sorted by name, as text and as "
-                 "structured content {boards: [{id, name, updatedAt}]}. Use an id as board_id of the other tools.",
+                 "its id, name, time of the last change (updatedAt, ISO 8601), and address in the browser (url), "
+                 "sorted by name, as text and as structured content {boards: [{id, name, updatedAt, url}]}. "
+                 + URL_FIELD + " Use an id as board_id of the other tools.",
                  annotations=read_only, structured_output=False)
     async def list_boards(ctx: Context) -> CallToolResult:
         return await tools.list_boards(ctx)
@@ -619,7 +685,8 @@ def add_tools(server, tools: BoardTools) -> None:
                  "texts of labeled shapes, text elements, and labeled arrows, arrow connections between shapes; "
                  "truncated for large boards), followed by the complete board as manypens-board/v1 JSON. Structured "
                  "content: {board: {format, name, elements}, images: {imageId: {mimeType, width, height, "
-                 "elementIds}}, summary}. Images are given as references, not as data: to see one, render its "
+                 "elementIds}}, summary, url}. " + URL_FIELD + " Images are given as references, not as data: to "
+                 "see one, render its "
                  "image elements (elementIds) with draw_render_png and element_ids. Fails if the board does not "
                  "exist in the workspace of the access key.", annotations=read_only, structured_output=False)
     async def read_board(board_id: BoardId, ctx: Context) -> CallToolResult:
@@ -628,8 +695,9 @@ def add_tools(server, tools: BoardTools) -> None:
     @server.tool(name="draw_create_elements",
                  description="Create elements on a board, as one change that everyone viewing the board sees at "
                  "once. Returns the new ids in the order of the input, per element its type and stored position (x, "
-                 "y, width, height), and hints about input that has no effect. Structured content: {ids, elements, "
-                 "refs (your own reference → new id), hints}; refs and hints only if there are any. If one element "
+                 "y, width, height), hints about input that has no effect, and the address of the board. Structured "
+                 "content: {ids, elements, refs (your own reference → new id), hints, url}; refs and hints only if "
+                 "there are any. " + URL_FIELD + " " + TELL_LINK + " If one element "
                  "is invalid, nothing is created and the error names the place, e.g. $.elements[0].points[0]. Needs "
                  "an access key with the editor role. Before you draw for the first time, read the drawing guide "
                  "with draw_get_guide: it shows how to lay out a clear diagram with these elements.",
@@ -643,7 +711,8 @@ def add_tools(server, tools: BoardTools) -> None:
                  "Returns per element its type, stored position, and the fields whose value changed, also for bound "
                  "arrows that moved along (marked followed: true). A text element deleted by text \"\" comes back as "
                  "{id, type, deleted: true}, without position. Structured content: {ids (in the order of the "
-                 "input), elements, hints (only if there are any)}. If one entry is invalid or its id does not "
+                 "input), elements, hints (only if there are any), url}. " + URL_FIELD + " " + TELL_LINK
+                 + " If one entry is invalid or its id does not "
                  "exist in the board, nothing is changed and the error names the place. Needs an access key with "
                  "the editor role.",
                  annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
@@ -688,21 +757,21 @@ def add_tools(server, tools: BoardTools) -> None:
         return await tools.render_png(ctx, board_id, area, element_ids, scale)
 
     @server.tool(name="draw_create_board",
-                 description="Create an empty board in the workspace the access key is bound to. Returns its id "
-                 "and name as text and as structured content {id, name}; use the id as board_id of the other "
-                 "tools. Every call creates a new board, also for a name that exists already. The workspace may "
-                 "have a limit of boards; at that limit no board is created. Needs an access key with the editor "
-                 "role.",
+                 description="Create an empty board in the workspace the access key is bound to. Returns its id, "
+                 "name, and address in the browser as text and as structured content {id, name, url}; use the id "
+                 "as board_id of the other tools. " + URL_FIELD + " " + TELL_LINK + " Every call creates a new "
+                 "board, also for a name that exists already. The workspace may have a limit of boards; at that "
+                 "limit no board is created. Needs an access key with the editor role.",
                  annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False),
                  structured_output=False)
     async def create_board(name: BoardName, ctx: Context) -> CallToolResult:
         return await tools.create_board(ctx, name)
 
     @server.tool(name="draw_rename_board",
-                 description="Rename a board. Returns its id and the name it has now as text and as structured "
-                 "content {id, name, changed}; changed is false if the board had that name already (then nothing "
-                 "is stored). Fails if the board does not exist in the workspace of the access key. Needs an "
-                 "access key with the editor role.",
+                 description="Rename a board. Returns its id, the name it has now, and its address in the browser "
+                 "as text and as structured content {id, name, changed, url}; changed is false if the board had "
+                 "that name already (then nothing is stored). " + URL_FIELD + " " + TELL_LINK + " Fails if the "
+                 "board does not exist in the workspace of the access key. Needs an access key with the editor role.",
                  annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
                  structured_output=False)
     async def rename_board(board_id: BoardId, name: BoardName, ctx: Context) -> CallToolResult:
@@ -714,7 +783,8 @@ def add_tools(server, tools: BoardTools) -> None:
                  "independent: later changes to one board do not reach the other, and the images stay available "
                  "in the copy if the original is deleted. Elements that are invalid in the original are left out, "
                  "as in an export, and counted. Returns as text and as structured content {id, name, source {id, "
-                 "name}, elements, images, skipped}. A board counts like the import of a file: a board too large "
+                 "name}, elements, images, skipped, url}; id, name, and url are those of the copy. " + URL_FIELD
+                 + " " + TELL_LINK + " A board counts like the import of a file: a board too large "
                  "to import is refused, and so is a copy in a workspace at its limit of boards. Needs an access "
                  "key with the editor role.",
                  annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False),

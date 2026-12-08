@@ -14,14 +14,15 @@ TOOL = "draw_get_guide"  # the tool
 
 DESCRIPTION = (
     "Guide for drawing a clear diagram on a board with the draw_ tools: grid and spacing, readable "
-    "text sizes, few colors, arrows bound to shapes, labels inside shapes, and checking the result "
-    "with draw_render_png."
+    "text sizes, few colors, arrows bound to shapes, labels inside shapes, checking the result "
+    "with draw_render_png, and telling the person the link to the board."
 )
 
 TOOL_DESCRIPTION = (
     "Read the drawing guide before you draw: how to draw a clear diagram on a board with the "
     "draw_ tools (grid and spacing, readable text sizes, few colors, arrows bound to shapes, "
-    "labels inside shapes, checking the result with draw_render_png), with an example of a "
+    "labels inside shapes, checking the result with draw_render_png, telling the person the link "
+    "to the board), with an example of a "
     "draw_create_elements call. Returns the guide as text. Changes nothing; every access key can "
     "read it, also one with the viewer role."
 )
@@ -63,6 +64,13 @@ Keep the opacity of the style at 1.
 8. Check and fix. Render what you drew (draw_render_png with element_ids or area) and look at \
 it: overlapping shapes, labels wider than their shapes, crossing or ambiguous arrows. Fix them \
 with draw_update_elements and render again.
+9. Name the link. When you have created, copied, or renamed a board, or drawn or changed \
+elements, give the person the link to the board: url from the last answer that has one \
+(draw_create_board, draw_copy_board, draw_rename_board, draw_list_boards, draw_read_board, \
+draw_create_elements, draw_update_elements; draw_render_png and draw_delete_elements return \
+none); no further call is needed. Give it once, at the end of a change, not after every call. \
+When the person asks where a board is, take its url from draw_list_boards. Only if none of \
+these answers had a url, the server has no base_url set: then give the name of the board.
 
 Example, the elements of one draw_create_elements call: a filled step, a decision, and a bound \
 arrow with a label between them.

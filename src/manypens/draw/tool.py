@@ -32,6 +32,16 @@ INTERFACE = Interface(
     public=("/r",),
 )
 
+# The page of a board below the path of the whiteboard: <path>/b/<id>, the address the web
+# interface opens for a board (resolveDrawRoute in web/draw/App.tsx).
+BOARD_PAGE = "/b"
+
+
+def board_url(base_url: str, board_id: object) -> str:
+    """The address of the page of a board in the browser: the base URL without a trailing slash,
+    the path of the whiteboard, and the page of the board."""
+    return f"{base_url.rstrip('/')}{INTERFACE.path}{BOARD_PAGE}/{board_id}"
+
 
 def start(app: FastAPI) -> Parts:
     """The whiteboard in an application: its routes, the board channel with its hub (app.state.hub),

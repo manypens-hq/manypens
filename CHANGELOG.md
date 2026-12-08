@@ -31,6 +31,13 @@ release may change.
   `core.oauth_registrations` and `core.oauth_token_requests`, and the event
   `core.account.disabled` has the optional field `revoked_connections`. See
   [docs/extending.md](docs/extending.md).
+- **Links to boards for agents.** The MCP tools that create, copy, rename,
+  list, and read boards, and those that create and change elements, answer
+  with the address of the board in the browser (`url`), so that an agent can
+  give the person the link; the drawing guide and the instructions of the
+  server tell it when. The link exists only where `base_url` is set, and it
+  opens the board for signed-in members of the workspace; it is not a read link.
+  See [docs/mcp.md](docs/mcp.md#links-to-boards).
 
 ### Changed
 
