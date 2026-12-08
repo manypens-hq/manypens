@@ -4,9 +4,8 @@ Thank you for your interest in ManyPens.
 
 ManyPens is available under AGPL-3.0-or-later. Bug reports and feature
 suggestions are welcome. We are not accepting external code, documentation or
-design contributions yet. Please do not submit patches or sign the draft CLA.
-We will publish the final terms and the contribution process before opening
-external contributions.
+design contributions yet. Please do not submit patches or sign the CLA. We
+will publish the contribution process before opening external contributions.
 
 ## Reporting bugs and suggesting features
 
@@ -53,9 +52,9 @@ scripts/test.sh       # run every check
 
 ## Contributor License Agreement
 
-[CLA.md](CLA.md) is a draft that is not in effect and cannot be signed. It
-shows the direction only: contributors would keep the copyright in their
-contributions and give the maintainer the rights to distribute them, under
-the license of the project and under other terms. The final text may differ.
+[CLA.md](CLA.md) is the agreement that contributors will sign once external
+contributions open. Until then it cannot be signed. Under it, contributors
+keep the copyright in their contributions and give the maintainer the rights
+to distribute them, under the license of the project and under other terms.
 Nothing in this repository asks for a signature, and the workflow that would
 record signatures is switched off.
