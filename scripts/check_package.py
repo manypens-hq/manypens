@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check the built packages before they are uploaded.
 
-    check_package.py [--root DIR] [--require-tree | --no-tree] [--rules DIR] PATH...
+    check_package.py [--root DIR] [--require-tree | --no-tree] [--build-version VERSION]
+                     [--rules DIR] PATH...
 
 PATH is a wheel (.whl), a source distribution (.tar.gz), or a directory that
 holds them and nothing else (for example dist/; files whose names start with
@@ -35,6 +36,14 @@ The checks
    cannot compare. With --no-tree the check is left out on purpose, and the
    output says so as well. Use --no-tree for a package that was built from a
    work tree with changes on purpose, as the installation test builds one.
+
+   --build-version VERSION is for the packages of a channel that is not a
+   release (scripts/build_version.py): they are built from the commit with
+   one change, the line `version = "..."` of pyproject.toml set to VERSION
+   (build_version.py --write). The comparison then takes for pyproject.toml
+   the content of the commit with exactly that line replaced, byte for byte;
+   every other difference, in that file too, stays a finding. The option
+   needs the comparison (not with --no-tree).
 
 2. The built web interface (PARTS: the directories that hatch_build.py fills
    with a fresh build, which are ignored in the work tree) holds only what the
@@ -94,7 +103,7 @@ The checks
    Version of its metadata agree, all packages have the same version, the
    metadata have METADATA_VERSION (the one the pinned build backend writes),
    and, when the packages are compared with the repository, the version is
-   the one of pyproject.toml.
+   the one of pyproject.toml, or VERSION of --build-version.
 
 The output names every package with its size and SHA-256, so that the files
 that were checked can be recognized as the files that are uploaded.
@@ -121,6 +130,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import check_clean
+from build_version import VersionError, with_version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 METADATA_VERSION = "2.4"
@@ -356,6 +366,38 @@ class Tree:
     def holds(self, data: bytes) -> bool:
         """Whether some file of the commit has this content."""
         return self._id(data) in self.blobs.values()
+
+    def replaced(self, path: str, data: bytes) -> Tree:
+        """The same tree with `data` as the content of `path`."""
+        return Tree(self.commit, {**self.blobs, path: self._id(data)})
+
+
+def blob_content(root: Path, blob: str) -> bytes:
+    """The content of a blob of the repository in `root`."""
+    environment = {k: v for k, v in os.environ.items() if k not in GIT_VARIABLES}
+    run = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "blob", blob],
+        capture_output=True,
+        check=False,
+        env=environment,
+    )
+    if run.returncode != 0:
+        said = run.stderr.decode("utf-8", errors="replace").strip()
+        raise UsageError(f"git cat-file failed in {root}: {said}")
+    return run.stdout
+
+
+def with_build_version(tree: Tree, root: Path, version: str) -> Tree:
+    """The tree of the commit as the build of `version` changed it: pyproject.toml with its version
+    line set to `version` (scripts/build_version.py --write), and nothing else."""
+    if "pyproject.toml" not in tree.blobs:
+        raise UsageError(f"pyproject.toml is not a file of the commit {tree.commit[:12]}")
+    original = blob_content(root, tree.blobs["pyproject.toml"])
+    try:
+        changed = with_version(original.decode("utf-8"), version).encode("utf-8")
+    except (UnicodeDecodeError, VersionError) as exc:
+        raise UsageError(f"--build-version: pyproject.toml of the commit: {exc}") from exc
+    return tree.replaced("pyproject.toml", changed)
 
 
 @dataclass
@@ -625,8 +667,11 @@ def metadata_of(package: Package) -> tuple[str, Any] | None:
     return member, email.parser.Parser().parsestr(raw, headersonly=True)
 
 
-def check_version(package: Package, config: Config, expected: str | None) -> None:
-    """Point 6: file name, directory, and metadata agree; the metadata version is the pinned one."""
+def check_version(
+    package: Package, config: Config, expected: str | None, source: str = "pyproject.toml says"
+) -> None:
+    """Point 6: file name, directory, and metadata agree; the metadata version is the pinned one;
+    the version is `expected` (`source` names where it comes from)."""
     found = metadata_of(package)
     if found is None:
         package.report("", "has no metadata (PKG-INFO, or METADATA in the .dist-info directory)")
@@ -647,7 +692,7 @@ def check_version(package: Package, config: Config, expected: str | None) -> Non
             "(the build backend pinned in pyproject.toml writes it)",
         )
     if expected is not None and package.version != expected:
-        package.report("", f"version {package.version}, but pyproject.toml says {expected}")
+        package.report("", f"version {package.version}, but {source} {expected}")
 
 
 @contextlib.contextmanager
@@ -706,8 +751,16 @@ def sha256(file: Path) -> str:
 
 
 def check(
-    files: Sequence[Path], root: Path, *, compare: bool, required: bool, rules: Path | None
+    files: Sequence[Path],
+    root: Path,
+    *,
+    compare: bool,
+    required: bool,
+    rules: Path | None,
+    build_version: str | None = None,
 ) -> int:
+    if build_version is not None and not compare:
+        raise UsageError("--build-version needs the comparison with the commit (not --no-tree)")
     config = Config.read(root)
     try:
         extension = check_clean.configured_extension(rules, root)
@@ -732,6 +785,12 @@ def check(
         else:
             tree = read
             print(f"check_package: compared with the commit {tree.commit} of {root}")
+            if build_version is not None:
+                tree = with_build_version(tree, root, build_version)
+                print(
+                    "check_package: with the version line of pyproject.toml set to "
+                    f"{build_version} (--build-version)"
+                )
 
     findings: list[Finding] = []
     versions: dict[str, str] = {}
@@ -741,7 +800,10 @@ def check(
             package = unpack(file, work / "unpacked")
             size = file.stat().st_size
             print(f"{sha256(file)}  {file.name}  ({size} bytes, {len(package.files)} files)")
-            check_version(package, config, config.version if tree is not None else None)
+            if build_version is not None:
+                check_version(package, config, build_version, "the build version is")
+            else:
+                check_version(package, config, config.version if tree is not None else None)
             check_content(package, config)
             if tree is not None:
                 check_tree(package, config, tree)
@@ -790,6 +852,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="do not compare the packages with the commit that is checked out",
     )
     parser.add_argument(
+        "--build-version",
+        metavar="VERSION",
+        default=None,
+        help=(
+            "the packages were built from the commit with the version of pyproject.toml set to "
+            "VERSION (scripts/build_version.py --write): expect VERSION, and accept exactly that "
+            "change of pyproject.toml"
+        ),
+    )
+    parser.add_argument(
         "--rules",
         type=Path,
         default=None,
@@ -807,6 +879,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             compare=not args.no_tree,
             required=args.require_tree,
             rules=args.rules,
+            build_version=args.build_version,
         )
     except UsageError as exc:
         print(f"check_package: error: {exc}", file=sys.stderr)

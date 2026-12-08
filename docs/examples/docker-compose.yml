@@ -1,0 +1,54 @@
+# ManyPens with Docker Compose. See "Docker" in docs/installation.md.
+#
+# Put this file into a directory of its own as docker-compose.yml, replace
+# board.example.org with the address people open, and start ManyPens:
+#
+#   docker compose up -d
+#   docker compose logs manypens     # the setup key for the first admin account
+#
+# Update to the newest image of the tag: docker compose pull && docker compose up -d
+#
+# The tag of the image comes from the variable MANYPENS_TAG; without it,
+# latest, the newest release. Set it in a file .env next to this one, so that
+# every later command uses it too:
+#
+#   echo MANYPENS_TAG=0.2.0 > .env
+#
+# A version (0.2.0) stays the same until you change it. The pre-release images
+# (edge, pr-<number>, X.Y.ZrcN) are unfinished and not for production. There
+# is no way back to an older version: once a newer one has migrated the
+# database, an older one does not open it.
+#
+# ManyPens listens on 127.0.0.1:8100 of this machine only. A reverse proxy on
+# the same machine provides https and passes the requests on, as for an
+# installation without Docker (docs/reverse-proxy.md: proxy_pass
+# http://127.0.0.1:8100). Its connections reach the container from the
+# gateway of the network below, 172.30.100.1, which is therefore the one
+# trusted proxy; another container in the network is not trusted. If the
+# subnet is taken on your machine, choose another one and change the three
+# places: the subnet, its gateway, and MP_TRUSTED_PROXIES.
+
+services:
+  manypens:
+    image: ghcr.io/manypens-hq/manypens:${MANYPENS_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8100:8100"
+    volumes:
+      - manypens-data:/data
+    environment:
+      MP_BASE_URL: https://board.example.org
+      MP_TRUSTED_PROXIES: 172.30.100.1
+      # Further settings as MP_* variables (docs/configuration.md), or in
+      # manypens.toml in the volume. Change the port with MP_PORT only, here
+      # and in "ports": the health check of the image asks MP_PORT.
+
+volumes:
+  manypens-data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.100.0/24
+          gateway: 172.30.100.1

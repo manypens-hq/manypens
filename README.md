@@ -112,6 +112,7 @@ The [documentation](docs/index.md) is part of this repository:
 
 - [Installation](docs/installation.md): requirements, data directory,
   PostgreSQL, running as a service, updates, backups
+- [Docker](docs/installation.md#docker): the image and its pre-releases
 - [Configuration](docs/configuration.md): every setting
 - [Reverse proxy](docs/reverse-proxy.md): HTTPS with nginx
 - [Operations](docs/operations.md): mail, accounts, limits, moving to another

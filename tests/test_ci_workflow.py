@@ -186,6 +186,7 @@ SIZES = re.compile(
 PATHS = [
     "**",
     ".github/**",
+    ".dockerignore",
     ".editorconfig",
     ".gitignore",
     "!**.md",
@@ -240,6 +241,18 @@ NOT_READ |= {
         "tests/test_check_package.py",
     },
 }
+# The text of a GitHub release, which packages.yml writes when a tag is pushed, not ci.yml: it
+# takes the section of the version from the changelog (without one it links the changelog) and
+# links the installation guide of the tag. Its tests read a changelog of their own and name these
+# files only in the links they expect
+for path in ("CHANGELOG.md", "docs/installation.md"):
+    NOT_READ[path] = NOT_READ.get(path, set()) | {
+        "scripts/release_notes.py",
+        "tests/test_release_notes.py",
+    }
+# The headers of the script and of the workflow of the packages name the steps of a release in the
+# development guide, whose text neither reads
+NOT_READ["docs/development.md"] = {"scripts/release_notes.py", ".github/workflows/packages.yml"}
 # Readers outside the checks of the documentation that find Markdown files by a pattern, with the
 # files they find: none today. A new one is added here, and its files to the filter of ci.yml.
 PATTERN_READERS: dict[str, list[str]] = {}
@@ -567,6 +580,7 @@ def test_the_filter_is_read_as_github_reads_it() -> None:
         "tests/e2e/fixtures/a-new-list.md": True,
         "src/manypens/cli.py": True,
         ".github/workflows/ci.yml": True,
+        ".dockerignore": True,
     }.items():
         assert starts_a_run(PATHS, path) is runs, path
     # The last matching pattern wins

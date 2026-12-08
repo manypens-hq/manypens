@@ -1,0 +1,37 @@
+# The build context of the Dockerfile: the files of the repository, as the source distribution
+# has them, without what Git ignores (.gitignore) and without what never belongs into an image.
+# The image itself only takes the wheel, pyproject.toml, uv.lock, and docker/; the rest is read by
+# the build of the wheel in the stage wheel-tree.
+.git
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.venv
+build
+dist
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+**/node_modules
+# The development build of the web interface: the wheel gets a fresh build
+src/manypens/static
+src/manypens/draw/static
+.env
+.env.*
+**/.DS_Store
+.idea
+.vscode
+.dev
+test-results
+playwright-report
+web/*.tsbuildinfo
+# Data and secrets of an instance or of a machine
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.db
+**/manypens.toml
+**/*.pem
+**/*.key
