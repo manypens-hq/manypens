@@ -15,6 +15,8 @@ only over https, with `base_url` set to the https address:
   host name the boards stay empty.
 - The MCP endpoint checks the `Origin` header that some agents send against
   `base_url`.
+- MCP clients that connect with OAuth need it: ManyPens offers OAuth only
+  under an https `base_url` ([MCP](mcp.md#connecting-apps-with-oauth)).
 
 ManyPens warns at startup when `trusted_proxies` is set and `base_url` does
 not start with `https://`.
@@ -34,6 +36,16 @@ not start with `https://`.
   upload has up to 10 MB, a board import up to 100 MB.
 - Wait for the answer to a board import or export as long as the server
   needs to check the file: minutes for a large board.
+- Pass on the addresses of OAuth for MCP clients: the metadata under
+  `/.well-known/oauth-protected-resource` and
+  `/.well-known/oauth-authorization-server`, and the endpoints and the
+  consent page under `/oauth/`. Do not answer `/.well-known/` in the proxy
+  itself; only `/.well-known/acme-challenge/` of certbot may stay there.
+- Leave the header `Authorization` of requests and the header
+  `WWW-Authenticate` of answers as they are: the first carries the access key
+  or token of an MCP client, the second tells a client where to sign in.
+- Have `base_url` set to the public https address, the one people and MCP
+  clients use: every address in the metadata of OAuth is built from it.
 
 ## nginx
 
@@ -212,8 +224,22 @@ use, start ManyPens with `manypens serve` and name the proxy in
 ## Checking the setup
 
 - `curl -sS https://board.example.org/api/health` answers
-  `{"status": "ok", ...}`.
+  `{"status":"ok","database":"ok","version":"…"}`.
 - After you open a board, the access log of ManyPens shows the address of your
   computer, not `127.0.0.1`.
 - A board shows changes of other people without reloading (the realtime
   channel works through the proxy).
+- The metadata of OAuth comes through the proxy with your public address:
+
+  ```bash
+  curl -sS https://board.example.org/.well-known/oauth-protected-resource/mcp
+  curl -sS https://board.example.org/.well-known/oauth-authorization-server
+  ```
+
+  The first answer has `"resource":"https://board.example.org/mcp"`, the
+  second `"issuer":"https://board.example.org"`; every other address in them
+  starts with your public address as well. A 404 means there is no OAuth:
+  `base_url` is not https, or `oauth` is off.
+- `curl -sS -o /dev/null -D - -X POST https://board.example.org/mcp` shows
+  the answer 401 with the header
+  `www-authenticate: Bearer resource_metadata="https://board.example.org/.well-known/oauth-protected-resource/mcp", scope="mcp"`.

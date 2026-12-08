@@ -1,5 +1,6 @@
 """Data model of the platform: accounts and sessions, the setup key, invitations, workspaces and their members,
-password resets, access keys, the action log of the agents, and the admin log. The tables of a tool come with the
+password resets, access keys and OAuth connections, the OAuth clients with their pending requests, codes, and tokens,
+the action log of the agents, and the admin log. The tables of a tool come with the
 tool (its `models`, manypens.core.registry.Tool); none of the tables here refers to one of them."""
 
 import uuid
@@ -161,10 +162,40 @@ class PasswordReset(Base):
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
+class OAuthClient(Base):
+    """An OAuth client that registered itself (RFC 7591, manypens.core.oauth): its client ID, the SHA-256 of its secret
+    (only for a confidential client), how it authenticates at the token endpoint, the name it gave itself, and its
+    redirect URIs. `connected_at` is the first time a person connected it, `last_used_at` the last time it used the
+    token endpoint or was connected; the removal of unused clients goes by them (manypens.core.cleanup).
+    The tables of OAuth take the prefix of api_keys, whose rows are its connections: a table of the platform takes a
+    reserved prefix, so that no tool can have a table of the same name (manypens.core.registry.RESERVED_NAMES)."""
+
+    __tablename__ = "api_oauth_clients"
+    __table_args__ = (
+        CheckConstraint("auth_method IN ('none', 'client_secret_post', 'client_secret_basic')",
+                        name="api_oauth_clients_auth_method"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    client_id: Mapped[str] = mapped_column(String(64), unique=True)
+    secret_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    auth_method: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(100))
+    redirect_uris: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    connected_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
 class ApiKey(Base):
     """Access key for MCP: bound to one workspace and one role (editor or viewer), with an expiry time and
     revocation. Only the SHA-256 of the key and a prefix for recognizing it are stored; the plain key appears only in
-    the response that creates it."""
+    the response that creates it.
+
+    An OAuth connection is a row of this table as well (manypens.core.oauth): a person connected an OAuth client
+    (`client_id`) to a workspace with a role, and the client's access tokens act as this key. It has the canonical
+    address of the MCP endpoint its tokens are for in `resource` (NULL for an access key), the name of the client as
+    its name, `oauth` as its prefix, and the SHA-256 of a random value that was never handed out as its key."""
 
     __tablename__ = "api_keys"
 
@@ -179,6 +210,66 @@ class ApiKey(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # The OAuth client of a connection (NULL for an access key, and once the client is removed) and the canonical
+    # address of the MCP endpoint its tokens are for (NULL for an access key, so it tells the two apart).
+    client_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("api_oauth_clients.id", ondelete="SET NULL", name="api_keys_client_id_fkey"), nullable=True,
+        index=True)
+    resource: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+
+
+class OAuthRequest(Base):
+    """A pending authorization request (manypens.core.oauth): what the client asked for, until a person decides on
+    the consent page or it expires. Only the SHA-256 of its handle (in the address of the consent page) and of the
+    value of the cookie that binds it to the browser that made it are stored."""
+
+    __tablename__ = "api_oauth_requests"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_oauth_clients.id", ondelete="CASCADE"), index=True)
+    redirect_uri: Mapped[str] = mapped_column(String(2048))
+    state: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    code_challenge: Mapped[str] = mapped_column(String(128))
+    scope: Mapped[str] = mapped_column(String(100))
+    resource: Mapped[str] = mapped_column(String(2048))
+    browser_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class OAuthCode(Base):
+    """An authorization code: single use and short-lived, for the connection (`key_id`) a person just approved, with
+    what the token request has to match. Only the SHA-256 of the code is stored."""
+
+    __tablename__ = "api_oauth_codes"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_oauth_clients.id", ondelete="CASCADE"), index=True)
+    key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), index=True)
+    redirect_uri: Mapped[str] = mapped_column(String(2048))
+    code_challenge: Mapped[str] = mapped_column(String(128))
+    resource: Mapped[str] = mapped_column(String(2048))
+    scope: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class OAuthToken(Base):
+    """An access or refresh token of an OAuth connection (`key_id`). Only its SHA-256 is stored. A refresh token is
+    used once (`used_at`): the refresh gives a new pair, and the used one stays until it expires, so that a second use
+    is recognized."""
+
+    __tablename__ = "api_oauth_tokens"
+    __table_args__ = (CheckConstraint("kind IN ('access', 'refresh')", name="api_oauth_tokens_kind"),)
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 # Who can act in the action log of the agents (AgentAction.actor_kind): an access key, an account, the platform.
@@ -202,7 +293,11 @@ class AgentAction(Base):
     platform carries a code there instead, which the web client translates (manypens.core.apikeys): its `action` is
     `key_revoked` and its `message` the reason, `owner_role_removed` (the account of the key is no longer an owner of
     the workspace), `removed_from_workspace` (it was removed from the workspace), `account_disabled` (an administrator
-    disabled it), or `by_hand` (an owner revoked the key)."""
+    disabled it), or `by_hand` (an owner revoked the key, or a person disconnected an OAuth connection). For an OAuth
+    connection there are four more: `role_lowered` (the role of its account in the workspace is now below the role of
+    the connection), `password_reset` (the password of its account was reset), `token_reused` (a code or a refresh
+    token of it was used a second time), each with the platform as its actor, and `by_client` (the OAuth client
+    revoked it itself, RFC 7009), with the connection as its actor (`key`)."""
 
     __tablename__ = "agent_actions"
     __table_args__ = (

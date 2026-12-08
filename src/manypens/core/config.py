@@ -27,6 +27,7 @@ import tomllib
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic.fields import FieldInfo
@@ -49,6 +50,12 @@ SMTP_PORTS = {"starttls": 587, "tls": 465, "none": 25}
 # The name of a provider (an authentication, image store, quota policy, or receiver of events).
 PROVIDER = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 PROVIDER_TEXT = "lower case letters, digits, underscores, and hyphens, starting with a letter"
+# The redirect URIs of the OAuth clients that may register by default (oauth_redirect_uris): those of two chat
+# assistants on the web, which connect to MCP servers with OAuth.
+DEFAULT_OAUTH_REDIRECT_URIS = (
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+    "https://claude.ai/api/mcp/auth_callback",
+)
 # Hosts that make the server listen on every address of the machine.
 ALL_ADDRESSES = frozenset({"", "0.0.0.0", "::", "[::]"})  # noqa: S104  (recognised, not bound)
 
@@ -293,6 +300,22 @@ class Settings(BaseSettings):
     images: str = "files"
     quota: str = "config"
     events: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # OAuth 2.1 for /mcp (manypens.core.oauth): MCP clients that run in a browser session of their own, such as chat
+    # assistants on the web (DEFAULT_OAUTH_REDIRECT_URIS), connect with the consent of a person who signs in, instead
+    # of an access key.
+    # It only works with an https base_url or one on a loopback address; with another one, or with oauth = false,
+    # there is no OAuth and /mcp takes access keys only. oauth_redirect_uris are the redirect URIs a client may
+    # register (in manypens.toml a list, in MP_OAUTH_REDIRECT_URIS separated by commas), compared character for
+    # character: https, or http on a loopback host (127.0.0.1, localhost, [::1]), where an entry without a port allows
+    # every port. An entry that is none of these, or that has a fragment, stops the start. Registrations of clients
+    # and failed requests to the token and revocation endpoints are limited per client address.
+    oauth: bool = True
+    oauth_redirect_uris: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: list(DEFAULT_OAUTH_REDIRECT_URIS))
+    oauth_register_max: int = Field(10, ge=1)
+    oauth_register_window_seconds: float = Field(3600, gt=0)
+    oauth_token_max: int = Field(60, ge=1)
+    oauth_token_window_seconds: float = Field(60, gt=0)
 
     @classmethod
     def settings_customise_sources(cls, settings_cls: type[BaseSettings], init_settings: PydanticBaseSettingsSource,
@@ -328,6 +351,27 @@ class Settings(BaseSettings):
             if not isinstance(entry, str):
                 raise ValueError(f"{entry!r} is not an IP address or network ({proxy.EXAMPLES})")
         return proxy.normalized(entry for entry in value if entry.strip())
+
+    @field_validator("oauth_redirect_uris", mode="before")
+    @classmethod
+    def _oauth_redirect_uris(cls, value):
+        if isinstance(value, str):
+            value = value.split(",")
+        if not isinstance(value, list | tuple):
+            raise ValueError(f"expected a list of redirect URIs ({REDIRECT_URI_TEXT})")
+        uris: list[str] = []
+        for entry in value:
+            if not isinstance(entry, str):
+                raise ValueError(f"{entry!r} is not a redirect URI ({REDIRECT_URI_TEXT})")
+            uri = entry.strip()
+            if not uri:
+                continue
+            problem = redirect_uri_problem(uri)
+            if problem:
+                raise ValueError(f"{uri!r} cannot be allowed as a redirect URI: {problem} ({REDIRECT_URI_TEXT})")
+            if uri not in uris:
+                uris.append(uri)
+        return uris
 
     @field_validator("auth", "images", "quota", mode="before")
     @classmethod
@@ -369,6 +413,35 @@ class Settings(BaseSettings):
         if not self.base_url:
             self.base_url = default_base_url(self.host, self.port)
         return self
+
+
+REDIRECT_URI_TEXT = ("https://host/path, or http://127.0.0.1/path, http://localhost/path, or http://[::1]/path, "
+                     "with or without a port")
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def redirect_uri_problem(uri: str) -> str | None:
+    """What keeps an absolute URI from being a redirect URI of an OAuth client here, or None: https with a host, or
+    http on a loopback host (RFC 8252); no fragment, no user name or password, no white space or control
+    characters (RFC 6749, 3.1.2)."""
+    if len(uri) > 2000:
+        return "longer than 2000 characters"
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in uri):
+        return "white space or a control character"
+    try:
+        parts = urlsplit(uri)
+        _ = parts.port  # a port that is not a number raises
+    except ValueError:
+        return "not a URI"
+    if parts.scheme not in ("https", "http") or not parts.hostname:
+        return "neither https nor http with a host"
+    if parts.scheme == "http" and parts.hostname not in LOOPBACK_HOSTS:
+        return "http is only allowed on a loopback host"
+    if "#" in uri:
+        return "it has a fragment"
+    if "@" in parts.netloc:
+        return "it has a user name or a password"
+    return None
 
 
 def default_database_url(data_dir: Path) -> str:

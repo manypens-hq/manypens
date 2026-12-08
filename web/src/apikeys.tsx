@@ -1,5 +1,7 @@
 // Access keys for MCP: owners only, in the settings of the workspace. The plain text appears exactly once after
-// the key is created; the list shows name, role, expiry, prefix, and status.
+// the key is created; the list shows name, role, expiry, prefix, and status. The apps members connected to the
+// workspace (OAuth connections) are in the same list, marked as such with the person who connected them and the
+// host the app returns to; owners revoke them like keys.
 
 import { useEffect, useState } from "react";
 import { api } from "./api";
@@ -17,7 +19,15 @@ type ApiKey = {
   revokedAt: string | null;
   createdBy: string | null;
   status: "active" | "expired" | "revoked";
+  /** "oauth" for a connected app; `client` is its name as the app gave it, `redirectHost` the host it returns to
+   * (null once the app is removed from the server) */
+  kind?: "key" | "oauth";
+  client?: string;
+  redirectHost?: string | null;
 };
+
+/** Whether a row of the list is a connected app (an OAuth connection) rather than an access key. */
+export const isConnection = (k: Pick<ApiKey, "kind">) => k.kind === "oauth";
 
 const date = (iso: string) => new Date(iso).toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit" });
 
@@ -99,26 +109,51 @@ export function ApiKeys(props: { workspaceId: string }) {
             </tr>
           </thead>
           <tbody>
-            {keys.map((k) => (
-              <tr key={k.id} data-testid="key-row" data-id={k.id} data-status={k.status}>
-                <td>{k.name}</td>
+            {keys.map((k) => {
+              const app = isConnection(k);
+              return (
+              <tr key={k.id} data-testid="key-row" data-id={k.id} data-status={k.status} data-kind={app ? "oauth" : "key"}>
+                <td>
+                  {app ? (
+                    <>
+                      {/* the name the app gave itself, shown as text; who connected it and where it returns to */}
+                      <span className="badge" data-testid="key-connection">{t("keys.connection")}</span> {k.client ?? k.name}
+                      <span className="muted key-detail" data-testid="key-connection-detail">
+                        {t("keys.connectedBy", { name: k.createdBy ?? "–" })}
+                        {k.redirectHost && (
+                          <>
+                            {" · "}
+                            <code>{k.redirectHost}</code>
+                          </>
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    k.name
+                  )}
+                </td>
                 <td>{t(`role.${k.role}` as TextKey)}</td>
                 <td>{date(k.expiresAt)}</td>
-                <td>
-                  <code>{k.prefix}…</code>
-                </td>
+                <td>{app ? "–" : <code>{k.prefix}…</code>}</td>
                 <td className="status" data-status={k.status} data-testid="key-status">
                   {t(`keys.status.${k.status}` as TextKey)}
                 </td>
                 <td>
                   {k.status !== "revoked" && (
-                    <button type="button" className="danger" aria-label={t("keys.revokeOf", { name: k.name })} data-testid="key-revoke" onClick={() => revoke(k.id)}>
+                    <button
+                      type="button"
+                      className="danger"
+                      aria-label={app ? t("keys.revokeConnectionOf", { name: k.createdBy ?? k.name }) : t("keys.revokeOf", { name: k.name })}
+                      data-testid="key-revoke"
+                      onClick={() => revoke(k.id)}
+                    >
                       {t("keys.revoke")}
                     </button>
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       )}
@@ -178,7 +213,14 @@ const RESULTS = ["ok", "denied", "invalid", "not_found", "error", "rate_limited"
 /** Entries the server writes into the action log itself carry codes instead of texts: `action` names what happened
  * and `message` why. Entries of tool calls carry the name of the MCP tool and the error text of the call. */
 const LOG_ACTIONS = ["key_revoked"];
-const LOG_REASONS = ["owner_role_removed", "removed_from_workspace", "account_disabled", "by_hand"];
+/** The reasons of a revocation (manypens.core.apikeys): those of keys and connections, then those of connections
+ * only (the role of the account lowered below that of the connection, a reset of its password, a code or refresh
+ * token used a second time, the revocation by the app itself). */
+export const LOG_REASONS = ["owner_role_removed", "removed_from_workspace", "account_disabled", "by_hand",
+  "role_lowered", "password_reset", "token_reused", "by_client"];
+/** The prefix of a connected app in the log, where an access key has the first characters of its key ("mp_…"), as
+ * the server stores it (manypens.core.oauth.CONNECTION_PREFIX). */
+const CONNECTION_PREFIX = "oauth";
 
 /** Whether the server wrote the entry itself: a revocation. A tool call never ends with this result, so a call
  * of a tool that happens to be named like a code is not taken for a server entry. */
@@ -186,10 +228,12 @@ function isServerEntry(action: Pick<Action, "action" | "result">): boolean {
   return action.result === "revoked" && LOG_ACTIONS.includes(action.action);
 }
 
-/** The action column of a log entry (what was done): the code of a server entry in the current language, anything
- * else (the name of the MCP tool) unchanged. */
-export function logActionText(action: Pick<Action, "action" | "result">): string {
-  return isServerEntry(action) ? t(`log.action.${action.action}` as TextKey) : action.action;
+/** The action column of a log entry (what was done): the code of a server entry in the current language (the
+ * revocation of a connected app as its disconnection), anything else (the name of the MCP tool) unchanged. */
+export function logActionText(action: Pick<Action, "action" | "result"> & { keyPrefix?: string }): string {
+  if (!isServerEntry(action)) return action.action;
+  if (action.action === "key_revoked" && action.keyPrefix === CONNECTION_PREFIX) return t("log.action.connection_revoked");
+  return t(`log.action.${action.action}` as TextKey);
 }
 
 /** The columns of the action log: when, who acted, on what, what was done, the result, the items. */

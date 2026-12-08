@@ -23,14 +23,21 @@ describe("Admin log", () => {
     expect(adminActionText({ action: "core.account.renamed" })).toBe("core.account.renamed");
   });
 
-  it("shows the workspace and the roles of a change of roles, and the revoked keys", () => {
+  it("shows the workspace and the roles of a change of roles, and the revoked keys and disconnected apps", () => {
     setLanguage("en");
     expect(adminDetailsText(roleChange)).toBe("Team: Editor → Viewer");
     expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 2 } })).toBe("2 access keys revoked");
     expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 0 } })).toBe("");
     expect(adminDetailsText({ action: "core.account.enabled", details: {} })).toBe("");
+    // The apps disconnected with a disabled account, next to its keys or on their own
+    expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 2, revoked_connections: 1 } })).toBe(
+      "2 access keys revoked, 1 app disconnected");
+    expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 0, revoked_connections: 3 } })).toBe("3 apps disconnected");
+    expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 1, revoked_connections: 0 } })).toBe("1 access key revoked");
     setLanguage("de");
     expect(adminDetailsText(roleChange)).toBe(`Team: ${dictionaries.de["role.editor"]} → ${dictionaries.de["role.viewer"]}`);
+    expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_connections: 1 } })).toBe(dictionaries.de["admin.log.revokedConnectionsOne"]);
+    expect(dictionaries.de["admin.log.revokedConnections"]).not.toBe(dictionaries.en["admin.log.revokedConnections"]);
   });
 
   it("names its columns in both languages", () => {

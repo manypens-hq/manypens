@@ -2,10 +2,13 @@
 come from the tools of the platform (manypens.core.registry), and their names start with the name of their tool. One
 access key serves the MCP tools of every tool.
 
-- Sign-in with `Authorization: Bearer <access key>`. Without a key, or with an unknown, expired, or revoked one,
-  `/mcp` answers 401 before the SDK sees the request (429 while the address is throttled for such requests; a valid
-  key works from there all the same, `Endpoint`). Every tool checks the key again when it runs (a key revoked
-  during a session is refused at the next call) and works with the role of the key in the workspace it is bound to.
+- Sign-in with `Authorization: Bearer <access key>`, or with the access token of an OAuth connection
+  (manypens.core.oauth), which is a key of its own from here on: everything below holds for it alike. Without a key,
+  or with an unknown, expired, or revoked one, `/mcp` answers 401 before the SDK sees the request (429 while the
+  address is throttled for such requests; a valid key works from there all the same, `Endpoint`); with OAuth, the
+  401 names the metadata of the protected resource (RFC 9728). Every tool checks the key again when it runs (a key
+  revoked during a session is refused at the next call) and works with the role of the key in the workspace it is
+  bound to.
 - A tool may show the agent of a key to the people in its realtime channel (as a participant with a pointer,
   `Hub.agent_active`).
 - Every call is recorded in the action log (`AgentAction`), refused ones too: the key as its actor, the tool and the
@@ -36,7 +39,7 @@ from mcp_types import CallToolResult, TextContent
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
-from . import apikeys, bodylimit, events, ratelimit
+from . import apikeys, bodylimit, events, oauth, ratelimit
 from .models import ACTOR_KEY, CORE_TOOL, AgentAction
 from .permissions import Action, Role, allowed
 
@@ -69,10 +72,15 @@ def bearer(headers) -> str | None:
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
 
 
-def key_for(sessionmaker, token: str | None) -> dict | None:
-    """The access key of a token (valid, not expired, not revoked) as the frame uses it; None otherwise."""
+def key_for(sessionmaker, token: str | None, resource: str | None = None) -> dict | None:
+    """The access key of a token (valid, not expired, not revoked) as the frame uses it; None otherwise. The token is
+    an access key, or, with `resource` (the canonical address of this endpoint while there is OAuth,
+    manypens.core.oauth.resource_of), the access token of an OAuth connection for exactly that resource: then the key
+    is the connection."""
     with sessionmaker() as db:
         key = apikeys.key_for_token(db, token)
+        if key is None:
+            key = oauth.key_for_access_token(db, token, resource)
         if key is None:
             return None
         parties = [f"key:{key.id}"]  # worker time is shared fairly per key (mcp_jobs)
@@ -154,7 +162,7 @@ class Tools:
     # --- Key, target, action log (synchronous, in the thread pool) ----------------------------------------------
 
     def _key(self, token: str | None) -> dict | None:
-        return key_for(self.sessionmaker, token)
+        return key_for(self.sessionmaker, token, oauth.resource_of(self.app))
 
     def find_target(self, key: dict, target_ref: str) -> tuple:
         """Target of the call in the bound workspace: a tuple that starts with its ID and its name; raises
@@ -191,7 +199,7 @@ class Tools:
         try:
             if not allowed(key["role"], action):
                 raise Denied("denied",
-                             f'The access key "{key["name"]}" has the viewer role and cannot make changes')
+                             f'"{key["name"]}" has the viewer role and cannot make changes')
             if target_ref is not None:
                 target = await run_in_threadpool(self.find_target, key, target_ref)
             outcome = await work(key, target)
@@ -309,7 +317,8 @@ class Audit:
             return await call_next(ctx)
         # Every tool call counts per key, also one with invalid arguments or for an unknown tool; above the limit it
         # does not run and is recorded as rate_limited.
-        key = await run_in_threadpool(key_for, self.app.state.sessionmaker, bearer(_headers(ctx)))
+        key = await run_in_threadpool(key_for, self.app.state.sessionmaker, bearer(_headers(ctx)),
+                                      oauth.resource_of(self.app))
         if key is not None:
             limiter = self.app.state.limits.mcp
             if retry := limiter.hit(str(key["id"])):
@@ -346,7 +355,7 @@ class Audit:
         if message:
             message = _DOC_LINK.sub("", message).strip() or None
         sessionmaker = self.app.state.sessionmaker
-        key = await run_in_threadpool(key_for, sessionmaker, bearer(_headers(ctx)))
+        key = await run_in_threadpool(key_for, sessionmaker, bearer(_headers(ctx)), oauth.resource_of(self.app))
         if key is None:
             return None
         params = dict(getattr(ctx, "params", None) or {})
@@ -441,7 +450,7 @@ class Endpoint:
         token = None if several else bearer(headers)
 
         def lookup():
-            return key_for(self.app.state.sessionmaker, token)
+            return key_for(self.app.state.sessionmaker, token, oauth.resource_of(self.app))
 
         limiter = self.app.state.limits.invalid_key
         # Per client address as the limit of sign-ins counts it (an IPv6 client per /64, ratelimit.client_key): one
@@ -471,7 +480,7 @@ class Endpoint:
                     refusal = JSONResponse({"error": "invalid_token",
                                             "error_description": "Access key is missing, unknown, expired, or "
                                             "revoked"}, status_code=401,
-                                           headers={"WWW-Authenticate": 'Bearer error="invalid_token"'})
+                                           headers={"WWW-Authenticate": oauth.challenge(self.app, token is not None)})
         if len(self.locks) > 10_000:
             self.locks = {k: v for k, v in self.locks.items() if v.locked()}
         if refusal is not None:

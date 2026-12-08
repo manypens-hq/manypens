@@ -52,7 +52,8 @@ def list_accounts(db: Db, admin: Admin) -> dict:
     memberships = dict(db.execute(select(Membership.account_id, func.count()).group_by(Membership.account_id)).all())
     rows = db.scalars(select(Account).order_by(Account.name, Account.email)).all()
     return {"accounts": [{**admin_account_json(a), "workspaceCount": memberships.get(a.id, 0),
-                          "activeKeys": apikeys.active_key_count(db, a.id)} for a in rows]}
+                          "activeKeys": apikeys.active_key_count(db, a.id),
+                          "activeConnections": apikeys.active_connections(db, a.id)} for a in rows]}
 
 
 class AccountPatch(BaseModel):
@@ -67,7 +68,7 @@ async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Reque
     The database work runs in the thread pool (it may wait for the write lock, see manypens.core.db), the connections
     are closed from the event loop after the commit."""
 
-    def store() -> tuple[Account, list[str], bool]:
+    def store() -> tuple[Account, list[str], list[str], bool]:
         account = db.get(Account, account_id)
         if account is None:
             raise error(404, "not_found")
@@ -75,15 +76,20 @@ async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Reque
             raise error(422, "cannot_disable_self")
         changed = account.disabled != body.disabled
         account.disabled = body.disabled
-        revoked: list[str] = []
+        keys: list[str] = []
+        connections: list[str] = []
         if body.disabled:
             db.execute(delete(Session).where(Session.account_id == account.id))
-            revoked = apikeys.revoke_keys_of(db, account.id, None, apikeys.REASON_ACCOUNT_DISABLED,
-                                             account_name=account.name)
+            # Counted apart: the answer and the admin log name the access keys and the OAuth connections each.
+            keys = apikeys.revoke_keys_of(db, account.id, None, apikeys.REASON_ACCOUNT_DISABLED,
+                                          account_name=account.name, connections=False)
+            connections = apikeys.revoke_keys_of(db, account.id, None, apikeys.REASON_ACCOUNT_DISABLED,
+                                                 account_name=account.name, connections=True)
         db.commit()
-        return account, revoked, changed
+        return account, keys, connections, changed
 
-    account, revoked, changed = await run_in_threadpool(store)
+    account, keys, connections, changed = await run_in_threadpool(store)
+    revoked = keys + connections
     tools = request.app.state.registry  # the realtime channels of every tool (manypens.core.registry)
     apikeys.forget_agents(tools, revoked)
     if body.disabled:
@@ -95,8 +101,10 @@ async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Reque
         emitter = request.app.state.events.emitter("core")
         target = events.ref(account.id, account.name)
         if body.disabled:
+            # An optional field is left out where it does not apply: revoked_connections only if there were any.
+            extra = {"revoked_connections": len(connections)} if connections else {}
             await emitter.publish(events.ACCOUNT_DISABLED, actor=acting(admin), account=target,
-                                  revoked_keys=len(revoked))
+                                  revoked_keys=len(keys), **extra)
         else:
             await emitter.publish(events.ACCOUNT_ENABLED, actor=acting(admin), account=target)
 
@@ -104,7 +112,9 @@ async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Reque
         memberships = db.scalar(select(func.count()).select_from(Membership)
                                 .where(Membership.account_id == account_id))
         return {**admin_account_json(account), "workspaceCount": memberships,
-                "activeKeys": apikeys.active_key_count(db, account_id), "revokedKeys": len(revoked)}
+                "activeKeys": apikeys.active_key_count(db, account_id),
+                "activeConnections": apikeys.active_connections(db, account_id),
+                "revokedKeys": len(keys), "revokedConnections": len(connections)}
 
     return await run_in_threadpool(answer)
 

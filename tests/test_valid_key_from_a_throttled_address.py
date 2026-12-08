@@ -495,10 +495,12 @@ def test_requests_of_one_address_are_checked_one_after_another(
     release = threading.Event()
     key_for = mcp_server.key_for
 
-    def held(sessionmaker: Any, token: str | None) -> dict[str, Any] | None:
+    def held(
+        sessionmaker: Any, token: str | None, resource: str | None = None
+    ) -> dict[str, Any] | None:
         looked_up.append(token)
         assert release.wait(30)
-        found: dict[str, Any] | None = key_for(sessionmaker, token)
+        found: dict[str, Any] | None = key_for(sessionmaker, token, resource)
         return found
 
     monkeypatch.setattr(mcp_server, "key_for", held)

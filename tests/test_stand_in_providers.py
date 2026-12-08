@@ -328,6 +328,8 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
         ("core.mcp_calls", None, None),
         ("core.invalid_keys", None, None),
         ("core.reset_requests", None, None),
+        ("core.oauth_registrations", None, None),
+        ("core.oauth_token_requests", None, None),
     ]
     draw = [
         (q["name"], q["limit"], q["workspace_id"], q["account_id"])

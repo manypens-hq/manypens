@@ -12,10 +12,15 @@ move on the board.
 - Address: `<base_url>/mcp`, for example `https://board.example.org/mcp`.
 - Transport: Streamable HTTP. The server keeps no session: every request
   stands on its own, and answers come as JSON.
-- Sign-in: an access key in the header `Authorization: Bearer <key>`. There
-  is no OAuth.
-- One key gives access to the boards of one workspace, with the role of the
-  key.
+- Sign-in, two ways, both equally valid:
+  - an access key in the header `Authorization: Bearer mp_…`, for agents
+    without a browser: scripts, coding agents, services
+    ([Creating an access key](#creating-an-access-key));
+  - OAuth 2.1 with a sign-in in the browser, for clients that only connect
+    with OAuth, such as ChatGPT and Claude on the web
+    ([Connecting apps with OAuth](#connecting-apps-with-oauth)).
+- One key, or one connected app, gives access to the boards of one
+  workspace, with its role.
 
 Behind a reverse proxy the endpoint needs https and a correct `base_url`; see
 [Running behind nginx](reverse-proxy.md).
@@ -96,6 +101,199 @@ async def main() -> None:
 
 asyncio.run(main())
 ```
+
+## Connecting apps with OAuth
+
+New in 0.2.0, and not yet stable: see
+[What is stable](index.md#what-is-stable).
+
+Some MCP clients cannot send an access key: they only connect with OAuth.
+For them ManyPens is an OAuth 2.1 authorization server. A person connects
+the app in the browser, signs in to ManyPens, and chooses a workspace and a
+role on a consent page; the app then works with short-lived tokens instead of
+a key. Access keys stay as they are; both ways can be used side by side.
+
+### What the server needs
+
+- **`base_url` with `https://`.** OAuth works only when `base_url` starts with
+  `https://`, or points to a loopback address (`http://127.0.0.1:8100`,
+  `http://localhost:8100`) for a trial on your own machine. With any other
+  `base_url` there is no OAuth: `/mcp` takes access keys only, and the log
+  says so once at the start.
+- **The setting `oauth`**, on by default (`MP_OAUTH=false` switches OAuth
+  off).
+- **The redirect URI of the app** in the setting `oauth_redirect_uris`. By
+  default it holds those of ChatGPT
+  (`https://chatgpt.com/connector_platform_oauth_redirect`) and of
+  Claude on the web (`https://claude.ai/api/mcp/auth_callback`); other apps
+  need an entry ([Configuration](configuration.md#oauth)).
+
+Behind a reverse proxy, the proxy passes the OAuth addresses and the headers
+`Authorization` and `WWW-Authenticate` on unchanged
+([Running behind nginx](reverse-proxy.md#what-the-proxy-has-to-do)).
+
+### Connecting an app
+
+1. In the app, add ManyPens as an MCP server with the address
+   `<base_url>/mcp`, for example `https://board.example.org/mcp`.
+2. The app opens a page of ManyPens in the browser. If you are not signed
+   in, sign in first; you come back to the page afterwards.
+3. The consent page shows the name the app gave itself (ManyPens does not
+   check it), the address your browser returns to with its host highlighted,
+   and a note to allow only a connection you just started yourself. Choose
+   the workspace and the role:
+   - `viewer` always;
+   - `editor` only if you are an editor or an owner of that workspace;
+   - never `owner`. The app never gets more than your own role.
+4. Choose "Allow". The browser returns to the app, and its tools appear
+   there. "Deny" returns to the app without a connection.
+
+Editors and viewers can connect apps; creating access keys stays with the
+owners.
+
+### What the app gets
+
+One connection is the access of one app to one workspace, with the role
+chosen on the consent page. It works like an access key with that role: the
+same tools, the same limits per key, the same entries in the action log, and
+the app appears on the boards under the name it gave itself.
+
+| What | Lifetime |
+|---|---|
+| Access token (`mpa_…`) | 1 hour; the app gets a new one with its refresh token |
+| Refresh token (`mpr_…`) | 30 days, used once: each use hands out a new one |
+| Connection | 90 days from the approval; then connect the app again |
+
+No token lives longer than its connection. An account has at most 20
+connected apps at a time, over all its workspaces; the consent page says so
+when the limit is reached.
+
+### Connected apps
+
+Under Settings → "Connected apps" every person sees the apps they connected,
+in all their workspaces: the app, the host it returns to, the workspace, the
+role, when it was connected, when it was last used, and when it ends.
+"Disconnect" ends a connection at once, after a confirmation.
+
+Owners of a workspace see the connected apps of all its members among the
+access keys of the workspace, marked "Connected app", with the person who
+connected it and the host it returns to. "Revoke" ends it like a key.
+
+ManyPens also disconnects apps by itself, with an entry in the action log:
+
+- when the account that connected the app is disabled, or is removed from
+  the workspace;
+- when its role in the workspace is lowered below the role of the
+  connection (an editor app goes when the person becomes a viewer);
+- when the password of the account is reset, by mail or with a link from an
+  administrator. Its access keys stay valid then;
+- when a code or a refresh token of the app is used a second time: someone
+  else may have it. An app that repeats a request after an error of the
+  network loses its connection this way, too.
+
+An app can also end its connection itself (token revocation, RFC 7009).
+
+A disconnected app loses its access with its next request. To use it again,
+connect it anew. If `base_url` changes, every connected app stops working
+and has to be connected again.
+
+### Connecting ChatGPT
+
+ChatGPT connects to MCP servers with OAuth. The menus of ChatGPT change from
+time to time; at the time of writing:
+
+1. In the settings of ChatGPT, add a connector of your own for a remote MCP
+   server (ChatGPT calls connectors apps). At the time of writing this needs
+   the developer mode of ChatGPT, which is switched on in the same settings.
+2. Enter `<base_url>/mcp` as the address of the server and choose OAuth as
+   the authentication.
+3. ChatGPT opens the consent page of ManyPens: sign in, choose the workspace
+   and the role, and allow.
+4. The tools of ManyPens appear in ChatGPT.
+
+### Connecting Claude on the web
+
+Claude on the web (claude.ai) connects to MCP servers with OAuth as well. The
+menus change from time to time; at the time of writing:
+
+1. In the settings of Claude on the web, under connectors, add a custom
+   connector.
+2. Enter `<base_url>/mcp` as its address and connect.
+3. The consent page of ManyPens opens: sign in, choose the workspace and the
+   role, and allow.
+4. The tools of ManyPens appear in Claude on the web.
+
+### What these two apps need from your server
+
+- **Reachable from the internet over https.** Both apps connect from their
+  own servers, not from your browser. An instance that only your computer or
+  your internal network reaches cannot be connected to them, even if your
+  browser opens it.
+- **A valid certificate** for the host of `base_url`, from a public
+  certificate authority (for example Let's Encrypt, see
+  [TLS](reverse-proxy.md#tls)). A self-signed certificate is refused.
+- **Their redirect URI** in `oauth_redirect_uris`. Both are in the default;
+  if you set the list yourself, keep them in it.
+- If a firewall in front of ManyPens admits only some addresses, it has to
+  admit those the app connects from; the documentation of the app names
+  them.
+
+### Connecting other OAuth clients
+
+Any MCP client that speaks OAuth 2.1 as the MCP specification describes it
+can connect:
+
+- **Redirect URI.** Add the redirect URI of the client to
+  `oauth_redirect_uris`. The client has to register exactly that address:
+  it is compared character for character. An entry on a loopback host
+  without a port (`http://127.0.0.1/callback`) allows every port, as native
+  apps pick a free port when they start.
+- **Registration.** The client registers itself with dynamic client
+  registration (RFC 7591) at `<base_url>/oauth/register`, as a public client
+  (`token_endpoint_auth_method` `none`) or with a client secret
+  (`client_secret_post`, `client_secret_basic`).
+- **PKCE** with the method `S256` is required; `plain` is refused.
+- **Resource.** The authorization request names the resource
+  `<base_url>/mcp` in the parameter `resource` (RFC 8707); without it the
+  request is refused with `invalid_target`.
+- **Scope.** The one scope is `mcp`; `offline_access` is accepted as well and
+  changes nothing, since there is always a refresh token. What the client may
+  do decides the role chosen on the consent page, not the scope.
+
+The client finds every address in two metadata documents, which it reads
+first:
+
+| Address | What it is |
+|---|---|
+| `<base_url>/.well-known/oauth-protected-resource/mcp` | The metadata of the protected resource (RFC 9728): `resource` is `<base_url>/mcp`, `authorization_servers` is `<base_url>`. |
+| `<base_url>/.well-known/oauth-authorization-server` | The metadata of the authorization server (RFC 8414): `issuer` is `<base_url>`, with the authorization, token, registration, and revocation endpoints under `<base_url>/oauth/`. |
+
+A request to `/mcp` without a valid token gets 401 with the header
+`WWW-Authenticate: Bearer resource_metadata="<base_url>/.well-known/oauth-protected-resource/mcp", scope="mcp"`;
+a client that supports OAuth starts from there. A client that runs inside a
+web page cannot connect: the token endpoint does not answer requests of
+other web pages (no CORS).
+
+### Troubleshooting
+
+- **401, and the app never opens a page to sign in.** The 401 of `/mcp` has
+  no `resource_metadata` in its `WWW-Authenticate` header, so there is no
+  OAuth: `base_url` does not start with `https://`, or `oauth` is off. The
+  log of the server says which at the start ("OAuth for /mcp is off: …").
+- **The app reports an error when it registers.** Its redirect URI is not in
+  `oauth_redirect_uris`; the answer of the server is 400 with
+  `invalid_redirect_uri`. Add the exact address the app registers.
+- **The app finds no sign-in, or every request with a token gets 401.** A
+  proxy in front of ManyPens drops the header `WWW-Authenticate` from the
+  answer or `Authorization` from the request. Pass both on unchanged.
+- **The app refuses the server, or `/mcp` answers 421.** `base_url` is not
+  the address the app uses. The `issuer` of the metadata is `base_url`, and
+  an app checks that it matches the address it connected to. Set `base_url`
+  to the public https address.
+- **The app worked and lost its access after a password reset.** A reset
+  disconnects the apps of the account; connect them again. The same happens
+  when the account is disabled, removed from the workspace, or its role is
+  lowered.
 
 ## Tools
 
@@ -299,14 +497,14 @@ runs:
 
 | Status | Body | Meaning |
 |---|---|---|
-| 401 | `{"error": "invalid_token", …}` | The key is missing, unknown, expired, or revoked. |
+| 401 | `{"error": "invalid_token", …}` | The key or access token is missing, unknown, expired, or revoked. With OAuth, the header `WWW-Authenticate` names the metadata of the protected resource ([Connecting other OAuth clients](#connecting-other-oauth-clients)). |
 | 400 | `{"error": "invalid_request", …}` | The request has more than one `Authorization` header. It counts as a request without a valid key; from an address that is at the limit below, the answer is 429 instead. |
 | 429 | `{"error": "rate_limited", "retryAfter": …}` | Too many requests without a valid key from this address (10 in 10 minutes by default). The header `Retry-After` says how long this lasts; requests refused this way are not counted again. A request with a valid key is not affected. |
 | 413 | a JSON-RPC error with `data.maxRequestBytes` | The request is larger than the server accepts from this key: 4 MiB, or more for an editor key so that an image of 10 MB fits. |
 | 421, 403 | `Invalid Host header`, `Invalid Origin header` | The request did not come under the address in `base_url` ([Configuration](configuration.md#server)). |
 
-Requests without a valid key are counted per client address, an IPv6 client
-per /64 network. They never lock out a valid key:
+Requests without a valid key or access token are counted per client
+address, an IPv6 client per /64 network. They never lock out a valid key:
 [Security](security.md#access-keys-for-agents).
 
 ## The action log
@@ -328,6 +526,10 @@ tool, the board, the elements touched, and the result.
 shows for it in English.
 
 The log also records when a key was revoked and why (by an owner, or because
-the account that created it was disabled, removed, or lost the owner role).
+the account that created it was disabled, removed, or lost the owner role),
+and when a connected app was disconnected and why (by the person or an owner,
+by the app itself, or by one of the rules in
+[Connected apps](#connected-apps)). The calls of a connected app appear under
+its name.
 While an agent works on a board, people there see it as a participant with
 the name of its key and a pointer at the place of its last change.

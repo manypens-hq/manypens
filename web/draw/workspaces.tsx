@@ -10,7 +10,10 @@ import { errorMessage, errorText, importErrorText, t, tCount, type TextKey } fro
 
 export type Role = "owner" | "editor" | "viewer";
 type WorkspaceItem = { id: string; name: string; role: Role };
-type Member = { accountId: string; name: string; email: string; role: Role; activeKeys: number };
+/** A member as the server lists it: `activeKeys` are the valid access keys the member created in the workspace,
+ * `activeConnections` the valid OAuth connections (connected apps) the member approved there, per role of the
+ * connection. */
+export type Member = { accountId: string; name: string; email: string; role: Role; activeKeys: number; activeConnections?: Partial<Record<Role, number>> };
 type BoardItem = { id: string; workspaceId: string; name: string };
 type WorkspaceDetail = { id: string; name: string; role: Role; members: Member[]; boards: BoardItem[] };
 
@@ -18,6 +21,31 @@ const ROLES: Role[] = ["owner", "editor", "viewer"];
 const roleText = (r: Role) => t(`role.${r}` as TextKey);
 export const canEdit = (r: Role) => r === "owner" || r === "editor";
 export const canManage = (r: Role) => r === "owner";
+const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
+
+/** What changing the role of a member to `role` (null: removing the member) revokes, as the server does it: removing
+ * revokes every access key and connected app of the member in the workspace; a role below owner revokes the access
+ * keys of a former owner (only owners have keys) and the connected apps whose role is above the new one. The text and
+ * the button of the confirmation, or null if nothing is revoked. */
+export function memberChangeWarning(m: Member, role: Role | null): { text: string; confirm: string } | null {
+  const apps = Object.entries(m.activeConnections ?? {})
+    .filter(([appRole]) => role === null || RANK[appRole as Role] > RANK[role])
+    .reduce((sum, [, count]) => sum + (count ?? 0), 0);
+  const keys = role === null || (m.role === "owner" && role !== "owner") ? m.activeKeys : 0;
+  if (keys <= 0 && apps <= 0) return null;
+  const remove = role === null;
+  const text = [
+    keys > 0 ? tCount(remove ? "members.confirmRemove" : "members.confirmDemote", keys, { name: m.name }) : "",
+    apps > 0 ? tCount(remove ? "members.confirmRemoveApps" : "members.confirmDemoteApps", apps, { name: m.name }) : "",
+  ].filter(Boolean).join(" ");
+  // The button names what the change revokes: the keys, the apps, or both.
+  const confirm = keys > 0 && apps > 0
+    ? t(remove ? "members.confirmRemoveBothButton" : "members.confirmDemoteBothButton")
+    : keys > 0
+      ? t(remove ? "members.confirmRemoveButton" : "members.confirmDemoteButton")
+      : t(remove ? "members.confirmRemoveAppsButton" : "members.confirmDemoteAppsButton");
+  return { text, confirm };
+}
 
 function Link(props: { to: string; nav: Nav; children: string; testId?: string }) {
   return (
@@ -186,7 +214,7 @@ function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void> }) {
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("editor");
-  // Ask for confirmation if the change revokes access keys
+  // Ask for confirmation if the change revokes access keys or disconnects apps (memberChangeWarning)
   const [pending, setPending] = useState<{ text: string; confirm: string; run: () => Promise<unknown> } | null>(null);
   async function change(fn: () => Promise<unknown>) {
     setError("");
@@ -224,8 +252,9 @@ function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void> }) {
                     value={m.role}
                     onChange={(r) => {
                       const run = () => api("PATCH", `/api/workspaces/${ws.id}/members/${m.accountId}`, { role: r });
-                      if (m.role === "owner" && r !== "owner" && m.activeKeys > 0) {
-                        setPending({ text: tCount("members.confirmDemote", m.activeKeys, { name: m.name }), confirm: t("members.confirmDemoteButton"), run });
+                      const warning = memberChangeWarning(m, r);
+                      if (warning) {
+                        setPending({ ...warning, run });
                       } else {
                         change(run);
                       }
@@ -244,8 +273,9 @@ function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void> }) {
                     data-testid="member-remove"
                     onClick={() => {
                       const run = () => api("DELETE", `/api/workspaces/${ws.id}/members/${m.accountId}`);
-                      if (m.activeKeys > 0) {
-                        setPending({ text: tCount("members.confirmRemove", m.activeKeys, { name: m.name }), confirm: t("members.confirmRemoveButton"), run });
+                      const warning = memberChangeWarning(m, null);
+                      if (warning) {
+                        setPending({ ...warning, run });
                       } else {
                         change(run);
                       }

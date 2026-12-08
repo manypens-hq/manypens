@@ -22,7 +22,8 @@ server.
 
 ## For agents and their developers
 
-- [MCP](mcp.md): connecting an agent, every tool, limits, errors.
+- [MCP](mcp.md): connecting an agent with an access key or an app with
+  OAuth, every tool, limits, errors.
 - [Board format](data-format.md): `manypens-board/v1`, the format of exported
   and imported boards.
 
@@ -65,4 +66,8 @@ Not stable:
   together with it, without notice. Agents and scripts use MCP.
 - **The database schema.** Read and write the data through ManyPens, not
   through the database: tables and columns change with migrations.
+- **Signing in to MCP with OAuth**, new in 0.2.0. It becomes stable once
+  it has been tried with the apps that
+  [Connecting apps with OAuth](mcp.md#connecting-apps-with-oauth) names.
+  Access keys are not affected.
 - Everything in the Python package that `manypens.extensions` does not export.

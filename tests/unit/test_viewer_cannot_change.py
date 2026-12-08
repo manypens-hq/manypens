@@ -36,6 +36,18 @@ NOT_ABOUT_BOARDS = {
     ("POST", "/api/auth/password-reset/check"): "checking a reset link, changes nothing",
     ("POST", "/api/auth/password-reset"): "setting the own password again with a link",
     ("POST", "/api/read-links/open"): "opening a read link: changes nothing, only sets the cookie of the guest",
+    ("POST", "/oauth/register"): "registering an OAuth client: no session, no workspace "
+                                 "(tests/test_oauth_registration.py)",
+    ("POST", "/oauth/token"): "the token endpoint of OAuth: no session, the client and its code or refresh token "
+                              "(tests/test_oauth_tokens.py)",
+    ("POST", "/oauth/revoke"): "the revocation endpoint of OAuth: a client revokes its own tokens "
+                               "(tests/test_oauth_tokens.py)",
+    ("POST", "/api/oauth/requests/{id}/approve"): "deciding an OAuth request of the own browser, with a role at most "
+                                                  "the own and never owner (tests/test_oauth_authorize.py)",
+    ("POST", "/api/oauth/requests/{id}/deny"): "refusing an OAuth request of the own browser "
+                                               "(tests/test_oauth_authorize.py)",
+    ("DELETE", "/api/oauth/connections/{id}"): "disconnecting an OAuth connection of one's own; another one answers "
+                                               "404 (tests/test_oauth_revocation.py)",
     **{(m, "/api/{id}"): "catch-all route: unknown API paths answer 404"
        for m in ("POST", "PUT", "PATCH", "DELETE")},
     **{(m, path): "a realtime path without a WebSocket upgrade: answers 426, changes nothing"

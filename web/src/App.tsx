@@ -13,6 +13,7 @@ import {
   SetupClosedPage,
   SetupPage,
 } from "./pages";
+import { ConnectedApps, ConsentPage, consentHandle, forgetConsentReturn, rememberConsent, takeConsentReturn } from "./oauth";
 import { AuthScene } from "./scene";
 import { useDark } from "./theme";
 import { TOOL_INTERFACE } from "./shared-modules";
@@ -54,7 +55,7 @@ function usePath(): [string, (p: string, replace?: boolean) => void] {
   return [path, nav];
 }
 
-export type Route = { page: string; redirect?: string; tool?: ToolManifest; path?: string };
+export type Route = { page: string; redirect?: string; tool?: ToolManifest; path?: string; handle?: string };
 
 /** What the shell loads before its first page: the session and the installed tools. A failed request is passed on as
  * it is, with the details of the error answer (the message of the quota policy, the waiting time). */
@@ -110,6 +111,10 @@ export function resolveRoute(session: SessionState, path: string, tools: ToolMan
   }
   if (path === "/admin") return { page: "admin" };
   if (path === "/settings") return { page: "settings" };
+  // The consent page of an app that asks to connect (oauth.tsx); without an account it leads to the sign-in page and
+  // back afterward (signInReturn, rememberConsent).
+  const handle = consentHandle(path);
+  if (handle !== null) return { page: "consent", handle };
   if (at) return { page: "tool", tool: at.tool, path: at.sub };
   if (path === "/setup") return { page: "setup-closed" };
   // The start page is that of the first tool; without a tool, a notice.
@@ -158,8 +163,9 @@ export function App() {
   const dark = useDark();
   // Notice on the login page after a new password was set; it lasts only as long as the page is open.
   const [notice, setNotice] = useState<TextKey | null>(null);
-  // With it, after the reset: the access keys of the account stay valid
+  // With it, after the reset: the access keys of the account stay valid; connected apps were disconnected (their number)
   const [keysHint, setKeysHint] = useState(false);
+  const [appsHint, setAppsHint] = useState(0);
   // The page that led to the sign-in page, to return to after signing in (signInReturn)
   const returnTo = useRef<string | null>(null);
   // Why signing out failed (no connection): the session is still there, the person stays where they are
@@ -175,6 +181,7 @@ export function App() {
     if (path !== "/login") {
       setNotice(null);
       setKeysHint(false);
+      setAppsHint(0);
     }
   }, [path]);
 
@@ -196,6 +203,8 @@ export function App() {
   useEffect(() => {
     setSessionEndedHandler(() => {
       if (!leavesForSignIn(window.location.pathname)) return;
+      // The sign-in page loads anew: the way back to a consent page has to outlast that (oauth.tsx)
+      rememberConsent(window.location.pathname);
       window.location.assign("/login");
     });
   }, []);
@@ -208,10 +217,21 @@ export function App() {
   const route = session && tools ? resolveRoute(session, path, tools) : null;
   useEffect(() => {
     if (route?.page === "login" && route.redirect) returnTo.current = signInReturn(path);
+    // A consent page also outlasts a sign-in that leaves the site (another authentication, "provider")
+    if ((route?.page === "login" || route?.page === "provider") && route.redirect) rememberConsent(path);
   }, [route?.page, route?.redirect, path]);
   useEffect(() => {
     if (route?.redirect) nav(route.redirect, true);
   }, [route?.redirect, nav]);
+  // Signed in through another authentication, which leads to a page of its choice: back to the consent page that led
+  // to the sign-in, if there is one (once, oauth.tsx). After the redirect above, so that the way back wins over the
+  // redirect of the start page to its tool.
+  const accountId = session?.account?.id;
+  useEffect(() => {
+    if (!accountId) return;
+    const back = takeConsentReturn();
+    if (back && back !== window.location.pathname) nav(back, true);
+  }, [accountId, nav]);
   // Load the entry module of the tool of the page
   const tool = route?.tool;
   const module = tool ? modules[tool.name] : undefined;
@@ -243,6 +263,9 @@ export function App() {
     setLogoutError("");
     try {
       await api("POST", "/api/auth/logout");
+      // A way back to a consent page belongs to this person, not to whoever signs in next in this tab
+      forgetConsentReturn();
+      returnTo.current = null;
       setSession(await loadSession());
       nav("/login");
     } catch (err) {
@@ -257,7 +280,8 @@ export function App() {
 
   /** After signing in: the page that led to the sign-in page, otherwise the start page of the account. */
   function afterSignIn(s: SessionState) {
-    const back = returnTo.current;
+    const kept = takeConsentReturn();
+    const back = returnTo.current ?? kept;
     returnTo.current = null;
     signedIn(s);
     nav(back ?? (s.account?.isAdmin ? "/admin" : "/"));
@@ -282,7 +306,7 @@ export function App() {
         content = <RegisterPage key={hash} password={passwordSignIn(session)} onDone={(s) => { signedIn(s); nav("/"); }} />;
         break;
       case "login":
-        content = <LoginPage nav={nav} notice={notice} keysHint={keysHint} onDone={afterSignIn} />;
+        content = <LoginPage nav={nav} notice={notice} keysHint={keysHint} appsHint={appsHint} onDone={afterSignIn} />;
         break;
       case "provider":
         // Another authentication than the password: no form, its message (resolveRoute)
@@ -298,12 +322,13 @@ export function App() {
           <ResetPasswordPage
             key={hash}
             signedIn={session.account?.name ?? null}
-            onDone={async (accessKeysRemainValid) => {
+            onDone={async (result) => {
               const state = await loadSession();
               setSession(state);
               if (state.account) return;
               setNotice("reset.done");
-              setKeysHint(accessKeysRemainValid);
+              setKeysHint(result.keysHint);
+              setAppsHint(result.appsHint);
               nav("/login");
             }}
           />
@@ -313,7 +338,14 @@ export function App() {
         content = <AdminPage passwordSignIn={passwordSignIn(session)} />;
         break;
       case "settings":
-        content = <SettingsPage account={session.account!} version={version} onSaved={(a) => setSession({ ...session, account: a })} />;
+        content = (
+          <SettingsPage account={session.account!} version={version} onSaved={(a) => setSession({ ...session, account: a })}>
+            <ConnectedApps />
+          </SettingsPage>
+        );
+        break;
+      case "consent":
+        content = <ConsentPage key={route.handle} handle={route.handle!} />;
         break;
       case "tool":
         if (toolError?.name === route.tool!.name) {

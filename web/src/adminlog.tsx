@@ -36,15 +36,21 @@ export function adminActionText(entry: Pick<AdminAction, "action">): string {
 const roleText = (role: unknown) =>
   typeof role === "string" && ["owner", "editor", "viewer"].includes(role) ? t(`role.${role}` as TextKey) : String(role);
 
-/** The details of an entry: the workspace and the roles of a change of roles, the number of revoked keys. */
+const positive = (n: unknown): n is number => typeof n === "number" && n > 0;
+
+/** The details of an entry: the workspace and the roles of a change of roles, the numbers of revoked keys and
+ * disconnected apps of a disabled account. */
 export function adminDetailsText(entry: Pick<AdminAction, "action" | "details">): string {
   const d = entry.details;
   if (entry.action === "core.member.role_changed") {
     const workspace = (d.workspace as { name?: string } | undefined)?.name ?? "";
     return t("admin.log.roleChange", { workspace, before: roleText(d.role_before), role: roleText(d.role) });
   }
-  if (entry.action === "core.account.disabled" && typeof d.revoked_keys === "number" && d.revoked_keys > 0) {
-    return tCount("admin.log.revokedKeys", d.revoked_keys);
+  if (entry.action === "core.account.disabled") {
+    return [
+      positive(d.revoked_keys) ? tCount("admin.log.revokedKeys", d.revoked_keys) : "",
+      positive(d.revoked_connections) ? tCount("admin.log.revokedConnections", d.revoked_connections) : "",
+    ].filter(Boolean).join(", ");
   }
   return "";
 }

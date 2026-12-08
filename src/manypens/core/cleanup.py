@@ -1,5 +1,6 @@
 """Removal of data that has ended: sessions after their end, links of password resets once they
-are used or expired, and invitations some time after they were used or expired.
+are used or expired, invitations some time after they were used or expired, and what OAuth no
+longer needs.
 
 Every row checks its own end when it is used (a session, a reset link, or an invitation past its
 end is refused), so the removal is not what makes them invalid. It keeps the tables from growing
@@ -9,6 +10,15 @@ Invitations stay a while after their end (`ENDED_INVITATIONS_KEPT`): the adminis
 every invitation with its state (open, used, expired), and an administrator who looks there after
 a few days still sees that an invitation expired or was used. Sessions and reset links appear
 nowhere and go right away.
+
+Of OAuth (manypens.core.oauth), pending authorization requests, codes, and tokens go once they
+have expired (a used code or refresh token stays until then, so that a second use is still
+recognized); registered clients go when nobody ever connected them within
+`UNCONNECTED_CLIENTS_KEPT` (24 hours), or when none of their connections is active and they were
+not used for `IDLE_CLIENTS_KEPT` (90 days). Registration is open to anyone; this keeps the clients
+nobody uses from piling up. A client that is being connected while it is removed is not removed:
+the condition is checked again in the statement that deletes it, after the connection has locked
+the client and updated it (`remove_unused_oauth`).
 
 The application runs the removal at its start and then every `INTERVAL_S` seconds in a task of the
 event loop (`running`); the database work runs in the thread pool, in short transactions of at
@@ -23,12 +33,22 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta
 
-from sqlalchemy import Select, and_, delete, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 
-from .models import Invitation, PasswordReset, Session, utcnow
+from .models import (
+    ApiKey,
+    Invitation,
+    OAuthClient,
+    OAuthCode,
+    OAuthRequest,
+    OAuthToken,
+    PasswordReset,
+    Session,
+    utcnow,
+)
 
 log = logging.getLogger("manypens")
 
@@ -37,6 +57,10 @@ log = logging.getLogger("manypens")
 INTERVAL_S = 3600.0
 # How long the administration area still lists an invitation after it was used or expired.
 ENDED_INVITATIONS_KEPT = timedelta(days=30)
+# How long an OAuth client that nobody connected stays registered, and how long one without an
+# active connection stays after its last use.
+UNCONNECTED_CLIENTS_KEPT = timedelta(hours=24)
+IDLE_CLIENTS_KEPT = timedelta(days=90)
 # Rows per transaction.
 BATCH = 500
 
@@ -97,6 +121,72 @@ def remove_ended(
     return removed
 
 
+def _unused_clients(now: datetime) -> ColumnElement[bool]:
+    """OAuth clients nobody connected within UNCONNECTED_CLIENTS_KEPT, and clients without an active
+    connection that were not used within IDLE_CLIENTS_KEPT."""
+    active = exists().where(
+        ApiKey.client_id == OAuthClient.id,
+        ApiKey.revoked_at.is_(None),
+        ApiKey.expires_at > now,
+    )
+    return or_(
+        and_(
+            OAuthClient.connected_at.is_(None),
+            OAuthClient.created_at <= now - UNCONNECTED_CLIENTS_KEPT,
+        ),
+        and_(
+            OAuthClient.connected_at.is_not(None),
+            func.coalesce(OAuthClient.last_used_at, OAuthClient.connected_at)
+            <= now - IDLE_CLIENTS_KEPT,
+            ~active,
+        ),
+    )
+
+
+def _oauth_ended(now: datetime) -> list[tuple[str, InstrumentedAttribute, ColumnElement[bool]]]:
+    """Per table of OAuth its name, its key, and the condition of its rows to remove at `now`."""
+    return [
+        ("api_oauth_requests", OAuthRequest.id_hash, OAuthRequest.expires_at <= now),
+        ("api_oauth_codes", OAuthCode.code_hash, OAuthCode.expires_at <= now),
+        ("api_oauth_tokens", OAuthToken.token_hash, OAuthToken.expires_at <= now),
+        ("api_oauth_clients", OAuthClient.id, _unused_clients(now)),
+    ]
+
+
+def remove_unused_oauth(
+    sessionmaker: Callable[[], DbSession], now: datetime | None = None
+) -> dict[str, int]:
+    """Delete the pending requests, codes, and tokens of OAuth that have expired at `now` and the
+    clients nobody uses (see the module); the number of deleted rows per table. The statement that
+    deletes repeats the condition: a row that changed since it was found (a client connected just
+    now) stays. Runs in a thread, like remove_ended."""
+    now = now or utcnow()
+    removed = {}
+    for table, key, condition in _oauth_ended(now):
+        removed[table] = 0
+        while True:
+            with sessionmaker() as db, db.begin():
+                batch = db.scalars(select(key).where(condition).limit(BATCH)).all()
+                if batch:
+                    db.execute(
+                        delete(key.class_)
+                        .where(key.in_(batch), condition)
+                        .execution_options(synchronize_session=False)
+                    )
+            removed[table] += len(batch)
+            if len(batch) < BATCH:
+                break
+    if any(removed.values()):
+        log.info(
+            "Removed ended OAuth data: %s, %s, %s, %s",
+            _count(removed["api_oauth_requests"], "pending request", "pending requests"),
+            _count(removed["api_oauth_codes"], "code", "codes"),
+            _count(removed["api_oauth_tokens"], "token", "tokens"),
+            _count(removed["api_oauth_clients"], "unused client", "unused clients"),
+        )
+    return removed
+
+
 def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
@@ -105,6 +195,7 @@ async def _every_interval(sessionmaker: Callable[[], DbSession]) -> None:
     while True:
         try:
             await run_in_threadpool(remove_ended, sessionmaker)
+            await run_in_threadpool(remove_unused_oauth, sessionmaker)
         except Exception:
             # A failed run (for example a database that is briefly unreachable) is tried again at
             # the next interval.

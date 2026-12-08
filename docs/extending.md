@@ -162,7 +162,8 @@ place of its own text, untranslated and in full: for a limit of requests it repl
 the waiting time too, so a message there should say how long to wait (the waiting time stays in the
 header `Retry-After`). The platform asks for its limits
 once at the start: `core.login_failures`, `core.api_requests`, `core.mcp_calls`,
-`core.invalid_keys`, `core.reset_requests` (the rate limits of the configuration; the limit of sign-ins
+`core.invalid_keys`, `core.reset_requests`, `core.oauth_registrations`,
+`core.oauth_token_requests` (the rate limits of the configuration; the limit of sign-ins
 and reset requests per client address, `signin_ip_rate_limit`, is the setting alone). Draw asks per
 request: `draw.image_bytes` (an uploaded image, 10 MB), `draw.import_bytes` (an imported file, the
 setting `import_max_bytes`, 100 MB), `draw.import_document_bytes` (an imported file without the
@@ -215,7 +216,7 @@ time; `account` and `workspace` are `{id, name}`.
 | `core.member.role_changed` | 1 | actor, workspace, account, role_before, role |
 | `core.mcp.called` | 1 | actor, workspace_id, tool, action, target, result |
 | `core.account.reset_link_created` | 1 | actor, account |
-| `core.account.disabled` | 1 | actor, account, revoked_keys |
+| `core.account.disabled` | 1 | actor, account, revoked_keys; optional: revoked_connections |
 | `core.account.enabled` | 1 | actor, account |
 | `draw.board.created` | 1 | actor, workspace_id, board; optional: copied_from |
 | `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
@@ -228,7 +229,8 @@ time; `account` and `workspace` are `{id, name}`.
 - `tool`, `action`, `target`, `result` of `core.mcp.called`: the tool, the MCP tool, the target as
   `{id, name}` or null, and the result as in the action log (`ok`, `denied`, `invalid`,
   `not_found`, `error`, `rate_limited`).
-- `revoked_keys`: the number of access keys revoked with the account.
+- `revoked_keys`: the number of access keys revoked with the account; `revoked_connections`: the
+  number of its OAuth connections revoked with it, only if there were any.
 - `board`: `{id, name}`; `image`: `{id, mime_type, size, width, height}`.
   `draw.board.created` is reported for an empty board, an imported file, and a copy of a board;
   only for a copy it has `copied_from`, the ID of the board it was copied from (other boards do not

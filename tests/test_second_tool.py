@@ -174,12 +174,12 @@ def python(code: str, server: Server) -> subprocess.CompletedProcess[str]:
 
 def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     log = server.log.read_text()
-    assert "manypens: The database was migrated from a new database to revision core_0001" in log
+    assert "manypens: The database was migrated from a new database to revision core_0002" in log
     assert "manypens: The tables of the tool draw were created at revision draw_0001" in log
     assert "manypens: The tables of the tool notes were created at revision notes_0001" in log
     assert log.index("tool draw were created") < log.index("tool notes were created")
     found = tables(server.database_url)
-    assert found["alembic_version"] == ["core_0001"]
+    assert found["alembic_version"] == ["core_0002"]
     assert found["draw_alembic_version"] == ["draw_0001"]
     assert found["notes_alembic_version"] == ["notes_0001"]
     assert {"notes_notes", "draw_boards", "accounts"} <= set(found)

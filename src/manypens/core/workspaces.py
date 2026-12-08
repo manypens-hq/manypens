@@ -47,7 +47,8 @@ def members_json(db: Db, workspace_id: uuid.UUID) -> list[dict]:
     rows = db.execute(select(Account, Membership.role).join(Membership, Membership.account_id == Account.id)
                       .where(Membership.workspace_id == workspace_id).order_by(Account.name, Account.email)).all()
     return [{"accountId": str(a.id), "name": a.name, "email": a.email, "role": role,
-             "activeKeys": apikeys.active_key_count(db, a.id, workspace_id)} for a, role in rows]
+             "activeKeys": apikeys.active_key_count(db, a.id, workspace_id),
+             "activeConnections": apikeys.active_connections(db, a.id, workspace_id)} for a, role in rows]
 
 
 # --- Workspaces --------------------------------------------------------------------------------------------------
@@ -165,7 +166,10 @@ async def change_role(workspace_id: uuid.UUID, account_id: uuid.UUID, body: Role
         before = m.role
         revoked: list[str] = []
         if m.role == Role.OWNER and body.role != Role.OWNER:  # only owners manage keys
-            revoked = apikeys.revoke_keys_of(db, account_id, workspace_id, apikeys.REASON_OWNER_ROLE_REMOVED)
+            revoked = apikeys.revoke_keys_of(db, account_id, workspace_id, apikeys.REASON_OWNER_ROLE_REMOVED,
+                                             connections=False)
+        # An OAuth connection never has more rights than its account: those above the new role go
+        revoked += apikeys.revoke_connections_above(db, account_id, workspace_id, Role(body.role))
         m.role = body.role
         db.commit()
         return before, revoked

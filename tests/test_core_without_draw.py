@@ -58,6 +58,10 @@ CORE_TABLES = {
     "api_keys",
     "agent_actions",
     "admin_actions",
+    "api_oauth_clients",
+    "api_oauth_requests",
+    "api_oauth_codes",
+    "api_oauth_tokens",
 }
 
 
@@ -204,20 +208,20 @@ def test_the_platform_runs_without_the_whiteboard(platform_only, database, tmp_p
     init = run([manypens, "init", "--data-dir", str(data)], cwd=tmp_path, env=env)
     assert init.returncode == 0, init.stdout + init.stderr
     assert (
-        "The database was migrated from a new database to revision core_0001 (1 migration)."
+        "The database was migrated from a new database to revision core_0002 (2 migrations)."
         in init.stdout
     )
     assert "tool" not in init.stdout  # no chain of a tool
     migrated = run([manypens, "migrate", "--data-dir", str(data)], cwd=tmp_path, env=env)
     assert migrated.returncode == 0, migrated.stderr
-    assert migrated.stdout.splitlines()[-1] == "The database is up to date (revision core_0001)."
+    assert migrated.stdout.splitlines()[-1] == "The database is up to date (revision core_0002)."
     assert tables(url) == CORE_TABLES | {"alembic_version"}
     engine = make_engine(url)
     try:
         with engine.connect() as conn:
             assert conn.execute(
                 text("SELECT version_num FROM alembic_version")
-            ).scalars().all() == ["core_0001"]
+            ).scalars().all() == ["core_0002"]
     finally:
         engine.dispose()
 
@@ -307,7 +311,7 @@ def test_the_platform_runs_without_the_whiteboard(platform_only, database, tmp_p
         proc.wait(timeout=10)
         unregister_instance(proc.pid)
     served = log.read_text()
-    assert "manypens: The database is up to date (revision core_0001)." in served
+    assert "manypens: The database is up to date (revision core_0002)." in served
     assert "of the tool" not in served
     assert "Traceback" not in served
     assert " ERROR" not in served

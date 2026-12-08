@@ -168,3 +168,27 @@ describe("signInReturn", () => {
       expect(signInReturn(path), path).toBeNull();
   });
 });
+
+describe("The consent page of an app", () => {
+  const handle = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE";
+  const page = `/oauth/consent/${handle}`;
+  const sso = (account = null as typeof admin | null) => ({ ...s(false, account), signIn: "token" });
+  it("opens for a signed-in account, with its handle", () => {
+    expect(resolveRoute(s(false, admin), page, TOOLS)).toEqual({ page: "consent", handle });
+    expect(resolveRoute(s(false, admin), `${page}/`, TOOLS)).toEqual({ page: "consent", handle, redirect: page });
+    expect(resolveRoute(s(false, admin), page, [])).toEqual({ page: "consent", handle });
+    expect(resolveRoute(sso(admin), page, TOOLS)).toEqual({ page: "consent", handle });
+  });
+  it("leads to the sign-in page without an account, with any authentication, and back afterward", () => {
+    expect(resolveRoute(s(false), page, TOOLS)).toEqual({ page: "login", redirect: "/login" });
+    expect(resolveRoute(sso(), page, TOOLS)).toEqual({ page: "provider", redirect: "/login" });
+    expect(resolveRoute(s(true), page, TOOLS)).toEqual({ page: "setup", redirect: "/setup" });
+    expect(signInReturn(page)).toBe(page);
+    expect(leavesForSignIn(page)).toBe(true);
+  });
+  it("is no page of a tool and nothing else under /oauth", () => {
+    expect(resolveRoute(s(false, admin), "/oauth", TOOLS)).toEqual({ page: "home", redirect: "/" });
+    expect(resolveRoute(s(false, admin), "/oauth/consent", TOOLS)).toEqual({ page: "home", redirect: "/" });
+    expect(resolveRoute(s(false, admin), `${page}/x`, TOOLS)).toEqual({ page: "home", redirect: "/" });
+  });
+});
