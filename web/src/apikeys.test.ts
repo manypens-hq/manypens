@@ -1,7 +1,7 @@
 // Action log: entries written by the server carry codes that are shown in the chosen language; everything else is
 // shown unchanged.
 import { afterEach, describe, expect, it } from "vitest";
-import { LOG_COLUMNS, logActionText, logActorText, logMessageText } from "./apikeys";
+import { isConnection, LOG_COLUMNS, LOG_REASONS, logActionText, logActorText, logMessageText } from "./apikeys";
 import { DEFAULT_LANGUAGE, dictionaries, LANGUAGES, setLanguage } from "./i18n";
 
 afterEach(() => setLanguage(DEFAULT_LANGUAGE));
@@ -128,5 +128,64 @@ describe("Columns of the action log", () => {
     }
     expect(dictionaries.en["log.actor.system"]).toBe("System");
     expect(dictionaries.de["log.actor.account"]).not.toBe(dictionaries.en["log.actor.account"]);
+  });
+});
+
+describe("Action log entries of connected apps", () => {
+  const connection = (message: string | null, accountName: string | null = null) => ({ ...revoked(message, accountName), keyPrefix: "oauth" });
+
+  it("show every reason for a revocation in English and in German, each with a text of its own", () => {
+    const reasons = ["owner_role_removed", "removed_from_workspace", "account_disabled", "by_hand", "role_lowered",
+      "password_reset", "token_reused", "by_client"];
+    expect([...LOG_REASONS].sort()).toEqual([...reasons].sort());
+    for (const lang of LANGUAGES) {
+      setLanguage(lang);
+      const texts = reasons.map((reason) => logMessageText(connection(reason, "Anna")));
+      expect(new Set(texts).size, lang).toBe(reasons.length);
+      for (const [i, reason] of reasons.entries()) {
+        expect(texts[i], reason).toBe(dictionaries[lang][`log.reason.${reason}` as keyof typeof dictionaries.en].replace("{name}", "Anna"));
+      }
+    }
+    for (const reason of ["role_lowered", "password_reset", "token_reused", "by_client"] as const) {
+      expect(dictionaries.de[`log.reason.${reason}`]).not.toBe(dictionaries.en[`log.reason.${reason}`]);
+    }
+    setLanguage("en");
+    expect(logMessageText(connection("role_lowered"))).toBe("Role of the account lowered below that of the app");
+    expect(logMessageText(connection("token_reused"))).toBe("Code or refresh token used a second time");
+    expect(logMessageText(connection("by_client"))).toBe("By the app itself");
+  });
+
+  it("call the revocation of a connected app its disconnection, and that of a key still a revoked key", () => {
+    setLanguage("en");
+    expect(logActionText(connection("by_hand"))).toBe("App disconnected");
+    expect(logActionText({ ...revoked("by_hand"), keyPrefix: "mp_AbC123" })).toBe("Key revoked");
+    expect(logActionText(revoked("by_hand"))).toBe("Key revoked");
+    setLanguage("de");
+    expect(logActionText(connection("by_hand"))).toBe(dictionaries.de["log.action.connection_revoked"]);
+    expect(dictionaries.de["log.action.connection_revoked"]).not.toBe(dictionaries.en["log.action.connection_revoked"]);
+    // A tool call of a connected app stays the name of the MCP tool
+    expect(logActionText({ action: "draw_list_boards", result: "ok", keyPrefix: "oauth" })).toBe("draw_list_boards");
+  });
+
+  it("show the app itself as the actor of its own revocation", () => {
+    for (const lang of LANGUAGES) {
+      setLanguage(lang);
+      expect(logActorText({ actorKind: "key", keyName: "Test client" })).toBe("Test client");
+    }
+  });
+});
+
+describe("Connected apps in the list of keys", () => {
+  it("are told apart from access keys by their kind", () => {
+    expect(isConnection({ kind: "oauth" })).toBe(true);
+    expect(isConnection({ kind: "key" })).toBe(false);
+    expect(isConnection({})).toBe(false);
+  });
+
+  it("are named in English and in German", () => {
+    for (const key of ["keys.connection", "keys.connectedBy", "keys.revokeConnectionOf"] as const) {
+      expect(dictionaries.de[key]).not.toBe(dictionaries.en[key]);
+    }
+    expect(dictionaries.en["keys.connection"]).toBe("Connected app");
   });
 });

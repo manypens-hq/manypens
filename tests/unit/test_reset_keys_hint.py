@@ -68,7 +68,7 @@ def reset(admin: TestClient, account: str) -> dict:
 def test_a_valid_key_is_mentioned_and_keeps_working(rita):
     admin, guest, engine, account, _, ws = rita
     key = create_key(guest, ws)
-    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": True}
+    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": True, "revokedConnections": 0}
     assert key_works(engine, key["key"])  # the reset does not touch the keys
     accounts = admin.get("/api/admin/accounts").json()["accounts"]
     assert [a["activeKeys"] for a in accounts if a["id"] == account] == [1]
@@ -76,7 +76,7 @@ def test_a_valid_key_is_mentioned_and_keeps_working(rita):
 
 def test_without_keys_nothing_is_mentioned(rita):
     admin, _, _, account, _, _ = rita
-    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": False}
+    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": False, "revokedConnections": 0}
 
 
 @pytest.mark.parametrize("keys", ["revoked", "expired", "revoked and expired"])
@@ -91,7 +91,7 @@ def test_only_revoked_or_expired_keys_are_not_mentioned(rita, keys):
         created.append(create_key(guest, ws, "Expired"))
         expire(engine, created[-1]["id"])
     assert not any(key_works(engine, k["key"]) for k in created)
-    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": False}
+    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": False, "revokedConnections": 0}
 
 
 def test_a_valid_key_counts_next_to_revoked_and_expired_ones(rita):
@@ -100,7 +100,7 @@ def test_a_valid_key_counts_next_to_revoked_and_expired_ones(rita):
     guest.delete(f"/api/workspaces/{ws}/keys/{revoked['id']}", headers=csrf(guest)).raise_for_status()
     expire(engine, expired["id"])
     create_key(guest, workspace(guest, "Team S"), "Valid")
-    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": True}
+    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": True, "revokedConnections": 0}
 
 
 def test_keys_lost_with_the_membership_and_keys_of_others_are_not_mentioned(rita):
@@ -115,10 +115,10 @@ def test_keys_lost_with_the_membership_and_keys_of_others_are_not_mentioned(rita
     r = admin.delete(f"/api/workspaces/{shared}/members/{account}", headers=csrf(admin))
     assert r.status_code == 200, r.text
     assert not key_works(engine, ritas["key"]) and key_works(engine, admins["key"])
-    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": False}
+    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": False, "revokedConnections": 0}
     # The administrator's own reset mentions the key the administrator created
     me = account_id(admin, "admin@example.test")
-    assert reset(admin, me) == {"ok": True, "accessKeysRemainValid": True}
+    assert reset(admin, me) == {"ok": True, "accessKeysRemainValid": True, "revokedConnections": 0}
 
 
 def test_valid_keys_of_others_in_a_shared_workspace_are_not_mentioned(rita):
@@ -134,7 +134,7 @@ def test_valid_keys_of_others_in_a_shared_workspace_are_not_mentioned(rita):
         return {m["accountId"]: m["role"] for m in members}[account]
 
     assert role() == "owner" and key_works(engine, admins["key"])
-    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": False}
+    assert reset(admin, account) == {"ok": True, "accessKeysRemainValid": False, "revokedConnections": 0}
     assert role() == "owner" and key_works(engine, admins["key"])
 
 

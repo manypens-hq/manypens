@@ -285,7 +285,9 @@ ACCOUNT_DISABLED = EventType(
     1,
     ("actor", "account", "revoked_keys"),
     "An administrator disabled an account; revoked_keys is the number of its access keys that "
-    "were revoked with it.",
+    "were revoked with it, revoked_connections that of its OAuth connections (only if there were "
+    "any).",
+    optional=("revoked_connections",),
 )
 ACCOUNT_ENABLED = EventType(
     "core.account.enabled",

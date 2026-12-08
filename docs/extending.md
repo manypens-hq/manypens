@@ -216,7 +216,7 @@ time; `account` and `workspace` are `{id, name}`.
 | `core.member.role_changed` | 1 | actor, workspace, account, role_before, role |
 | `core.mcp.called` | 1 | actor, workspace_id, tool, action, target, result |
 | `core.account.reset_link_created` | 1 | actor, account |
-| `core.account.disabled` | 1 | actor, account, revoked_keys |
+| `core.account.disabled` | 1 | actor, account, revoked_keys; optional: revoked_connections |
 | `core.account.enabled` | 1 | actor, account |
 | `draw.board.created` | 1 | actor, workspace_id, board; optional: copied_from |
 | `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
@@ -229,7 +229,8 @@ time; `account` and `workspace` are `{id, name}`.
 - `tool`, `action`, `target`, `result` of `core.mcp.called`: the tool, the MCP tool, the target as
   `{id, name}` or null, and the result as in the action log (`ok`, `denied`, `invalid`,
   `not_found`, `error`, `rate_limited`).
-- `revoked_keys`: the number of access keys revoked with the account.
+- `revoked_keys`: the number of access keys revoked with the account; `revoked_connections`: the
+  number of its OAuth connections revoked with it, only if there were any.
 - `board`: `{id, name}`; `image`: `{id, mime_type, size, width, height}`.
   `draw.board.created` is reported for an empty board, an imported file, and a copy of a board;
   only for a copy it has `copied_from`, the ID of the board it was copied from (other boards do not

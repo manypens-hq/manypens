@@ -47,7 +47,8 @@ def members_json(db: Db, workspace_id: uuid.UUID) -> list[dict]:
     rows = db.execute(select(Account, Membership.role).join(Membership, Membership.account_id == Account.id)
                       .where(Membership.workspace_id == workspace_id).order_by(Account.name, Account.email)).all()
     return [{"accountId": str(a.id), "name": a.name, "email": a.email, "role": role,
-             "activeKeys": apikeys.active_key_count(db, a.id, workspace_id)} for a, role in rows]
+             "activeKeys": apikeys.active_key_count(db, a.id, workspace_id),
+             "activeConnections": apikeys.active_connections(db, a.id, workspace_id)} for a, role in rows]
 
 
 # --- Workspaces --------------------------------------------------------------------------------------------------

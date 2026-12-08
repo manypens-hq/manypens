@@ -210,7 +210,7 @@ export function SetupClosedPage(props: { nav: Nav }) {
   );
 }
 
-export function LoginPage(props: { onDone: (s: SessionState) => void; nav: Nav; notice?: TextKey | null; keysHint?: boolean }) {
+export function LoginPage(props: { onDone: (s: SessionState) => void; nav: Nav; notice?: TextKey | null; keysHint?: boolean; appsHint?: number }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   return (
@@ -237,6 +237,11 @@ export function LoginPage(props: { onDone: (s: SessionState) => void; nav: Nav; 
       {props.keysHint && (
         <p role="status" data-testid="login-keys-hint">
           {keysHintText()}
+        </p>
+      )}
+      {!!props.appsHint && (
+        <p role="status" data-testid="login-apps-hint">
+          {appsHintText(props.appsHint)}
         </p>
       )}
       <Field id="email" label={t("field.email")} type="email" value={email} onChange={setEmail} autoComplete="username" autoFocus />
@@ -297,19 +302,38 @@ export function keysHintText(): string {
   return t("reset.keysHint", { section: t("keys.title") });
 }
 
+/** After a new password was set: the server disconnected the apps connected to the account (`count` of them), because
+ * each came from a sign-in that the reset ended. */
+export function appsHintText(count: number): string {
+  return tCount("reset.appsHint", count);
+}
+
+/** What the server answers when a new password is set: whether the account still has valid access keys, and how
+ * many connected apps it disconnected (missing from an older server: none named). */
+export type ResetResult = { keysHint: boolean; appsHint: number };
+
+export function resetResult(answer: { accessKeysRemainValid?: unknown; revokedConnections?: unknown }): ResetResult {
+  const apps = answer.revokedConnections;
+  return {
+    keysHint: answer.accessKeysRemainValid === true,
+    appsHint: typeof apps === "number" && Number.isInteger(apps) && apps > 0 ? apps : 0,
+  };
+}
+
 /** New password through the link from the reset mail or from an administrator (/reset#token=…). `onDone` learns
- * whether the account still has valid access keys; it leads to the sign-in page, which says that the password is
- * saved. If another account stays signed in in this browser (`signedIn`, its name), there is no sign-in page: this
- * page says it then, with the hint on the access keys. */
-export function ResetPasswordPage(props: { onDone: (accessKeysRemainValid: boolean) => Promise<void>; signedIn?: string | null }) {
+ * whether the account still has valid access keys and how many connected apps were disconnected; it leads to the
+ * sign-in page, which says that the password is saved. If another account stays signed in in this browser
+ * (`signedIn`, its name), there is no sign-in page: this page says it then, with the hints on the access keys and the
+ * connected apps. */
+export function ResetPasswordPage(props: { onDone: (result: ResetResult) => Promise<void>; signedIn?: string | null }) {
   const [token] = useState(() => invitationTokenFromHash(window.location.hash));
   const [email, setEmail] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(!token);
   // Why the link could not be checked (no connection, a limit): not an invalid link
   const [failure, setFailure] = useState("");
   const [password, setPassword] = useState("");
-  // Saved while another account stays signed in: whether the access keys remain valid
-  const [done, setDone] = useState<{ keysHint: boolean } | null>(null);
+  // Saved while another account stays signed in: whether the access keys remain valid, apps disconnected
+  const [done, setDone] = useState<ResetResult | null>(null);
   useEffect(() => {
     if (!token) return;
     api<{ email: string }>("POST", "/api/auth/password-reset/check", { token })
@@ -327,6 +351,11 @@ export function ResetPasswordPage(props: { onDone: (accessKeysRemainValid: boole
         {done.keysHint && (
           <p role="status" data-testid="reset-keys-hint">
             {keysHintText()}
+          </p>
+        )}
+        {done.appsHint > 0 && (
+          <p role="status" data-testid="reset-apps-hint">
+            {appsHintText(done.appsHint)}
           </p>
         )}
         <p data-testid="reset-signed-in">{t("reset.otherAccount", { name: props.signedIn ?? "" })}</p>
@@ -348,12 +377,12 @@ export function ResetPasswordPage(props: { onDone: (accessKeysRemainValid: boole
       intro={t("reset.intro")}
       submit={t("reset.submit")}
       onSubmit={async () => {
-        const r = await api<{ accessKeysRemainValid: boolean }>("POST", "/api/auth/password-reset", { token, password });
+        const r = await api<{ accessKeysRemainValid?: unknown; revokedConnections?: unknown }>("POST", "/api/auth/password-reset", { token, password });
         window.history.replaceState(null, "", "/reset");
-        const keysHint = r.accessKeysRemainValid === true;
-        await props.onDone(keysHint);
+        const result = resetResult(r);
+        await props.onDone(result);
         // Still here: another account is signed in in this browser (App), so no sign-in page follows
-        setDone({ keysHint });
+        setDone(result);
       }}
     >
       <Field id="email" label={t("field.email")} type="email" value={email} readOnly autoComplete="username" />
@@ -556,7 +585,30 @@ function Invitations() {
   );
 }
 
-type AdminAccount = { id: string; name: string; email: string; isAdmin: boolean; disabled: boolean; createdAt: string; workspaceCount: number; activeKeys: number };
+type AdminAccount = {
+  id: string;
+  name: string;
+  email: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  createdAt: string;
+  workspaceCount: number;
+  activeKeys: number;
+  /** valid connected apps of the account, per role of the connection */
+  activeConnections?: Record<string, number>;
+};
+
+/** What disabling an account revokes: its valid access keys and its connected apps. The text and the button of the
+ * confirmation, or null if there is nothing to revoke. */
+export function disableWarning(a: Pick<AdminAccount, "name" | "activeKeys" | "activeConnections">): { text: string; confirm: string } | null {
+  const apps = Object.values(a.activeConnections ?? {}).reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0);
+  if (a.activeKeys <= 0 && apps <= 0) return null;
+  const text = [
+    a.activeKeys > 0 ? tCount("admin.accounts.confirmDisable", a.activeKeys, { name: a.name }) : "",
+    apps > 0 ? tCount("admin.accounts.confirmDisableApps", apps, { name: a.name }) : "",
+  ].filter(Boolean).join(" ");
+  return { text, confirm: t(a.activeKeys > 0 ? "admin.accounts.confirmDisableButton" : "admin.accounts.confirmDisableAppsButton") };
+}
 type AdminWorkspace = { id: string; name: string; boardCount: number; members: { accountId: string; name: string; email: string; role: string }[] };
 
 /** All accounts of the instance; disable and enable them. The own account cannot be disabled. Without a mail server
@@ -566,7 +618,7 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
   const [items, setItems] = useState<AdminAccount[] | null>(null);
   const [error, setError] = useState("");
   const [resetLink, setResetLink] = useState<{ name: string; link: string } | null>(null);
-  const [confirming, setConfirming] = useState<AdminAccount | null>(null);  // disabling revokes access keys
+  const [confirming, setConfirming] = useState<AdminAccount | null>(null);  // disabling revokes keys and apps
   const [loadError, setLoadError] = useState("");
   useEffect(() => {
     api<{ accounts: AdminAccount[] }>("GET", "/api/admin/accounts")
@@ -576,7 +628,7 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
   if (loadError) return <LoadError text={loadError} />;
   if (!items) return null;
   function request(a: AdminAccount) {
-    if (!a.disabled && a.activeKeys > 0) setConfirming(a);
+    if (!a.disabled && disableWarning(a)) setConfirming(a);
     else void toggle(a);
   }
   async function createResetLink(a: AdminAccount) {
@@ -646,10 +698,10 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
         </tbody>
       </table>
       {confirming && (
-        <div className="confirm" role="alertdialog" aria-label={t("admin.accounts.confirmDisableButton")} data-testid="account-confirm">
-          <p>{tCount("admin.accounts.confirmDisable", confirming.activeKeys, { name: confirming.name })}</p>
+        <div className="confirm" role="alertdialog" aria-label={disableWarning(confirming)?.confirm} data-testid="account-confirm">
+          <p>{disableWarning(confirming)?.text}</p>
           <button type="button" className="danger" onClick={() => void toggle(confirming)}>
-            {t("admin.accounts.confirmDisableButton")}
+            {disableWarning(confirming)?.confirm}
           </button>
           <button type="button" className="secondary" onClick={() => setConfirming(null)}>
             {t("app.cancel")}
@@ -799,8 +851,8 @@ function ThemeChoiceField() {
 }
 
 /** Settings: language of the interface (stored with the account; applies at once and after the next login), color
- * scheme, and the version of the application. */
-export function SettingsPage(props: { account: Account; version: string; onSaved: (a: Account) => void }) {
+ * scheme, and the version of the application; `children` follow below (the connected apps of the account). */
+export function SettingsPage(props: { account: Account; version: string; onSaved: (a: Account) => void; children?: ReactNode }) {
   const [error, setError] = useState("");
   useTitle(t("settings.title"));
   return (
@@ -835,6 +887,7 @@ export function SettingsPage(props: { account: Account; version: string; onSaved
         </p>
       )}
       </div>
+      {props.children}
     </section>
   );
 }

@@ -329,7 +329,8 @@ async def reset_password(body: ResetIn, request: Request, db: Db) -> dict:
     Access keys stay valid. Only the holder of the link learns, after the new password is set, whether the account
     has any (`accessKeysRemainValid`: created by the account, neither revoked nor expired, as checked on every MCP
     request), so that the page can say where to revoke them. The OAuth connections of the account are revoked
-    (manypens.core.oauth): each comes from a sign-in in the browser, and a reset ends every sign-in.
+    (manypens.core.oauth): each comes from a sign-in in the browser, and a reset ends every sign-in. The answer says
+    how many (`revokedConnections`), so that the page can tell that connected apps have to be connected again.
 
     The database work runs in the thread pool (it may wait for the write lock, see manypens.core.db), the connections
     are closed from the event loop after the commit. The password is hashed before the link is locked, so that no
@@ -359,4 +360,4 @@ async def reset_password(body: ResetIn, request: Request, db: Db) -> dict:
     apikeys.forget_agents(request.app.state.registry, revoked)
     closed = await request.app.state.registry.end_sessions(account.id)
     log.info("Password set through reset link, %d connections closed", closed)
-    return {"ok": True, "accessKeysRemainValid": keys}
+    return {"ok": True, "accessKeysRemainValid": keys, "revokedConnections": len(revoked)}

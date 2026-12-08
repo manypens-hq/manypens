@@ -12,8 +12,8 @@ import pytest
 from oauth_site import Site, open_site
 from sqlalchemy import select
 
-from manypens.core import passwords
-from manypens.core.models import Account, AgentAction, ApiKey
+from manypens.core import passwords, security
+from manypens.core.models import Account, AgentAction, ApiKey, OAuthToken
 
 
 @pytest.fixture
@@ -149,6 +149,63 @@ def test_connections_are_not_counted_as_keys(site: Site) -> None:
     assert me["activeKeys"] == 1
 
 
+def member(site: Site, person: str) -> dict[str, Any]:
+    workspace = site.browsers["Anna"].get(f"/api/workspaces/{site.team}").json()
+    (row,) = [m for m in workspace["members"] if m["name"] == person]
+    return row
+
+
+def account_row(site: Site, person: str) -> dict[str, Any]:
+    accounts = site.browsers["Ada"].get("/api/admin/accounts").json()["accounts"]
+    (row,) = [a for a in accounts if a["name"] == person]
+    return row
+
+
+def test_the_lists_of_members_and_accounts_count_the_connections_by_role(site: Site) -> None:
+    """The warnings before a removal, a demotion, and disabling an account name the connections
+    that go with it: valid ones of the account, in the workspace (members) or everywhere
+    (administration), by the role of the connection; ended ones and those of others not."""
+    nobody = {"editor": 0, "viewer": 0}
+    assert member(site, "Ben")["activeConnections"] == nobody
+    assert account_row(site, "Ben")["activeConnections"] == nobody
+    site.connect(person="Ben")
+    site.connect(person="Ben")
+    viewer = site.connect(person="Ben", role="viewer")
+    site.connect(person="Carla", role="viewer")
+    ended = site.connect(person="Ben", role="viewer")
+    r = site.browsers["Ben"].delete(
+        f"/api/oauth/connections/{connection_id(site, ended)}",
+        headers=site.csrf(site.browsers["Ben"]),
+    )
+    assert r.status_code == 200, r.text
+    assert member(site, "Ben")["activeConnections"] == {"editor": 2, "viewer": 1}
+    assert member(site, "Ben")["activeKeys"] == 0
+    assert member(site, "Carla")["activeConnections"] == {"editor": 0, "viewer": 1}
+    assert account_row(site, "Ben")["activeConnections"] == {"editor": 2, "viewer": 1}
+    assert account_row(site, "Ben")["activeKeys"] == 0
+    assert viewer["access_token"]
+    # In the workspace only: a connection of Dora to her own workspace is not one of "Team"
+    flow = site.start(site.register(), "Dora")
+    assert site.exchange(flow, site.code(flow, "editor", site.other)).status_code == 200
+    assert account_row(site, "Dora")["activeConnections"] == {"editor": 1, "viewer": 0}
+    workspace = site.browsers["Dora"].get(f"/api/workspaces/{site.other}").json()
+    (dora,) = [m for m in workspace["members"] if m["name"] == "Dora"]
+    assert dora["activeConnections"] == {"editor": 1, "viewer": 0}
+    # Access keys are counted apart, as before
+    new_key(site, "Anna")
+    site.connect(person="Anna", role="viewer")
+    assert member(site, "Anna")["activeKeys"] == 1
+    assert member(site, "Anna")["activeConnections"] == {"editor": 0, "viewer": 1}
+
+
+def connection_id(site: Site, tokens: dict[str, Any]) -> str:
+    """The ID of the connection a client got `tokens` for."""
+    with site.db() as db:
+        row = db.get(OAuthToken, security.sha256_hex(tokens["access_token"]))
+        assert row is not None
+        return str(row.key_id)
+
+
 # --- Revoked by the platform ----------------------------------------------------------------------
 
 
@@ -208,13 +265,53 @@ def test_disabling_the_account_revokes_its_connections_for_good(site: Site) -> N
     account = f"/api/admin/accounts/{site.accounts['Ben']}"
     r = ada.patch(account, json={"disabled": True}, headers=site.csrf(ada))
     assert r.status_code == 200
-    assert r.json()["revokedKeys"] == 1
+    # Counted apart: Ben created no access key, he connected one app
+    assert r.json()["revokedKeys"] == 0
+    assert r.json()["revokedConnections"] == 1
+    assert r.json()["activeConnections"] == {"editor": 0, "viewer": 0}
     assert not works(site, tokens["access_token"])
     r = ada.patch(account, json={"disabled": False}, headers=site.csrf(ada))
     assert r.status_code == 200
     assert not works(site, tokens["access_token"])
     assert site.refresh(tokens["client"], tokens["refresh_token"]).status_code == 400
     assert revocations(site) == [("Test client", "system", "account_disabled", "Ben")]
+
+
+def test_disabling_names_the_revoked_keys_and_connections_apart_in_the_admin_log(
+    site: Site,
+) -> None:
+    make_owner(site, "Ben")
+    new_key(site, "Ben")
+    new_key(site, "Ben", "Second script")
+    site.connect(person="Ben")
+    ada = site.browsers["Ada"]
+    r = ada.patch(
+        f"/api/admin/accounts/{site.accounts['Ben']}",
+        json={"disabled": True},
+        headers=site.csrf(ada),
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["revokedKeys"], r.json()["revokedConnections"]) == (2, 1)
+    assert (r.json()["activeKeys"], r.json()["activeConnections"]) == (
+        0,
+        {"editor": 0, "viewer": 0},
+    )
+    # Carla has neither: the optional field is left out of the event, as before
+    r = ada.patch(
+        f"/api/admin/accounts/{site.accounts['Carla']}",
+        json={"disabled": True},
+        headers=site.csrf(ada),
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["revokedKeys"], r.json()["revokedConnections"]) == (0, 0)
+    entries = ada.get("/api/admin/actions").json()["actions"]
+    details = {
+        e["target"]["name"]: e["details"] for e in entries if e["action"] == "core.account.disabled"
+    }
+    assert details == {
+        "Ben": {"revoked_keys": 2, "revoked_connections": 1},
+        "Carla": {"revoked_keys": 0},
+    }
 
 
 def reset_password(site: Site, token: str) -> dict[str, Any]:
@@ -251,6 +348,7 @@ def test_a_password_reset_revokes_the_connections_and_keeps_the_keys(site: Site,
             db.commit()
     answer = reset_password(site, token)
     assert answer["accessKeysRemainValid"] is True
+    assert answer["revokedConnections"] == 1
     assert not works(site, tokens["access_token"])
     assert site.refresh(tokens["client"], tokens["refresh_token"]).status_code == 400
     assert works(site, key["key"])
@@ -265,7 +363,9 @@ def test_a_reset_without_keys_says_so_even_with_connections(site: Site) -> None:
         assert account is not None
         token = passwords.new_reset(db, account)
         db.commit()
-    assert reset_password(site, token)["accessKeysRemainValid"] is False
+    answer = reset_password(site, token)
+    assert answer["accessKeysRemainValid"] is False
+    assert answer["revokedConnections"] == 1
     with site.db() as db:
         rows = db.scalars(select(ApiKey).where(ApiKey.revoked_at.is_(None))).all()
     assert rows == []

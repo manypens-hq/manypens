@@ -336,10 +336,11 @@ def test_an_optional_field_is_there_where_it_applies_and_missing_otherwise() -> 
     assert len(recorder.events) == 2
 
 
-def test_the_copy_of_a_board_is_the_only_optional_field_of_draw() -> None:
+def test_the_optional_fields_of_the_platform_and_of_draw() -> None:
     declared = {t.name: t.optional for t in (*events.CORE_EVENTS, *DRAW_EVENTS)}
     assert {name: o for name, o in declared.items() if o} == {
-        "draw.board.created": ("copied_from",)
+        "core.account.disabled": ("revoked_connections",),
+        "draw.board.created": ("copied_from",),
     }
 
 

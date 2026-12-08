@@ -87,7 +87,7 @@ def test_reset_mail_link_sets_new_password_once(ctx):
     assert guest.post("/api/auth/password-reset/check", json={"token": token},
                       headers=csrf(guest)).json() == {"email": email}
     r = guest.post("/api/auth/password-reset", json={"token": token, "password": NEW_PASSWORD}, headers=csrf(guest))
-    assert r.status_code == 200 and r.json() == {"ok": True, "accessKeysRemainValid": False}
+    assert r.status_code == 200 and r.json() == {"ok": True, "accessKeysRemainValid": False, "revokedConnections": 0}
     assert guest.get("/api/session").json()["account"] is None  # the link does not sign in
 
     assert login(guest, email, PASSWORD) == 401

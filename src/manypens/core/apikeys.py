@@ -129,6 +129,16 @@ def active_key_count(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UU
     return len(db.scalars(_active_of(account_id, workspace_id)).all())
 
 
+def active_connections(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID | None = None) -> dict[str, int]:
+    """Number of valid OAuth connections the account approved (in one workspace or everywhere), per role of the
+    connection; the web client names them next to the access keys before an account is disabled or removed (which
+    revokes all of them) or demoted (which revokes those above the new role)."""
+    counts = {str(role): 0 for role in KEY_ROLES}
+    for key in db.scalars(_active_of(account_id, workspace_id, True)).all():
+        counts[key.role] = counts.get(key.role, 0) + 1
+    return counts
+
+
 # Entries the server writes into the action log itself carry codes instead of texts; the web client translates
 # them. Their tool is `core`, and `action` names what happened:
 REVOCATION = "key_revoked"
