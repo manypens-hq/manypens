@@ -162,7 +162,8 @@ place of its own text, untranslated and in full: for a limit of requests it repl
 the waiting time too, so a message there should say how long to wait (the waiting time stays in the
 header `Retry-After`). The platform asks for its limits
 once at the start: `core.login_failures`, `core.api_requests`, `core.mcp_calls`,
-`core.invalid_keys`, `core.reset_requests` (the rate limits of the configuration; the limit of sign-ins
+`core.invalid_keys`, `core.reset_requests`, `core.oauth_registrations`,
+`core.oauth_token_requests` (the rate limits of the configuration; the limit of sign-ins
 and reset requests per client address, `signin_ip_rate_limit`, is the setting alone). Draw asks per
 request: `draw.image_bytes` (an uploaded image, 10 MB), `draw.import_bytes` (an imported file, the
 setting `import_max_bytes`, 100 MB), `draw.import_document_bytes` (an imported file without the

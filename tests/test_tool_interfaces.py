@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from importlib import metadata
 from pathlib import Path
@@ -138,6 +139,16 @@ FORMER = ["/b", "/w", "/r"]
 @pytest.mark.parametrize("path", [*SHELL, *FORMER, "/api", "/assets", "/mcp", "/ws"])
 def test_the_pages_of_the_shell_and_the_former_addresses_are_no_path_of_a_tool(load, path):
     with pytest.raises(ExtensionError, match=rf"'{path}' cannot be the path of its interface"):
+        load(f"path={path!r}")
+
+
+# The server answers below these paths itself: the consent page under /oauth, the metadata of
+# authorization under /.well-known. A path is a single word, so no tool reaches below them either.
+@pytest.mark.parametrize(
+    "path", ["/oauth", "/oauth/consent", "/oauth/x", "/.well-known", "/.well-known/oauth"]
+)
+def test_the_addresses_of_authorization_are_no_path_of_a_tool(load, path):
+    with pytest.raises(ExtensionError, match=rf"'{re.escape(path)}' cannot be the path"):
         load(f"path={path!r}")
 
 

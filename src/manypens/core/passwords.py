@@ -328,14 +328,15 @@ async def reset_password(body: ResetIn, request: Request, db: Db) -> dict:
 
     Access keys stay valid. Only the holder of the link learns, after the new password is set, whether the account
     has any (`accessKeysRemainValid`: created by the account, neither revoked nor expired, as checked on every MCP
-    request), so that the page can say where to revoke them.
+    request), so that the page can say where to revoke them. The OAuth connections of the account are revoked
+    (manypens.core.oauth): each comes from a sign-in in the browser, and a reset ends every sign-in.
 
     The database work runs in the thread pool (it may wait for the write lock, see manypens.core.db), the connections
     are closed from the event loop after the commit. The password is hashed before the link is locked, so that no
     writing transaction waits for the hash; under the lock the link is checked again (still unused, not replaced by
     a newer one, the account not disabled meanwhile)."""
 
-    def store() -> tuple[Account, bool]:
+    def store() -> tuple[Account, bool, list[str]]:
         _valid_reset(db, body.token)
         if len(body.password) < security.PASSWORD_MIN_LENGTH:
             raise error(422, "password_too_short")
@@ -348,11 +349,14 @@ async def reset_password(body: ResetIn, request: Request, db: Db) -> dict:
         reset.used_at = utcnow()
         db.execute(delete(PasswordReset).where(PasswordReset.account_id == account.id, PasswordReset.id != reset.id))
         db.execute(delete(Session).where(Session.account_id == account.id))
+        revoked = apikeys.revoke_keys_of(db, account.id, None, apikeys.REASON_PASSWORD_RESET,
+                                         account_name=account.name, connections=True)
         keys = apikeys.active_key_count(db, account.id) > 0
         db.commit()
-        return account, keys
+        return account, keys, revoked
 
-    account, keys = await run_in_threadpool(store)
+    account, keys, revoked = await run_in_threadpool(store)
+    apikeys.forget_agents(request.app.state.registry, revoked)
     closed = await request.app.state.registry.end_sessions(account.id)
     log.info("Password set through reset link, %d connections closed", closed)
     return {"ok": True, "accessKeysRemainValid": keys}

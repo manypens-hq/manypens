@@ -17,11 +17,17 @@ Defaults, changeable through environment variables:
   connection or household usually has a /64 or more, and can use any address in it), an IPv4 client per address,
   also when it comes as an IPv4-mapped IPv6 address (::ffff:a.b.c.d). Checked before anything else of the request,
   so the answer (429) and its time do not depend on the account. Behind a reverse proxy the address it forwards
-  counts, only from trusted_proxies (manypens.core.proxy); no other route has a limit per address.
+  counts, only from trusted_proxies (manypens.core.proxy).
+- OAuth (manypens.core.oauth), per client address as above: 10 registrations of clients in 1 h
+  (`MP_OAUTH_REGISTER_MAX`, `MP_OAUTH_REGISTER_WINDOW_SECONDS`); 60 failed requests to the token and the revocation
+  endpoint in 1 min, after which every request of the address to them is answered 429 until the window is over, and,
+  counted on their own with the same numbers, the authorization requests, each of which stores a pending request
+  (`MP_OAUTH_TOKEN_MAX`, `MP_OAUTH_TOKEN_WINDOW_SECONDS`).
 
-The quota policy of the application decides the first five limits when it starts (manypens.core.quotas:
-core.login_failures, core.api_requests, core.mcp_calls, core.invalid_keys, core.reset_requests); the built-in one takes
-the settings above; the limit per client address is the setting alone.
+The quota policy of the application decides these limits when it starts (manypens.core.quotas:
+core.login_failures, core.api_requests, core.mcp_calls, core.invalid_keys, core.reset_requests,
+core.oauth_registrations, core.oauth_token_requests); the built-in one takes the settings above; the limit per client
+address of sign-in and reset requests is the setting alone.
 Updates on the realtime channel are not counted. The counters live in the memory of the single application process;
 a restart resets them. Counting uses a sliding window: timestamps of the events, and those older than the window
 drop out.
@@ -220,6 +226,13 @@ class Limits:
         # Per client address, for sign-in and reset requests (keys "signin|<address>", "reset|<address>"; an IPv6
         # address counts per /64, client_key)
         self.client = Limiter(Rule(settings.signin_ip_rate_limit, settings.signin_ip_rate_window_seconds), clock)
+        # OAuth per client address (an IPv6 address per /64, client_key): registrations of clients, and failed
+        # requests to the token and revocation endpoints (keys "token|<address>") as well as authorization requests
+        # (keys "authorize|<address>"), each counted on their own (manypens.core.oauth)
+        self.oauth_register = Limiter(rule("core.oauth_registrations", settings.oauth_register_max,
+                                           settings.oauth_register_window_seconds), clock)
+        self.oauth_token = Limiter(rule("core.oauth_token_requests", settings.oauth_token_max,
+                                        settings.oauth_token_window_seconds), clock)
 
 
 def too_many(retry_after: int, message: str | None = None) -> HTTPException:

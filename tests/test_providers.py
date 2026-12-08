@@ -487,6 +487,8 @@ def test_the_limits_of_the_platform_come_from_the_quota_policy(tmp_path: Path) -
         "core.mcp_calls",
         "core.invalid_keys",
         "core.reset_requests",
+        "core.oauth_registrations",
+        "core.oauth_token_requests",
     ]
     assert [q.limit for q in policy.asked] == [
         given.login_max_failures,
@@ -494,8 +496,18 @@ def test_the_limits_of_the_platform_come_from_the_quota_policy(tmp_path: Path) -
         given.mcp_rate_limit,
         given.invalid_key_max,
         given.reset_request_max,
+        given.oauth_register_max,
+        given.oauth_token_max,
     ]
-    for limiter in (limits.login, limits.api, limits.mcp, limits.invalid_key, limits.reset):
+    for limiter in (
+        limits.login,
+        limits.api,
+        limits.mcp,
+        limits.invalid_key,
+        limits.reset,
+        limits.oauth_register,
+        limits.oauth_token,
+    ):
         assert limiter.rule.limit == 4
         assert limiter.rule.message == "Four on this plan."
     built_in = Limits(given, quotas=Quotas(ConfiguredQuotas()))

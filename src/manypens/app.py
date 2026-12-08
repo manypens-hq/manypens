@@ -30,6 +30,7 @@ from .core import (
     invitations,
     mail,
     mcp_server,
+    oauth,
     passwords,
     providers,
     proxy,
@@ -113,6 +114,8 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     for router in running.routers():
         app.include_router(router)
     app.include_router(apikeys.router)
+    # OAuth for /mcp: its metadata, the authorization and token endpoints, and the API of the consent page
+    oauth.install(app)
     for router in running.channels():
         app.include_router(router)
     mcp_server.install(app, running.mcp_server(app))
@@ -153,8 +156,8 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
 
     @app.get("/.well-known/{path:path}", include_in_schema=False)
     def well_known(path: str) -> None:
-        """No OAuth metadata: MCP clients authenticate with an access key. Answer 404 instead of serving the web
-        client, so that a client looking for OAuth discovery does not get an HTML page."""
+        """Every other well-known path, and those of OAuth while it is off (manypens.core.oauth): 404 instead of the
+        web client, so that a client looking for OAuth discovery does not get an HTML page."""
         raise HTTPException(status_code=404)
 
     dist = settings.web_dist

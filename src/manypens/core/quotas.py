@@ -17,7 +17,12 @@ The quotas of the platform, asked once when the application starts (without work
 - `core.invalid_keys`: requests with an invalid access key per address within the window
   (invalid_key_max); a request with a valid key is not held back by it,
 - `core.reset_requests`: requests for a password reset link per email address within the window
-  (reset_request_max).
+  (reset_request_max),
+- `core.oauth_registrations`: registrations of OAuth clients per client address within the window
+  (oauth_register_max),
+- `core.oauth_token_requests`: failed requests to the OAuth token and revocation endpoints per
+  client address within the window, and authorization requests, counted on their own
+  (oauth_token_max).
 
 A tool names its quotas with its name in front (ManyPens Draw: `draw.image_bytes`, the size of an
 uploaded image; `draw.import_bytes`, the size of an imported file (import_max_bytes);

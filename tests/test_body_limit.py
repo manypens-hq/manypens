@@ -206,6 +206,7 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
     email = "a" * 242 + "@example.test"  # 254 characters
     token, name, password, short = escaped(512), escaped(200), escaped(1024), escaped(40)
     ws, board, account, image = ids["ws"], ids["board"], ids["account"], "a" * 64
+    handle = ids.get("handle", "h" * 43)  # a pending OAuth request
     return {
         ("POST", "/api/setup"): {
             "setupKey": token,
@@ -231,6 +232,7 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
         ("PATCH", f"/api/boards/{board}"): {"name": name},
         ("POST", f"/api/boards/{board}/images/{image}/copy"): {"sourceBoardId": board},
         ("POST", "/api/read-links/open"): {"token": token},
+        ("POST", f"/api/oauth/requests/{handle}/approve"): {"workspaceId": ws, "role": short},
     }
 
 
@@ -262,7 +264,12 @@ def has_body(dependant: Any) -> bool:
 
 def test_every_route_with_a_body_is_covered(clean_db: str) -> None:
     app = make(clean_db)
-    ids = {"ws": "{workspace_id}", "board": "{board_id}", "account": "{account_id}"}
+    ids = {
+        "ws": "{workspace_id}",
+        "board": "{board_id}",
+        "account": "{account_id}",
+        "handle": "{handle}",
+    }
     covered = {
         (method, path.replace("a" * 64, "{image_id}")) for method, path in largest_bodies(ids)
     }

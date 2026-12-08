@@ -5,12 +5,18 @@
 - The plain text (`mp_` + 256 bits of randomness) is only in the response to the creation. Stored are its SHA-256
   and the first characters for recognizing it (`prefix`).
 - Only owners create, list, and revoke keys (Action.MANAGE).
-- `key_for_token` is the one place where a plain text is checked (MCP).
+- `key_for_token` is the one place where the plain text of a key is checked (MCP).
+
+The OAuth connections of a workspace are rows of the same table (manypens.core.oauth, `resource` set): owners see them
+in the list of keys (`kind` "oauth", with the client and the host it gets its codes at) and revoke them the same way.
+They are revoked with the keys of their account when it is disabled or removed from the workspace; when the role of
+their account drops below the role of a connection; and when its password is reset.
 """
 
 import uuid
 from datetime import datetime, timedelta
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from anyio import from_thread
 from fastapi import APIRouter, Depends, Request
@@ -20,8 +26,18 @@ from sqlalchemy.orm import Session as DbSession
 
 from . import security
 from .auth import Db, error, require_account, require_csrf
-from .models import ACTOR_ACCOUNT, ACTOR_SYSTEM, CORE_TOOL, Account, AgentAction, ApiKey, Membership, utcnow
-from .permissions import Action, Forbidden, NotFound, Role, check_workspace
+from .models import (
+    ACTOR_ACCOUNT,
+    ACTOR_SYSTEM,
+    CORE_TOOL,
+    Account,
+    AgentAction,
+    ApiKey,
+    Membership,
+    OAuthClient,
+    utcnow,
+)
+from .permissions import RANK, Action, Forbidden, NotFound, Role, check_workspace
 
 router = APIRouter(prefix="/api")
 Me = Annotated[Account, Depends(require_account)]
@@ -55,23 +71,61 @@ def key_for_token(db: DbSession, token: str | None) -> ApiKey | None:
     return key
 
 
+# What a row of api_keys is (`kind` in key_json): an access key, or an OAuth connection.
+KIND_KEY = "key"
+KIND_OAUTH = "oauth"
+
+
+def is_connection(key: ApiKey) -> bool:
+    return key.resource is not None
+
+
 def key_json(key: ApiKey, db: DbSession) -> dict:
+    """A key as the owners of its workspace see it. An OAuth connection also has the name of its client (`client`,
+    as the client gave it) and the host its client gets its codes at (`redirectHost`); `createdBy` is the person who
+    connected it."""
     creator = db.get(Account, key.created_by) if key.created_by else None
-    return {"id": str(key.id), "name": key.name, "role": key.role, "prefix": key.prefix,
-            "createdAt": key.created_at.isoformat(), "expiresAt": key.expires_at.isoformat(),
-            "revokedAt": key.revoked_at.isoformat() if key.revoked_at else None,
-            "createdBy": creator.name if creator else None, "status": status(key)}
+    out = {"id": str(key.id), "name": key.name, "role": key.role, "prefix": key.prefix,
+           "createdAt": key.created_at.isoformat(), "expiresAt": key.expires_at.isoformat(),
+           "revokedAt": key.revoked_at.isoformat() if key.revoked_at else None,
+           "createdBy": creator.name if creator else None, "status": status(key),
+           "kind": KIND_OAUTH if is_connection(key) else KIND_KEY}
+    if is_connection(key):
+        out["client"] = key.name
+        out["redirectHost"] = redirect_hosts(db.get(OAuthClient, key.client_id) if key.client_id else None)
+    return out
 
 
-def _active_of(account_id: uuid.UUID, workspace_id: uuid.UUID | None):
+def redirect_host(uri: str) -> str:
+    """The host (with its port) of a redirect URI."""
+    try:
+        return urlsplit(uri).netloc.rsplit("@", 1)[-1]
+    except ValueError:
+        return ""
+
+
+def redirect_hosts(client: OAuthClient | None) -> str | None:
+    """The hosts an OAuth client gets its codes at: of its redirect URIs, several separated by commas. None once the
+    client is removed."""
+    if client is None:
+        return None
+    hosts = sorted({redirect_host(u) for u in client.redirect_uris if isinstance(u, str)})
+    return ", ".join(h for h in hosts if h) or None
+
+
+def _active_of(account_id: uuid.UUID, workspace_id: uuid.UUID | None, connections: bool | None = False):
+    """The valid rows the account created: access keys (`connections` False), OAuth connections (True), or both
+    (None)."""
     q = select(ApiKey).where(ApiKey.created_by == account_id, ApiKey.revoked_at.is_(None),
                              ApiKey.expires_at > utcnow())
+    if connections is not None:
+        q = q.where(ApiKey.resource.is_not(None) if connections else ApiKey.resource.is_(None))
     return q.where(ApiKey.workspace_id == workspace_id) if workspace_id is not None else q
 
 
 def active_key_count(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID | None = None) -> int:
-    """Number of valid keys the account created (in one workspace or everywhere); the web client shows it before
-    an account is disabled, removed, or demoted."""
+    """Number of valid access keys the account created (in one workspace or everywhere), OAuth connections not
+    counted; the web client shows it before an account is disabled, removed, or demoted."""
     return len(db.scalars(_active_of(account_id, workspace_id)).all())
 
 
@@ -82,25 +136,52 @@ REVOCATION = "key_revoked"
 REASON_OWNER_ROLE_REMOVED = "owner_role_removed"
 REASON_REMOVED_FROM_WORKSPACE = "removed_from_workspace"
 REASON_ACCOUNT_DISABLED = "account_disabled"
-# An owner revokes a key by hand: the actor is that account (`account`, its ID, and its name at that time in
-# `account_name`).
+# An owner revokes a key by hand, or a person disconnects an OAuth connection: the actor is that account (`account`,
+# its ID, and its name at that time in `account_name`).
 REASON_BY_HAND = "by_hand"
+# Only for OAuth connections (manypens.core.oauth). By the platform: the role of the account in the workspace is now
+# below the role of the connection; the password of the account was reset (a connection comes from a sign-in in the
+# browser, which a reset ends); a code or a refresh token of the connection was used a second time.
+REASON_ROLE_LOWERED = "role_lowered"
+REASON_PASSWORD_RESET = "password_reset"  # noqa: S105  (a code of the log, not a password)
+REASON_TOKEN_REUSED = "token_reused"  # noqa: S105  (a code of the log, not a token)
+# The OAuth client revoked the connection itself (RFC 7009): the actor is the connection (`key`, its ID).
+REASON_BY_CLIENT = "by_client"
+
+
+def revoke(db: DbSession, key: ApiKey, reason: str, *, actor_kind: str = ACTOR_SYSTEM, actor_id: str | None = None,
+           account_name: str | None = None) -> None:
+    """Revoke a key or a connection (the caller has locked it and knows it is not revoked yet) and record it in the
+    action log: the actor, the key it is about, and the code `reason` as its message, with `account_name` where the
+    reason names an account. The caller commits and afterward calls `forget_agents`."""
+    key.revoked_at = utcnow()
+    db.add(AgentAction(workspace_id=key.workspace_id, actor_kind=actor_kind, actor_id=actor_id, key_id=key.id,
+                       key_name=key.name, key_prefix=key.prefix, tool=CORE_TOOL, action=REVOCATION,
+                       target_id=None, target_name=None, item_ids=[], result="revoked", message=reason,
+                       account_name=account_name))
 
 
 def revoke_keys_of(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID | None, reason: str,
-                   account_name: str | None = None) -> list[str]:
-    """Revoke the valid keys an account created. Used when the account is disabled, removed from the workspace, or
-    no longer an owner there. Every revocation is recorded in the action log, with the platform as its actor, the key
-    it is about, the code `reason` as its message and, where the reason names an account, `account_name` in a column
-    of its own. The caller commits and afterward calls `forget_agents` with the returned IDs."""
+                   account_name: str | None = None, *, connections: bool | None = None) -> list[str]:
+    """Revoke the valid keys and OAuth connections an account created (`connections`: False only the keys, True only
+    the connections). Used when the account is disabled or removed from the workspace (both), or is no longer an owner
+    there (the keys). Every revocation is recorded in the action log with the platform as its actor (`revoke`). The
+    caller commits and afterward calls `forget_agents` with the returned IDs."""
     ids = []
-    for key in db.scalars(_active_of(account_id, workspace_id).with_for_update()).all():
-        key.revoked_at = utcnow()
-        db.add(AgentAction(workspace_id=key.workspace_id, actor_kind=ACTOR_SYSTEM, actor_id=None, key_id=key.id,
-                           key_name=key.name, key_prefix=key.prefix, tool=CORE_TOOL, action=REVOCATION,
-                           target_id=None, target_name=None, item_ids=[], result="revoked", message=reason,
-                           account_name=account_name))
+    for key in db.scalars(_active_of(account_id, workspace_id, connections).with_for_update()).all():
+        revoke(db, key, reason, account_name=account_name)
         ids.append(str(key.id))
+    return ids
+
+
+def revoke_connections_above(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID, role: Role) -> list[str]:
+    """Revoke the valid OAuth connections of the account in the workspace whose role is above `role`, its new role
+    there (a connection never has more rights than its account). Recorded like revoke_keys_of."""
+    ids = []
+    for key in db.scalars(_active_of(account_id, workspace_id, True).with_for_update()).all():
+        if RANK[Role(key.role)] > RANK[role]:
+            revoke(db, key, REASON_ROLE_LOWERED)
+            ids.append(str(key.id))
     return ids
 
 
@@ -176,11 +257,7 @@ def revoke_key(workspace_id: uuid.UUID, key_id: uuid.UUID, request: Request, db:
     if key is None or key.workspace_id != workspace_id:
         raise error(404, "not_found")
     if key.revoked_at is None:
-        key.revoked_at = utcnow()
-        db.add(AgentAction(workspace_id=key.workspace_id, actor_kind=ACTOR_ACCOUNT, actor_id=str(me.id),
-                           key_id=key.id, key_name=key.name, key_prefix=key.prefix, tool=CORE_TOOL,
-                           action=REVOCATION, target_id=None, target_name=None, item_ids=[], result="revoked",
-                           message=REASON_BY_HAND, account_name=me.name))
+        revoke(db, key, REASON_BY_HAND, actor_kind=ACTOR_ACCOUNT, actor_id=str(me.id), account_name=me.name)
     db.commit()  # also ends the lock of a key that was revoked already
     tools = getattr(request.app.state, "registry", None)
     if tools is not None:

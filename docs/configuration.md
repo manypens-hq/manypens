@@ -153,6 +153,10 @@ live in the memory of the server process; a restart resets them.
 | `mcp_rate_window_seconds` | `MP_MCP_RATE_WINDOW_SECONDS` | `60` | Its window. |
 | `invalid_key_max` | `MP_INVALID_KEY_MAX` | `10` | Requests to `/mcp` without a valid access key per client address within the window. Above it, requests without a valid key from that address get 429 until the window is over and are not counted again. A request with a valid key always works. |
 | `invalid_key_window_seconds` | `MP_INVALID_KEY_WINDOW_SECONDS` | `600` | Its window (10 minutes). |
+| `oauth_register_max` | `MP_OAUTH_REGISTER_MAX` | `10` | Registrations of OAuth clients per client address within the window. |
+| `oauth_register_window_seconds` | `MP_OAUTH_REGISTER_WINDOW_SECONDS` | `3600` | Its window (1 hour). |
+| `oauth_token_max` | `MP_OAUTH_TOKEN_MAX` | `60` | Failed requests to the token and revocation endpoints of OAuth per client address within the window; at the limit, every such request from that address gets 429 until the window is over. The same number limits the authorization requests per client address. |
+| `oauth_token_window_seconds` | `MP_OAUTH_TOKEN_WINDOW_SECONDS` | `60` | Its window. |
 
 Counts are whole numbers from 1 on; windows are numbers above 0.
 
@@ -197,6 +201,17 @@ An uploaded image is at most 10 MB; that is not a setting.
 | Setting | Variable | Default | Meaning |
 |---|---|---|---|
 | `agent_idle_seconds` | `MP_AGENT_IDLE_SECONDS` | `30` | An agent appears on a board as a participant with a pointer while it works there. After this many seconds without a call, it disappears from the list of participants. |
+
+## OAuth
+
+MCP clients that run in a browser session of their own connect to `/mcp`
+with OAuth: a person signs in and approves the connection with a workspace
+and a role, instead of creating an access key.
+
+| Setting | Variable | Default | Meaning |
+|---|---|---|---|
+| `oauth` | `MP_OAUTH` | `true` | OAuth for `/mcp`. It works only with a `base_url` that is `https://` or on a loopback address; otherwise, or with `false`, `/mcp` takes access keys only and the log says why at the start. |
+| `oauth_redirect_uris` | `MP_OAUTH_REDIRECT_URIS` | `https://chatgpt.com/connector_platform_oauth_redirect`, `https://claude.ai/api/mcp/auth_callback` | The redirect URIs an OAuth client may register: a list in `manypens.toml`, separated by commas in the variable. Each is compared character for character and is `https://`, or `http://` on `127.0.0.1`, `localhost`, or `[::1]`, where an entry without a port allows every port. Another entry stops the start. |
 
 ## Extensions
 

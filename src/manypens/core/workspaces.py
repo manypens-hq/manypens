@@ -165,7 +165,10 @@ async def change_role(workspace_id: uuid.UUID, account_id: uuid.UUID, body: Role
         before = m.role
         revoked: list[str] = []
         if m.role == Role.OWNER and body.role != Role.OWNER:  # only owners manage keys
-            revoked = apikeys.revoke_keys_of(db, account_id, workspace_id, apikeys.REASON_OWNER_ROLE_REMOVED)
+            revoked = apikeys.revoke_keys_of(db, account_id, workspace_id, apikeys.REASON_OWNER_ROLE_REMOVED,
+                                             connections=False)
+        # An OAuth connection never has more rights than its account: those above the new role go
+        revoked += apikeys.revoke_connections_above(db, account_id, workspace_id, Role(body.role))
         m.role = body.role
         db.commit()
         return before, revoked

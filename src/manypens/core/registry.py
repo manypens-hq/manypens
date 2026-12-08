@@ -89,7 +89,7 @@ RESERVED_NAMES = frozenset(
     | {"assets", "mcp", "ws"}
 )
 RESERVED_PATHS = frozenset(
-    {"/api", "/assets", "/mcp", "/ws"}
+    {"/api", "/assets", "/mcp", "/oauth", "/ws"}
     | {"/setup", "/login", "/register", "/forgot", "/reset", "/admin", "/settings"}
     | {"/b", "/w", "/r"}
 )
