@@ -284,11 +284,14 @@ This moves everything: accounts, workspaces, boards, images, keys, logs.
 
    ```bash
    sudo tar -C /var/lib -xzf manypens-data.tar.gz
-   manypens serve --data-dir /var/lib/manypens
+   sudo -u manypens /opt/manypens/venv/bin/manypens serve --data-dir /var/lib/manypens
    ```
 
-   The directory must belong to the user who runs the server. `manypens
-   serve` migrates the database if the new version is newer.
+   The commands use the paths and the user of
+   [Running as a service](installation.md#running-as-a-service); with its unit
+   installed, `sudo systemctl start manypens` starts the server instead. The
+   directory must belong to the user who runs the server. `manypens serve`
+   migrates the database if the new version is newer.
 
 With PostgreSQL, the database travels separately: dump it on the old server
 and restore it into an empty UTF8 database on the new one, then copy the data

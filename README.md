@@ -148,9 +148,8 @@ A test moves a board between two separate installations through its file:
 
 ManyPens is available under AGPL-3.0-or-later. Bug reports and feature
 suggestions are welcome. We are not accepting external code, documentation or
-design contributions yet. Please do not submit patches or sign the draft CLA.
-We will publish the final terms and the contribution process before opening
-external contributions.
+design contributions yet. Please do not submit patches or accept the CLA. We
+will publish the contribution process before opening external contributions.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to report a bug, and how to work on
   the code on your own machine

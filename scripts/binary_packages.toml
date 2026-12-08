@@ -159,7 +159,7 @@ bundled = [
     { component = "XZ Utils (liblzma) 5.8.4", license = "0BSD", how = "shared library (static on Windows)" },
     { component = "Zstandard 1.5.7", license = "BSD-3-Clause OR GPL-2.0-only", how = "shared library (Linux)" },
     { component = "bzip2 1.0.8", license = "bzip2-1.0.6", how = "linked into FreeType (Linux, macOS)" },
-    { component = "libxcb 1.17.0, libXau, libXdmcp", license = "X11 AND MIT", how = "shared libraries (Linux, macOS)" },
+    { component = "libxcb 1.17.0, libXau", license = "X11 AND MIT", how = "shared libraries (Linux, macOS)" },
     { component = "Tcl/Tk headers", license = "TCL", how = "compiled against; Tcl/Tk itself is not bundled" },
 ]
 
@@ -222,10 +222,11 @@ contains = """
 One extension module written in Rust (bindings to resvg, which renders SVG to PNG). The metadata \
 of the package names no license; the license file in the wheel is the MIT license."""
 assessment = """
-The crates of the SBOM in the wheel (74 on Linux) are under MIT, Apache-2.0, BSD-2-Clause, \
-BSD-3-Clause (tiny-skia), or Zlib, most of them as a choice; unicode-ident carries Unicode data \
-under Unicode-3.0. resvg itself is offered under Apache-2.0 or MIT. Compatible. The same on all \
-three platforms (two crates fewer on Windows)."""
+The crates of the SBOM in the wheel (74 on Linux; 72 on macOS and Windows, without \
+fontconfig-parser and one of the two versions of roxmltree) are under MIT, Apache-2.0, \
+BSD-2-Clause, BSD-3-Clause (tiny-skia), or Zlib, most of them as a choice; unicode-ident carries \
+Unicode data under Unicode-3.0. resvg itself is offered under Apache-2.0 or MIT. Compatible. The \
+same on all three platforms."""
 bundled = [
     { component = "resvg 0.48.1, usvg, tiny-skia, fontdb, harfrust and further Rust crates", license = "MIT OR Apache-2.0; MIT; BSD-3-Clause; BSD-2-Clause; Zlib; Unlicense OR MIT; Apache-2.0 WITH LLVM-exception; Unicode-3.0 (data)", how = "compiled into the extension module, listed in the SBOM of the wheel" },
 ]
@@ -339,7 +340,7 @@ bundled = [
     { component = "Cyrus SASL 2.1.26, 2.1.28 with musl (libsasl2)", license = "BSD-3-Clause-Attribution", how = "shared library (Linux)" },
     { component = "keyutils 1.5.8 (libkeyutils)", license = "LGPL-2.1-or-later", how = "shared library (Linux)" },
     { component = "libcom_err 1.42.9 (e2fsprogs)", license = "MIT", how = "shared library (Linux)" },
-    { component = "libxcrypt (libcrypt)", license = "LGPL-2.1-or-later", how = "shared library (Linux)" },
+    { component = "libxcrypt (libcrypt.so.1, with the interface of the libcrypt of glibc)", license = "LGPL-2.1-or-later", how = "shared library (Linux with glibc)" },
 ]
 
 # --- Development and tests only ------------------------------------------------------------

@@ -836,6 +836,27 @@ def test_the_documents_name_every_package_with_version_and_license(repo: Reposit
     assert str(repo.root) not in document + notices
 
 
+def test_the_documents_say_that_they_describe_the_locked_versions(repo: Repository) -> None:
+    """pip does not read uv.lock: it resolves the requirements itself and can install newer
+    versions than the ones that were checked, so the documents say which versions they cover."""
+    for root in (ROOT, repo.root):
+        document = " ".join((root / dependencies.LIST).read_text(encoding="utf-8").split())
+        introduction = document[: document.index(" ## ")]
+        assert "describe the versions in the lock files" in introduction
+        assert "`uv.lock`" in introduction
+        assert "`web/package-lock.json`" in introduction
+        assert "can install newer versions of the Python packages" in introduction
+        installed = document[document.index(" ## Python packages installed with ManyPens") :]
+        installed = installed[: installed.index(" | Package |")]
+        assert "the versions of `uv.lock`" in installed
+        assert "can install newer ones" in installed
+        notices = " ".join((root / dependencies.NOTICES).read_text(encoding="utf-8").split())
+        installed = notices[notices.index(" ## Part 2: ") :]
+        installed = installed[: installed.index(" ### ")]
+        assert "the versions of `uv.lock`" in installed
+        assert "can install newer ones" in installed
+
+
 def test_the_same_state_gives_the_same_bytes(repo: Repository) -> None:
     first, second = dependencies.documents(repo.state()), dependencies.documents(repo.state())
     assert first == second

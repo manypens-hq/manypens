@@ -77,12 +77,13 @@ def build_script() -> Any:
 BUILD = build_script()
 
 # Every address in a Markdown text, found in another way than hatch_build.py finds them: the
-# targets of links and images, of link definitions, and of src and href attributes
+# targets of links and images, of link definitions, and of the attributes src, href, srcset (its
+# first address), and poster, in upper and lower case
 TARGETS = re.compile(
     r"\]\(\s*<?([^)\s>]+)"
     r"|^ {0,3}\[[^\]]+\]:\s*<?(\S+?)>?\s"
-    r"|\b(?:src|href)\s*=\s*[\"']?([^\"'\s>]+)",
-    re.MULTILINE,
+    r"|\b(?:src|href|srcset|poster)\s*=\s*[\"']?([^\"'\s>,]+)",
+    re.MULTILINE | re.IGNORECASE,
 )
 FENCED = re.compile(r"^(`{3,}|~{3,}).*?^\1[^\n]*$", re.MULTILINE | re.DOTALL)
 SPAN = re.compile(r"`[^`\n]+`")
@@ -150,6 +151,13 @@ def file_of(target: str) -> Path | None:
             f'<img src="{RAW_FILES}docs/b.png" alt="b"> <a href="{PAGES}docs/a.md">a</a>',
         ),
         ("[x]: docs/a.md\n", f"[x]: {PAGES}docs/a.md\n"),
+        (
+            "<IMG SRC=\"docs/b.png\"> <A Href='docs/a.md'>a</A>",
+            f"<IMG SRC=\"{RAW_FILES}docs/b.png\"> <A Href='{PAGES}docs/a.md'>a</A>",
+        ),
+        # srcset and poster with absolute addresses only
+        ('<img srcset="https://example.org/a.png 1x, https://example.org/b.png 2x">', None),
+        ("<video poster='https://example.org/p.png'></video>", None),
         # Absolute already
         ("[a](https://example.org/a.md) <http://127.0.0.1:8100>", None),
         ("[mail](mailto:someone@example.org) [b](//example.org/b)", None),
@@ -157,10 +165,33 @@ def file_of(target: str) -> Path | None:
         ("```bash\necho '[a](docs/a.md)'\n```\n", None),
         ("Write `[a](docs/a.md)` for a link.", None),
         ("~~~\n![a](a.png)\n~~~", None),
+        ('```html\n<img srcset="a.png 2x">\n```\n', None),
+        ('Write `<video poster="p.png">`.', None),
     ],
 )
 def test_relative_links_become_absolute_and_nothing_else_changes(markdown, expected):
     assert BUILD.absolute_links(markdown) == (markdown if expected is None else expected)
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        '<img srcset="docs/b.png 2x">',
+        "<img src=\"https://example.org/a.png\" SRCSET='docs/b.png'>",
+        '<img srcset="https://example.org/a.png 1x, docs/b.png 2x">',
+        "<source srcset=docs/b.png>",
+        '<video poster="docs/p.png"></video>',
+        '<VIDEO POSTER = "docs/p.png"></VIDEO>',
+        '<img srcset="">',
+    ],
+)
+def test_a_relative_srcset_or_poster_stops_the_build(markdown, tmp_path):
+    with pytest.raises(ValueError, match="srcset and poster: give absolute addresses"):
+        BUILD.absolute_links(f"# Title\n\n{markdown}\n")
+    # The hook refuses such a README, so that no package is built with it
+    (tmp_path / "README.md").write_text(f"# Title\n\n{markdown}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"^README\.md: "):
+        BUILD.PackageDescriptionHook(str(tmp_path)).update({})
 
 
 def test_text_around_the_links_stays_as_it_is():
@@ -204,13 +235,15 @@ def test_the_description_of_the_package_has_no_link_that_works_in_the_repository
         file = file_of(now)
         assert file is not None, now
         assert file.is_file(), now
-        assert file == (ROOT / before.split("#")[0]).resolve(), (before, now)
+        # A link to an anchor alone ([text](#part)) leads into the README itself
+        assert file == (ROOT / (before.split("#")[0] or "README.md")).resolve(), (before, now)
         image = file.suffix in (".png", ".svg", ".jpg")
         assert now.startswith(RAW_FILES if image else PAGES), now
     # No address follows the main branch, whose files change after the release
     assert not [t for t in after if re.search(r"/(?:blob|tree|raw)/main/|/manypens/main/", t)]
-    # Apart from the addresses the text is the README
-    restored = described["text"].replace(RAW_FILES, "").replace(PAGES, "")
+    # Apart from the addresses the text is the README; an anchor alone gets the name of the README
+    restored = described["text"].replace(f"{PAGES}README.md#", "#")
+    restored = restored.replace(RAW_FILES, "").replace(PAGES, "")
     assert restored == readme
 
 
@@ -257,6 +290,15 @@ def test_the_checks_of_the_description_find_what_is_wrong():
         "relative link docs/a.md"
     ]
     assert description_problems("text/markdown", "# T\n\n[a](#part)") == ["relative link #part"]
+    assert description_problems("text/markdown", '# T\n\n<A HREF="docs/a.md">a</A>') == [
+        "relative link docs/a.md"
+    ]
+    assert description_problems("text/markdown", '# T\n\n<img srcset="a.png 1x, b.png 2x">') == [
+        "relative link a.png"
+    ]
+    assert description_problems("text/markdown", '# T\n\n<video poster="p.png">') == [
+        "relative link p.png"
+    ]
     assert description_problems(None, "# T\n") == ["content type None"]
     assert description_problems("text/html", "# T\n") == ["content type 'text/html'"]
     assert description_problems("text/markdown; variant=other", "# T\n") == [

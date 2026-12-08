@@ -101,7 +101,11 @@ def test_a_postgresql_url_without_psycopg_names_the_extra(tmp_path):
     for given in (url, "postgresql://manypens:really-secret@127.0.0.1:1/manypens"):
         r = python(WITHOUT_PSYCOPG + "import manypens.main", environment(tmp_path / "data", MP_DATABASE_URL=given))
         assert r.returncode == 2, (given, r.stderr[-2000:])
-        assert 'pip install "manypens[postgres]"' in r.stderr, given
+        assert 'install ManyPens with the extra "manypens[postgres]"' in r.stderr, given
+        # The installation documentation shows the command for pip, pipx, and uv; a command for one
+        # of them alone would be wrong for the others
+        assert "see PostgreSQL in the installation documentation" in r.stderr, given
+        assert "pip install" not in r.stderr, given
         assert "Traceback" not in r.stderr and "really-secret" not in r.stderr
     # With the driver the same URL passes the configuration (the engine is created; nothing connects yet).
     r = python("import manypens.main", environment(tmp_path / "data", MP_DATABASE_URL=url))

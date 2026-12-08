@@ -301,10 +301,13 @@ two commands without that option, and with an API token of the real index.
 ### Installing from TestPyPI
 
 To try an installation, take only ManyPens from TestPyPI and its dependencies
-from the real index:
+from the real index. Install it into a new virtual environment, outside the
+checkout and its `.venv`, as in [Installation](installation.md#install-and-start):
 
 ```bash
 version=X.Y.Z  # replace X.Y.Z with the version you uploaded, for example 0.1.0.dev1
+python3 -m venv ~/manypens-trial
+source ~/manypens-trial/bin/activate
 pip download --no-deps --index-url https://test.pypi.org/simple/ "manypens==$version"
 pip install "./manypens-$version-py3-none-any.whl"
 ```

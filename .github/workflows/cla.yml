@@ -1,16 +1,19 @@
 name: CLA Assistant
 
-# Switched off. External contributions are closed, and CLA.md is a draft that
-# is not in effect: nobody is asked to sign anything.
+# Switched off. External contributions are closed: nobody is asked to sign
+# anything.
 #
 # Once enabled, this workflow asks the author of a pull request to sign the
 # Contributor License Agreement and records the signatures on a separate
 # branch. Every job stays inactive until the repository variable CLA_ENABLED
 # is set to "true" (tests/test_contribution_policy.py checks the condition).
 # Before enabling it:
-#   1. Publish the final agreement and the contribution process, and replace
-#      the interim wording on contributions wherever it stands.
+#   1. Publish the contribution process, and replace the interim wording on
+#      contributions wherever it stands.
 #   2. Create an unprotected branch named "cla-signatures".
+#   3. Make it check the acceptance statement described in section 7 of
+#      CLA.md: the version of the agreement, the pull request, and the
+#      revision.
 
 on:
   issue_comment:

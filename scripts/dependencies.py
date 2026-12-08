@@ -329,7 +329,15 @@ code of ManyPens was ported from another project; see
 [Ported code](#ported-code). The package does not contain the Python packages
 it depends on: `pip` downloads those from the package index when ManyPens is
 installed, each under its own license. They are listed and checked here all
-the same, because an installation runs them together."""
+the same, because an installation runs them together.
+
+The lists, the licenses, and the assessments below describe the versions in
+the lock files: `uv.lock` for the Python packages, `web/package-lock.json` for
+the browser packages. The web interface in the ManyPens package is built with
+exactly the versions of `web/package-lock.json`. `pip install manypens` does
+not read `uv.lock`: it resolves the requirements in `pyproject.toml` itself and
+can install newer versions of the Python packages than the ones listed here.
+Only the locked versions were checked."""
 
 OTHER_NOTES = """\
 ## Notes on single requirements
@@ -380,8 +388,9 @@ def render_list(state: State) -> str:
 
     lines += [f"## Python packages installed with ManyPens ({len(runtime)})", ""]
     lines += [
-        "What `pip install manypens` installs, on any platform and Python version. A condition "
-        "says where a package is installed if not everywhere.",
+        "What `pip install manypens` installs, on any platform and Python version, in the "
+        "versions of `uv.lock`; pip resolves the requirements itself and can install newer ones. "
+        "A condition says where a package is installed if not everywhere.",
         "",
     ]
     lines += _table(("Package", "Version", "License", "Only if"), _package_rows(runtime, True))
@@ -617,7 +626,10 @@ def render_notices(state: State) -> str:
         "`pip install manypens` installs these packages from the package index; the ones marked "
         'with "extra postgres" only with `pip install "manypens[postgres]"`. Wheels with '
         "compiled parts can bundle further libraries; where a wheel carries their license texts, "
-        "they are part of its license file below, and `docs/dependencies.md` lists them.",
+        "they are part of its license file below, and `docs/dependencies.md` lists them. The "
+        "packages are listed in the versions of `uv.lock`, the versions this file is written "
+        "from; pip resolves the requirements itself and can install newer ones, which carry "
+        "their own license files.",
         "",
     ]
     for package in [*_of(state, "python", RUNTIME), *_of(state, "python", POSTGRES)]:

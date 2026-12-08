@@ -23,6 +23,14 @@ it depends on: `pip` downloads those from the package index when ManyPens is
 installed, each under its own license. They are listed and checked here all
 the same, because an installation runs them together.
 
+The lists, the licenses, and the assessments below describe the versions in
+the lock files: `uv.lock` for the Python packages, `web/package-lock.json` for
+the browser packages. The web interface in the ManyPens package is built with
+exactly the versions of `web/package-lock.json`. `pip install manypens` does
+not read `uv.lock`: it resolves the requirements in `pyproject.toml` itself and
+can install newer versions of the Python packages than the ones listed here.
+Only the locked versions were checked.
+
 ## Allowed licenses
 
 The list is the smallest one that covers the dependencies. A license comes onto it when a dependency needs it, together with the reason why it is compatible. Licenses that only occur inside wheels with compiled parts are named in the assessments further down.
@@ -55,7 +63,7 @@ For these packages the metadata does not settle the license, or the package is n
 
 ## Python packages installed with ManyPens (48)
 
-What `pip install manypens` installs, on any platform and Python version. A condition says where a package is installed if not everywhere.
+What `pip install manypens` installs, on any platform and Python version, in the versions of `uv.lock`; pip resolves the requirements itself and can install newer ones. A condition says where a package is installed if not everywhere.
 
 | Package | Version | License | Only if |
 |---|---|---|---|
@@ -254,7 +262,7 @@ Assessment: Nothing third-party is bundled. Compatible (BSD-3-Clause).
 | XZ Utils (liblzma) 5.8.4 | 0BSD | shared library (static on Windows) |
 | Zstandard 1.5.7 | BSD-3-Clause OR GPL-2.0-only | shared library (Linux) |
 | bzip2 1.0.8 | bzip2-1.0.6 | linked into FreeType (Linux, macOS) |
-| libxcb 1.17.0, libXau, libXdmcp | X11 AND MIT | shared libraries (Linux, macOS) |
+| libxcb 1.17.0, libXau | X11 AND MIT | shared libraries (Linux, macOS) |
 | Tcl/Tk headers | TCL | compiled against; Tcl/Tk itself is not bundled |
 
 Assessment: Every bundled library is under a permissive license. Looked at more closely: FreeType is offered under the FreeType License (FTL) or GPL-2.0; the FTL is a BSD-style license with a credit clause that the Free Software Foundation lists as compatible with GPL version 3 (not version 2), which is what matters for AGPL-3.0. libjpeg-turbo is under the IJG license and BSD-3-Clause, with parts under zlib; the IJG license asks to state in the documentation that the software is based in part on the work of the Independent JPEG Group, which docs/dependencies.md and THIRD_PARTY_NOTICES.md do by listing it. libtiff, libpng, and the X libraries are under historic permissive licenses (libtiff, libpng-2.0, X11/MIT). libaom is under BSD-2-Clause with the Alliance for Open Media Patent License 1.0, a patent grant that adds no condition on the code. Zstandard is offered under BSD-3-Clause or GPL-2.0; bzip2 is under its own BSD-style license. The SBOM of the wheel also names libimagequant (GPL-3.0-or-later) and FriBiDi (LGPL-2.1-or-later) as optional parts: neither is in the wheels. The modules contain no libimagequant code (checked in the binaries of all three platforms), and FriBiDi is only loaded at run time if the system has it. Both licenses would be compatible with AGPL-3.0 as well. On macOS the same libraries are bundled (zlib-ng in addition as a shared library); on Windows the same set is linked statically, without the X libraries. Compatible.
@@ -274,7 +282,7 @@ Assessment: Every bundled library is under a permissive license. Looked at more 
 | Cyrus SASL 2.1.26, 2.1.28 with musl (libsasl2) | BSD-3-Clause-Attribution | shared library (Linux) |
 | keyutils 1.5.8 (libkeyutils) | LGPL-2.1-or-later | shared library (Linux) |
 | libcom_err 1.42.9 (e2fsprogs) | MIT | shared library (Linux) |
-| libxcrypt (libcrypt) | LGPL-2.1-or-later | shared library (Linux) |
+| libxcrypt (libcrypt.so.1, with the interface of the libcrypt of glibc) | LGPL-2.1-or-later | shared library (Linux with glibc) |
 
 Assessment: psycopg and its binary part are under LGPL-3.0-only, which a work under AGPL-3.0 may use. The bundled OpenSSL is version 3.5.9 (3.5.7 in the wheel for musl, 3.6.5 on Windows), under Apache-2.0 in every examined wheel: the old OpenSSL/SSLeay license with its advertising clause, which needs an exception to be combined with the GPL, is not involved. libpq is under the PostgreSQL license (BSD style), MIT Kerberos and libcom_err under MIT-style licenses, OpenLDAP under the OpenLDAP Public License 2.8 (permissive; the Free Software Foundation lists version 2.7 as compatible with the GPL), keyutils and libcrypt under LGPL-2.1-or-later. The wheel for musl takes its libraries from Alpine Linux, in other versions (MIT Kerberos 1.21.3, Cyrus SASL 2.1.28, OpenLDAP 2.6.8, keyutils 1.6.3) under the same licenses. Cyrus SASL (Linux wheels only; in the wheel for glibc from the build system's CentOS 7 package, version 2.1.26) is under a BSD-style license with an attribution clause (BSD-3-Clause-Attribution): every redistribution has to keep the acknowledgment "This product includes software developed by Computing Services at Carnegie Mellon University". That is a notice to keep, not a restriction on use; whether it counts as a further restriction in the sense of the GPL is not settled by a statement of the Free Software Foundation. ManyPens does not distribute this wheel: pip installs it unchanged from the package index, and only for the extra postgres. Who distributes an image or a bundle that contains the wheel has to carry the notices of these libraries, because the wheel itself does not. The plain package psycopg with the libpq of the operating system is the alternative without bundled libraries. Assessed as compatible; the open point on Cyrus SASL is named here on purpose.
 
@@ -337,7 +345,7 @@ Assessment: libyaml is under the MIT license. Compatible. The same on all three 
 |---|---|---|
 | resvg 0.48.1, usvg, tiny-skia, fontdb, harfrust and further Rust crates | MIT OR Apache-2.0; MIT; BSD-3-Clause; BSD-2-Clause; Zlib; Unlicense OR MIT; Apache-2.0 WITH LLVM-exception; Unicode-3.0 (data) | compiled into the extension module, listed in the SBOM of the wheel |
 
-Assessment: The crates of the SBOM in the wheel (74 on Linux) are under MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause (tiny-skia), or Zlib, most of them as a choice; unicode-ident carries Unicode data under Unicode-3.0. resvg itself is offered under Apache-2.0 or MIT. Compatible. The same on all three platforms (two crates fewer on Windows).
+Assessment: The crates of the SBOM in the wheel (74 on Linux; 72 on macOS and Windows, without fontconfig-parser and one of the two versions of roxmltree) are under MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause (tiny-skia), or Zlib, most of them as a choice; unicode-ident carries Unicode data under Unicode-3.0. resvg itself is offered under Apache-2.0 or MIT. Compatible. The same on all three platforms.
 
 ### rpds-py 2026.9.1
 

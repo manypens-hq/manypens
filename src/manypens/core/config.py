@@ -132,7 +132,8 @@ def database_url_problem(name: str, url: str) -> str | None:
                 "the URL starts with postgresql+psycopg://")
     if _missing_postgresql_driver(url):
         return (f'{name} names a PostgreSQL database, but the PostgreSQL driver is not installed: install ManyPens '
-                'with it, pip install "manypens[postgres]", and use a URL that starts with postgresql+psycopg://')
+                'with the extra "manypens[postgres]" (see PostgreSQL in the installation documentation) and use a '
+                "URL that starts with postgresql+psycopg://")
     try:
         dialect = parsed.get_dialect()
     except NoSuchModuleError:
