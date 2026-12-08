@@ -19,7 +19,9 @@ relative; the hook puts the text into the metadata with every relative link as a
 the repository (`absolute_links`): pages as REPOSITORY/blob/TAG/..., images as files from
 RAW_FILES. TAG is the tag of the version that is built ("v" and the version of pyproject.toml), so
 that the description of a version leads to the files of that version, whatever the main branch
-holds later. The hook changes nothing else and refuses no text:
+holds later. The attributes src and href are found in upper and lower case. The hook changes
+nothing else. It does not rewrite the attributes srcset (a list of addresses) and poster, and
+refuses a README in which one of them has a relative address: the build stops with a message.
 tests/test_package_description.py checks the README and what the hook makes of it.
 """
 
@@ -60,7 +62,12 @@ _CODE = re.compile(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[^\n]*$|`+[^`\n]+`+", re.MULTIL
 _IMAGE = re.compile(r"(!\[[^\]]*\]\()([^)\s]+)")  # ![text](target
 _LINK = re.compile(r"(\]\()([^)\s]+)")  # ](target
 _DEFINITION = re.compile(r"^( {0,3}\[[^\]]+\]:[ \t]*)(\S+)", re.MULTILINE)  # [name]: target
-_ATTRIBUTE = re.compile(r"""(\b(src|href)=["'])([^"']+)""")  # src="target, href="target
+# src="target, href="target, also as SRC= or HREF=
+_ATTRIBUTE = re.compile(r"""(\b(src|href)=["'])([^"']+)""", re.IGNORECASE)
+# srcset="target 2x, target 3x" and poster="target", quoted or not: refused if relative
+_REFUSED = re.compile(
+    r"""\b(srcset|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE
+)
 _ABSOLUTE = re.compile(r"[a-zA-Z][a-zA-Z\d+.-]*:|//")  # a scheme, or //host
 
 
@@ -78,17 +85,34 @@ def absolute_target(target: str, base: str) -> str:
     return f"{base}{path}{mark}{fragment}"
 
 
+def refuse_relative_lists(text: str) -> None:
+    """Raise ValueError if `text` has a srcset or poster attribute with a relative address. Every
+    address of a srcset is the first word of one of its comma-separated candidates."""
+    for found in _REFUSED.finditer(text):
+        value = next((v for v in found.groups()[1:] if v is not None), "")
+        addresses = [c.split()[0] for c in value.split(",") if c.strip()]
+        if not addresses or any(not _ABSOLUTE.match(a) for a in addresses):
+            raise ValueError(
+                f"{README}: {found[0]} has a relative address, which leads nowhere in the "
+                "description on the package index. The build makes src and href absolute, but "
+                "not srcset and poster: give absolute addresses there."
+            )
+
+
 def absolute_links(text: str) -> str:
     """The Markdown `text` of README.md with every relative link as an absolute one: an image
     (`![text](path)`, `src="path"`) as its file under RAW_FILES, everything else as its page under
-    PAGES. Code blocks and code spans stay as they are."""
+    PAGES. Code blocks and code spans stay as they are. Raises ValueError for a srcset or poster
+    attribute with a relative address (`refuse_relative_lists`)."""
 
     def rewrite(part: str) -> str:
+        refuse_relative_lists(part)
         part = _IMAGE.sub(lambda m: m[1] + absolute_target(m[2], RAW_FILES), part)
         part = _LINK.sub(lambda m: m[1] + absolute_target(m[2], PAGES), part)
         part = _DEFINITION.sub(lambda m: m[1] + absolute_target(m[2], PAGES), part)
         return _ATTRIBUTE.sub(
-            lambda m: m[1] + absolute_target(m[3], RAW_FILES if m[2] == "src" else PAGES), part
+            lambda m: m[1] + absolute_target(m[3], RAW_FILES if m[2].lower() == "src" else PAGES),
+            part,
         )
 
     out, end = [], 0
