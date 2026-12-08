@@ -2,10 +2,26 @@
 
 Current Debian, Ubuntu, and Homebrew systems refuse `pip install` into the Python of the system
 (externally-managed-environment, PEP 668). README.md and docs/installation.md therefore install
-into a virtual environment. Checked here, without a network: every `pip install` with arguments in
-the two files is in a code block that creates or activates a virtual environment before it, or
-calls the pip of a virtual environment by its path; and the quick start of the README and the
-section of the page that installs start with the same commands.
+into a virtual environment, and so do the trial installation of docs/development.md and the
+pages that run an installation (docs/operations.md). Checked here, without a network: every
+`pip install` with arguments in these files (also as `python3 -m pip`, `python3 -mpip`, `pip3`,
+with any spaces and tabs between the words) is in a code block that activates a virtual
+environment before it and does not leave it again (`deactivate`), or calls the pip of a virtual
+environment by its path; the quick start of the README and the section of the page that installs
+start with the same commands; and both say how to reach the command `manypens` in a new shell.
+
+Not checked:
+- Other Markdown files. CHANGELOG.md, docs/dependencies.md, and THIRD_PARTY_NOTICES.md name
+  `pip install` to say what it installs, not as a command to run.
+- Commands other than pip (`uv pip install` counts as pip): pipx and `uv tool` create their
+  environment themselves, and a command `manypens ...` is not checked for whether its shell finds
+  it.
+- Ways to leave an environment other than a line that starts with `deactivate` (`exit`, a new
+  shell, `conda deactivate`), and an activation that is not a line of its own
+  (`source venv/bin/activate && pip install ...` counts as outside one).
+- Whether the environment that a path names (any path with "venv" in a directory name) exists.
+- Commands continued over several lines with a backslash, and pip under other names
+  (`py -m pip`, `pip.exe`).
 """
 
 from __future__ import annotations
@@ -17,14 +33,21 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ("README.md", "docs/installation.md")
+# The pages with commands that install ManyPens, and those that only run an installation; every
+# `pip install` on them is checked
+INSTALLING = (*PAGES, "docs/development.md")
+CHECKED = (*INSTALLING, "docs/operations.md")
 
 FENCED = re.compile(r"^(`{3,}|~{3,})[^\n]*\n(.*?)^\1[ \t]*$", re.MULTILINE | re.DOTALL)
-# A call of pip that installs: `pip install`, `pip3 install`, `python3 -m pip install`, each with
-# what is attached in front of it (a path) and its arguments
-PIP = re.compile(r"(\S*?)\b(?:python[\d.]* -m )?pip[\d.]* install\b([^\n`]*)")
+# A call of pip that installs: `pip install`, `pip3 install`, `python3 -m pip install` (also
+# `-mpip`), with any spaces or tabs between the words, each with what is attached in front of it
+# (a path) and its arguments
+PIP = re.compile(r"(\S*?)\b(?:python[\d.]*[ \t]+-m[ \t]*)?pip[\d.]*[ \t]+install\b([^\n`]*)")
 # Lines that put the commands after them into a virtual environment
 CREATES = re.compile(r"^python3 -m venv \S+$")
 ACTIVATES = re.compile(r"^(?:source|\.) \S+/bin/activate$")
+# A line that leaves the active environment, with what follows on it
+DEACTIVATES = re.compile(r"^deactivate\b")
 # The pip of a virtual environment, called by its path
 OF_A_VENV = re.compile(r"^\S*venv\S*/bin/$")
 
@@ -36,6 +59,8 @@ def problems(text: str) -> list[str]:
     for block in FENCED.finditer(text):
         position, active = block.start(2), False
         for line in block.group(2).splitlines(keepends=True):
+            if DEACTIVATES.match(line.strip()):
+                active = False
             inside[position] = active
             if ACTIVATES.match(line.strip()):
                 active = True
@@ -59,10 +84,11 @@ def first_block(text: str, heading: str) -> list[str]:
     return FENCED.search(section).group(2).splitlines()  # type: ignore[union-attr]
 
 
-@pytest.mark.parametrize("name", PAGES)
+@pytest.mark.parametrize("name", CHECKED)
 def test_every_pip_install_runs_in_a_virtual_environment(name: str) -> None:
     text = (ROOT / name).read_text(encoding="utf-8")
-    assert PIP.search(text), name
+    if name in INSTALLING:
+        assert PIP.search(text), name
     assert problems(text) == [], name
 
 
@@ -85,6 +111,10 @@ def test_the_quick_start_and_the_installation_page_start_alike() -> None:
             if ACTIVATES.match(line.strip())
         }
         assert activated == {f"{environment}/bin/activate"}, name
+        # The activation holds for one shell: both say how to reach the command in another one
+        flat = " ".join(text.split())
+        assert re.search(r"\bIn a new (?:shell|terminal)\b", flat), name
+        assert f"`{environment}/bin/manypens`" in flat, name
 
 
 def test_the_check_finds_an_install_outside_a_virtual_environment() -> None:
@@ -106,6 +136,15 @@ def test_the_check_finds_an_install_outside_a_virtual_environment() -> None:
         "```bash\nsource venv/bin/activate\nsudo pip install manypens\n```\n": [3],
         "```bash\nsudo /usr/bin/pip install manypens\n```\n": [2],
         "```bash\n# source venv/bin/activate\npip install manypens\n```\n": [3],
+        # Other spellings of the same command
+        "```bash\npip  install manypens\n```\n": [2],
+        "```bash\npip\tinstall manypens\n```\n": [2],
+        "```bash\npython3 -mpip install manypens\n```\n": [2],
+        "```bash\npython3  -m  pip  install manypens\n```\n": [2],
+        "Run `pip  install manypens`.\n": [1],
+        # Left again before the install
+        "```bash\nsource venv/bin/activate\ndeactivate\npip install manypens\n```\n": [4],
+        "```bash\nsource venv/bin/activate\ndeactivate && pip install manypens\n```\n": [3],
     }.items():
         assert [int(p.split(":")[0]) for p in problems(text)] == lines, text
     for text in (
@@ -117,5 +156,10 @@ def test_the_check_finds_an_install_outside_a_virtual_environment() -> None:
         "Systems refuse `pip install` outside of a virtual environment.\n",
         "`pipx install manypens` and `uv tool install manypens` work as well.\n",
         "```bash\nsource venv/bin/activate\nvenv/bin/python -m pip install manypens\n```\n",
+        "```bash\nsource venv/bin/activate\npython3 -mpip install manypens\n```\n",
+        # Left and entered again
+        "```bash\nsource a/bin/activate\ndeactivate\nsource venv/bin/activate\n"
+        "pip install manypens\n```\n",
+        "```bash\nsource venv/bin/activate\npip install manypens\ndeactivate\n```\n",
     ):
         assert problems(text) == [], text

@@ -142,6 +142,8 @@ pip install "manypens[postgres]"
 
 With pipx or uv, name the extra when you install:
 `pipx install "manypens[postgres]"` or `uv tool install "manypens[postgres]"`.
+pipx leaves an existing installation as it is; add the driver to one with
+`pipx install --force "manypens[postgres]"`.
 
 Create the database with the encoding UTF8, exactly as below. ManyPens
 does not start with the encoding SQL_ASCII. It does not notice any other
