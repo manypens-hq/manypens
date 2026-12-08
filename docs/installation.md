@@ -10,6 +10,10 @@ container image and nothing else to install.
   systems install a newer Python, e.g. with `uv python install 3.12`, and use
   `python3.12` in place of `python3` below (if the shell does not find it,
   `uv python find 3.12` prints its path).
+  Python 3.12.8 or newer, or 3.13.1 or newer, is recommended: on 3.12.0 to
+  3.12.7 and on 3.13.0, `manypens serve` can hang when it is stopped after a
+  worker process has crashed (CPython issue
+  [gh-125451](https://github.com/python/cpython/issues/125451)).
 - Linux or macOS. These are the systems ManyPens is tested on; Windows is not
   tested.
 - The module `venv` of Python, for the virtual environment. On Debian and
