@@ -5,6 +5,7 @@ action log with its reason; the tokens of the connection stop working at once.""
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
 from typing import Any
 
@@ -13,7 +14,7 @@ from oauth_site import Site, open_site
 from sqlalchemy import select
 
 from manypens.core import passwords, security
-from manypens.core.models import Account, AgentAction, ApiKey, OAuthToken
+from manypens.core.models import Account, AgentAction, ApiKey, Membership, OAuthToken
 
 
 @pytest.fixture
@@ -196,6 +197,26 @@ def test_the_lists_of_members_and_accounts_count_the_connections_by_role(site: S
     site.connect(person="Anna", role="viewer")
     assert member(site, "Anna")["activeKeys"] == 1
     assert member(site, "Anna")["activeConnections"] == {"editor": 0, "viewer": 1}
+
+
+def test_the_list_of_members_counts_only_the_connections_to_its_workspace(site: Site) -> None:
+    """Dora is a member of two workspaces and connected apps to both: the list of members of each
+    workspace names only the connections to that workspace (the warnings there revoke only
+    those), the administration all of them."""
+    with site.db() as db, db.begin():
+        db.add(
+            Membership(
+                workspace_id=uuid.UUID(site.team), account_id=site.accounts["Dora"], role="editor"
+            )
+        )
+    for workspace, role in ((site.team, "editor"), (site.other, "editor"), (site.other, "viewer")):
+        flow = site.start(site.register(), "Dora")
+        assert site.exchange(flow, site.code(flow, role, workspace)).status_code == 200
+    assert member(site, "Dora")["activeConnections"] == {"editor": 1, "viewer": 0}
+    other = site.browsers["Dora"].get(f"/api/workspaces/{site.other}").json()
+    (dora,) = [m for m in other["members"] if m["name"] == "Dora"]
+    assert dora["activeConnections"] == {"editor": 1, "viewer": 1}
+    assert account_row(site, "Dora")["activeConnections"] == {"editor": 2, "viewer": 1}
 
 
 def connection_id(site: Site, tokens: dict[str, Any]) -> str:

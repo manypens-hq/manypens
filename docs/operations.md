@@ -146,6 +146,8 @@ An administrator disables an account under Administration → Accounts.
 - All its sessions end at once, open boards included.
 - All access keys the account created are revoked; agents that use them lose
   access with their next call.
+- All apps the account connected with OAuth are disconnected, in the same
+  way ([MCP](mcp.md#connected-apps)).
 - Signing in fails exactly like a wrong password: the same message ("Email
   or password is wrong.") and the same error code (`invalid_credentials`).
   The person is not told that the account is disabled; they learn it from
@@ -154,7 +156,8 @@ An administrator disables an account under Administration → Accounts.
 - Administrators cannot disable themselves, so there is always one left.
 
 Enabling the account again lets the person sign in; revoked keys stay
-revoked. Accounts cannot be deleted in 0.1.0.
+revoked, and disconnected apps have to be connected again. Accounts cannot
+be deleted in 0.1.0.
 
 ### Password resets
 
@@ -165,6 +168,8 @@ revoked. Accounts cannot be deleted in 0.1.0.
 - Setting a new password ends all sessions of the account. Its access keys
   stay valid; the page says so. If an account may have been taken over,
   disable it instead ([Security](security.md#if-an-account-is-taken-over)).
+- Setting a new password also disconnects the apps the account connected
+  with OAuth; the page after the reset says how many, if there were any.
 - At most 5 requests per email address and hour
   ([Configuration](configuration.md#limits)).
 
@@ -176,7 +181,11 @@ an hour:
 - sessions, once they have ended,
 - reset links, once they are used or expired,
 - invitations, 30 days after they were used or expired (until then the
-  administration area still shows what became of them).
+  administration area still shows what became of them),
+- of OAuth: pending requests of the consent page, codes, and tokens once
+  they have expired; registered clients that nobody connected within 24
+  hours; and clients without a valid connection that were not used for 90
+  days.
 
 Nothing else is removed automatically. The action log of the agents and the
 admin log grow with use. Boards stay until an owner deletes them; the files

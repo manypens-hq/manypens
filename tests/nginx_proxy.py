@@ -2,7 +2,9 @@
 
 The configuration is taken from the documentation itself (the first ```nginx block); only the
 address nginx listens on and the port of ManyPens are replaced, so the documentation and the tests
-cannot drift apart. nginx runs from a local binary (MP_NGINX_BIN, else "nginx" on the PATH or in
+cannot drift apart. With a certificate, nginx listens with TLS, as after certbot (the section TLS of
+the documentation) added https to the block: the listen directive gets `ssl` and the certificate,
+nothing else changes. nginx runs from a local binary (MP_NGINX_BIN, else "nginx" on the PATH or in
 /usr/sbin) or, with MP_NGINX_IMAGE set, in that Docker image with the host network.
 """
 
@@ -70,10 +72,11 @@ def directive(block: str, name: str) -> str | None:
     return match.group(1) if match else None
 
 
-def proxy_config(app_port: int, listen_port: int, directory: Path) -> str:
+def proxy_config(app_port: int, listen_port: int, directory: Path, tls: bool = False) -> str:
     """A complete nginx.conf around the block of the documentation: it listens on
     127.0.0.1:listen_port and passes the requests to ManyPens on 127.0.0.1:app_port. Logs, pid file
-    and temporary files go to `directory`."""
+    and temporary files go to `directory`; with `tls`, nginx listens with TLS and takes its
+    certificate and key from server.pem and server-key.pem there."""
     block = doc_config()
     counts = {LISTEN: block.count(LISTEN), LISTEN_IPV6: block.count(LISTEN_IPV6)}
     if counts != {LISTEN: 1, LISTEN_IPV6: 1} or UPSTREAM not in block:
@@ -81,7 +84,14 @@ def proxy_config(app_port: int, listen_port: int, directory: Path) -> str:
             f"the example in {DOC} no longer has the expected form "
             f"({LISTEN!r} and {LISTEN_IPV6!r} once each, upstream {UPSTREAM}): {counts}"
         )
-    block = block.replace(LISTEN, f"listen 127.0.0.1:{listen_port};").replace(LISTEN_IPV6, "")
+    listen = f"listen 127.0.0.1:{listen_port};"
+    if tls:
+        listen = (
+            f"listen 127.0.0.1:{listen_port} ssl;\n"
+            f"    ssl_certificate {directory / 'server.pem'};\n"
+            f"    ssl_certificate_key {directory / 'server-key.pem'};"
+        )
+    block = block.replace(LISTEN, listen).replace(LISTEN_IPV6, "")
     block = block.replace(UPSTREAM, f"http://127.0.0.1:{app_port}")
     temp = "\n".join(f"    {name}_temp_path {directory / 'temp' / name};" for name in TEMP_PATHS)
     return (
@@ -116,12 +126,17 @@ def missing_message() -> str:
 
 class Nginx:
     """nginx with the configuration of the documentation in front of ManyPens on app_port; listens
-    on 127.0.0.1:port. Use as a context manager."""
+    on 127.0.0.1:port. With `certificate` and `key` (files of a certificate for the name localhost
+    and its key) it listens with TLS, and its address is https://localhost:port. Use as a context
+    manager."""
 
-    def __init__(self, app_port: int, port: int) -> None:
+    def __init__(
+        self, app_port: int, port: int, certificate: Path | None = None, key: Path | None = None
+    ) -> None:
         self.app_port = app_port
         self.port = port
-        self.url = f"http://127.0.0.1:{port}"
+        self.tls = (certificate, key) if certificate and key else None
+        self.url = f"https://localhost:{port}" if self.tls else f"http://127.0.0.1:{port}"
         self.image = os.environ.get("MP_NGINX_IMAGE", "")
         self.binary = None if self.image else nginx_binary()
         if not self.image and self.binary is None:
@@ -147,8 +162,12 @@ class Nginx:
         for name in TEMP_PATHS:
             (self.dir / "temp" / name).mkdir(parents=True)
             (self.dir / "temp" / name).chmod(0o777)
+        if self.tls:
+            # In the directory of nginx, which a container of nginx sees as well
+            shutil.copyfile(self.tls[0], self.dir / "server.pem")
+            shutil.copyfile(self.tls[1], self.dir / "server-key.pem")
         conf = self.dir / "nginx.conf"
-        conf.write_text(proxy_config(self.app_port, self.port, self.dir))
+        conf.write_text(proxy_config(self.app_port, self.port, self.dir, tls=self.tls is not None))
         args = [
             "-p",
             str(self.dir),

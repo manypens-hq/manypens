@@ -20,7 +20,7 @@ describe("The confirmation before an account is disabled", () => {
     expect(disableWarning({ name: "Ben", activeKeys: 2, activeConnections: { editor: 1, viewer: 1 } })).toEqual({
       text: "Ben created 2 valid access keys. Disabling the account revokes them; agents using them lose access. "
         + "Ben connected 2 apps. Disabling the account disconnects them.",
-      confirm: "Disable and revoke keys",
+      confirm: "Disable, revoke keys, and disconnect apps",
     });
   });
 
@@ -37,6 +37,9 @@ describe("The confirmation before an account is disabled", () => {
       confirm: de["admin.accounts.confirmDisableAppsButton"],
     });
     expect(de["admin.accounts.confirmDisableAppsButton"]).not.toBe(en["admin.accounts.confirmDisableAppsButton"]);
+    expect(disableWarning({ name: "Ben", activeKeys: 1, activeConnections: { viewer: 1 } })?.confirm)
+      .toBe(de["admin.accounts.confirmDisableBothButton"]);
+    expect(de["admin.accounts.confirmDisableBothButton"]).not.toBe(en["admin.accounts.confirmDisableBothButton"]);
   });
 
   it("does not appear when there is nothing to revoke", () => {

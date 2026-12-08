@@ -132,17 +132,66 @@ whatever the account (30 per minute each by default;
 - Keys are accepted only by `/mcp`. They do not sign in to the web interface
   and do not fetch images.
 
+### Apps connected with OAuth
+
+MCP clients that only speak OAuth connect through a consent page instead of
+an access key ([MCP](mcp.md#connecting-apps-with-oauth)). OAuth is only there
+under an https `base_url` (or a loopback address for a trial).
+
+- **Only hashes are stored.** Of client secrets, codes, access tokens,
+  refresh tokens, the handles of pending requests, and the cookie that binds
+  a request to a browser, the database holds only the SHA-256. Each of these
+  secrets is 256 random bits and exists in plain text only in the one answer
+  that hands it out.
+- **PKCE with S256** is required for every authorization; `plain` is
+  refused. A code works once, for 60 seconds, only for its client, and only
+  with the right verifier.
+- **Fixed redirect URIs.** A client may register only redirect URIs of the
+  setting `oauth_redirect_uris`, compared character for character (a
+  loopback entry without a port allows every port). An authorization request
+  with an unknown client or a redirect URI the client did not register gets
+  a page of ManyPens and is never redirected, so the server cannot be used to
+  send people to other sites. Every redirect names the server in `iss`.
+- **The consent belongs to the browser that started the request.** The
+  authorization request sets a cookie (`HttpOnly`, `SameSite=Lax`, `Secure`
+  and bound to the host under https); only that browser can decide the
+  request. Someone who passes a prepared link to another person cannot make
+  them approve it.
+- **Consent only after sign-in, at most the own role.** Deciding needs a
+  session and its CSRF token. The app gets `viewer`, or `editor` if the
+  person is an editor or owner, never `owner`; the server checks the role
+  again when it connects the app, and on every refresh. A request can be
+  decided once, within 10 minutes. The consent page cannot be framed by
+  other sites.
+- **Refresh tokens rotate.** Each refresh token works once and is replaced
+  by a new one. If a used refresh token or a used code comes again, someone
+  else may have it, and the whole connection is revoked.
+- **Revocation.** A connection ends at once when the person disconnects it,
+  an owner revokes it, the app revokes it, the account is disabled or
+  removed from the workspace, its role there drops below that of the
+  connection, or its password is reset. Every token is checked on every
+  request. An access token works only for the `/mcp` of this `base_url`.
+- **Limits.** Registrations of clients are limited per client address (10
+  an hour by default), and at most 1,000 registered clients that nobody
+  connected are kept; unused clients are removed. Failed requests to the
+  token and revocation endpoints and the authorization requests are limited
+  per client address (60 a minute by default). An account has at most 20
+  connected apps. Invalid access tokens at `/mcp` count like invalid keys.
+
 ### If an account is taken over
 
-Setting a new password ends the sessions of an account but leaves the access
-keys it created valid, because agents keep working when a person changes a
-password. Whoever controlled the account may have created keys.
+Setting a new password ends the sessions of an account and disconnects the
+apps it connected with OAuth, but leaves the access keys it created valid,
+because agents keep working when a person changes a password. Whoever
+controlled the account may have created keys; the page after the reset says
+whether the account has valid keys. Check them in the lists of access keys
+of its workspaces.
 
 If you suspect that an account was taken over, **disable the account**
-(Administration → Accounts). That ends its sessions and revokes every key it
-created, at once. Then enable it again, let the person set a new password,
-and create new keys. To revoke single keys, an owner uses the list of access
-keys of the workspace.
+(Administration → Accounts). That ends its sessions, revokes every key it
+created, and disconnects its apps, at once. Then enable it again, let the
+person set a new password, and create new keys. To revoke single keys, an
+owner uses the list of access keys of the workspace.
 
 ### Read links
 
@@ -187,3 +236,14 @@ the link sees the board.
   provider from an extension can bring its own
   ([Extending ManyPens](extending.md#providers)).
 - **Accounts cannot be deleted**, only disabled.
+- **No OAuth for clients inside a web page.** The token, registration, and
+  revocation endpoints of OAuth send no CORS headers, so an MCP client that
+  runs as a web page in a browser cannot use them; clients that run on a
+  server or on a computer can.
+- **The access log names open consent requests.** The path of the consent
+  page (`/oauth/consent/…`) and of its API carry the handle of a pending
+  request, and the access log of the server shows it. The handle alone is
+  of no use: deciding needs the cookie of the browser that started the
+  request, a session of an account, and its CSRF token, and the request
+  lives 10 minutes and can be decided once. Codes and tokens never appear in
+  addresses of ManyPens.

@@ -197,6 +197,7 @@ export const en = {
   "admin.accounts.confirmDisableApps": "{name} connected {count} apps. Disabling the account disconnects them.",
   "admin.accounts.confirmDisableAppsOne": "{name} connected 1 app. Disabling the account disconnects it.",
   "admin.accounts.confirmDisableAppsButton": "Disable and disconnect apps",
+  "admin.accounts.confirmDisableBothButton": "Disable, revoke keys, and disconnect apps",
   "admin.accounts.resetLink": "Create password reset link",
   "admin.accounts.resetLinkFor": "Password reset link for {name}",
   "admin.accounts.resetLinkHint": "No mail server is configured: send this link to the person yourself. It is valid for 1 hour and can be used once; older reset links of the account no longer work.",

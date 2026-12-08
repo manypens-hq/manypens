@@ -51,6 +51,10 @@ def _size(state: bytes, tag: str) -> tuple[str, int]:
 
 def test_more_read_jobs_of_one_key_than_allowed_are_refused_at_once() -> None:
     async def scenario() -> tuple[list[Any], float]:
+        # The first job of a process starts the pool of workers, which holds up the event
+        # loop for a moment (much longer on a busy machine). A job of another key starts
+        # it first, so that the time measured below is that of the refusals alone.
+        await mcp_jobs.read(["key:warm"], _slow, "warm")
         start = time.monotonic()
         jobs = [
             asyncio.ensure_future(mcp_jobs.read(["key:q", "account:q"], _slow, f"q{i}"))

@@ -532,6 +532,25 @@ def test_the_nginx_example_fits_the_application():
     assert "proxy_buffering off;" in found["/mcp"]
 
 
+
+def test_the_nginx_example_passes_the_addresses_and_headers_of_oauth_on():
+    """MCP clients that connect with OAuth read the metadata under /.well-known/ and use the endpoints under /oauth/;
+    in the example they reach ManyPens through the location "/" like every page (nginx takes a matching regular
+    expression first, otherwise the longest prefix). No directive drops or replaces the header Authorization of a
+    request or WWW-Authenticate of an answer."""
+    config = doc_config()
+    found = locations(config)
+    for path in ("/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource",
+                 "/.well-known/oauth-authorization-server", "/oauth/authorize", "/oauth/token", "/oauth/register",
+                 "/oauth/revoke", "/oauth/consent/x"):
+        regex = [p for p in found if p.startswith("~ ") and re.search(p.removeprefix("~ "), path)]
+        prefixes = [p for p in found if not p.startswith("~") and path.startswith(p)]
+        chosen = regex[0] if regex else max(prefixes, key=len)
+        assert chosen == "/", (path, chosen)
+    for dropping in ("proxy_hide_header", "proxy_set_header Authorization", "proxy_pass_request_headers",
+                     "add_header WWW-Authenticate", "more_clear_headers"):
+        assert dropping.lower() not in config.lower(), dropping
+
 # The location of the example for the import and the export of a board (a regular expression)
 BOARD_FILES = "~ ^/api/(boards/[^/]+/(import|export)|workspaces/[^/]+/boards/import)$"
 # Longest time a single import may take at the default limits of the application (measured: 641 s for a document

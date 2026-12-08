@@ -38,6 +38,8 @@ export const en = {
   "members.confirmDemoteApps": "{name} connected {count} apps with a role above the new one to this workspace. They are disconnected.",
   "members.confirmDemoteAppsOne": "{name} connected 1 app with a role above the new one to this workspace. It is disconnected.",
   "members.confirmDemoteAppsButton": "Change role and disconnect apps",
+  "members.confirmRemoveBothButton": "Remove, revoke keys, and disconnect apps",
+  "members.confirmDemoteBothButton": "Change role, revoke keys, and disconnect apps",
   "board.noAccess": "Board not found or no access.",
   "board.back": "← {name}",
   "tool.select": "Select",

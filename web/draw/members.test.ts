@@ -32,6 +32,8 @@ describe("The confirmation of a change of a member", () => {
     expect(memberChangeWarning(owner, "viewer")?.text).toBe(
       "Ben created 1 valid access key in this workspace. Without the owner role it is revoked; agents using it lose access. "
       + "Ben connected 1 app with a role above the new one to this workspace. It is disconnected.");
+    // The button names both when both are revoked
+    expect(memberChangeWarning(owner, "viewer")?.confirm).toBe("Change role, revoke keys, and disconnect apps");
   });
 
   it("names every key and app when the member is removed", () => {
@@ -43,7 +45,7 @@ describe("The confirmation of a change of a member", () => {
     expect(memberChangeWarning(ben({ role: "owner", activeKeys: 2, activeConnections: { viewer: 1 } }), null)).toEqual({
       text: "Ben created 2 valid access keys in this workspace. Removing them revokes these keys; agents using them lose access. "
         + "Ben connected 1 app to this workspace. Removing them disconnects it.",
-      confirm: "Remove and revoke keys",
+      confirm: "Remove, revoke keys, and disconnect apps",
     });
   });
 
@@ -65,5 +67,12 @@ describe("The confirmation of a change of a member", () => {
       expect(de[key]).not.toBe(en[key]);
     }
     expect(de["members.confirmRemoveAppsOne"]).not.toBe(de["members.confirmRemoveApps"].replace("{count}", "1"));
+    expect(memberChangeWarning(ben({ role: "owner", activeKeys: 1, activeConnections: { viewer: 1 } }), null)?.confirm)
+      .toBe(de["members.confirmRemoveBothButton"]);
+    expect(memberChangeWarning(ben({ role: "owner", activeKeys: 1, activeConnections: { editor: 1 } }), "viewer")?.confirm)
+      .toBe(de["members.confirmDemoteBothButton"]);
+    for (const key of ["members.confirmRemoveBothButton", "members.confirmDemoteBothButton"] as const) {
+      expect(de[key]).not.toBe(en[key]);
+    }
   });
 });

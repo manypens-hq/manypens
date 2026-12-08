@@ -7,7 +7,9 @@ address (a server of the test on a port of its own; the instance allows loopback
 every port), exchanges the code for tokens, and calls MCP with the access token. The consent page
 shows what the app asked for, offers at most the own role, and leads back to the app only after a
 decision; without a session it leads to the sign-in page and back, also after a detour to another
-site and with another authentication than the password. The page cannot be framed.
+site and with another authentication than the password. The page cannot be framed, shows the
+name of the app as text however it looks, and follows an answer of the server only to the address
+it showed.
 """
 
 from __future__ import annotations
@@ -15,11 +17,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import json
 import os
 import re
 import secrets
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -28,7 +31,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import httpx
 import pytest
 from editor_helpers import BOARD_NAME, BoardSetup, create_board
-from playwright.sync_api import Browser, Page, Request, expect
+from playwright.sync_api import Browser, Page, Request, Route, expect
 
 from board_tools import login
 from conftest import (
@@ -48,20 +51,25 @@ pytestmark = pytest.mark.e2e
 # Every port of the loopback address, as a native app would use it (RFC 8252).
 LOOPBACK = "http://127.0.0.1/callback"
 APP_NAME = "Sketch helper"
+# A name with markup: the pages show it as text, never as markup.
+MARKED_UP_NAME = "<b>Sketch</b> helper"
 EN = interface_texts("en")
 
 
 class Callback:
-    """The redirect target of the app on a loopback address: it keeps the query of every request
-    to /callback and answers with a short page. /elsewhere is a page of another site; /frame embeds
-    that page and the address in `src` in two iframes."""
+    """The redirect target of the app on a loopback address: it keeps the path of every request
+    and the query of every request to /callback, and answers with a short page. /elsewhere is a
+    page of another site; /frame embeds that page and the address in `src` in two iframes."""
 
     def __init__(self) -> None:
         self.queries: list[dict[str, str]] = []
+        self.paths: list[str] = []
         received = self.queries
+        paths = self.paths
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
+                paths.append(self.path)
                 parts = urlsplit(self.path)
                 query = {k: v[0] for k, v in parse_qs(parts.query, keep_blank_values=True).items()}
                 if parts.path == "/callback":
@@ -241,14 +249,16 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     browser: Browser, team: BoardSetup, callback: Callback
 ) -> None:
     url = team.url
-    app = loopback_app(url, callback)
+    name = MARKED_UP_NAME
+    app = loopback_app(url, callback, name)
     anna = signed_in(browser, team, "Anna")
     anna.goto(app.authorization_url())
     consent_path(anna, url)
     page = anna.get_by_test_id("consent-page")
     expect(page.locator("h1")).to_have_text("Connect an app")
     # The name the app gave itself, as text, with the note that nobody checked it
-    expect(page.get_by_test_id("consent-client")).to_have_text(APP_NAME)
+    expect(page.get_by_test_id("consent-client")).to_have_text(name)
+    expect(page.get_by_test_id("consent-client").locator("*")).to_have_count(0)
     expect(page).to_contain_text(EN["consent.clientHint"])
     # The address the browser returns to, whole, with its host highlighted; on this computer
     host = urlsplit(callback.url).netloc
@@ -285,11 +295,14 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     # The call is in the action log of the workspace, with the app as the actor
     anna.goto(f"{url}/draw/w/{team.workspace_id}")
     call = anna.locator('[data-testid="log-row"][data-action="draw_list_boards"]').first
-    expect(call.get_by_test_id("log-actor")).to_contain_text(APP_NAME)
+    expect(call.get_by_test_id("log-actor")).to_contain_text(name)
+    expect(call.get_by_test_id("log-actor").locator("b", has_text="Sketch")).to_have_count(0)
     expect(call.get_by_test_id("log-actor")).to_have_attribute("data-actor", "key")
     # Among the keys as a connected app of Anna, with the host it returns to
     row = anna.locator('[data-testid="key-row"][data-kind="oauth"]')
     expect(row).to_contain_text("Connected app")
+    expect(row).to_contain_text(name)
+    expect(row.locator("b", has_text="Sketch")).to_have_count(0)
     expect(row.get_by_test_id("key-connection-detail")).to_have_text(f"by Anna · {host}")
 
     # The settings list it, last used just now
@@ -298,17 +311,18 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     expect(apps.locator("h2")).to_have_text("Connected apps")
     entry = apps.get_by_test_id("app-row")
     expect(entry).to_have_count(1)
-    expect(entry.get_by_test_id("app-client")).to_have_text(APP_NAME)
+    expect(entry.get_by_test_id("app-client")).to_have_text(name)
+    expect(entry.get_by_test_id("app-client").locator("*")).to_have_count(0)
     expect(entry).to_contain_text(host)
     expect(entry.get_by_test_id("app-workspace")).to_have_text("Team A")
     expect(entry.get_by_test_id("app-role")).to_have_text("Editor")
     expect(entry.get_by_test_id("app-last-used")).not_to_have_text("never")
     # Disconnecting asks first; canceling keeps the app
     disconnect = entry.get_by_test_id("app-disconnect")
-    expect(disconnect).to_have_accessible_name(f"Disconnect {APP_NAME}")
+    expect(disconnect).to_have_accessible_name(f"Disconnect {name}")
     disconnect.click()
     confirm = apps.get_by_test_id("app-confirm")
-    expect(confirm).to_contain_text(f"Disconnect {APP_NAME} from Team A?")
+    expect(confirm).to_contain_text(f"Disconnect {name} from Team A?")
     confirm.get_by_test_id("app-confirm-cancel").click()
     expect(apps.get_by_test_id("app-row")).to_have_count(1)
     assert boards_of(url, tokens["access_token"]) == [BOARD_NAME]
@@ -524,6 +538,100 @@ def test_the_consent_page_cannot_be_framed(
     expect(anna.get_by_test_id("consent-allow")).to_be_visible()
     assert callback.queries == []
     anna.context.close()
+
+
+# How a changed answer of the server could lead elsewhere than to the redirect URI the page showed
+# (http://127.0.0.1:<port>/callback). Each change takes the real redirect with its query.
+CHANGED_REDIRECTS: dict[str, Callable[[str, str], object]] = {
+    # another host that reaches the same server: a navigation would be seen there
+    "another host": lambda real, shown: real.replace("127.0.0.1", "localhost", 1),
+    "the host with a suffix": lambda real, shown: real.replace(
+        "127.0.0.1", "127.0.0.1.example.test", 1
+    ),
+    "a longer path": lambda real, shown: real.replace("/callback?", "/callbacks?", 1),
+    "a fragment": lambda real, shown: f"{real}#code=mpk_x",
+    "a script": lambda real, shown: f"javascript:location.assign({json.dumps(shown + '?code=x')})",
+    "another address of the same length": lambda real, shown: real.replace(
+        "127.0.0.1", "127.0.0.2", 1
+    ),
+    "the address without the answer": lambda real, shown: shown,
+    "no text": lambda real, shown: {"href": real},
+}
+
+
+def test_the_page_follows_the_answer_only_to_the_address_it_showed(
+    browser: Browser, team: BoardSetup, callback: Callback
+) -> None:
+    app = loopback_app(team.url, callback)
+    shown = app.redirect
+    anna = signed_in(browser, team, "Anna")
+
+    def decide_with(decision: str, change: Callable[[str, str], object]) -> str:
+        """Start a request, decide it with the answer of the server changed by `change`, and
+        return the path of its consent page."""
+        anna.goto(app.authorization_url())
+        path = consent_path(anna, team.url)
+        expect(anna.get_by_test_id("consent-redirect")).to_have_text(shown)
+
+        def answer(route: Route) -> None:
+            response = route.fetch()
+            body = response.json()
+            body["redirect"] = change(body["redirect"], shown)
+            route.fulfill(response=response, json=body)
+
+        anna.route(f"**/api/oauth/requests/*/{decision}", answer)
+        button = "consent-allow" if decision == "approve" else "consent-deny"
+        anna.get_by_test_id(button).click()
+        return path
+
+    for decision in ("approve", "deny"):
+        for case, change in CHANGED_REDIRECTS.items():
+            path = decide_with(decision, change)
+            # The page stays and says why; the browser goes nowhere
+            expect(anna.get_by_test_id("consent-error"), f"{decision}, {case}").to_have_text(
+                EN["consent.error.redirect"]
+            )
+            expect(anna.get_by_test_id("consent-leaving")).to_have_count(0)
+            expect(anna, f"{decision}, {case}").to_have_url(f"{team.url}{path}")
+            anna.unroute_all()
+    anna.wait_for_timeout(500)
+    assert callback.paths == []
+    assert callback.queries == []
+    # The same interception with the answer unchanged leads back to the app
+    decide_with("deny", lambda real, shown: real)
+    expect(anna.locator("#back")).to_be_visible()
+    (query,) = callback.queries
+    app.answer(query)
+    assert query["error"] == "access_denied"
+    anna.context.close()
+
+
+def test_a_long_name_stays_within_a_narrow_page(
+    browser: Browser, team: BoardSetup, callback: Callback
+) -> None:
+    # As long as the registration allows, without a space to break at
+    name = ("Sketchhelper" * 9)[:100]
+    app = loopback_app(team.url, callback, name)
+    page = browser.new_context(viewport={"width": 375, "height": 812}).new_page()
+    browser_login(page, team.url, team.emails["Anna"])
+    page.goto(app.authorization_url())
+    consent_path(page, team.url)
+    client = page.get_by_test_id("consent-client")
+    expect(client).to_have_text(name)
+    widths = page.evaluate(
+        "() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]"
+    )
+    assert widths[0] <= widths[1], widths
+    # The name and the host the browser returns to are both within the page
+    for element in (client, page.get_by_test_id("consent-redirect-host")):
+        expect(element).to_be_visible()
+        box = element.bounding_box()
+        assert box is not None
+        assert box["x"] >= 0 and box["x"] + box["width"] <= widths[1], box
+    expect(page.get_by_test_id("consent-redirect-host")).to_have_text(
+        urlsplit(callback.url).netloc
+    )
+    page.context.close()
 
 
 def test_the_consent_page_in_german(browser: Browser, team: BoardSetup, callback: Callback) -> None:

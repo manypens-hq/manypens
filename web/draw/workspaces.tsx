@@ -38,9 +38,12 @@ export function memberChangeWarning(m: Member, role: Role | null): { text: strin
     keys > 0 ? tCount(remove ? "members.confirmRemove" : "members.confirmDemote", keys, { name: m.name }) : "",
     apps > 0 ? tCount(remove ? "members.confirmRemoveApps" : "members.confirmDemoteApps", apps, { name: m.name }) : "",
   ].filter(Boolean).join(" ");
-  const confirm = keys > 0
-    ? t(remove ? "members.confirmRemoveButton" : "members.confirmDemoteButton")
-    : t(remove ? "members.confirmRemoveAppsButton" : "members.confirmDemoteAppsButton");
+  // The button names what the change revokes: the keys, the apps, or both.
+  const confirm = keys > 0 && apps > 0
+    ? t(remove ? "members.confirmRemoveBothButton" : "members.confirmDemoteBothButton")
+    : keys > 0
+      ? t(remove ? "members.confirmRemoveButton" : "members.confirmDemoteButton")
+      : t(remove ? "members.confirmRemoveAppsButton" : "members.confirmDemoteAppsButton");
   return { text, confirm };
 }
 

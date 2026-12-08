@@ -91,6 +91,21 @@ at its own work. A drawing guide for agents comes with the server.
 [Agents and MCP](docs/mcp.md) shows how to connect a client, and describes
 every tool and its limits.
 
+Clients that cannot send a key connect with OAuth 2.1 instead: a person
+signs in to ManyPens in the browser and allows the app to work in one
+workspace with a role, at most their own. This needs `base_url` with
+`https://`; access keys keep working alongside it.
+
+### Connecting ChatGPT or Claude on the web
+
+Both connect with OAuth. Add `https://<your server>/mcp` as a custom
+connector (an MCP server) in their settings, sign in on the page of
+ManyPens that opens, and choose the workspace and the role. The server has
+to be reachable from the internet over https with a valid certificate,
+since both connect from their own servers.
+[Connecting apps with OAuth](docs/mcp.md#connecting-apps-with-oauth) has the
+steps and what to do when it fails.
+
 ## Documentation
 
 The [documentation](docs/index.md) is part of this repository:

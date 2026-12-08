@@ -607,7 +607,11 @@ export function disableWarning(a: Pick<AdminAccount, "name" | "activeKeys" | "ac
     a.activeKeys > 0 ? tCount("admin.accounts.confirmDisable", a.activeKeys, { name: a.name }) : "",
     apps > 0 ? tCount("admin.accounts.confirmDisableApps", apps, { name: a.name }) : "",
   ].filter(Boolean).join(" ");
-  return { text, confirm: t(a.activeKeys > 0 ? "admin.accounts.confirmDisableButton" : "admin.accounts.confirmDisableAppsButton") };
+  // The button names what disabling revokes: the keys, the apps, or both.
+  const confirm = a.activeKeys > 0 && apps > 0
+    ? "admin.accounts.confirmDisableBothButton"
+    : a.activeKeys > 0 ? "admin.accounts.confirmDisableButton" : "admin.accounts.confirmDisableAppsButton";
+  return { text, confirm: t(confirm) };
 }
 type AdminWorkspace = { id: string; name: string; boardCount: number; members: { accountId: string; name: string; email: string; role: string }[] };
 

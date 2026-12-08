@@ -5,6 +5,49 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
+## Unreleased
+
+### Added
+
+- **OAuth 2.1 for MCP.** MCP clients that cannot send an access key, such as
+  chat assistants on the web, connect to `/mcp` with OAuth: a person signs in
+  to ManyPens in the browser and allows the app on a consent page, with a
+  workspace and a role that is at most their own. ManyPens is the
+  authorization server itself, with the metadata of RFC 9728 and RFC 8414,
+  dynamic client registration, PKCE (S256), resource indicators, refresh
+  tokens that rotate, and token revocation. OAuth needs a `base_url` with
+  `https://`. See [docs/mcp.md](docs/mcp.md#connecting-apps-with-oauth).
+- **Connected apps.** The settings list the apps a person connected, with
+  their workspace and role, and disconnect them. Owners see the connected
+  apps of their members among the access keys of the workspace and revoke
+  them there. Apps are disconnected when the account is disabled, removed
+  from the workspace, or lowered below the role of the app, and when its
+  password is reset.
+- **Settings** `oauth` and `oauth_redirect_uris`, and the limits
+  `oauth_register_max`, `oauth_register_window_seconds`, `oauth_token_max`,
+  and `oauth_token_window_seconds`. See
+  [docs/configuration.md](docs/configuration.md#oauth).
+- **For extensions:** the quota policy is asked for two more limits,
+  `core.oauth_registrations` and `core.oauth_token_requests`, and the event
+  `core.account.disabled` has the optional field `revoked_connections`. See
+  [docs/extending.md](docs/extending.md).
+
+### Changed
+
+- Access keys work as before: the same header, roles, limits, and
+  revocation. When OAuth is on, the header `WWW-Authenticate` of the answer
+  401 of `/mcp` names the metadata of OAuth and the scope `mcp`, and has
+  `error="invalid_token"` only when a key or token was sent; the status and
+  the body of the answer are unchanged.
+- The database gets the migration `core_0002` with the tables of OAuth.
+  `manypens serve` and `manypens migrate` run it; an older version of
+  ManyPens does not open the database afterwards.
+- `/oauth` belongs to the server: a tool can no longer use it as the path of
+  its web interface.
+- The warnings before an account is disabled, a member is removed, or a role
+  is lowered name the connected apps as well; the sign-in page after a
+  password reset says how many apps were disconnected.
+
 ## 0.1.0 - 2026-12-07
 
 The first release: ManyPens Core with ManyPens Draw, a self-hosted whiteboard
