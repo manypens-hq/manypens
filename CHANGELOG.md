@@ -38,6 +38,18 @@ release may change.
   server tell it when. The link exists only where `base_url` is set, and it
   opens the board for signed-in members of the workspace; it is not a read link.
   See [docs/mcp.md](docs/mcp.md#links-to-boards).
+- **Docker image.** `ghcr.io/manypens-hq/manypens` for linux/amd64 and
+  linux/arm64, each built on its own platform from the checked wheel and
+  started and checked before it is published: it runs as its own user, keeps
+  its data in the volume `/data`, and has a health check. Tags `latest` and
+  one per release, set on the checked image of the release when its GitHub
+  release is published. See [Docker](docs/installation.md#docker) and the
+  example [docs/examples/docker-compose.yml](docs/examples/docker-compose.yml).
+- **Pre-releases on GitHub.** Images `edge` (every push to `main`), `pr-P`
+  and `pr-P-HASH` (pull requests, deleted when they are closed), and release
+  candidates, with attested build provenance; release candidates also as
+  pre-releases on GitHub with their wheel. See
+  [Pre-release images](docs/installation.md#pre-release-images).
 
 ### Changed
 

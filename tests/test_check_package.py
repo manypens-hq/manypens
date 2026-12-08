@@ -884,6 +884,109 @@ def test_a_package_without_metadata_is_found(
     assert findings(capsys)[0].startswith(f"{SDIST}: has no metadata")
 
 
+# --- A build version (scripts/build_version.py --write) ------------------------------------------
+
+BUILD_VERSION = "1.2.4.dev3+pr5.g0123456789ab"
+BUILT_PYPROJECT = PYPROJECT.replace(f'version = "{VERSION}"', f'version = "{BUILD_VERSION}"', 1)
+
+
+def build_version_dist(tmp_path: Path, pyproject: str = BUILT_PYPROJECT) -> Path:
+    """The packages of the commit, built with the version line of pyproject.toml set to
+    BUILD_VERSION."""
+    directory = tmp_path / "dist"
+    write_wheel(directory, wheel_files(BUILD_VERSION), f"manypens-{BUILD_VERSION}-py3-none-any.whl")
+    sdist = sdist_files(BUILD_VERSION) | {"pyproject.toml": pyproject}
+    write_sdist(directory, sdist, f"manypens-{BUILD_VERSION}.tar.gz")
+    return directory
+
+
+def test_with_the_build_version_its_one_line_in_pyproject_is_accepted(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert BUILT_PYPROJECT != PYPROJECT
+    dist = build_version_dist(tmp_path)
+    assert run(repo, "--require-tree", "--build-version", BUILD_VERSION, dist) == 0
+    out = capsys.readouterr().out
+    assert f"with the version line of pyproject.toml set to {BUILD_VERSION}" in out
+    assert out.endswith("check_package: 2 package(s) clean\n")
+
+
+def test_without_the_build_version_the_changed_pyproject_and_the_version_are_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sdist = f"manypens-{BUILD_VERSION}.tar.gz"
+    assert run(repo, "--require-tree", build_version_dist(tmp_path)) == 1
+    found = findings(capsys)
+    assert f"{sdist}: pyproject.toml: differs from pyproject.toml of the commit " in "\n".join(
+        found
+    )
+    assert f"{sdist}: version {BUILD_VERSION}, but pyproject.toml says {VERSION}" in found
+
+
+@pytest.mark.parametrize(
+    ("change", "old", "new"),
+    [
+        ("another line too", 'name = "manypens"', 'name = "manypens-next"'),
+        ("a line more", "[project]\n", '[project]\nreadme = "ABOUT.md"\n'),
+        (
+            "the version line twice",
+            "\n[tool.hatch.build.targets.sdist]",
+            f'\nversion = "{BUILD_VERSION}"\n[tool.hatch.build.targets.sdist]',
+        ),
+        ("another version", BUILD_VERSION, "1.2.4.dev4+pr5.g0123456789ab"),
+        ("another spelling", f'version = "{BUILD_VERSION}"', f"version = '{BUILD_VERSION}'"),
+        ("a line end more", f'version = "{BUILD_VERSION}"\n', f'version = "{BUILD_VERSION}"\r\n'),
+    ],
+)
+def test_any_other_change_of_pyproject_with_the_build_version_is_found(
+    repo: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    change: str,
+    old: str,
+    new: str,
+) -> None:
+    assert BUILT_PYPROJECT.count(old) == 1, change
+    dist = build_version_dist(tmp_path, BUILT_PYPROJECT.replace(old, new))
+    assert run(repo, "--require-tree", "--build-version", BUILD_VERSION, dist) == 1, change
+    assert [line.split(": ", 2)[1] for line in findings(capsys)] == ["pyproject.toml"], change
+
+
+def test_packages_of_another_version_than_the_build_version_are_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = "1.2.4.dev4+pr5.g0123456789ab"
+    dist = build_version_dist(tmp_path)
+    assert run(repo, "--require-tree", "--build-version", other, dist) == 1
+    found = findings(capsys)
+    for name in (f"manypens-{BUILD_VERSION}.tar.gz", f"manypens-{BUILD_VERSION}-py3-none-any.whl"):
+        assert f"{name}: version {BUILD_VERSION}, but the build version is {other}" in found
+    # Packages of the version of pyproject.toml, from the commit as it is
+    write_wheel(tmp_path / "plain", wheel_files())
+    write_sdist(tmp_path / "plain", sdist_files())
+    assert run(repo, "--require-tree", "--build-version", BUILD_VERSION, tmp_path / "plain") == 1
+    found = findings(capsys)
+    assert f"{SDIST}: version {VERSION}, but the build version is {BUILD_VERSION}" in found
+    assert any(line.startswith(f"{SDIST}: pyproject.toml: differs from ") for line in found)
+
+
+def test_the_build_version_needs_the_comparison_and_a_version_line_in_the_commit(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dist = build_version_dist(tmp_path)
+    assert run(repo, "--no-tree", "--build-version", BUILD_VERSION, dist) == 2
+    assert "--build-version needs the comparison with the commit" in capsys.readouterr().err
+    (repo / "pyproject.toml").write_text(PYPROJECT.replace("version", "version-of"), "utf-8")
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=Ada", "-c", "user.email=ada@example.com",
+         "commit", "--quiet", "-am", "chore: no version line"],
+        check=True, capture_output=True,
+    )  # fmt: skip
+    (repo / "pyproject.toml").write_text(PYPROJECT, "utf-8")
+    assert run(repo, "--require-tree", "--build-version", BUILD_VERSION, dist) == 2
+    assert "--build-version: pyproject.toml of the commit: " in capsys.readouterr().err
+
+
 # --- Wrong usage ---------------------------------------------------------------------------------
 
 

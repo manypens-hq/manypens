@@ -1,0 +1,73 @@
+name: Image cleanup
+
+# Deletes the images of pull requests that are closed from the container
+# registry: ghcr.io/manypens-hq/manypens:pr-<number>, which the workflow
+# Packages (.github/workflows/packages.yml) pushes for every pull request of a
+# branch of this repository, together with the images of the platforms that
+# only they list, and the images of platforms that no index lists and that
+# were pushed more than 7 days ago (left by a run that ended before it put
+# them together). scripts/prune_images.py decides; it never deletes edge,
+# latest, a version, an image of an open pull request, or anything it does not
+# know.
+#
+# It runs when a pull request is closed (merged or not), once a week for what
+# a closed pull request left behind (an image pushed after it was closed),
+# and by hand; a manual run can be a dry run that only lists what it would
+# delete. The script is the one of the default branch, never the one of the
+# pull request.
+#
+# The job reads the repository (contents: read, for the script), the state of
+# the pull requests (pull-requests: read), and deletes versions of the package
+# (packages: write), with the token of the run and nothing else
+# (tests/test_package_workflows.py). A deletion that fails, for example
+# because the token may not delete in the package (in the settings of the
+# package, the repository then needs the role Admin), fails the run.
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be deleted
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  # One run at a time; a second one waits instead of cancelling the first.
+  group: image-cleanup
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # Named, so that every step runs with `-e -o pipefail`.
+    shell: bash
+
+jobs:
+  prune:
+    name: Delete the images of closed pull requests
+    if: github.repository == 'manypens-hq/manypens' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Delete the images of closed pull requests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          apply=(--apply)
+          if [ "$DRY_RUN" = "true" ]; then apply=(); fi
+          python3 scripts/prune_images.py --owner manypens-hq --package manypens \
+            --repository "$GITHUB_REPOSITORY" "${apply[@]}"

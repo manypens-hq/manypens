@@ -63,6 +63,7 @@ on:
     paths:
       - "**"
       - ".github/**"
+      - ".dockerignore"
       - ".editorconfig"
       - ".gitignore"
       - "!**.md"
@@ -74,6 +75,7 @@ on:
     paths:
       - "**"
       - ".github/**"
+      - ".dockerignore"
       - ".editorconfig"
       - ".gitignore"
       - "!**.md"

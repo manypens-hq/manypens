@@ -1,0 +1,627 @@
+name: Packages
+
+# Pre-release builds through GitHub, before anything is uploaded to the
+# package index. Every run builds the wheel, the source distribution, and the
+# Docker image ghcr.io/manypens-hq/manypens; the channel follows from what
+# started it (scripts/build_version.py derives the version and the tags of the
+# image):
+#
+#   pr      a push to a pull request whose branch is in this repository (not
+#           a fork): images :pr-<number> (moves on with the next push) and
+#           :pr-<number>-<hash> (stays), version X.Y.Z.devN+pr<number>.g<hash>
+#   edge    a push to main: image :edge, version X.Y.Z.devN+g<hash>
+#   rc      a tag vX.Y.ZrcN: image :X.Y.ZrcN, and a GitHub pre-release with
+#           the wheel, the source distribution, and SHA256SUMS
+#   stable  a tag vX.Y.Z, which has to be the version of pyproject.toml:
+#           image :X.Y.Z-candidate, and a draft of the GitHub release with
+#           the same files
+#
+# A release goes out in this order: the tag (the run above), the upload of the
+# checked and attested files of the draft to the package index by hand
+# (docs/development.md, "A release"), and then the draft is published by hand.
+# Publishing it starts this workflow again (release: published), and the job
+# promote gives the candidate its tags :X.Y.Z and, if it is the newest of the
+# published releases (not pre-releases; asked from the API), :latest. It
+# builds nothing: it checks the candidate (both platforms, the version and the
+# commit in its labels, the attestation of this workflow for the tag) and tags
+# exactly that image, whose digest stays the same.
+#
+# The version of pyproject.toml stays the source of every release. For the
+# other channels the job build writes the derived version into the one line
+# `version = "..."` of pyproject.toml in the work tree of the runner; nothing
+# is committed. scripts/check_package.py --build-version accepts exactly that
+# change when it compares the packages with the commit.
+#
+# Nothing here uploads to a package index.
+#
+# The jobs:
+#   build     (contents: read) derives the version, builds the wheel and the
+#             source distribution as testpypi.yml does, checks their names,
+#             their metadata, and their description, unpacks them and checks
+#             what is in them (scripts/check_package.py: the files of the
+#             commit, nothing else), writes SHA256SUMS, and keeps the three
+#             files as an artifact of the run.
+#   platform  (packages: write, to push) once per platform, each on a runner
+#             of that platform without emulation: linux/amd64 on ubuntu-24.04,
+#             linux/arm64 on ubuntu-24.04-arm. Checks the files of the
+#             artifact against SHA256SUMS, builds the image from that wheel,
+#             and starts it (scripts/check_image.sh: it has to become healthy,
+#             answer, say the version, run as its own user, and stop
+#             cleanly). Only after that it logs in to the registry and pushes
+#             the image by its digest, without a tag: a build from the cache
+#             of the same builder, which has to give the configuration that
+#             was tested, or the job fails.
+#   publish   (packages: write, to tag; id-token: write and attestations:
+#             write, to attest) puts the two tested platform images together
+#             into one index with the tags of the channel, without a new
+#             build, checks that the index lists exactly these two, and
+#             attests the build provenance of the index and of the files
+#             (signed with Sigstore, stored by GitHub, free for a public
+#             repository; `gh attestation verify`).
+#   release   (contents: write, which creating a release needs) only for a
+#             tag: the GitHub release with the three files.
+#   promote   (packages: write, to tag; attestations: read, to verify) only
+#             when a release that is not a pre-release is published. All
+#             runs of it share one queue (concurrency group packages-promote,
+#             never cancelled by the running one), so latest is decided and
+#             set by one run at a time. GitHub keeps one waiting run per
+#             group: when a third release is published while one runs and
+#             one waits, the waiting run is cancelled; re-run it (Re-run
+#             jobs). That is safe: promote checks the candidate again, sets
+#             the same tags on the same digest, and decides latest from the
+#             releases published at that moment.
+#
+# Only the jobs platform, publish, and promote may write packages, only the
+# job release may write to the repository, and no job gets any token but the
+# one of the run, and that one only in the steps that need it, after every
+# test (tests/test_package_workflows.py checks these rules). The jobs that
+# publish run only in manypens-hq/manypens and never for a pull request of a
+# fork.
+#
+# A manual run (workflow_dispatch) is a dry run: the jobs build and platform
+# with all their checks, on the branch or tag chosen there; nothing is pushed
+# or released.
+#
+# The Actions minutes: build takes about five minutes, each platform about
+# five, publish, release, and promote one each. The artifact of the packages
+# is kept 14 days (90 for a tag).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  # Publishing the GitHub release of a tag vX.Y.Z by hand; a release that this
+  # workflow creates with its token starts no run.
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # A newer push replaces the run of the same branch or pull request; the run
+  # of a tag and of a release is never cancelled.
+  group: packages-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    # Named, so that every step runs with `-e -o pipefail`.
+    shell: bash
+
+env:
+  IMAGE_NAME: ghcr.io/manypens-hq/manypens
+  # Pinned by digest, like the actions by their commit: BuildKit for the
+  # builder of the image on each platform.
+  BUILDKIT_IMAGE: moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+jobs:
+  build:
+    name: Build and check
+    if: github.event_name != 'release' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      version: ${{ steps.version.outputs.version }}
+      docker_tags: ${{ steps.version.outputs.docker_tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit of the branch, not the temporary merge commit that a
+          # pull request checks out by default; the whole history and the
+          # tags, from which the version is derived.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      # Node.js builds the web interface that both files carry.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Derive the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            set -- tag "$REF_NAME"
+          elif [ "$EVENT" = "pull_request" ]; then
+            set -- pr "$PULL_REQUEST"
+          else
+            set -- edge
+          fi
+          uv run --no-project python scripts/build_version.py --write "$@" | tee -a "$GITHUB_OUTPUT"
+      - name: Build the wheel and the source distribution
+        run: |
+          uv build --wheel --out-dir dist
+          uv build --sdist --out-dir dist
+      - name: Check the names, the versions, and the description
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          project="$(uv run --no-project python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "$project" != "$VERSION" ]; then
+            echo "::error::pyproject.toml says $project, the build is $VERSION"
+            exit 1
+          fi
+          wheel="manypens-$VERSION-py3-none-any.whl"
+          sdist="manypens-$VERSION.tar.gz"
+          if [ "$(ls dist | sort | tr '\n' ' ')" != "$wheel $sdist " ]; then
+            echo "::error::Expected exactly $wheel and $sdist in dist/, found: $(ls dist | tr '\n' ' ')"
+            exit 1
+          fi
+          unzip -p "dist/$wheel" "manypens-$VERSION.dist-info/METADATA" > "$RUNNER_TEMP/wheel-metadata"
+          tar -xzOf "dist/$sdist" "manypens-$VERSION/PKG-INFO" > "$RUNNER_TEMP/sdist-metadata"
+          for metadata in "$RUNNER_TEMP/wheel-metadata" "$RUNNER_TEMP/sdist-metadata"; do
+            if ! grep -qxF "Version: $VERSION" "$metadata" || ! grep -qxF "Name: manypens" "$metadata"; then
+              echo "::error::$(basename "$metadata") does not say Name: manypens and Version: $VERSION"
+              exit 1
+            fi
+            if ! grep -qxF "Metadata-Version: 2.4" "$metadata"; then
+              echo "::error::$(basename "$metadata") does not say Metadata-Version: 2.4, which the pinned build backend writes (build-system.requires in pyproject.toml)"
+              exit 1
+            fi
+          done
+          uvx twine==7.0.0 check --strict "dist/$wheel" "dist/$sdist"
+      # The files of the commit and the built web interface, nothing else; the
+      # one change that is accepted is the version line of pyproject.toml.
+      - name: Check the unpacked packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: uv run --no-project python scripts/check_package.py --require-tree --build-version "$VERSION" dist/
+      - name: Write SHA256SUMS
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          (cd dist && sha256sum -- *.whl *.tar.gz > SHA256SUMS)
+          {
+            echo "### ManyPens $VERSION"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/
+          if-no-files-found: error
+          retention-days: ${{ github.ref_type == 'tag' && 90 || 14 }}
+
+  # Each platform on a runner of its own, without emulation: the image is built
+  # from the checked wheel, started and checked, and only then pushed, by its
+  # digest and without a tag. The push builds again from the cache of the same
+  # builder; it has to give the image configuration that was tested, and the
+  # pushed manifest has to name it, or the job fails. A manual run, and a run
+  # in another repository than manypens-hq/manypens, build and check, and push
+  # nothing.
+  platform:
+    name: Image for ${{ matrix.platform }}
+    needs: build
+    if: github.event_name != 'release' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Check the files of the artifact
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          expected="SHA256SUMS manypens-$VERSION-py3-none-any.whl manypens-$VERSION.tar.gz "
+          if [ "$(ls dist | sort | tr '\n' ' ')" != "$expected" ]; then
+            echo "::error::Expected $expected in the artifact, found: $(ls dist | tr '\n' ' ')"
+            exit 1
+          fi
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+      - name: Set up the builder
+        run: |
+          docker buildx create --name manypens --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE" --use
+          docker buildx inspect --bootstrap
+      # The arguments of the build are written to a file, so that the push
+      # below builds with exactly the same ones. SOURCE_DATE_EPOCH (the time of
+      # the commit) makes the timestamps of the configuration the same in both.
+      - name: Build the image
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir "$RUNNER_TEMP/wheel"
+          cp dist/*.whl "$RUNNER_TEMP/wheel/"
+          wheel_sha256="$(sha256sum dist/*.whl | cut -d ' ' -f 1)"
+          printf '%s\n' --platform "$PLATFORM" --provenance=false --sbom=false \
+            --build-arg WHEEL_SOURCE=dist --build-context "dist=$RUNNER_TEMP/wheel" \
+            --build-arg "WHEEL_SHA256=$wheel_sha256" \
+            --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" \
+            --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" > "$RUNNER_TEMP/build-arguments"
+          mapfile -t arguments < "$RUNNER_TEMP/build-arguments"
+          docker buildx build "${arguments[@]}" --load --tag manypens:checked \
+            --metadata-file "$RUNNER_TEMP/tested.json" .
+      - name: Start the image and check it
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash scripts/check_image.sh manypens:checked "$VERSION"
+      - name: Log in to the registry
+        if: github.event_name != 'workflow_dispatch' && github.repository == 'manypens-hq/manypens'
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Push the tested image by its digest
+        if: github.event_name != 'workflow_dispatch' && github.repository == 'manypens-hq/manypens'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mapfile -t arguments < "$RUNNER_TEMP/build-arguments"
+          docker buildx build "${arguments[@]}" \
+            --output "type=image,name=$IMAGE_NAME,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file "$RUNNER_TEMP/pushed.json" .
+          tested="$(jq -r '."containerimage.config.digest"' "$RUNNER_TEMP/tested.json")"
+          config="$(jq -r '."containerimage.config.digest"' "$RUNNER_TEMP/pushed.json")"
+          digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/pushed.json")"
+          for value in "$tested" "$config" "$digest"; do
+            if ! [[ "$value" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Not a digest: $value"
+              exit 1
+            fi
+          done
+          if [ "$config" != "$tested" ]; then
+            echo "::error::The pushed image has the configuration $config, the tested one $tested"
+            exit 1
+          fi
+          manifest="$(docker buildx imagetools inspect --raw "$IMAGE_NAME@$digest")"
+          if [ "$(jq -r .config.digest <<< "$manifest")" != "$tested" ]; then
+            echo "::error::The pushed manifest $digest does not name the tested configuration $tested"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/digest"
+          echo "$PLATFORM $digest $tested" > "$RUNNER_TEMP/digest/$ARCH"
+          echo "- $PLATFORM: \`$IMAGE_NAME@$digest\`, configuration \`$tested\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Log out of the registry
+        if: always()
+        run: docker logout ghcr.io
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'workflow_dispatch' && github.repository == 'manypens-hq/manypens'
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digest/
+          if-no-files-found: error
+          retention-days: 1
+
+  # The image of the channel: an index of the two tested platform images,
+  # put together without a new build and tagged.
+  publish:
+    name: Publish the image
+    needs: [build, platform]
+    if: github.event_name != 'workflow_dispatch' && github.event_name != 'release' && github.repository == 'manypens-hq/manypens' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Check the files of the artifact
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          expected="SHA256SUMS manypens-$VERSION-py3-none-any.whl manypens-$VERSION.tar.gz "
+          if [ "$(ls dist | sort | tr '\n' ' ')" != "$expected" ]; then
+            echo "::error::Expected $expected in the artifact, found: $(ls dist | tr '\n' ' ')"
+            exit 1
+          fi
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Put the platforms together
+        id: push
+        env:
+          TAGS: ${{ needs.build.outputs.docker_tags }}
+        run: |
+          read -r -a tags <<< "$TAGS"
+          arguments=()
+          for tag in "${tags[@]}"; do
+            if ! [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+              echo "::error::Not a tag of an image: $tag"
+              exit 1
+            fi
+            arguments+=(--tag "$IMAGE_NAME:$tag")
+          done
+          if [ ${#arguments[@]} -eq 0 ]; then
+            echo "::error::No tag for the image"
+            exit 1
+          fi
+          expected=()
+          for arch in amd64 arm64; do
+            read -r platform digest _ < "digests/$arch"
+            if [ "$platform" != "linux/$arch" ] || ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::No tested image for linux/$arch: $platform $digest"
+              exit 1
+            fi
+            expected+=("$platform $digest")
+          done
+          sources=("$IMAGE_NAME@${expected[0]#* }" "$IMAGE_NAME@${expected[1]#* }")
+          # The index lists exactly the two tested images: checked before any
+          # tag is set (--dry-run pushes nothing), and again as pushed.
+          check_index() {
+            listed="$(jq -r '[.manifests[] | .platform.os + "/" + .platform.architecture + " " + .digest] | sort | join(",")')"
+            if [ "$listed" != "${expected[0]},${expected[1]}" ]; then
+              echo "::error::The index $1 lists $listed, not the tested ${expected[*]}"
+              exit 1
+            fi
+          }
+          docker buildx imagetools create --dry-run "${sources[@]}" | check_index "to be pushed"
+          docker buildx imagetools create "${arguments[@]}" "${sources[@]}"
+          index="$(docker buildx imagetools inspect "$IMAGE_NAME:${tags[0]}" --format '{{json .Manifest}}' | jq -r .digest)"
+          if ! [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No digest of the index: $index"
+            exit 1
+          fi
+          docker buildx imagetools inspect --raw "$IMAGE_NAME@$index" | check_index "$index"
+          for tag in "${tags[@]}"; do
+            found="$(docker buildx imagetools inspect "$IMAGE_NAME:$tag" --format '{{json .Manifest}}' | jq -r .digest)"
+            if [ "$found" != "$index" ]; then
+              echo "::error::$IMAGE_NAME:$tag is $found, not the index $index"
+              exit 1
+            fi
+          done
+          echo "digest=$index" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Image"
+            echo
+            for tag in "${tags[@]}"; do echo "- \`$IMAGE_NAME:$tag\`"; done
+            echo "- \`$IMAGE_NAME@$index\`: ${expected[*]}"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Log out of the registry
+        if: always()
+        run: docker logout ghcr.io
+      # The attestations are stored by GitHub, not in the registry
+      # (push-to-registry: false), so the package gets no further versions.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+  release:
+    name: Create the GitHub release
+    needs: [build, publish]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'manypens-hq/manypens'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Check the files of the artifact
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          expected="SHA256SUMS manypens-$VERSION-py3-none-any.whl manypens-$VERSION.tar.gz "
+          if [ "$(ls dist | sort | tr '\n' ' ')" != "$expected" ]; then
+            echo "::error::Expected $expected in the artifact, found: $(ls dist | tr '\n' ' ')"
+            exit 1
+          fi
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+      # A release candidate is published as a pre-release, never marked as the
+      # latest release. A release is created as a draft: it is published by
+      # hand, after the upload to the package index.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          case "$CHANNEL" in
+            rc) kind=(--prerelease --latest=false) ;;
+            stable) kind=(--draft) ;;
+            *)
+              echo "::error::A tag of the channel $CHANNEL gets no release"
+              exit 1
+              ;;
+          esac
+          python3 scripts/release_notes.py "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${kind[@]}" \
+            --title "ManyPens $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "dist/manypens-$VERSION-py3-none-any.whl" "dist/manypens-$VERSION.tar.gz" dist/SHA256SUMS
+
+  promote:
+    name: Promote the image of the release
+    # Only a release; a pre-release keeps the one tag of its image. A
+    # published release whose tag is not vX.Y.Z fails in the first step.
+    if: github.event_name == 'release' && !github.event.release.prerelease && github.repository == 'manypens-hq/manypens'
+    # One queue for every release, not one per tag: the job reads the
+    # published releases and sets latest while it holds the group, so two
+    # releases published at nearly the same time never leave latest on the
+    # older one. A run in the queue is never cancelled by the running one;
+    # GitHub keeps at most one waiting run in a group, and a third replaces
+    # (cancels) the waiting one, which is then re-run by hand.
+    concurrency:
+      group: packages-promote
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tag, with the history and the tags that the checks of
+          # scripts/build_version.py need.
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      # "latest" goes by the releases that are published and not marked as
+      # pre-releases (this one included), not by the tags: a newer tag whose
+      # release is not published does not keep it from this release.
+      - name: Decide the tags
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1000 --json tagName --jq '.[].tagName' > "$RUNNER_TEMP/published"
+          python3 scripts/build_version.py promote "$TAG" --published "$RUNNER_TEMP/published" | tee -a "$GITHUB_OUTPUT"
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      # The candidate is the image the run of the tag built and attested: an
+      # index of both platforms, labelled with the version and the commit of
+      # the tag, with an attestation of this workflow for exactly that tag
+      # and commit.
+      - name: Check the candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ steps.tags.outputs.version }}
+        run: |
+          candidate="$IMAGE_NAME:$VERSION-candidate"
+          revision="$(git rev-parse HEAD)"
+          digest="$(docker buildx imagetools inspect "$candidate" --format '{{json .Manifest}}' | jq -r .digest)"
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No image $candidate"
+            exit 1
+          fi
+          manifest="$(docker buildx imagetools inspect --raw "$IMAGE_NAME@$digest")"
+          if [ "$(jq -r .mediaType <<< "$manifest")" != "application/vnd.oci.image.index.v1+json" ]; then
+            echo "::error::$candidate is not an index of platforms"
+            exit 1
+          fi
+          platforms="$(jq -r '[.manifests[].platform | .os + "/" + .architecture] | sort | join(" ")' <<< "$manifest")"
+          if [ "$platforms" != "linux/amd64 linux/arm64" ]; then
+            echo "::error::$candidate has the platforms $platforms"
+            exit 1
+          fi
+          images="$(docker buildx imagetools inspect "$IMAGE_NAME@$digest" --format '{{json .Image}}')"
+          for platform in linux/amd64 linux/arm64; do
+            labels="$(jq -c --arg platform "$platform" '.[$platform].config.Labels' <<< "$images")"
+            if [ "$(jq -r '."org.opencontainers.image.version"' <<< "$labels")" != "$VERSION" ] \
+              || [ "$(jq -r '."org.opencontainers.image.revision"' <<< "$labels")" != "$revision" ]; then
+              echo "::error::$candidate for $platform is labelled $labels, not $VERSION and $revision"
+              exit 1
+            fi
+          done
+          gh attestation verify "oci://$IMAGE_NAME@$digest" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/packages.yml" \
+            --source-ref "refs/tags/$TAG" --source-digest "$revision" --deny-self-hosted-runners
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # The same image under its new tags: imagetools create with the one index
+      # as its source writes that index unchanged, so the digest, and with it
+      # the attestation, stays.
+      - name: Tag the candidate
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+          TAGS: ${{ steps.tags.outputs.docker_tags }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
+        run: |
+          read -r -a tags <<< "$TAGS"
+          arguments=()
+          for tag in "${tags[@]}"; do
+            if [ "$tag" != "$VERSION" ] && [ "$tag" != "latest" ]; then
+              echo "::error::Not a tag of a release: $tag"
+              exit 1
+            fi
+            arguments+=(--tag "$IMAGE_NAME:$tag")
+          done
+          if [ ${#arguments[@]} -eq 0 ]; then
+            echo "::error::No tag for the image"
+            exit 1
+          fi
+          docker buildx imagetools create "${arguments[@]}" "$IMAGE_NAME@$DIGEST"
+          for tag in "${tags[@]}"; do
+            found="$(docker buildx imagetools inspect "$IMAGE_NAME:$tag" --format '{{json .Manifest}}' | jq -r .digest)"
+            if [ "$found" != "$DIGEST" ]; then
+              echo "::error::$IMAGE_NAME:$tag is $found, not the candidate $DIGEST"
+              exit 1
+            fi
+          done
+          {
+            echo "### Image"
+            echo
+            for tag in "${tags[@]}"; do echo "- \`$IMAGE_NAME:$tag\`"; done
+            echo "- \`$IMAGE_NAME@$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Log out of the registry
+        if: always()
+        run: docker logout ghcr.io

@@ -1,8 +1,8 @@
 # Installation
 
 ManyPens is one Python package. It brings its web interface with it and, by
-default, keeps its data in an SQLite database in one directory. There is no
-container image and nothing else to install.
+default, keeps its data in an SQLite database in one directory. There is
+nothing else to install. A [Docker image](#docker) holds the same package.
 
 ## Requirements
 
@@ -278,6 +278,135 @@ The setup key and all other messages are in the journal:
 No `TimeoutStopSec` is needed: the server ends within 8 seconds of the stop
 signal, well inside the 90 seconds systemd waits by default. See
 [Operations](operations.md#starting-and-stopping).
+
+## Docker
+
+The image `ghcr.io/manypens-hq/manypens` holds ManyPens with its web
+interface and the driver for PostgreSQL, for linux/amd64 and linux/arm64. It
+is built from the wheel that the workflow of the tag of its version built and
+checked. Its tags:
+
+| Tag | Image |
+|---|---|
+| `latest` | the newest release |
+| `0.2.0` (a version) | that release; it stays the same |
+
+A release gets these tags when its GitHub release is published, after the
+package is on the package index; until then its image is only
+`0.2.0-candidate`, which is not for use.
+
+Start it with a volume for the data, reachable from this machine only:
+
+```bash
+docker run -d --name manypens --restart unless-stopped \
+  -p 127.0.0.1:8100:8100 -v manypens-data:/data \
+  ghcr.io/manypens-hq/manypens:latest
+docker logs manypens
+```
+
+At every start the container runs `manypens init`, which creates the data
+directory `/data` the first time and later only migrates it, and then
+`manypens serve`. The log shows the setup key for
+[the first admin account](#the-first-admin-account). In the container the
+server listens on all its interfaces (`MP_HOST=0.0.0.0`); `-p 127.0.0.1:...`
+publishes the port on this machine only, for a reverse proxy that provides
+https ([Running behind nginx](reverse-proxy.md)).
+
+[docs/examples/docker-compose.yml](examples/docker-compose.yml) is the same
+setup for Docker Compose, with the reverse proxy on the same machine as the
+one trusted proxy. The variable `MANYPENS_TAG` chooses the tag, `latest`
+without it. Set it in the file `.env` next to `docker-compose.yml`, so that
+every later `docker compose` command takes the same tag:
+
+```bash
+echo MANYPENS_TAG=0.2.0 > .env
+docker compose up -d
+```
+
+- **Settings** are given as `MP_*` variables (`-e MP_BASE_URL=...`, see
+  [Configuration](configuration.md)) or in `manypens.toml` in the volume. The
+  image sets `MP_DATA_DIR=/data` and `MP_HOST=0.0.0.0`. Change the port only
+  with `MP_PORT`, and the published port with it: the health check of the
+  image asks `MP_PORT`.
+- **The data** is in the volume, `/data` in the container. The server runs as
+  the user 10001 (group 10001), not as root. A directory of the host mounted
+  there instead of a volume has to belong to that user:
+  `sudo install -d -m 0700 -o 10001 -g 10001 /srv/manypens`.
+- **Commands:** the arguments of `docker run` (or `docker compose run`)
+  after the image are a command of `manypens` when they start with `serve`,
+  `migrate`, `init`, or an option; `serve` and `migrate` run `manypens init`
+  first, which a new volume needs. Anything else runs as it is given:
+
+  ```bash
+  # with the container of the server stopped
+  docker run --rm -v manypens-data:/data ghcr.io/manypens-hq/manypens:latest migrate
+  docker run --rm ghcr.io/manypens-hq/manypens:latest --version
+  docker run --rm -it ghcr.io/manypens-hq/manypens:latest sh
+  ```
+
+  In a running container: `docker exec manypens manypens migrate`. Give the
+  port with `MP_PORT`, not with `serve --port`, which the health check does
+  not see.
+- **Health:** the image checks `/api/health` every 30 seconds; `docker ps`
+  shows `healthy` once the server answers and reaches its database.
+- **Stopping:** `docker stop` sends the stop signal; the server ends within 8
+  seconds, inside the 10 seconds Docker waits.
+- **Updating:** make a backup, pull the new image, and create the container
+  again (`docker compose pull && docker compose up -d`). The server runs the
+  pending migrations when it starts. There is no way back to an older
+  version: a database that a newer version has migrated is not opened by an
+  older one, so a change of `MANYPENS_TAG` to an older version, or from a
+  pre-release back to `latest`, needs the backup from before.
+- **Backups:** the volume is the data directory. Copy it while the container
+  is stopped:
+
+  ```bash
+  docker stop manypens
+  (umask 077; docker cp manypens:/data - | gzip > manypens-backup.tar.gz)
+  docker start manypens
+  ```
+
+  To restore, create the container with an empty volume (`docker create` with
+  the options of `docker run` above), copy the archive into it with
+  `gunzip -c manypens-backup.tar.gz | docker cp --archive - manypens:/`, which
+  keeps the owner 10001, and start it.
+
+## Pre-release images
+
+Besides the releases, the workflow that builds them makes images for
+trials. These images are unfinished and not for production: run them with a
+copy of your data or none, never with the data of an installation in use,
+since a version that is not released may migrate the database to a state no
+release opens.
+
+| Tag | Built from | Version |
+|---|---|---|
+| `edge` | every push to `main` | `X.Y.Z.devN+gHASH` |
+| `pr-P` | the newest push to the pull request P (not from a fork) | `X.Y.Z.devN+prP.gHASH` |
+| `pr-P-HASH` | the push of the commit HASH (its first 12 hex digits) to the pull request P | `X.Y.Z.devN+prP.gHASH` |
+| `X.Y.ZrcN` | the tag of a release candidate | `X.Y.ZrcN` |
+
+`edge` and `pr-P` move with every push; `pr-P-HASH` stays with its commit.
+All images of a pull request are deleted once it is closed. A release
+candidate is also a pre-release on GitHub, with its wheel attached; it is not
+on the package index.
+
+To follow a pre-release with Docker Compose, set its tag in `.env` (see
+[Docker](#docker)); a change back to a release works only with the backup
+from before the first start of the pre-release:
+
+```bash
+docker run --rm ghcr.io/manypens-hq/manypens:edge --version
+echo MANYPENS_TAG=edge > .env
+docker compose pull && docker compose up -d
+```
+
+The build of every image is attested by the workflow that built it. Check
+an image before you run it:
+
+```bash
+gh attestation verify oci://ghcr.io/manypens-hq/manypens:edge --repo manypens-hq/manypens
+```
 
 ## Backups
 

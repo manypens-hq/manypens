@@ -319,3 +319,161 @@ Do not give pip both indexes for one installation. Anyone can upload a
 package under any free name to TestPyPI, and pip takes the highest version of
 a name from whichever index has it: a package there that carries the name of
 a dependency would be installed, and its code run, instead of the real one.
+
+## Pre-releases and releases on GitHub
+
+The workflow Packages (`.github/workflows/packages.yml`) builds the wheel,
+the source distribution, and the [Docker image](installation.md#docker) for
+four channels. It uploads nothing to a package index.
+
+| Channel | Started by | Version | Image tags | GitHub release |
+|---|---|---|---|---|
+| pr | a push to a pull request of this repository | `X.Y.Z.devN+prP.gHASH` | `pr-P`, `pr-P-HASH` | none |
+| edge | a push to `main` | `X.Y.Z.devN+gHASH` | `edge` | none |
+| rc | the tag `vX.Y.ZrcN` | `X.Y.ZrcN` | `X.Y.ZrcN` | a pre-release |
+| stable | the tag `vX.Y.Z` | `X.Y.Z` | `X.Y.Z-candidate`; `X.Y.Z` and `latest` when the release is published | a draft |
+
+A pull request from a fork runs no job of the workflow. A manual run builds
+and checks, and pushes nothing.
+
+The version in `pyproject.toml` stays the version of the next release. For pr
+and edge, `scripts/build_version.py` derives a development version from it
+and the history (its header explains the parts) and writes it into
+`pyproject.toml` of the work tree of the run, never into a commit. A tag is
+built only if it is the commit checked out and `pyproject.toml` says its
+version (a release candidate may also have its release there). A release
+candidate is built only for the newest line: once its release or a newer one
+is out, its tag is refused, also for a fix of an older line (`v0.1.2rc1` next
+to `v0.2.0`). To see what a build of your commit would be:
+
+```bash
+git fetch --tags
+uv run --no-project python scripts/build_version.py edge
+uv run --no-project python scripts/build_version.py pr 123
+```
+
+Without any release tag (a clone without its tags) the script stops instead
+of deriving a version lower than the releases that are out.
+
+Every run checks the packages as [before every upload](#the-check-before-every-upload),
+with `scripts/check_package.py --require-tree --build-version VERSION`: the
+option accepts the derived version line of `pyproject.toml` as the only
+difference from the commit. The image of each platform is then built from
+exactly that wheel on a runner of that platform, without emulation:
+linux/amd64 on `ubuntu-24.04`, linux/arm64 on `ubuntu-24.04-arm` (the job
+platform, once for each). There it is started and checked
+(`scripts/check_image.sh`: health, version, user, clean stop), and only then
+the job logs in to the registry and pushes the image by its digest, without
+a tag. The push builds once more from the cache of the same builder; it has
+to give the image configuration that was tested, and the pushed manifest has
+to name it, or the job fails. The job publish builds nothing: it puts the two
+tested images together into one index with the tags of the channel
+(`docker buildx imagetools create`), checks that the index lists exactly
+these two, and attests the build provenance of the index and of the files;
+`gh attestation verify` checks it. The image that is published is therefore
+the one that was started, on both platforms.
+
+To build the image locally, from the work tree or from a checked wheel:
+
+```bash
+docker build --tag manypens:local .
+docker buildx build --build-arg WHEEL_SOURCE=dist --build-context dist=wheel/ --tag manypens:local .
+```
+
+With `WHEEL_SOURCE=dist` the build context `dist` has to hold exactly one
+wheel; the build argument `WHEEL_SHA256` makes the build check its SHA-256.
+
+The workflow Image cleanup (`.github/workflows/images-cleanup.yml`) deletes
+the images of closed pull requests (`pr-P` and every `pr-P-HASH`), when a pull
+request is closed and once a week; a manual run with `dry_run` only lists
+them. It also deletes the image of a platform that no index lists and that
+was pushed more than 7 days ago: what a run left behind when it failed or
+was cancelled between the push of a platform and the index. Images of
+releases, their candidates, release candidates, `edge`, and earlier images of
+`edge` (an index without a tag) are never deleted.
+
+### A release
+
+1. On `main`, `pyproject.toml` says the version, and `CHANGELOG.md` has its
+   section.
+2. For a release candidate, push the tag `vX.Y.ZrcN`. The workflow publishes
+   the image `X.Y.ZrcN` and a pre-release on GitHub with the wheel, the
+   source distribution, and `SHA256SUMS`.
+3. For the release, push the tag `vX.Y.Z`. The workflow builds and checks as
+   for every channel, pushes the image as `X.Y.Z-candidate` only, and creates
+   a draft release with the three files. No image tag `X.Y.Z` or `latest`
+   exists yet.
+4. Upload the files of the draft to the package index, by hand. This is the
+   usual way: the files the workflow built, checked, and attested are the
+   ones on the package index and on the release, and the text of the release
+   stays true. In a clean checkout of the tag (`git status` shows nothing),
+   download them, check them against `SHA256SUMS`, verify the attestation of
+   each, and run the check before every upload over exactly these two files.
+   A draft is visible only to those who may write to the repository: `gh`
+   has to be logged in (`gh auth login`) with such an account.
+
+   ```bash
+   version=X.Y.Z  # the version of the release
+   git checkout "v$version"
+   release="$HOME/release-$version"
+   mkdir "$release"
+   gh release download "v$version" --repo manypens-hq/manypens --dir "$release"
+   (cd "$release" && sha256sum --check --strict SHA256SUMS)
+   wheel="$release/manypens-$version-py3-none-any.whl"
+   sdist="$release/manypens-$version.tar.gz"
+   for file in "$wheel" "$sdist"; do
+     gh attestation verify "$file" --repo manypens-hq/manypens \
+       --signer-workflow manypens-hq/manypens/.github/workflows/packages.yml \
+       --source-ref "refs/tags/v$version" --source-digest "$(git rev-parse "v$version^{commit}")" \
+       --deny-self-hosted-runners
+   done
+   uv run python scripts/check_package.py --require-tree "$wheel" "$sdist"
+   ```
+
+   `SHA256SUMS` stays out of the check: the two files are named one by one.
+   Add any further checks of your own. Then upload exactly these two files
+   with the two commands under [Trial upload to TestPyPI](#trial-upload-to-testpypi),
+   the dry run first: with `"$wheel" "$sdist"` in place of `dist/*`, without
+   `--publish-url`, and with an API token of the real index.
+
+5. Only if the files of the draft cannot be taken: build and check your own
+   on the checked-out tag, as described under
+   [The check before every upload](#the-check-before-every-upload) (`dist/`
+   holds the wheel and the source distribution, nothing else), and upload
+   them in the same way. Then the draft no longer offers what the package
+   index has, and its text, which says that the attached files were built by
+   the workflow and how to verify their attestation, no longer holds.
+   Replace its files and its `SHA256SUMS` with yours, and its text: with
+   `--replaced`, `scripts/release_notes.py` writes the same text with a
+   sentence saying that the attached files are the ones on the package
+   index, with their SHA-256 sums in `SHA256SUMS`. Still on the checked-out
+   tag:
+
+   ```bash
+   version=X.Y.Z  # the version of the release
+   own="$HOME/release-$version-own"
+   mkdir "$own"
+   (cd dist && sha256sum -- *.whl *.tar.gz) > "$own/SHA256SUMS"
+   gh release upload "v$version" --repo manypens-hq/manypens --clobber \
+     "dist/manypens-$version-py3-none-any.whl" "dist/manypens-$version.tar.gz" \
+     "$own/SHA256SUMS"
+   python3 scripts/release_notes.py --replaced "$version" > "$own/notes.md"
+   gh release edit "v$version" --repo manypens-hq/manypens --notes-file "$own/notes.md"
+   ```
+
+   The image stays the one built from the wheel of the workflow, and the
+   attestation of the files covers only the files of the workflow.
+6. Publish the draft. That starts the workflow again: the job promote checks
+   the image `X.Y.Z-candidate` (both platforms, version and commit in its
+   labels, the attestation of this workflow for the tag) and gives that same
+   image, without a new build, the tag `X.Y.Z`, and `latest` if no newer
+   release is published (the GitHub releases that are published and not
+   pre-releases; a newer tag whose release is not published does not count).
+   Only then the images `X.Y.Z` and `latest` exist. The runs of promote wait
+   for each other in one queue, so that releases published at nearly the same
+   time never leave `latest` on the older one. GitHub keeps only one waiting
+   run in it: if a third release is published while one runs and one waits,
+   the waiting run is cancelled. Run it again (Re-run jobs in the run of the
+   workflow). That is safe: promote changes nothing but the tags, checks the
+   candidate again, gives the same image the same tags, and decides `latest`
+   from the releases published at that moment.
