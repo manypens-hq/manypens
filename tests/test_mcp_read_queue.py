@@ -41,6 +41,11 @@ def _slow(tag: str) -> str:
     return tag
 
 
+def _quick(tag: str) -> str:
+    time.sleep(0.05)
+    return tag
+
+
 def _size(state: bytes, tag: str) -> tuple[str, int]:
     time.sleep(0.3)
     return tag, len(state)
@@ -50,40 +55,52 @@ def _size(state: bytes, tag: str) -> tuple[str, int]:
 
 
 def test_more_read_jobs_of_one_key_than_allowed_are_refused_at_once() -> None:
-    async def scenario() -> tuple[list[Any], float]:
-        # The first job of a process starts the pool of workers, which holds up the event
-        # loop for a moment (much longer on a busy machine). A job of another key starts
-        # it first, so that the time measured below is that of the refusals alone.
-        await mcp_jobs.read(["key:warm"], _slow, "warm")
-        start = time.monotonic()
+    n = mcp_jobs.READ_QUEUE_PER_KEY
+
+    async def scenario() -> tuple[list[Any], list[tuple[str, int]]]:
+        # For each job that ends: whether it was refused or has a result, and how many read jobs
+        # the key still had at that moment. The first step of every call is queued in the event
+        # loop before any result of a worker can arrive, so a refusal that does not wait comes
+        # before the first result, with all n jobs of the key still counted, however long the start
+        # of the pool or a busy machine holds up the loop. The order shows it, not the clock. The
+        # jobs are short, so that a refusal that waits even a little (more than 0.05 s) comes too
+        # late. That needs workers that are already running: a new one first imports the module of
+        # the job, and its first result comes much later. Both workers get a job of another key
+        # first; the order, and so the outcome on a slow machine, does not depend on it.
+        await asyncio.gather(
+            *(mcp_jobs.read([f"key:warm{i}"], _quick, "warm") for i in range(mcp_jobs.READ_WORKERS))
+        )
+        ended: list[tuple[str, int]] = []
         jobs = [
-            asyncio.ensure_future(mcp_jobs.read(["key:q", "account:q"], _slow, f"q{i}"))
-            for i in range(mcp_jobs.READ_QUEUE_PER_KEY + 2)
+            asyncio.ensure_future(mcp_jobs.read(["key:q", "account:q"], _quick, f"q{i}"))
+            for i in range(n + 2)
         ]
-        refused_at: list[float] = []
         for job in jobs:
             job.add_done_callback(
-                lambda j: (
-                    refused_at.append(time.monotonic() - start)
-                    if isinstance(j.exception(), mcp_jobs.Busy)
-                    else None
+                lambda j: ended.append(
+                    (
+                        "refused" if isinstance(j.exception(), mcp_jobs.Busy) else "result",
+                        mcp_jobs._read_queued.get("key:q", 0),
+                    )
                 )
             )
         results = await asyncio.gather(*jobs, return_exceptions=True)
-        return results, max(refused_at)
+        return results, ended
 
     try:
-        results, refused_after = asyncio.run(scenario())
+        results, ended = asyncio.run(scenario())
     finally:
         mcp_jobs._workers["read"].shutdown(wait=True)
     refused = [r for r in results if isinstance(r, mcp_jobs.Busy)]
     assert len(refused) == 2
-    n = mcp_jobs.READ_QUEUE_PER_KEY
     assert (
         f"already has {n} read jobs (one running, {n - 1} waiting); wait for their results"
         in str(refused[0])
     )
-    assert refused_after < 0.3  # at once, not after waiting
+    # At once, not after waiting: both refusals before the first result, none of the key's jobs
+    # ended yet.
+    assert ended[:2] == [("refused", n), ("refused", n)]
+    assert [kind for kind, _ in ended[2:]] == ["result"] * n
     assert sorted(r for r in results if isinstance(r, str)) == [f"q{i}" for i in range(n)]
     assert not mcp_jobs._read_queued
 
