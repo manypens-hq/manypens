@@ -39,6 +39,7 @@ Two consequences of the transaction control on SQLite, neither of which the prod
 """
 
 import contextlib
+import os
 import sqlite3
 import threading
 from functools import lru_cache
@@ -115,8 +116,10 @@ def make_engine(url: str, **kwargs: Any) -> Engine:
         # A new database file is created here, for its owner only: SQLite would create it with the umask of the
         # process (usually readable by everyone) and gives its write-ahead log and shared memory file the mode of
         # the database file. A file that cannot be created is reported by the first connection, as before.
+        # A symbolic link whose target is missing is followed to that target (also along a chain of links): SQLite
+        # would create the target, and creating a file at the link itself fails, since the link is there already.
         with contextlib.suppress(OSError):
-            private.make_file(Path(database))
+            private.make_file(Path(os.path.realpath(database)))
     if _is_file_database(url) and not {"poolclass", "pool_size", "max_overflow"} & kwargs.keys():
         kwargs = {"pool_size": SQLITE_POOL_SIZE, "max_overflow": SQLITE_POOL_OVERFLOW, **kwargs}
     engine = sqlalchemy.create_engine(url, **kwargs)

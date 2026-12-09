@@ -10,12 +10,21 @@ as they are.
 
 Signing in with such an address fails like signing in with an unknown address (401
 invalid_credentials): no account has one, and the answer tells nothing new.
+
+A name must not hold a line or paragraph separator (U+2028, U+2029) or a control that embeds,
+overrides, or isolates a direction of the text (U+202A to U+202E, U+2066 to U+2069) either; they
+are refused with the same code. Invisible characters that belong to writing (the joiners of emoji
+sequences, the marks of the direction LRM, RLM, and ALM, variation selectors, tags, the soft hyphen,
+zero width spaces) stay allowed. Email addresses keep their own rule.
 """
 
 from __future__ import annotations
 
 import httpx
+import pytest
 from conftest import ADMIN_PASSWORD, Instance, api_client
+
+from manypens.core import security
 
 CONTROL = {
     "NUL": "\x00",
@@ -27,6 +36,40 @@ CONTROL = {
 }
 ADMIN = "admin@example.test"
 LETTERS = "Zoë Łukasz 山田"  # beyond ASCII: allowed
+# Not control characters (category Cc), but not allowed in a name either
+DIRECTION = {
+    "line separator": "\N{LINE SEPARATOR}",
+    "paragraph separator": "\N{PARAGRAPH SEPARATOR}",
+    "left-to-right embedding": "\N{LEFT-TO-RIGHT EMBEDDING}",
+    "right-to-left embedding": "\N{RIGHT-TO-LEFT EMBEDDING}",
+    "pop directional formatting": "\N{POP DIRECTIONAL FORMATTING}",
+    "left-to-right override": "\N{LEFT-TO-RIGHT OVERRIDE}",
+    "right-to-left override": "\N{RIGHT-TO-LEFT OVERRIDE}",
+    "left-to-right isolate": "\N{LEFT-TO-RIGHT ISOLATE}",
+    "right-to-left isolate": "\N{RIGHT-TO-LEFT ISOLATE}",
+    "first strong isolate": "\N{FIRST STRONG ISOLATE}",
+    "pop directional isolate": "\N{POP DIRECTIONAL ISOLATE}",
+}
+# Invisible characters of names that stay allowed
+ALLOWED = {
+    "zero width joiner": "\N{ZERO WIDTH JOINER}",
+    "zero width non-joiner": "\N{ZERO WIDTH NON-JOINER}",
+    "left-to-right mark": "\N{LEFT-TO-RIGHT MARK}",
+    "right-to-left mark": "\N{RIGHT-TO-LEFT MARK}",
+    "Arabic letter mark": "\N{ARABIC LETTER MARK}",
+    "variation selector": "\N{VARIATION SELECTOR-16}",
+    "tag": "\N{TAG LATIN SMALL LETTER G}",
+    "cancel tag": "\N{CANCEL TAG}",
+    "soft hyphen": "\N{SOFT HYPHEN}",
+    "zero width space": "\N{ZERO WIDTH SPACE}",
+    "word joiner": "\N{WORD JOINER}",
+    "zero width no-break space": "\N{ZERO WIDTH NO-BREAK SPACE}",
+}
+# A name with the right-to-left mark in Hebrew text, and an emoji sequence with joiners
+SHALOM = (
+    "\N{HEBREW LETTER SHIN}\N{HEBREW LETTER LAMED}\N{HEBREW LETTER VAV}\N{HEBREW LETTER FINAL MEM}"
+)
+WRITTEN = f"{SHALOM}\N{RIGHT-TO-LEFT MARK} Ada \N{WOMAN}\N{ZERO WIDTH JOINER}\N{PERSONAL COMPUTER}"
 
 
 def code(r: httpx.Response) -> tuple[int, str]:
@@ -173,3 +216,76 @@ def test_signing_in_with_a_control_character_fails_like_an_unknown_address(
         assert r.status_code == 200, r.text
     finally:
         client.close()
+
+
+@pytest.mark.parametrize("c", DIRECTION.values(), ids=DIRECTION.keys())
+def test_the_rule_of_names_refuses_separators_and_controls_of_the_direction(c: str) -> None:
+    assert security.has_name_control_characters(f"Ada{c}Admin")
+    # The rule of control characters, which addresses and other fields keep, is unchanged
+    assert not security.has_control_characters(f"Ada{c}Admin")
+    assert security.without_name_controls(f"Ada{c}Admin") in ("AdaAdmin", "Ada Admin")
+
+
+@pytest.mark.parametrize("c", [*CONTROL.values(), "\ud800"], ids=[*CONTROL.keys(), "surrogate"])
+def test_the_rule_of_names_includes_the_control_characters(c: str) -> None:
+    assert security.has_name_control_characters(f"Ada{c}Admin")
+
+
+@pytest.mark.parametrize("c", ALLOWED.values(), ids=ALLOWED.keys())
+def test_invisible_characters_of_writing_are_allowed_in_names(c: str) -> None:
+    assert not security.has_name_control_characters(f"Ada{c}Admin")
+    assert security.without_name_controls(f"Ada{c}Admin") == f"Ada{c}Admin"
+
+
+def test_the_setup_refuses_separators_and_controls_of_the_direction(
+    fresh_instance: Instance,
+) -> None:
+    client = api_client(fresh_instance.url)
+    try:
+        setup = {"setupKey": fresh_instance.setup_key, "password": ADMIN_PASSWORD, "email": ADMIN}
+        for what, c in DIRECTION.items():
+            r = client.post("/api/setup", json={**setup, "name": f"Ada{c}Admin"})
+            assert code(r) == (422, "name_control_characters"), (what, r.text)
+        assert client.get("/api/session").json()["setupRequired"] is True
+        r = client.post("/api/setup", json={**setup, "name": WRITTEN})
+        assert r.status_code == 200, r.text
+        assert r.json()["account"]["name"] == WRITTEN
+    finally:
+        client.close()
+
+
+def test_a_registration_and_a_key_refuse_separators_and_controls_of_the_direction(
+    fresh_instance: Instance,
+) -> None:
+    admin = setup_admin(fresh_instance)
+    guest = api_client(fresh_instance.url)
+    try:
+        r = admin.post("/api/admin/invitations", json={"email": "grace@example.test"})
+        assert r.status_code == 201, r.text
+        token = r.json()["link"].split("#token=")[1]
+        ws = admin.post("/api/workspaces", json={"name": "Team"}).json()["id"]
+        keys = f"/api/workspaces/{ws}/keys"
+        for what, c in DIRECTION.items():
+            r = guest.post(
+                "/api/auth/register",
+                json={"token": token, "name": f"Grace{c}Hopper", "password": ADMIN_PASSWORD},
+            )
+            assert code(r) == (422, "name_control_characters"), (what, r.text)
+            r = admin.post(
+                keys, json={"name": f"Agent{c}One", "role": "editor", "expiresInDays": 1}
+            )
+            assert code(r) == (422, "name_control_characters"), (what, r.text)
+        assert admin.get(keys).json()["keys"] == []
+        allowed = WRITTEN + "".join(ALLOWED.values())
+        r = admin.post(keys, json={"name": allowed, "role": "editor", "expiresInDays": 1})
+        assert r.status_code == 201, r.text
+        assert [k["name"] for k in admin.get(keys).json()["keys"]] == [allowed]
+        r = guest.post(
+            "/api/auth/register",
+            json={"token": token, "name": allowed, "password": ADMIN_PASSWORD},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["account"]["name"] == allowed
+    finally:
+        guest.close()
+        admin.close()

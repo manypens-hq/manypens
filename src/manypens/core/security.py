@@ -151,6 +151,32 @@ def has_control_characters(text: str) -> bool:
     return any(unicodedata.category(c) in ("Cc", "Cs") for c in text)
 
 
+# Characters a name must not hold beyond those of has_control_characters, which other parts of a page would show
+# differently from what the name says: the line and paragraph separators (U+2028, U+2029), which break the one line of
+# a name, and the controls of the text direction that embed, override, or isolate (U+202A to U+202E, U+2066 to
+# U+2069), which reorder the text after them, also outside the name, until the end of the paragraph. Marks of the text
+# direction that only state the direction of one place (LRM, RLM, ALM) stay allowed, as do the joiners of emoji
+# sequences and other invisible format characters (ZWJ, ZWNJ, variation selectors, tags, soft hyphen).
+NAME_CONTROLS = frozenset("\u2028\u2029\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def has_name_control_characters(text: str) -> bool:
+    """Whether a name (of an account, a workspace, a board, an access key) holds a character it must not: one of
+    has_control_characters, or one of NAME_CONTROLS."""
+    return has_control_characters(text) or not NAME_CONTROLS.isdisjoint(text)
+
+
+# For without_name_controls: a separator becomes a space, a control of the text direction is dropped
+_WITHOUT_NAME_CONTROLS = {ord(c): " " if c in "\u2028\u2029" else None for c in NAME_CONTROLS}
+
+
+def without_name_controls(text: str) -> str:
+    """The text without the characters of NAME_CONTROLS: a line or paragraph separator becomes a space, a control of
+    the text direction is dropped. For a name that a file brings along (an exported board), so that a name stored
+    before these characters were refused can still be imported."""
+    return text.translate(_WITHOUT_NAME_CONTROLS)
+
+
 # Length limits for API input: without a limit, login attempts with huge email addresses, for example, could put
 # any number of large entries into the rate limiter and fill the memory.
 Email = Annotated[str, Field(max_length=254)]

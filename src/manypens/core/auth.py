@@ -238,7 +238,7 @@ def _check_account_fields(email: str, name: str, password: str | None) -> None:
     check_email(email)
     if not name.strip() or len(name) > 100:
         raise error(422, "name_invalid")
-    if security.has_control_characters(name.strip()):  # as the names of workspaces and boards
+    if security.has_name_control_characters(name.strip()):  # as the names of workspaces and boards
         raise error(422, "name_control_characters")
     if password is None:
         return

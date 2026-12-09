@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from conftest import MANYPENS_COMMAND, _free_port, cli_environment, start_serve, stop_serve
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from manypens import cli
 from manypens.core import private
@@ -212,6 +213,72 @@ def test_an_existing_database_keeps_its_mode_and_its_content(
     finally:
         engine.dispose()
     assert mode(database) == 0o644
+
+
+def test_the_missing_target_of_a_symbolic_link_is_created_for_the_owner_only(
+    open_umask: None, tmp_path: Path
+) -> None:
+    """The path of the database is a symbolic link whose target does not exist yet (a link the
+    operator set up, also over a second link): the target, its write-ahead log, and its shared
+    memory file are created for the owner only, and the links stay links."""
+    target = tmp_path / "store" / "board.sqlite3"
+    target.parent.mkdir()
+    middle = tmp_path / "middle.sqlite3"
+    middle.symlink_to(target)
+    database = tmp_path / "data" / "board.sqlite3"
+    database.parent.mkdir()
+    database.symlink_to(middle)
+    engine = make_engine(f"sqlite:///{database}")
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("CREATE TABLE t (x INTEGER)"))
+            connection.execute(text("INSERT INTO t VALUES (1)"))
+            modes = {p.name: mode(p) for p in target.parent.iterdir()}
+    finally:
+        engine.dispose()
+    assert modes == {"board.sqlite3": 0o600, "board.sqlite3-wal": 0o600, "board.sqlite3-shm": 0o600}
+    assert database.is_symlink()
+    assert middle.is_symlink()
+    assert database.resolve() == target.resolve()
+
+
+def test_the_existing_target_of_a_symbolic_link_keeps_its_mode(
+    open_umask: None, tmp_path: Path
+) -> None:
+    target = tmp_path / "board.sqlite3"
+    engine = make_engine(f"sqlite:///{target}")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE t (x INTEGER)"))
+        connection.execute(text("INSERT INTO t VALUES (7)"))
+    engine.dispose()
+    target.chmod(0o644)
+    database = tmp_path / "link.sqlite3"
+    database.symlink_to(target)
+    engine = make_engine(f"sqlite:///{database}")
+    try:
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT x FROM t")).scalar_one() == 7
+    finally:
+        engine.dispose()
+    assert mode(target) == 0o644
+    assert database.is_symlink()
+
+
+def test_a_symbolic_link_into_a_missing_directory_fails_at_the_first_connection(
+    open_umask: None, tmp_path: Path
+) -> None:
+    """As before: the engine is made, the first connection reports that the database cannot be
+    opened, and nothing is created."""
+    database = tmp_path / "board.sqlite3"
+    database.symlink_to(tmp_path / "missing" / "board.sqlite3")
+    engine = make_engine(f"sqlite:///{database}")
+    try:
+        with pytest.raises(OperationalError, match="unable to open database file"):
+            engine.connect().close()
+    finally:
+        engine.dispose()
+    assert not (tmp_path / "missing").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["board.sqlite3"]
 
 
 def settings_with_postgresql(data: Path) -> Settings:

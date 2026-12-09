@@ -64,6 +64,9 @@ a hardening guide for servers. To report a vulnerability, see
 - After 10 attempts for one account from one client address without a
   success, further attempts from there are refused for the rest of 15
   minutes, also with the correct password.
+- For this lock, a client address is an IPv4 address or the /64 network of
+  an IPv6 address, as for the limits per client address below; an
+  IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) counts as its IPv4 address.
 - Sessions are cookies that scripts cannot read (`HttpOnly`,
   `SameSite=Lax`), marked `Secure` and bound to the host under https. Every
   changing request needs a CSRF token. A session lasts 30 days
@@ -215,14 +218,71 @@ the link sees the board.
   requests, the import limits for imports, 4 MiB for an MCP request (more
   only for an image upload by an editor key).
 
+### Embedding and images
+
+- Every response carries `Cross-Origin-Resource-Policy: same-origin`. A page
+  of another origin (another host, port, or scheme) cannot embed images or
+  other files of the instance, so it cannot show the images of a board with
+  the sign-in of the person who opens it. Requests with CORS, such as those
+  for the metadata of OAuth, and links to the instance are not affected.
+- The browser keeps an image of a board, but asks the server again each time
+  it uses it (`Cache-Control: private, no-cache`, with the ID of the image,
+  the SHA-256 of its content, as `ETag`). The permissions are checked on
+  every such request; if the image is unchanged, the answer is a short 304
+  without the content. Removing someone from a workspace or revoking a read
+  link therefore ends their access to the images of its boards at once.
+- Images that a browser fetched before 0.2.0 were sent to be kept for up to
+  a year without asking again. For those, the access ends only when the
+  browser drops them from its cache. The web interface does not show them
+  anyway: whoever lost access cannot open the board itself.
+
+### Names
+
+Names of accounts, workspaces, boards, and access keys are one line of text.
+Besides control characters (such as NUL, tabs, and line breaks), a new name
+must not contain the line and paragraph separators (U+2028, U+2029) or the
+Unicode controls that embed, override, or isolate a direction of the text
+(U+202A to U+202E, U+2066 to U+2069): with them, a name could reorder the
+text shown after it, in lists and in the action log, and pass for another
+name. Invisible characters that belong to writing stay allowed: the marks of
+the text direction LRM, RLM, and ALM, the joiners of emoji sequences,
+variation selectors, tag characters (as in the flag of Scotland), the soft
+hyphen, and zero width spaces. Names stored before these characters were
+refused stay as they are and keep working; a board file whose name holds
+them is imported with a name without them, and a board file whose name is
+made only of them is imported as "Imported board".
+
+### Local addresses at the MCP endpoint
+
+To protect against DNS rebinding, `/mcp` checks the `Host` and, if sent, the
+`Origin` header of every request. Besides the address of `base_url` it always
+accepts the loopback addresses with a port, whichever port it is:
+`localhost`, `127.0.0.1`, and `[::1]` as `Host` (such as `localhost:8200`),
+and `http://localhost` and `http://127.0.0.1` as `Origin` (such as
+`http://127.0.0.1:6274`), also when `base_url` is a public address. Without a
+port, and as `Origin` with `[::1]` or `https`, they are refused like any other
+address. This is deliberate:
+
+- `/mcp` signs in only with `Authorization: Bearer`, an access key or an
+  access token of OAuth, never with a cookie. A web page cannot make a
+  browser use the sign-in of the person who opens it there.
+- In a DNS rebinding attack the browser sends the host name of the attacker
+  in `Host` and `Origin`, not a loopback address, and the request is refused.
+- The loopback addresses let you reach a public instance through an SSH
+  tunnel, or check it with a local tool such as an MCP inspector.
+- Without a valid key or token, such a request gets no access, as any other.
+
 ## Known limits
 
 - **Sign-in attempts use CPU and memory** and are not queued
   ([Operations](operations.md#sign-ins-need-cpu-and-memory)).
-- **The lock after failed sign-ins counts the exact client address**, also
-  for IPv6. A client that changes its address within a /64 is held only by
-  the limit per client address (30 attempts a minute for the /64), not by the
-  lock of 10 per account.
+- **Clients that share an address share the lock** after failed sign-ins:
+  it counts an IPv4 client by its address and an IPv6 client by its /64
+  network. Clients behind NAT64 share one /64; clients behind a proxy that
+  is not in `trusted_proxies` all count as the address of the proxy (one
+  address for an IPv4 proxy, its /64 for an IPv6 one). They share the 10
+  attempts per account, and whoever shares the address can lock an account
+  for the others there.
 - **Reset requests can be used against someone**: five requests for another
   person's address stop further links to that address for an hour.
 - **A guest of a read link** can make the server send a large board again and

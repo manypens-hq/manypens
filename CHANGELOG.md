@@ -73,6 +73,30 @@ release may change.
   the start of the server, or after its worker processes were replaced,
   briefly held the whole server while they started.
 
+### Security
+
+- **A new SQLite database behind a symbolic link is private.** If the path of
+  the database is a symbolic link whose target does not exist yet, the target
+  is now created for its owner only (0600), like a database without a link.
+- **Cross-Origin-Resource-Policy.** Every response carries
+  `Cross-Origin-Resource-Policy: same-origin`: pages of other origins cannot
+  embed images or other files of the instance.
+- **Images are checked again on every use.** Images of a board are sent with
+  `Cache-Control: private, no-cache` and their ID as `ETag` instead of being
+  kept by the browser for a year; an unchanged image is answered with 304
+  after the permissions are checked, so that removing a member or revoking a
+  read link takes effect for images at once.
+- **Names without separators and controls of the text direction.** New names
+  of accounts, workspaces, boards, and access keys may no longer contain the
+  line and paragraph separators or the Unicode controls that embed, override,
+  or isolate a direction of the text (`name_control_characters`). Names
+  stored before stay valid; a board file with such a name is imported
+  without them, and one whose name is made only of them is imported as
+  "Imported board". See [docs/security.md](docs/security.md#names).
+- **The lock after failed sign-ins counts an IPv6 client by its /64
+  network**, like the limits per client address, and an IPv4-mapped address
+  as its IPv4 address.
+
 ## 0.1.0 - 2026-12-07
 
 The first release: ManyPens Core with ManyPens Draw, a self-hosted whiteboard

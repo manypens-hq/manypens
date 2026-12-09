@@ -230,7 +230,7 @@ export const en = {
   "error.setup_closed": "Setup has already been completed.",
   "error.email_invalid": "Please enter a valid email address.",
   "error.name_invalid": "Please enter a name.",
-  "error.name_control_characters": "The name must not contain control characters such as tabs or line breaks.",
+  "error.name_control_characters": "The name must not contain control characters such as tabs, line breaks, or characters that change the direction of the text.",
   "error.role_invalid": "This role is not possible here.",
   "error.expiry_invalid": "Validity must be between 1 and 365 days.",
   "error.password_too_short": "The password must be at least 10 characters long.",

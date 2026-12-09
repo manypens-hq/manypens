@@ -253,8 +253,9 @@ def per_client(request, kind: str) -> None:
 
 
 def client_key(address: str) -> str:
-    """What the limit per client address counts: an IPv4 address as it is (also one that comes IPv4-mapped,
-    ::ffff:a.b.c.d), an IPv6 address by its /64 network, anything else (no address, a name) as it is."""
+    """What the limits per client address and the lock after failed sign-ins count: an IPv4 address as it is (also
+    one that comes IPv4-mapped, ::ffff:a.b.c.d), an IPv6 address by its /64 network, anything else (no address, a
+    name) as it is."""
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:

@@ -513,6 +513,60 @@ def test_an_ipv4_mapped_address_counts_as_its_ipv4_address(clean_db: str) -> Non
         assert limited(reset(a, other(LIMIT + 2)))
 
 
+def test_the_lock_of_an_account_counts_an_ipv6_client_by_its_64_network(clean_db: str) -> None:
+    """The addresses of one IPv6 /64 network share the failed sign-ins of an account, and another
+    /64 has its own: one connection can use any address of its /64, so counting each address on its
+    own would allow 10 passwords per address instead of 10 for the client."""
+    app = make_app(clean_db)
+    same = [f"2001:db8:1:2:{n:x}:{n * 7:x}:{n * 13:x}:1" for n in range(1, 12)]
+    clients = [TestClient(app, client=(ip, 4711)) for ip in same]
+    try:
+        assert [login(clients[n], EMAIL).status_code for n in range(10)] == [401] * 10
+        assert limited(login(clients[10], EMAIL, PASSWORD))  # another address of the /64
+        assert login(clients[0], other(1)).status_code == 401  # another account is not locked
+        elsewhere = TestClient(app, client=("2001:db8:1:3::1", 4711))
+        assert login(elsewhere, EMAIL, PASSWORD).status_code == 200
+    finally:
+        for c in clients:
+            c.close()
+
+
+def test_the_lock_of_an_account_counts_an_ipv4_mapped_address_as_its_ipv4_address(
+    clean_db: str,
+) -> None:
+    app = make_app(clean_db)
+    with (
+        TestClient(app, client=(f"::ffff:{A}", 4711)) as mapped,
+        TestClient(app, client=(A, 4711)) as a,
+        TestClient(app, client=(B, 4711)) as b,
+    ):
+        assert [login(mapped, EMAIL).status_code for _ in range(5)] == [401] * 5
+        assert [login(a, EMAIL).status_code for _ in range(5)] == [401] * 5
+        assert limited(login(mapped, EMAIL, PASSWORD))
+        assert limited(login(a, EMAIL, PASSWORD))
+        # The neighbouring IPv4 address has a lock of its own
+        assert login(b, EMAIL, PASSWORD).status_code == 200
+
+
+def test_behind_a_trusted_proxy_the_lock_counts_the_64_network_of_the_forwarded_address(
+    clean_db: str,
+) -> None:
+    app = make_app(clean_db, trusted_proxies=[PROXY])
+    with TestClient(app, client=(PROXY, 4711)) as proxy:
+        for n in range(10):
+            forwarded = {"X-Forwarded-For": f"2001:db8:5:6::{n + 1:x}"}
+            assert login(proxy, EMAIL, headers=forwarded).status_code == 401
+        assert limited(login(proxy, EMAIL, PASSWORD, {"X-Forwarded-For": "2001:db8:5:6::ff"}))
+        # Another /64 behind the proxy, and the proxy itself, are not locked
+        other_net = {"X-Forwarded-For": "2001:db8:5:7::1"}
+        assert login(proxy, EMAIL, PASSWORD, other_net).status_code == 200
+        assert login(proxy, EMAIL, PASSWORD).status_code == 200
+    # A forwarded address from a client that is not a trusted proxy does not count
+    with TestClient(app, client=(OUTSIDE, 4711)) as outside:
+        spoofed = {"X-Forwarded-For": "2001:db8:5:6::1"}
+        assert login(outside, EMAIL, PASSWORD, spoofed).status_code == 200
+
+
 def fill(limiter: Limiter, keys: int, prefix: str = "full") -> None:
     """The table full of keys at their limit."""
     for i in range(keys):

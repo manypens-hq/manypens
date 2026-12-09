@@ -235,16 +235,37 @@ def copy_image(board_id: uuid.UUID, image_id: str, body: ImageCopy, db: Db, me: 
     return {"imageId": image.id, "mimeType": image.mime_type, "width": image.width, "height": image.height}
 
 
+# An entity tag in If-None-Match (RFC 9110, 8.8.3): optionally weak (W/), then the opaque tag in double quotes
+ENTITY_TAG = re.compile(r'(?:W/)?"([^"]*)"')
+
+
+def _not_modified(if_none_match: list[str], image_id: str) -> bool:
+    """Whether If-None-Match (its field lines, which together make one list) names the image (RFC 9110, 13.1.2): `*`,
+    or one of its entity tags compared weakly, that is with or without W/. The entity tag of an image is its ID, the
+    SHA-256 of its content, so it changes with the content."""
+    if any(line.strip() == "*" for line in if_none_match):
+        return True
+    return any(image_id in ENTITY_TAG.findall(line) for line in if_none_match)
+
+
 @router.get("/boards/{board_id}/images/{image_id}")
 def get_image(board_id: uuid.UUID, image_id: str, request: Request, db: Db, sess: CurrentSession) -> Response:
+    """The content of an image of the board, for members and guests with a read link.
+
+    The browser keeps the image but asks again on every use (no-cache), with the entity tag (the image ID) in
+    If-None-Match; the answer is then 304 without the content. The permissions are checked first, every time: whoever
+    has lost access to the board (removed from the workspace, read link revoked) gets the refusal, not a 304, and the
+    image no longer appears for them in a page loaded afterward."""
     board_for_viewing(request, db, sess, board_id)  # member or guest with a read link
     if not _on_board(db, board_id, image_id):
         raise error(404, "not_found")
     image = db.get(Image, image_id)
-    headers = {"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"}
+    headers = {"Cache-Control": "private, no-cache", "ETag": f'"{image.id}"', "X-Content-Type-Options": "nosniff"}
+    if _not_modified(request.headers.getlist("if-none-match"), image.id):
+        return Response(status_code=304, headers=headers)
     name = file_name(image.id, image.mime_type)
     path = store(request).file(name)
-    if path is not None:  # the built-in store: the file as it is
+    if path is not None:  # the built-in store: the file as it is, with the entity tag above instead of one of its own
         return FileResponse(path, media_type=image.mime_type, headers=headers)
     content = store(request).load(name)
     if content is None:

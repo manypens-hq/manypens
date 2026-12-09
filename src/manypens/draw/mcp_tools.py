@@ -326,15 +326,27 @@ class BoardTools(Tools):
 
     async def rename_board(self, ctx: Context, board_id: str, name: str) -> CallToolResult:
         async def work(key, board):
-            clean = _board_name(name)
+            # The rule of names is checked here, outside the transaction; whether the name passes as the current one
+            # is decided under the lock of the board (see rename)
+            given = name.strip() if isinstance(name, str) else None
+            try:
+                clean, refusal = _board_name(name), None
+            except Denied as exc:
+                clean, refusal = given or "", exc
 
             def rename() -> str | None:
-                """The name before, if it changed (renaming to the same name changes nothing)."""
+                """The name before, if it changed (renaming to the same name changes nothing). The current name, as
+                it is stored when the board is locked, passes even if the rule of names became stricter after it was
+                given; every other name has to follow the rule."""
                 with self.sessionmaker() as db:
                     row = db.get(Board, board[0], with_for_update=True)
                     if row is None or row.workspace_id != key["workspace_id"]:  # deleted meanwhile
                         raise Denied("not_found", f"Board {board_id} not found")
                     before = row.name
+                    if before == given:
+                        return None
+                    if refusal is not None:
+                        raise refusal
                     if before == clean:
                         return None
                     self.storing()
@@ -529,13 +541,15 @@ def _url(url: str | None) -> dict[str, str]:
 
 def _board_name(name: str) -> str:
     """The name of a board by the rules of the web interface (manypens.core.workspaces._name): without leading and
-    trailing spaces, 1 to NAME_MAX characters, no control characters."""
+    trailing spaces, 1 to NAME_MAX characters, no control characters (including the line and paragraph separators
+    and the controls that embed, override, or isolate a direction of the text)."""
     try:
         return _name(name if isinstance(name, str) else "")
     except HTTPException as exc:
         if getattr(exc, "detail", None) == {"code": "name_control_characters"}:
             raise Denied("invalid", "The name of a board is one line of text without control characters (such as "
-                         "line breaks, tabs, or NUL). Nothing changed.") from None
+                         "line breaks, tabs, NUL, or controls that change the direction of the text). Nothing "
+                         "changed.") from None
         raise Denied("invalid", f"The name of a board has 1 to {NAME_MAX} characters (without leading and trailing "
                      "spaces). Nothing changed.") from None
 

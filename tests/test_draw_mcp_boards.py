@@ -40,12 +40,15 @@ import pytest
 from conftest import ADMIN_PASSWORD, Instance, _instance, api_client
 from mcp_client import Agent, image_of, text_of
 from PIL import Image
+from sqlalchemy.orm import Session as DbSession
 from tool_site import STANDIN, distribution
 
+from manypens.core.db import make_engine
 from manypens.draw import guide
 from manypens.draw.agent_edits import measure_text
 from manypens.draw.boardio import FORMAT
 from manypens.draw.limits import schema
+from manypens.draw.models import Board
 
 IMAGE_BYTES = 3000
 # Images of a workspace with room for large requests (BOARD_TEST_ROOMY): their requests may have
@@ -709,6 +712,136 @@ def test_a_name_with_an_unpaired_surrogate_is_refused(team: Team) -> None:
     )
     assert (r.status_code, r.json()) == (422, {"detail": {"code": "name_control_characters"}})
     assert team.boards() == before
+
+
+# Characters that are no control characters (category Cc) but that a name must not hold either:
+# they break its line or reorder the text around it
+DIRECTION_NAMES = {
+    "line separator": "Plan\N{LINE SEPARATOR}B",
+    "paragraph separator": "Plan\N{PARAGRAPH SEPARATOR}B",
+    "left-to-right embedding": "Plan \N{LEFT-TO-RIGHT EMBEDDING}B",
+    "right-to-left embedding": "Plan \N{RIGHT-TO-LEFT EMBEDDING}B",
+    "pop directional formatting": "Plan B\N{POP DIRECTIONAL FORMATTING}",
+    "left-to-right override": "Plan \N{LEFT-TO-RIGHT OVERRIDE}B",
+    "right-to-left override": "Plan \N{RIGHT-TO-LEFT OVERRIDE}fdp.exe",
+    "left-to-right isolate": "Plan \N{LEFT-TO-RIGHT ISOLATE}B",
+    "right-to-left isolate": "Plan \N{RIGHT-TO-LEFT ISOLATE}B",
+    "first strong isolate": "Plan \N{FIRST STRONG ISOLATE}B",
+    "pop directional isolate": "Plan B\N{POP DIRECTIONAL ISOLATE}",
+}
+# Invisible characters that belong to the writing of names: they stay allowed
+SHALOM = (
+    "\N{HEBREW LETTER SHIN}\N{HEBREW LETTER LAMED}\N{HEBREW LETTER VAV}\N{HEBREW LETTER FINAL MEM}"
+)
+SALAM = "\N{ARABIC LETTER SEEN}\N{ARABIC LETTER LAM}\N{ARABIC LETTER ALEF}\N{ARABIC LETTER MEEM}"
+SCOTLAND = (
+    "\N{WAVING BLACK FLAG}\N{TAG LATIN SMALL LETTER G}\N{TAG LATIN SMALL LETTER B}"
+    "\N{TAG LATIN SMALL LETTER S}\N{TAG LATIN SMALL LETTER C}\N{TAG LATIN SMALL LETTER T}"
+    "\N{CANCEL TAG}"
+)
+ALLOWED_NAMES = {
+    "emoji with zero width joiners": "Team \N{WOMAN}\N{ZERO WIDTH JOINER}\N{PERSONAL COMPUTER}",
+    "zero width non-joiner": "Plan\N{ZERO WIDTH NON-JOINER}B",
+    "right-to-left mark in Hebrew": f"{SHALOM}\N{RIGHT-TO-LEFT MARK} 2",
+    "Arabic letter mark in Arabic": f"{SALAM}\N{ARABIC LETTER MARK} 2",
+    "left-to-right mark": f"Plan\N{LEFT-TO-RIGHT MARK} {SHALOM}",
+    "variation selector": "Plan \N{HEAVY BLACK HEART}\N{VARIATION SELECTOR-16}",
+    "flag of Scotland": f"Plan {SCOTLAND}",
+    "soft hyphen": "Collabo\N{SOFT HYPHEN}ration",
+    "zero width space": "Plan\N{ZERO WIDTH SPACE}B",
+    "word joiner": "Plan\N{WORD JOINER}B",
+    "zero width no-break space": "Plan\N{ZERO WIDTH NO-BREAK SPACE}B",
+}
+
+
+@pytest.mark.parametrize("name", DIRECTION_NAMES.values(), ids=DIRECTION_NAMES.keys())
+def test_a_name_with_a_separator_or_a_control_of_the_direction_is_refused(
+    team: Team, name: str
+) -> None:
+    """A line or paragraph separator, or a control that embeds, overrides, or isolates a direction
+    of the text, is refused like a control character: in the web interface with
+    name_control_characters, over MCP with an error that says why."""
+    admin = team.site.admin
+    boards, before = f"/api/workspaces/{team.ws}/boards", team.boards()
+    refusals = [
+        admin.post(boards, json={"name": name}),
+        admin.patch(f"/api/boards/{team.board}", json={"name": name}),
+        admin.post("/api/workspaces", json={"name": name}),
+    ]
+    for r in refusals:
+        assert (r.status_code, r.json()) == (422, {"detail": {"code": "name_control_characters"}})
+    for tool, args in [
+        ("draw_create_board", {"name": name}),
+        ("draw_rename_board", {"board_id": team.board, "name": name}),
+        ("draw_copy_board", {"board_id": team.board, "name": name}),
+    ]:
+        refused(team.editor.call(tool, args), "direction of the text", "Nothing changed")
+        assert entry(team, tool)["result"] == "invalid"
+    assert team.boards() == before
+
+
+@pytest.mark.parametrize("name", ALLOWED_NAMES.values(), ids=ALLOWED_NAMES.keys())
+def test_invisible_characters_of_scripts_and_emoji_stay_allowed_in_names(
+    team: Team, name: str
+) -> None:
+    admin = team.site.admin
+    r = admin.post("/api/workspaces", json={"name": name})
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == name
+    r = admin.post(f"/api/workspaces/{team.ws}/boards", json={"name": name})
+    assert r.status_code == 201, r.text
+    created = r.json()["id"]
+    r = admin.patch(f"/api/boards/{team.board}", json={"name": name})
+    assert (r.status_code, r.json()["name"]) == (200, name)
+    assert ok(team.editor.call("draw_create_board", {"name": name}))["name"] == name
+    args = {"board_id": created, "name": name + " 2"}
+    assert ok(team.editor.call("draw_rename_board", args))["name"] == name + " 2"
+    copy = ok(team.editor.call("draw_copy_board", {"board_id": team.board, "name": name}))
+    assert team.boards()[copy["id"]] == name
+
+
+def test_a_name_stored_before_the_rule_keeps_working(team: Team) -> None:
+    """A board whose name was stored before separators and controls of the direction were refused:
+    it can be read, copied, exported, and imported (the file's name loses those characters), and
+    saving its name unchanged is no error; a new name follows the rule."""
+    admin = team.site.admin
+    stored = "Plan\N{LINE SEPARATOR}\N{RIGHT-TO-LEFT OVERRIDE}B\N{POP DIRECTIONAL FORMATTING}"
+    board = team.board_named("Plan B")
+    engine = make_engine(team.site.instance.database_url)
+    try:
+        with DbSession(engine) as db, db.begin():
+            db.get(Board, uuid.UUID(board)).name = stored
+    finally:
+        engine.dispose()
+    assert team.boards()[board] == stored
+    assert ok(team.viewer.call("draw_read_board", {"board_id": board}))["board"]["name"] == stored
+    copy = ok(team.editor.call("draw_copy_board", {"board_id": board, "name": "Copy"}))
+    assert copy["source"]["name"] == stored
+    # Saving the name as it is changes nothing and is no error, in the web interface and over MCP
+    r = admin.patch(f"/api/boards/{board}", json={"name": f" {stored} "})
+    assert (r.status_code, r.json()["name"]) == (200, stored)
+    again = ok(team.editor.call("draw_rename_board", {"board_id": board, "name": stored}))
+    assert (again["name"], again["changed"]) == (stored, False)
+    # The exported file holds the name as stored; imported, the board gets it without them
+    exported = admin.get(f"/api/boards/{board}/export")
+    assert exported.status_code == 200, exported.text
+    assert exported.json()["name"] == stored
+    r = admin.post(
+        f"/api/workspaces/{team.ws}/boards/import",
+        content=exported.content,
+        headers={"Content-Type": "application/json"},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == "Plan B"
+    assert team.boards()[r.json()["id"]] == "Plan B"
+    # Another name follows the rule
+    r = admin.patch(f"/api/boards/{board}", json={"name": stored + "!"})
+    assert (r.status_code, r.json()) == (422, {"detail": {"code": "name_control_characters"}})
+    refused(
+        team.editor.call("draw_rename_board", {"board_id": board, "name": stored + "!"}),
+        "direction of the text",
+    )
+    assert team.boards()[board] == stored
 
 
 def test_a_call_with_wrong_arguments_is_logged_with_the_message_alone(team: Team) -> None:

@@ -65,4 +65,7 @@ def test_security_headers_everywhere(fresh_instance, path):
     assert h["x-content-type-options"] == "nosniff"
     assert h["referrer-policy"] == "no-referrer"
     assert h["x-frame-options"] == "DENY"
+    assert h["cross-origin-opener-policy"] == "same-origin"
+    # Pages of other origins cannot embed what the instance answers (images, scripts, styles)
+    assert h["cross-origin-resource-policy"] == "same-origin"
     assert "strict-transport-security" not in h  # only under https (see above)
