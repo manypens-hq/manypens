@@ -253,6 +253,21 @@ def pytest_configure(config) -> None:
     config.addinivalue_line("markers", "docs: checks of the documentation, without the development environment")
 
 
+def pytest_terminal_summary(terminalreporter) -> None:
+    """Lines a test records with `record_property("timing", ...)` (how long the parts of a load test took), in a
+    section "timings" at the end of the run, for passed and failed tests alike: the output of a passed test is not
+    shown, and these numbers should be visible in every run. With pytest-xdist the properties come with the report of
+    the worker."""
+    lines = [f"{report.nodeid}: {value}"
+             for reports in terminalreporter.stats.values() for report in reports
+             if getattr(report, "when", None) == "call"
+             for name, value in getattr(report, "user_properties", ()) if name == "timing"]
+    if lines:
+        terminalreporter.section("timings")
+        for line in lines:
+            terminalreporter.write_line(line)
+
+
 def pytest_collection_modifyitems(config, items) -> None:
     for item in items:
         if item.path.name in SERIAL_MODULES:
