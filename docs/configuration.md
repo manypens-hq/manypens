@@ -79,6 +79,7 @@ manypens serve: port (MP_PORT or in manypens.toml): Input should be less than or
 | `trusted_proxies` | `MP_TRUSTED_PROXIES` | empty | The reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers count: IP addresses or networks, a list in `manypens.toml`, separated by commas in the variable. |
 | `data_dir` | `MP_DATA_DIR` | depends on the system | The data directory. Only as the variable or as `--data-dir`, never in `manypens.toml`. See [Installation](installation.md#the-data-directory). |
 | `database_url` | `MP_DATABASE_URL` | the SQLite file `manypens.sqlite3` in the data directory | The database: `sqlite:///<absolute path>` or `postgresql+psycopg://user:password@host:port/database`. See [Installation](installation.md#postgresql). |
+| `database_pool_size` | `MP_DATABASE_POOL_SIZE` | `40` | The connections to the database the server keeps for its requests, at least 1; when all of them are in use, it opens up to 10 more. With PostgreSQL, the server needs up to this number plus 10 connections. Below 40, one for each thread that handles requests, the server warns at its start. See [Connections to PostgreSQL](installation.md#connections-to-postgresql). |
 | `session_lifetime_days` | `MP_SESSION_LIFETIME_DAYS` | `30` | How many days a sign-in lasts, 1 to 3650. After that the person signs in again. |
 
 Notes:

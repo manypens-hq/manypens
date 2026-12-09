@@ -33,15 +33,6 @@ STALL_S = 0.4  # the longest the event loop may stand still meanwhile
 LIMIT_S = 1.0  # the time limit of a job in the test of a stopped pool
 END_S = 30  # the longest the process of the test of the end may take
 
-# Python before 3.12.8, and 3.13.0, deadlock when a broken pool is collected while its manager
-# thread hands the error to the jobs (https://github.com/python/cpython/issues/125451, fixed in
-# 3.12.8 and 3.13.1): that thread never ends, and the process hangs at its exit. The tests that
-# break a pool and then end a process would hang there.
-BROKEN_POOL_HANGS_AT_EXIT = pytest.mark.skipif(
-    sys.version_info < (3, 12, 8) or (3, 13) <= sys.version_info < (3, 13, 1),
-    reason="this Python deadlocks at the exit after a pool broke (CPython issue 125451)",
-)
-
 
 class SlowStart:
     """Stands in for ProcessPoolExecutor: every pool starts START_S late. The next `fail` pools
@@ -204,10 +195,7 @@ def test_an_error_while_starting_the_pool_reaches_the_caller_and_the_next_job_st
     assert_no_slot_taken()
 
 
-@pytest.mark.parametrize(
-    "cause",
-    ["a job took too long", pytest.param("a worker died", marks=BROKEN_POOL_HANGS_AT_EXIT)],
-)
+@pytest.mark.parametrize("cause", ["a job took too long", "a worker died"])
 def test_a_new_pool_in_place_of_a_stopped_or_broken_one_starts_without_holding_the_event_loop(
     slow_start: SlowStart, monkeypatch: pytest.MonkeyPatch, cause: str
 ) -> None:
@@ -333,10 +321,21 @@ def test_a_job_not_handed_over_before_the_end_is_cancelled_and_starts_no_pool(
 
 END_DURING_THE_START = r"""
 import asyncio, multiprocessing, operator, sys, threading, time
+from concurrent.futures import process
 from manypens.draw import mcp_jobs
 
 real = mcp_jobs.ProcessPoolExecutor
 entered = threading.Event()
+collect = process._ExecutorManagerThread._join_executor_internals
+
+
+def late_collect(*args, **kwargs):
+    # The thread of the pool collects the stopped processes late, as on a busy machine
+    time.sleep(0.5)
+    return collect(*args, **kwargs)
+
+
+process._ExecutorManagerThread._join_executor_internals = late_collect
 
 
 def slow_start(*args, **kwargs):
@@ -352,22 +351,24 @@ async def main():
     async with mcp_jobs.running(None):
         call = asyncio.ensure_future(mcp_jobs.read(["key:a"], operator.add, 1, 2))
         assert await asyncio.to_thread(entered.wait, 30), "the pool did not start"
+    # The threads of pools that still collect their processes
+    collecting = sum(isinstance(t, process._ExecutorManagerThread) for t in threading.enumerate())
     try:
         print(await asyncio.wait_for(call, 10))
     except BaseException as exc:
         print(type(exc).__name__)
+    return collecting
 
 
-asyncio.run(main())
-print(mcp_jobs._workers["read"].pool, len(multiprocessing.active_children()))
+collecting = asyncio.run(main())
+print(mcp_jobs._workers["read"].pool, len(multiprocessing.active_children()), collecting)
 """
 
 
-@BROKEN_POOL_HANGS_AT_EXIT
 def test_the_end_during_the_start_of_a_pool_leaves_no_pool_no_process_and_no_semaphore() -> None:
     """The application ends while the first job starts the pool: the end waits for the start, the
-    job ends with an error, and neither a pool nor a worker process is left; Python reports no
-    leaked semaphore at the exit."""
+    job ends with an error, and neither a pool nor a worker process is left, also when the pool
+    collects its stopped processes late; Python reports no leaked semaphore at the exit."""
     try:
         out = subprocess.run(
             [sys.executable, "-c", END_DURING_THE_START, str(START_S)],
@@ -381,6 +382,6 @@ def test_the_end_during_the_start_of_a_pool_leaves_no_pool_no_process_and_no_sem
     assert out.returncode == 0, out.stderr
     lines = out.stdout.split()
     assert lines[0] in ("BrokenProcessPool", "CancelledError"), out.stdout
-    assert lines[1:] == ["None", "0"], out.stdout
+    assert lines[1:] == ["None", "0", "0"], out.stdout
     assert "leaked" not in out.stderr, out.stderr
     assert "Traceback" not in out.stderr, out.stderr

@@ -9,7 +9,8 @@ server.
 ## For operators
 
 - [Installation](installation.md): requirements, install, first admin
-  account, PostgreSQL, updates, running as a service, backups.
+  account, PostgreSQL, updates, running as a service, Docker, moving a pip
+  installation to Docker, backups.
 - [Configuration](configuration.md): every setting, where settings come from,
   mail, limits.
 - [Running behind nginx](reverse-proxy.md): https, the proxy configuration,

@@ -10,10 +10,6 @@ nothing else to install. A [Docker image](#docker) holds the same package.
   systems install a newer Python, e.g. with `uv python install 3.12`, and use
   `python3.12` in place of `python3` below (if the shell does not find it,
   `uv python find 3.12` prints its path).
-  Python 3.12.8 or newer, or 3.13.1 or newer, is recommended: on 3.12.0 to
-  3.12.7 and on 3.13.0, `manypens serve` can hang when it is stopped after a
-  worker process has crashed (CPython issue
-  [gh-125451](https://github.com/python/cpython/issues/125451)).
 - Linux or macOS. These are the systems ManyPens is tested on; Windows is not
   tested.
 - The module `venv` of Python, for the virtual environment. On Debian and
@@ -191,6 +187,43 @@ There is no tool that copies an existing SQLite database into PostgreSQL. To
 change the database of an installation that is in use, see
 [Moving to another installation](operations.md#moving-to-another-installation).
 
+### Connections to PostgreSQL
+
+The server keeps a pool of connections to the database: as many as the
+setting `database_pool_size` says (40 by default, one for each of the 40
+threads that handle requests), and up to 10 more while all of them are in
+use. A request that writes keeps its connection while it waits for a lock
+that another transaction holds. With a pool smaller than the number of
+threads, such waiting writers can take every connection, and the health
+check and every read wait behind them until a writer is done.
+
+These are all the connections of one installation at the same time:
+
+| Who | Connections |
+|---|---|
+| `manypens serve` | `database_pool_size` + 10, 50 by default |
+| `manypens migrate` or `manypens init` while the server runs (for example `docker exec manypens manypens migrate`) | 1 |
+| a backup of the database (its dump) | 1 |
+| together | 52 by default |
+
+`manypens serve` migrates the database before it opens its pool, with one
+connection that it closes first. The worker processes of the MCP tools do not
+connect to the database. A second server for the same database is not
+supported ([One server process](#one-server-process)); a restart or an update
+ends the old server before the new one starts.
+
+A PostgreSQL server accepts 100 connections by default (`max_connections`),
+3 of them reserved for superusers (`superuser_reserved_connections`). That
+is enough for one installation. If the PostgreSQL server serves other
+applications as well, or allows fewer connections, add their connections to
+those above and raise `max_connections`, or put a connection pooler between
+ManyPens and PostgreSQL (ManyPens is not tested with one).
+
+`database_pool_size` takes any value from 1, so that an installation can
+stay within a small `max_connections`. Below 40, the server writes a warning
+to its log when it starts: writers that wait for a lock can then hold every
+connection, and the health check and reads wait behind them again.
+
 ## One server process
 
 Run exactly one `manypens serve` per installation. With SQLite this is a
@@ -312,6 +345,9 @@ server listens on all its interfaces (`MP_HOST=0.0.0.0`); `-p 127.0.0.1:...`
 publishes the port on this machine only, for a reverse proxy that provides
 https ([Running behind nginx](reverse-proxy.md)).
 
+An installation made with pip moves into the image with its data directory:
+see [Moving a pip installation to Docker](#moving-a-pip-installation-to-docker).
+
 [docs/examples/docker-compose.yml](examples/docker-compose.yml) is the same
 setup for Docker Compose, with the reverse proxy on the same machine as the
 one trusted proxy. The variable `MANYPENS_TAG` chooses the tag, `latest`
@@ -370,6 +406,242 @@ docker compose up -d
   the options of `docker run` above), copy the archive into it with
   `gunzip -c manypens-backup.tar.gz | docker cp --archive - manypens:/`, which
   keeps the owner 10001, and start it.
+
+## Moving a pip installation to Docker
+
+An installation made with pip, pipx, or uv moves into the image with its
+data directory: `manypens.toml` with the secret of the installation, the
+database `manypens.sqlite3`, and the directory `images/`. Nothing else is
+needed. Accounts, workspaces, boards, images, and access keys come along,
+and people stay signed in. With PostgreSQL, the database stays where it is;
+only `manypens.toml` and `images/` move.
+
+The commands use the paths and the user of
+[Running as a service](#running-as-a-service) (the data directory
+`/var/lib/manypens`) and Docker Compose with
+[docs/examples/docker-compose.yml](examples/docker-compose.yml), in a
+directory of its own; run the `docker compose` commands there.
+
+1. **Choose the version.** `/opt/manypens/venv/bin/manypens --version` says
+   the version of the installation. Choose the same version or a newer one
+   in `.env`, for example `echo MANYPENS_TAG=0.2.0 > .env`. A newer version
+   migrates the database at its first start, and an older one does not open
+   it afterwards ([Updating](#updating)); from 0.1.0 to 0.2.0 this is the
+   migration `core_0002`. The way back to 0.1.0 is then only the old data
+   directory, which the steps below leave as it is, or a backup from before.
+
+2. **Check `manypens.toml`.** It moves along and counts in the container as
+   well, below the `MP_*` variables of `docker-compose.yml` and of the image
+   ([Configuration](configuration.md#where-settings-come-from)):
+
+   - `host` does not matter: the image sets `MP_HOST=0.0.0.0`.
+   - `port`: remove the line. The health check of the image asks `MP_PORT`
+     (8100 without it); another port is set there and in `ports`.
+   - `base_url` and `trusted_proxies`: the example sets `MP_BASE_URL` and
+     `MP_TRUSTED_PROXIES`, which win; put your address into `MP_BASE_URL`.
+     `trusted_proxies = ["127.0.0.1"]` would no longer be right: nginx on
+     this machine reaches the container from the gateway of its network.
+     For nginx in a container, see
+     [nginx in a container](#nginx-in-a-container).
+   - `database_url`: an SQLite database in the data directory needs no line;
+     remove one that names `/var/lib/manypens`, which is `/data` in the
+     container. With PostgreSQL, `127.0.0.1` in the URL would be the
+     container itself: give an address of the database server that the
+     container reaches, and let PostgreSQL accept connections from the
+     network of the container (`listen_addresses`, `pg_hba.conf`).
+   - Settings in the unit of the service (`Environment=MP_...`, other than
+     `MP_DATA_DIR`) go into `environment` in `docker-compose.yml`.
+
+3. **Stop the old server**, and keep it from starting at the next boot:
+
+   <!-- docker move: stop -->
+   ```bash
+   sudo systemctl disable --now manypens
+   sudo ls -la /var/lib/manypens
+   ```
+
+   When the server has ended, `manypens.sqlite3` holds everything: SQLite
+   writes the newest changes from `manypens.sqlite3-wal` into it, and the
+   files `-wal` and `-shm` are gone. Never copy the files of a running
+   server: the newest changes are in `manypens.sqlite3-wal`, and a copy of
+   `manypens.sqlite3` made a moment after a change lacks it.
+
+   If the server has to run while you copy, take the copy with SQLite's
+   backup function as in [Backups](#backups). It writes the directory
+   `manypens-backup` with `manypens.sqlite3`, `manypens.toml`, and `images/`,
+   the names of the data directory. In step 4, copy that directory instead of
+   the data directory: `--volume /path/to/manypens-backup:/from:ro`, with its
+   full path, in place of `--volume /var/lib/manypens:/from:ro`. What the old
+   server writes after the backup (a changed board, a new account) is not in
+   the copy. Stop the old server before step 5 all the same: it listens on
+   port 8100, which the container needs; otherwise `docker compose up -d`
+   ends with `failed to bind host port 127.0.0.1:8100/tcp: address already in
+   use`. The container it created is left without its port: a second
+   `docker compose up -d` starts it, healthy, but nothing answers on
+   127.0.0.1:8100, and `docker compose restart` does not change that. Stop the
+   old server and create the container anew with
+   `docker compose up -d --force-recreate`. `docker compose port manypens 8100`
+   then prints `127.0.0.1:8100`; without the port it says
+   `no port 8100/tcp for container …`.
+
+4. **Copy the data directory into the volume**, and give it to the user of
+   the image, 10001 (group 10001). A container of an earlier trial has to be
+   gone first ([Containers of earlier trials](#containers-of-earlier-trials)):
+
+   <!-- docker move: copy -->
+   ```bash
+   docker compose run --rm --no-deps --user 0 --volume /var/lib/manypens:/from:ro manypens sh -c 'cp -a /from/. /data/ && chown -R 10001:10001 /data'
+   ```
+
+   `cp -a` keeps the modes (0700 for the directories, 0600 for the files),
+   `chown` changes only the owner. Without it, the server cannot read its
+   own files: the container ends at once with
+   `manypens init: /data/manypens.toml cannot be created or read (Permission denied)`,
+   and Docker starts it again and again. The volume has to be new: one that
+   an earlier trial with the same directory filled still holds that data.
+   `docker compose run --rm --no-deps manypens ls -A /data` prints nothing
+   for a new one.
+
+5. **Start the container:**
+
+   <!-- docker move: start -->
+   ```bash
+   docker compose up -d
+   docker compose logs manypens
+   ```
+
+   The log says
+   `ManyPens is already initialized: /data/manypens.toml exists and stays as it is.`
+   and `The first admin account exists.`, and shows no setup key. Sign in
+   with your account as before. nginx on this machine stays as it is: its
+   `proxy_pass http://127.0.0.1:8100` reaches the published port.
+
+Keep `/var/lib/manypens` until the new installation has run for a while: it
+is the way back to the version of before.
+
+### Containers of earlier trials
+
+A container of an earlier trial, with the same volume or the same port, has
+to be gone before the move: two servers must never use one data directory
+([One server process](#one-server-process)). `docker ps -a` lists every
+container. Remove it with `docker compose down` in its directory (or
+`docker rm -f NAME`); its volume stays until `docker volume rm`.
+
+`docker compose stop` (or `docker stop`) alone is not always enough. The
+restart policy decides what happens at the next start of Docker, after a
+reboot, for example:
+
+| Policy | Stopped with `docker stop` | Running when Docker ends |
+|---|---|---|
+| `unless-stopped` (the example) | stays stopped | starts again |
+| `always` | starts again | starts again |
+
+A container that ends with an error, such as one that cannot read its data,
+is started again by both policies, again and again, with growing pauses in
+between (`docker ps` shows it as `Restarting`). To keep a container without
+letting it start, take its policy away: `docker update --restart=no NAME`.
+Docker then starts it neither after the pause of a loop nor at its own next
+start.
+
+### nginx in a container
+
+The example publishes the port on `127.0.0.1` of the machine, for nginx on
+the machine itself, and trusts the gateway of its network, from which these
+connections arrive. If nginx runs in a container, connect both containers
+through a network of their own instead, with a fixed address for nginx:
+
+```bash
+docker network create --subnet 172.30.101.0/24 proxy
+```
+
+In `docker-compose.yml` of ManyPens:
+
+```yaml
+services:
+  manypens:
+    # ...
+    environment:
+      MP_BASE_URL: https://board.example.org
+      MP_TRUSTED_PROXIES: 172.30.101.10
+    networks:
+      default:
+      proxy:
+        aliases: [manypens]
+
+networks:
+  proxy:
+    external: true
+```
+
+and in the one of nginx:
+
+```yaml
+services:
+  nginx:
+    # ...
+    networks:
+      proxy:
+        ipv4_address: 172.30.101.10
+
+networks:
+  proxy:
+    external: true
+```
+
+In the configuration of nginx, `proxy_pass http://manypens:8100;` in every
+`location` (see [Running behind nginx](reverse-proxy.md#nginx)). Between two
+containers of one network nothing is translated: ManyPens sees the
+connections of nginx come from its address in that network, 172.30.101.10,
+not from the gateway 172.30.101.1. That address belongs into
+`MP_TRUSTED_PROXIES`. With the gateway there, or the gateway of the example,
+ManyPens ignores the headers of nginx and shows every client with the
+address of nginx; with the whole network, every container in it could claim
+to be any client. The port no longer needs to be published (`ports` can go).
+
+Check it with a request through nginx: `docker compose logs manypens` shows
+the address of the client at the start of each line of a request. It is the
+address nginx saw (`$remote_addr`), not 172.30.101.10. A request from this
+machine itself to a port that nginx publishes on `127.0.0.1` reaches nginx
+from the gateway of its network, so that one shows 172.30.101.1.
+
+nginx looks up the name `manypens` when it starts. Start ManyPens first: an
+nginx started while ManyPens is not running in the network ends at once with
+`[emerg] host not found in upstream "manypens"`. Give nginx a restart policy
+as well (`restart: unless-stopped`), so that Docker starts it again until
+ManyPens is there, also after a start of Docker. If ManyPens gets another
+address in the network when its container is created anew, nginx keeps
+sending to the old one and answers 502 until it is reloaded:
+`docker compose exec nginx nginx -s reload` in the directory of nginx.
+
+### Back from Docker to pip
+
+The same way back, into the data directory of the service, with ManyPens of
+the version of the image, which the first line asks the image for:
+
+<!-- docker move: back -->
+```bash
+version="$(docker compose run --rm --no-deps manypens --version)"
+docker compose stop
+sudo mv /var/lib/manypens /var/lib/manypens.before-docker
+sudo install -d -m 0700 -o manypens -g manypens /var/lib/manypens
+docker compose run --rm --no-deps --user 0 --volume /var/lib/manypens:/to manypens sh -c 'cp -a /data/. /to/'
+docker compose down
+sudo chown -R manypens:manypens /var/lib/manypens
+sudo /opt/manypens/venv/bin/pip install "manypens==$version"
+sudo systemctl enable --now manypens
+```
+
+A newer version than the one of the image opens the data as well; an older
+one does not, once the image has migrated the database. An image of `edge`
+or of a pull request has a version that is not on the package index
+(`X.Y.Z.devN+…`), and a release candidate is there only if it was uploaded:
+pip cannot install such a version, and no release may open its database
+([Pre-release images](#pre-release-images)). The way back from such an image
+is the data directory of before.
+
+`docker compose down` removes the container and its network, not the volume.
+The data directory of before the move is kept as
+`/var/lib/manypens.before-docker`.
 
 ## Pre-release images
 

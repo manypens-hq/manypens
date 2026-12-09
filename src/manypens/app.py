@@ -10,6 +10,7 @@ import logging
 import mimetypes
 from contextlib import asynccontextmanager
 
+import anyio.to_thread
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -40,7 +41,7 @@ from .core import (
     shutdown,
     workspaces,
 )
-from .core.config import CONFIG_FILE, Settings, get_settings
+from .core.config import CONFIG_FILE, REQUEST_THREADS, Settings, get_settings
 from .core.db import make_engine
 from .core.mail import smtp_configured
 
@@ -56,10 +57,13 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     # The authentication, image store, quota policy, and receivers of events the settings choose
     chosen = providers.select(settings)
     log.info("Providers: %s", providers.describe(settings))
-    engine = make_engine(settings.database_url)
+    engine = make_engine(settings.database_url, pool_size=settings.database_pool_size)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # The threads of the event loop that run synchronous endpoints and `run_in_threadpool`; the pool of the
+        # database has a connection for each of them by default (database_pool_size)
+        anyio.to_thread.current_default_thread_limiter().total_tokens = REQUEST_THREADS
         if announce_setup_key:
             auth.ensure_setup_key(engine)
         # Ended sessions, reset links, and invitations are removed at the start and then regularly

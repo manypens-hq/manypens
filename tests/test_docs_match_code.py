@@ -25,7 +25,8 @@ import yaml
 from prune_images import AGE
 from test_check_package import RELEASE_CHECK
 
-from manypens.core.config import SECRETS, Settings
+from manypens.core.config import REQUEST_THREADS, SECRETS, Settings
+from manypens.core.db import POOL_OVERFLOW, POOL_SIZE
 from manypens.draw import guide, mcp_tools
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -177,6 +178,30 @@ def mcp_problems(page: str, pages: dict[str, str], tools: set[str], prompts: set
 
 def all_pages() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in sorted(DOCS.glob("*.md"))}
+
+
+def test_the_connections_the_guide_counts_are_those_of_the_pool() -> None:
+    page = (DOCS / "installation.md").read_text(encoding="utf-8")
+    section = " ".join(
+        page.split("### Connections to PostgreSQL", 1)[1].split("\n## ", 1)[0].split()
+    )
+    serve = POOL_SIZE + POOL_OVERFLOW
+    for said in [
+        f"({POOL_SIZE} by default, one for each of the {REQUEST_THREADS} threads that handle "
+        f"requests), and up to {POOL_OVERFLOW} more",
+        f"| `manypens serve` | `database_pool_size` + {POOL_OVERFLOW}, {serve} by default |",
+        f"| together | {serve + 2} by default |",
+        f"Below {REQUEST_THREADS}, the server writes a warning",
+    ]:
+        assert said in section, said
+    row = next(
+        line
+        for line in (DOCS / "configuration.md").read_text(encoding="utf-8").splitlines()
+        if line.startswith("| `database_pool_size` |")
+    )
+    assert f"| `{POOL_SIZE}` |" in row
+    assert f"up to {POOL_OVERFLOW} more" in row
+    assert f"plus {POOL_OVERFLOW} connections. Below {REQUEST_THREADS}," in row
 
 
 def test_every_mcp_tool_and_prompt_is_documented_and_every_documented_one_exists() -> None:

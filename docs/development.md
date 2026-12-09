@@ -412,6 +412,21 @@ docker buildx build --build-arg WHEEL_SOURCE=dist --build-context dist=wheel/ --
 With `WHEEL_SOURCE=dist` the build context `dist` has to hold exactly one
 wheel; the build argument `WHEEL_SHA256` makes the build check its SHA-256.
 
+`scripts/check_docker_move.py` runs the commands of
+[Moving a pip installation to Docker](installation.md#moving-a-pip-installation-to-docker)
+with such an image and the `manypens` of the development environment: a pip
+installation with an account and a board with an image moves into a volume
+and back, and a copy without the owner of the image is refused with a
+message. It needs Docker and takes about 20 seconds once the image is built;
+run it after a change to the guide, the image, or `docker/entrypoint.sh`:
+
+```bash
+uv run python scripts/check_docker_move.py manypens:local
+```
+
+`tests/test_docker_move_guide.py` makes sure, without Docker, that the check
+still runs every step of the guide as it is written.
+
 The workflow Image cleanup (`.github/workflows/images-cleanup.yml`) deletes
 the images of closed pull requests (`pr-P` and every `pr-P-HASH`), when a pull
 request is closed and once a week; a manual run with `dry_run` only lists
