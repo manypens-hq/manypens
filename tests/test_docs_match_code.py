@@ -1195,6 +1195,16 @@ UV_VERSIONS = [
     ("missing", False),
 ]
 
+# The refusal of the block as the shell writes it when it runs the block. An interactive shell
+# may also echo the lines it reads to stderr (the bash 3.2 of macOS echoes them in full), and that
+# echo holds the same sentences with `$(uv --version 2>&1)` where the run puts the uv it found:
+# only the three lines one after the other, with a found uv in place, are the refusal.
+UV_REFUSAL_AS_RUN = re.compile(
+    r"Nothing was uploaded: this needs uv (?P<needed>\S+) or newer, not (?P<found>[^$\n]*)\.\n"
+    r"Update uv the way it was installed: brew upgrade uv \(Homebrew\),\n"
+    r"uv self update \(the installer of uv\), or with the pip that installed it \(-U\)\.\n"
+)
+
 
 def upload_outcome(
     root: Path, name: str, block: str, version: str, dry_run_fails: bool = False
@@ -1227,15 +1237,15 @@ def test_the_upload_of_a_release_takes_only_a_uv_that_is_new_enough(
     and how to update it."""
     _, upload, _ = release_blocks(read("development.md"))
     calls, errors = upload_outcome(tmp_path, name, upload, version)
+    refusal = UV_REFUSAL_AS_RUN.search(errors)
     if taken:
         assert calls == uploads(tmp_path)
-        assert "Nothing was uploaded" not in errors
+        assert refusal is None, errors
     else:
         assert calls == []
+        assert refusal is not None, errors
         found = "uv: command not found" if version == "missing" else version
-        assert f"Nothing was uploaded: this needs uv {MINIMUM_UV} or newer, not {found}." in errors
-        assert "brew upgrade uv (Homebrew)" in errors
-        assert "uv self update (the installer of uv)" in errors
+        assert (refusal["needed"], refusal["found"]) == (MINIMUM_UV, found)
 
 
 @pytest.mark.parametrize("name", sorted(SHELLS))
