@@ -166,12 +166,12 @@ What counts as one client address:
   address the proxy forwards in `X-Forwarded-For`, but only if the proxy is
   in `trusted_proxies`; otherwise every client counts as the proxy, and all
   of them share one limit.
-- For `signin_ip_rate_limit` and `invalid_key_max`, an IPv4 client counts by
-  its address and an IPv6 client by its /64 network, because one connection
-  usually has a whole /64 to choose addresses from. Clients that reach an
-  IPv6-only server through NAT64 all come from one /64 (`64:ff9b::/96`) and
-  so share these two limits; raise them if that is your setup.
-- `login_max_failures` counts by the exact client address, for IPv6 too.
+- For `login_max_failures`, `signin_ip_rate_limit`, and `invalid_key_max`, an
+  IPv4 client counts by its address and an IPv6 client by its /64 network,
+  because one connection usually has a whole /64 to choose addresses from.
+  Clients that reach an IPv6-only server through NAT64 all come from one /64
+  (`64:ff9b::/96`) and so share these limits; raise them if that is your
+  setup.
 
 Things that follow from these limits:
 

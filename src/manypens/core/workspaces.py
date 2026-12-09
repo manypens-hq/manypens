@@ -25,11 +25,14 @@ NAME_MAX = 100
 def _name(value: str) -> str:
     """The name of a workspace or a board: without leading and trailing white space, 1 to NAME_MAX characters, and
     without control characters (422 name_control_characters): a name is one line of text, and a database cannot
-    store every one of them (PostgreSQL no NUL, neither an unpaired surrogate)."""
+    store every one of them (PostgreSQL no NUL, neither an unpaired surrogate). Neither may it hold a line or
+    paragraph separator or a control that embeds, overrides, or isolates a direction of the text
+    (security.has_name_control_characters). The rule applies when a name is given; names stored before stay as they
+    are."""
     name = value.strip()
     if not name or len(name) > NAME_MAX:
         raise error(422, "name_invalid")
-    if security.has_control_characters(name):
+    if security.has_name_control_characters(name):
         raise error(422, "name_control_characters")
     return name
 

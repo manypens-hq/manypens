@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from manypens.core import bodylimit
+from manypens.core import bodylimit, security
 from manypens.core.auth import CurrentSession, Db, error, require_csrf
 from manypens.core.config import Settings
 from manypens.core.db import insert_ignore
@@ -306,6 +306,9 @@ def export_document(request: Request, db: Db, board: Board, elements: list[dict]
 
 
 SKIPPED_HEADER = "X-Manypens-Skipped"
+# The name of a board imported from a file whose name is made only of controls of the text direction (see
+# import_new_board)
+IMPORTED_NAME = "Imported board"
 
 
 @router.get("/boards/{board_id}/export")
@@ -832,7 +835,13 @@ async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
 async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me: Me) -> JSONResponse:
     """A file as a new board; the name comes from the file. On an error no board is created. Within the quota
     draw.boards (409 too_many_boards): checked before the file is read, and again when the board is created, under
-    the lock of the workspace (manypens.draw.boards.make_room)."""
+    the lock of the workspace (manypens.draw.boards.make_room).
+
+    The name of the file follows the rule of names (manypens.core.workspaces._name) without the characters that a
+    name stored before that rule may still hold (security.without_name_controls), so that a file exported earlier
+    can be imported. A name made only of controls of the text direction (and white space) leaves nothing; the board
+    is then named IMPORTED_NAME. Every other name is checked as it is: an empty one, for example, is refused with
+    422 name_invalid."""
     boards: list[Limit] = []
 
     def check() -> tuple[Limit, Limit]:
@@ -846,7 +855,11 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
 
     async def work(body: bytearray) -> dict:
         doc, embedded = await parse_and_check(request, body, None)
-        board = Board(workspace_id=workspace_id, name=_name(doc["name"][:100]), created_by=me.id)
+        cleaned = security.without_name_controls(doc["name"])
+        if doc["name"].strip() and not cleaned.strip():  # nothing but controls of the text direction
+            cleaned = IMPORTED_NAME
+        name = _name(cleaned[:100])
+        board = Board(workspace_id=workspace_id, name=name, created_by=me.id)
 
         def create() -> None:  # in the thread pool, it waits for the write lock (see manypens.core.db)
             may_still_import(request, me, workspace_id=workspace_id)

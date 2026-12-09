@@ -233,7 +233,7 @@ def create_key(workspace_id: uuid.UUID, body: KeyIn, db: Db, me: Me) -> dict:
     name = body.name.strip()
     if not name or len(name) > NAME_MAX:
         raise error(422, "name_invalid")
-    if security.has_control_characters(name):  # as the names of workspaces and boards
+    if security.has_name_control_characters(name):  # as the names of workspaces and boards
         raise error(422, "name_control_characters")
     if body.role not in KEY_ROLES:
         raise error(422, "role_invalid")

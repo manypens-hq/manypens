@@ -74,7 +74,9 @@ router = APIRouter(prefix="/api")
 def login(body: LoginIn, request: Request, response: Response, db: Db) -> dict:
     """Log in. After MP_LOGIN_MAX_FAILURES failed attempts per account (email) and client address
     within the time window, every further attempt is rejected with 429, even with the correct
-    password, until the window is over.
+    password, until the window is over. The client address counts as for the limit per client
+    address (manypens.core.ratelimit.client_key): an IPv4 address as it is, an IPv6 address by its
+    /64 network, since one connection can use any address within its /64.
 
     A disabled account fails like a wrong password, even with the correct one: the same answer
     (401 invalid_credentials), the attempt counts and the counter is not reset, and the password is
@@ -91,7 +93,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Db) -> dict:
     email = body.email.strip().lower()
     limiter = request.app.state.limits.login
     # The key is a hash, so every entry in the rate limiter stays small however long the input is.
-    key = security.sha256_hex(f"{email}|{ratelimit.client_ip(request.scope)}")
+    key = security.sha256_hex(f"{email}|{ratelimit.client_key(ratelimit.client_ip(request.scope))}")
     # The attempt counts immediately and atomically, before the slow password check; otherwise
     # attempts sent at the same time would all get past the limit. A successful login resets the
     # counter.

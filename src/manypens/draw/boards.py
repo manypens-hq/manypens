@@ -162,7 +162,14 @@ def get_board(board_id: uuid.UUID, db: Db, me: Me) -> dict:
 def rename_board(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: Me) -> dict:
     board, _ = _board(db, me, board_id, Action.EDIT_CONTENT)
     before = board.name
-    board.name = _name(body.name)
+    # The current name passes as it is stored even if the rule of names became stricter after it was given (the
+    # rename form sends it unchanged when only saved); every other name has to follow the rule. Whether it is the
+    # current name is decided under the lock of the board, against the name stored at that moment.
+    given = body.name.strip()
+    if given == before:
+        db.refresh(board, with_for_update=True)
+        before = board.name
+    board.name = before if given == before else _name(body.name)
     board.updated_at = utcnow()
     db.commit()
     if board.name != before:
