@@ -160,6 +160,7 @@ SERIAL_MODULES = {
     # Python tests
     "test_load.py",               # median of the simulation < 2000 ms
     "test_mcp_jobs_queue.py",     # waiting time in the queue < 1.2 s
+    "test_mcp_pool_start.py",     # the event loop stands still < 0.4 s while a pool starts (1 s late); refusals at once
     "test_mcp_tools.py",          # realtime channel pauses < 1 s during a PNG; waiting times < 5 s
     "test_presence_channel.py",   # at most 20 awareness messages per second
     "test_rate_limits.py",        # time windows of the rate limits; starts its own instances

@@ -107,7 +107,14 @@ def _settle(outer: Future, result: Any = None, exc: BaseException | None = None)
 class _Workers:
     """The worker processes of one kind. A job goes into the pool only when a worker is free (one job per worker), so
     that every job in the pool runs, and its time limit starts when it is handed over. Thread-safe: the pool calls
-    back from its own threads, and the time limit runs in a timer thread."""
+    back from its own threads, and the time limit runs in a timer thread.
+
+    `submit` only queues a job and returns at once; a starter thread hands it over. Handing over can start the pool
+    or one of its worker processes (spawn), which takes milliseconds on an idle machine and up to half a second on a
+    loaded one; in the event loop, every other request and the realtime channel would wait that long. The pool still
+    starts with the first job, not before, so that an instance without MCP jobs has no worker processes. `submit` does
+    not take `lock` either: the threads of the pool and the timers hold it while they start a new pool in place of a
+    stopped or broken one."""
 
     def __init__(self, kind: str, size: int) -> None:
         self.kind = kind
@@ -117,14 +124,37 @@ class _Workers:
         self.running: dict[Future, _Job] = {}
         self.waiting: deque[_Job] = deque()
         self.stopped: set[ProcessPoolExecutor] = set()  # pools stopped because a job ran too long
+        # Jobs submitted but not yet in `waiting`, and the starter thread. Guarded by `arrived`, which is never held
+        # while a pool starts.
+        self.arrived = threading.Condition(threading.Lock())
+        self.incoming: deque[_Job] = deque()
+        self.starter: threading.Thread | None = None
         atexit.register(self.shutdown)
 
     def submit(self, fn, args: tuple) -> Future:
         job = _Job(fn, args)
-        with self.lock:
-            self.waiting.append(job)
-            self._start()
+        with self.arrived:
+            self.incoming.append(job)
+            self.arrived.notify()
+            if self.starter is None or not self.starter.is_alive():  # started with the first job
+                self.starter = threading.Thread(target=self._hand_over, name=f"mcp-{self.kind}-starter", daemon=True)
+                self.starter.start()
         return job.outer
+
+    def _hand_over(self) -> None:
+        """The starter thread: hands submitted jobs to free workers, starting the pool if there is none."""
+        while True:
+            with self.arrived:
+                while not self.incoming:
+                    self.arrived.wait()
+            with self.lock:
+                self._start()
+
+    def _collect(self) -> None:
+        """Move the submitted jobs into the queue (under the lock), behind the jobs already waiting."""
+        with self.arrived:
+            self.waiting.extend(self.incoming)
+            self.incoming.clear()
 
     def _new_pool(self) -> ProcessPoolExecutor:
         if self.pool is None:
@@ -134,28 +164,41 @@ class _Workers:
 
     def _start(self) -> None:
         """Hand waiting jobs to free workers (under the lock). A broken pool (a worker died, for example out of
-        memory) is replaced: otherwise every further job would fail until the application is restarted."""
+        memory) is replaced: otherwise every further job would fail until the application is restarted.
+
+        Any other error while a job is handed over reaches its caller, and the next job is handed over as usual. If
+        the pool could not be created, the next job creates it anew. If the pool took the job but failed afterwards
+        (for example a worker process could not be spawned) or no thread for the time limit could be started, the
+        pool is kept, and the job may still run in it later without anyone waiting for its result."""
+        self._collect()
         while self.waiting and len(self.running) < self.size:
             job = self.waiting.popleft()
             if job.outer.cancelled():
                 continue
             inner: Future | None = None
-            for attempt in range(2):
-                pool = self._new_pool()
-                try:
-                    inner = pool.submit(job.fn, *job.args)
-                    break
-                except (BrokenProcessPool, RuntimeError) as exc:
-                    self.pool = None
-                    if attempt:
-                        _settle(job.outer, exc=exc)
-            if inner is None:
+            try:
+                for attempt in range(2):
+                    pool = self._new_pool()
+                    try:
+                        inner = pool.submit(job.fn, *job.args)
+                        break
+                    except (BrokenProcessPool, RuntimeError) as exc:
+                        self.pool = None
+                        if attempt:
+                            _settle(job.outer, exc=exc)
+                if inner is None:
+                    continue
+                job.pool = pool
+                timer = job.timer = threading.Timer(JOB_TIMEOUT_S, self._expired, (inner,))
+                timer.daemon = True
+                self.running[inner] = job
+                timer.start()
+            except Exception as exc:
+                if inner is not None:  # without its time limit the job does not count as running
+                    self.running.pop(inner, None)
+                    inner.cancel()
+                _settle(job.outer, exc=exc)
                 continue
-            job.pool = pool
-            timer = job.timer = threading.Timer(JOB_TIMEOUT_S, self._expired, (inner,))
-            timer.daemon = True
-            self.running[inner] = job
-            timer.start()
             inner.add_done_callback(self._finished)
 
     def _finished(self, inner: Future) -> None:
@@ -200,8 +243,10 @@ class _Workers:
     def shutdown(self, wait: bool = False) -> None:
         """End the worker processes. With `wait` (the end of the application): jobs still waiting are cancelled, a
         job still running is stopped with its worker, and the call returns when the processes are gone, so that the
-        pool is cleaned up before the process ends (otherwise Python reports leaked semaphores)."""
+        pool is cleaned up before the process ends (otherwise Python reports leaked semaphores). A pool that is
+        starting right now holds the lock: the call waits for it and ends it as well."""
         with self.lock:
+            self._collect()  # submitted jobs not handed over yet count as waiting
             pool, self.pool = self.pool, None
             if wait:
                 while self.waiting:

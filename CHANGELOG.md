@@ -67,6 +67,12 @@ release may change.
   is lowered name the connected apps as well; the sign-in page after a
   password reset says how many apps were disconnected.
 
+### Fixed
+
+- **MCP worker processes start in the background.** The first MCP job after
+  the start of the server, or after its worker processes were replaced,
+  briefly held the whole server while they started.
+
 ## 0.1.0 - 2026-12-07
 
 The first release: ManyPens Core with ManyPens Draw, a self-hosted whiteboard
