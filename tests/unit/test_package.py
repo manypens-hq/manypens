@@ -261,7 +261,7 @@ def test_the_description_of_every_package_is_the_readme_with_absolute_links(pack
 # Metadata-Version 2.5 from 1.32 on, which not every check and upload tool in use reads.
 BACKEND = "hatchling==1.31.0"
 METADATA_VERSION = "2.4"
-TESTPYPI = ROOT / ".github" / "workflows" / "testpypi.yml"
+PACKAGES = ROOT / ".github" / "workflows" / "packages.yml"
 
 
 def backend_problems(requires: list[str], generators: dict[str, str], versions: dict[str, str]) -> list[str]:
@@ -317,11 +317,11 @@ def test_the_metadata_of_every_package_are_valid(packages, kind):
         Metadata.from_email(raw.replace(b"Metadata-Version: 2.4\n", b"Metadata-Version: 2.3\n", 1), validate=True)
 
 
-def test_the_packages_pass_the_check_of_the_upload_workflow(packages):
-    """The check that the workflow TestPyPI runs before it uploads, with the tool in the version pinned there (uv
-    installs it for this run, as it installs the build backend for the builds above): the names, the metadata, and
-    whether the index can render the description."""
-    (tool,) = set(re.findall(r"uvx (twine==[\d.]+) check --strict ", TESTPYPI.read_text(encoding="utf-8")))
+def test_the_packages_pass_the_check_of_the_package_workflow(packages):
+    """The check that the workflow Packages runs before it keeps the files that are uploaded, with the tool in the
+    version pinned there (uv installs it for this run, as it installs the build backend for the builds above): the
+    names, the metadata, and whether the index can render the description."""
+    (tool,) = set(re.findall(r"uvx (twine==[\d.]+) check --strict ", PACKAGES.read_text(encoding="utf-8")))
     r = run([uv(), "tool", "run", tool, "check", "--strict", str(packages["wheel"]), str(packages["sdist"]),
              str(packages["wheel_from_sdist"])], cwd=packages["tmp"], env=build_env(NO_COLOR="1"))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

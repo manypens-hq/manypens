@@ -347,6 +347,14 @@ jobs:
       - run: uv sync --locked
       - run: uv run --no-sync playwright install chromium
       - run: uv run --no-sync python scripts/install_test.py --python "$MP_TEST_INSTALL_PYTHON"
+      # The commands of a release (docs/development.md) in the zsh, bash, and shasum of macOS,
+      # with stand-ins for gh and uv; once, they do not depend on the Python version.
+      - if: matrix.python-version == '3.12'
+        run: uv run --no-sync pytest -p no:cacheprovider tests/test_docs_match_code.py -k "$SHELL_TESTS"
+        env:
+          SHELL_TESTS: in_bash_and_in_zsh or sha256sums_stops or zsh_without or new_enough or dry_run or check_of_uv
+          MP_TEST_ZSH: required
+          MP_TEST_DATABASE: sqlite
 
   licenses:
     # The same in both sizes. Node.js installs the browser packages, whose

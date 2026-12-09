@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -70,18 +74,66 @@ def test_files_replaced_by_the_uploaded_ones_are_not_called_attested() -> None:
 
 
 def test_the_files_of_a_release_candidate_are_never_replaced() -> None:
-    with pytest.raises(ValueError, match="not on the package index"):
+    with pytest.raises(ValueError, match="its files are never replaced"):
         release_notes.notes("1.3.0rc2", CHANGELOG, replaced=True)
 
 
 def test_a_release_candidate_is_installed_from_its_checked_wheel() -> None:
     text = release_notes.notes("1.3.0rc2", CHANGELOG)
     assert "**A release candidate, for trials: not for production.**" in text
-    assert "sha256sum --check --ignore-missing SHA256SUMS" in text
+    assert "shasum -a 256 --check --ignore-missing SHA256SUMS" in text
     assert 'pip install "./manypens-1.3.0rc2-py3-none-any.whl"' in text
     assert "manypens==" not in text
-    assert text.index("sha256sum --check") < text.index("pip install")
+    assert "package index" not in text  # uploaded there only after the release is published
+    assert text.index("shasum -a 256 --check") < text.index("pip install")
     assert text.endswith("- A fix only in the second candidate.\n")
+
+
+def checks_of_the_wheel(text: str) -> list[str]:
+    """The commands of `text` that check the wheel against SHA256SUMS: the line of the code block,
+    and the one for Linux without shasum in the sentence after it."""
+    block = [line for line in text.splitlines() if line.startswith("shasum ")]
+    return block + re.findall(r"`(sha256sum [^`]*)`", text)
+
+
+def test_a_linux_system_without_shasum_is_given_sha256sum() -> None:
+    text = release_notes.notes("1.3.0rc2", CHANGELOG)
+    assert checks_of_the_wheel(text) == [
+        "shasum -a 256 --check --ignore-missing SHA256SUMS",
+        "sha256sum --check --ignore-missing SHA256SUMS",
+    ]
+    assert "On a Linux system without `shasum` (it comes with Perl)" in text
+    assert text.index("pip install") < text.index("sha256sum")  # after the commands, not among them
+    assert "sha256sum" not in release_notes.notes("1.3.0", CHANGELOG)
+
+
+@pytest.mark.parametrize("tool", ["shasum", "sha256sum"])
+def test_the_check_of_the_wheel_of_a_release_candidate_runs_as_written(
+    tmp_path: Path, tool: str
+) -> None:
+    """The commands of the text, in the directory with the downloaded wheel and SHA256SUMS as the
+    workflow writes them (the source distribution not downloaded): each passes, and fails for a
+    wheel that is not the one of SHA256SUMS. shasum is there on macOS and on most Linux systems
+    (with Perl), sha256sum on every Linux system and not on every macOS."""
+    if shutil.which(tool) is None:
+        pytest.skip(f"{tool} is not installed")
+    text = release_notes.notes("1.3.0rc2", CHANGELOG)
+    (command,) = [line for line in checks_of_the_wheel(text) if line.startswith(f"{tool} ")]
+    wheel = tmp_path / "manypens-1.3.0rc2-py3-none-any.whl"
+    wheel.write_bytes(b"the wheel\n")
+    sums = "".join(
+        f"{hashlib.sha256(content).hexdigest()}  {name}\n"
+        for name, content in ((wheel.name, b"the wheel\n"), ("manypens-1.3.0rc2.tar.gz", b"x"))
+    )
+    (tmp_path / "SHA256SUMS").write_text(sums, encoding="utf-8")
+
+    def check() -> int:
+        done = subprocess.run(["sh", "-c", command], cwd=tmp_path, capture_output=True, check=False)
+        return done.returncode
+
+    assert check() == 0
+    wheel.write_bytes(b"another wheel\n")
+    assert check() != 0
 
 
 def test_a_release_candidate_without_a_section_takes_the_one_of_its_release() -> None:

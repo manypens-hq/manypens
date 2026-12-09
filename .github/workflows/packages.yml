@@ -36,11 +36,11 @@ name: Packages
 #
 # The jobs:
 #   build     (contents: read) derives the version, builds the wheel and the
-#             source distribution as testpypi.yml does, checks their names,
-#             their metadata, and their description, unpacks them and checks
-#             what is in them (scripts/check_package.py: the files of the
-#             commit, nothing else), writes SHA256SUMS, and keeps the three
-#             files as an artifact of the run.
+#             source distribution, checks their names, their metadata, and
+#             their description, unpacks them and checks what is in them
+#             (scripts/check_package.py: the files of the commit, nothing
+#             else), writes SHA256SUMS, and keeps the three files as an
+#             artifact of the run.
 #   platform  (packages: write, to push) once per platform, each on a runner
 #             of that platform without emulation: linux/amd64 on ubuntu-24.04,
 #             linux/arm64 on ubuntu-24.04-arm. Checks the files of the
@@ -67,9 +67,13 @@ name: Packages
 #             set by one run at a time. GitHub keeps one waiting run per
 #             group: when a third release is published while one runs and
 #             one waits, the waiting run is cancelled; re-run it (Re-run
-#             jobs). That is safe: promote checks the candidate again, sets
+#             jobs; GitHub allows that up to 30 days after the initial
+#             run). That is safe: promote checks the candidate again, sets
 #             the same tags on the same digest, and decides latest from the
-#             releases published at that moment.
+#             releases published at that moment. A re-run gets the event of
+#             the first run, so promote also asks whether the release is
+#             still published, and tags nothing if it is not (a draft again,
+#             a pre-release, or deleted).
 #
 # Only the jobs platform, publish, and promote may write packages, only the
 # job release may write to the repository, and no job gets any token but the
@@ -529,8 +533,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # "latest" goes by the releases that are published and not marked as
-      # pre-releases (this one included), not by the tags: a newer tag whose
-      # release is not published does not keep it from this release.
+      # pre-releases, not by the tags: a newer tag whose release is not
+      # published does not keep it from this release. This release has to be
+      # among them, or the step fails and nothing is tagged: a re-run gets the
+      # event of the first run, also after the release was withdrawn.
       - name: Decide the tags
         id: tags
         env:

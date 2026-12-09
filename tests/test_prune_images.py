@@ -17,7 +17,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from prune_images import ApiError, GitHub, PackageVersion, main, plan, prune
+from prune_images import AGE, ApiError, GitHub, PackageVersion, main, plan, prune
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 # Just over and just under the 7 days that leave a running workflow its images
@@ -232,6 +232,28 @@ def test_an_old_platform_manifest_that_no_index_lists_goes(
     )
     assert prune(fake, apply=True, now=NOW) == 0
     assert fake.deleted == [40]
+
+
+@pytest.mark.parametrize(
+    ("age", "deleted"),
+    [
+        (timedelta(days=7), False),
+        (timedelta(days=7, seconds=-1), False),
+        (timedelta(days=7, seconds=1), True),
+        (timedelta(days=7, microseconds=1), True),
+    ],
+)
+def test_a_platform_manifest_without_an_index_goes_only_after_more_than_7_days(
+    age: timedelta, deleted: bool
+) -> None:
+    """Pushed more than 7 days ago, as the workflow and the development guide say: exactly 7 days
+    is not more than 7 days."""
+    assert timedelta(days=7) == AGE
+    left = PackageVersion(40, digest(40), (), NOW - age)
+    fake = FakeRegistry([left], {}, {})
+    assert [version.id for version in plan(fake, NOW).orphans] == ([40] if deleted else [])
+    assert prune(fake, apply=True, now=NOW) == 0
+    assert fake.deleted == ([40] if deleted else [])
 
 
 @pytest.mark.parametrize("tags", [("custom",), ("0.1.0-amd64",), ("edge",)])

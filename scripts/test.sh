@@ -58,6 +58,9 @@
 #   MP_TEST_INSTALL_PYTHON=3.12
 #                          Python version of the virtual environment of the
 #                          "install" section; uv installs it if it is missing.
+#   MP_TEST_ZSH=required   fail instead of skipping the tests that run the
+#                          commands of the documentation in zsh when zsh is
+#                          missing (the workflow Docs installs zsh and sets it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/dev-env.sh

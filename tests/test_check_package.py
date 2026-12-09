@@ -12,12 +12,14 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import shlex
 import subprocess
 import tarfile
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
+import build_version
 import check_clean
 import check_package
 import pytest
@@ -987,6 +989,75 @@ def test_the_build_version_needs_the_comparison_and_a_version_line_in_the_commit
     assert "--build-version: pyproject.toml of the commit: " in capsys.readouterr().err
 
 
+# The check of the files of a GitHub release before they are uploaded, as a maintainer runs it in a
+# clean checkout of the tag (the development guide, "A release"; tests/test_docs_match_code.py
+# holds the guide to it): $version is the version of the tag, $wheel and $sdist the two files
+RELEASE_CHECK = (
+    'uv run python scripts/check_package.py --require-tree --build-version "$version" '
+    '"$wheel" "$sdist"'
+)
+
+
+def tag_and_build(repo: Path, tmp_path: Path, project: str, tag: str) -> tuple[str, Path, Path]:
+    """The packages of a tag as the workflow builds them: pyproject.toml of the commit says
+    `project`, scripts/build_version.py --write puts the version of the tag into the work tree,
+    and the packages hold that work tree. Afterwards the work tree is the clean checkout of the
+    tag again. The version of the tag, and the wheel and the source distribution."""
+    git = ["git", "-C", str(repo), "-c", "user.name=Ada", "-c", "user.email=ada@example.com"]
+    if project != VERSION:
+        (repo / "pyproject.toml").write_text(PYPROJECT.replace(VERSION, project, 1), "utf-8")
+        subprocess.run([*git, "commit", "-qam", "version"], check=True, capture_output=True)
+    subprocess.run([*git, "tag", tag], check=True, capture_output=True)
+    assert build_version.main(["--root", str(repo), "--write", "tag", tag]) == 0
+    version = tag.removeprefix("v")
+    built = (repo / "pyproject.toml").read_text(encoding="utf-8")
+    directory = tmp_path / "release"
+    wheel = write_wheel(directory, wheel_files(version), f"manypens-{version}-py3-none-any.whl")
+    sdist_content = sdist_files(version) | {"pyproject.toml": built}
+    sdist = write_sdist(directory, sdist_content, f"manypens-{version}.tar.gz")
+    subprocess.run([*git, "checkout", "--quiet", "pyproject.toml"], check=True, capture_output=True)
+    return version, wheel, sdist
+
+
+def release_check(version: str, wheel: Path, sdist: Path) -> list[str]:
+    """The arguments of check_package.py in RELEASE_CHECK."""
+    words = shlex.split(RELEASE_CHECK)
+    assert words[:4] == ["uv", "run", "python", "scripts/check_package.py"]
+    values = {"$version": version, "$wheel": str(wheel), "$sdist": str(sdist)}
+    return [values.get(word, word) for word in words[4:]]
+
+
+@pytest.mark.parametrize(
+    ("project", "tag"),
+    [("1.2.3", "v1.2.3rc1"), ("1.2.3rc1", "v1.2.3rc1"), ("1.2.3", "v1.2.3")],
+)
+def test_the_files_of_a_release_and_of_a_release_candidate_pass_the_check_before_the_upload(
+    repo: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    project: str,
+    tag: str,
+) -> None:
+    version, wheel, sdist = tag_and_build(repo, tmp_path, project, tag)
+    assert run(repo, *release_check(version, wheel, sdist)) == 0
+    assert capsys.readouterr().out.endswith("check_package: 2 package(s) clean\n")
+
+
+def test_without_the_build_version_the_files_of_a_candidate_of_the_release_have_findings(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """At the tag vX.Y.ZrcN, pyproject.toml of the commit says X.Y.Z; the workflow built the
+    candidate with X.Y.ZrcN in it. Without the option the check reports that line and the
+    version; where the tag is the version of pyproject.toml, the option changes nothing."""
+    version, wheel, sdist = tag_and_build(repo, tmp_path, VERSION, "v1.2.3rc1")
+    arguments = release_check(version, wheel, sdist)
+    assert arguments[1:3] == ["--build-version", version]
+    assert run(repo, *arguments[:1], *arguments[3:]) == 1
+    found = findings(capsys)
+    assert f"{sdist.name}: version {version}, but pyproject.toml says {VERSION}" in found
+    assert any(line.startswith(f"{sdist.name}: pyproject.toml: differs from ") for line in found)
+
+
 # --- Wrong usage ---------------------------------------------------------------------------------
 
 
@@ -1114,7 +1185,7 @@ def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations()
 
 
 def test_the_expected_metadata_version_is_the_one_the_other_checks_expect() -> None:
-    workflow = (ROOT / ".github" / "workflows" / "testpypi.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github" / "workflows" / "packages.yml").read_text(encoding="utf-8")
     assert f'"Metadata-Version: {check_package.METADATA_VERSION}"' in workflow
     package_tests = (ROOT / "tests" / "unit" / "test_package.py").read_text(encoding="utf-8")
     assert f'METADATA_VERSION = "{check_package.METADATA_VERSION}"\n' in package_tests

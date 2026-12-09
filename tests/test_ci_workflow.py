@@ -26,6 +26,7 @@ whether they name the files or find them by a pattern.
 
 from __future__ import annotations
 
+import ast
 import itertools
 import re
 import subprocess
@@ -357,6 +358,29 @@ def test_macos_runs_only_in_a_manual_run_when_asked_for() -> None:
     assert triggers(workflow)["workflow_dispatch"]["inputs"]["macos"]["default"] is False
 
 
+def test_macos_runs_every_test_of_the_commands_of_a_release_in_its_shells() -> None:
+    """The run on macOS selects (-k) exactly the tests that paste commands into bash and zsh,
+    once, and lets none of them skip for a missing zsh or shasum."""
+    steps = ci()["jobs"]["install-macos"]["steps"]
+    (step,) = [step for step in steps if "test_docs_match_code.py" in str(step.get("run"))]
+    assert step["if"] == "matrix.python-version == '3.12'"
+    assert step["env"]["MP_TEST_ZSH"] == "required"
+    assert '-k "$SHELL_TESTS"' in step["run"]
+    words = step["env"]["SHELL_TESTS"].split(" or ")
+    module = ast.parse((ROOT / "tests" / "test_docs_match_code.py").read_text(encoding="utf-8"))
+    tests = {
+        node.name: ast.unparse(node)
+        for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    }
+    in_shells = {
+        name for name, body in tests.items() if re.search(r"\b(?:shell|upload_outcome)\(", body)
+    }
+    selected = {name for name in tests if any(word in name for word in words)}
+    assert len(in_shells) >= 8
+    assert selected == in_shells
+
+
 def test_markdown_starts_no_run_and_a_manual_run_always_runs() -> None:
     on = triggers(ci())
     assert on["push"] == {"branches": ["main"], "paths": PATHS}
@@ -473,7 +497,12 @@ def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:
     assert {name: job["timeout-minutes"] for name, job in workflow["jobs"].items()} == {"docs": 10}
     assert workflow["permissions"] == {"contents": "read"}
     steps = workflow["jobs"]["docs"]["steps"]
-    assert [step["run"] for step in steps if "run" in step] == ["scripts/test.sh docs"]
+    assert [step["run"] for step in steps if "run" in step] == [
+        "sudo apt-get update\nsudo apt-get install -y --no-install-recommends zsh\n",
+        "scripts/test.sh docs",
+    ]
+    # The commands of a release run in zsh as well; without zsh those tests fail here
+    assert steps[-1]["env"] == {"MP_TEST_ZSH": "required"}
     for step in steps:  # every action pinned by its commit, as in ci.yml
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step.get("uses", "a/b@" + "0" * 40))
     used = {step["uses"] for step in steps if "uses" in step}

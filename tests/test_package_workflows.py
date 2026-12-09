@@ -7,7 +7,7 @@ Checked here, without a network:
 
 - in every workflow: each action is pinned by its commit, with its version in a comment, and is
   on the list of approved actions (APPROVED: commit, version, license); no secret but the token
-  of the run, except the token of TestPyPI in testpypi.yml; no pull_request_target, except the
+  of the run; no pull_request_target, except the
   switched-off workflow of the contributor license agreement (cla.yml); no permission to write on
   the level of a workflow, and on the level of a job only where WRITES allows it: packages only in
   the jobs that push or tag an image and in the cleanup, contents only in the job that creates the
@@ -29,7 +29,7 @@ Checked here, without a network:
 
 Each rule is tried on the real file with one thing changed (CHANGES): a rule that no change breaks
 would check nothing. The test that no workflow uploads to a package index is in
-tests/test_testpypi_workflow.py; the digests of the images of the workflows are checked in
+tests/test_package_uploads.py; the digests of the images of the workflows are checked in
 tests/test_ci_workflow.py.
 """
 
@@ -47,7 +47,7 @@ from typing import Any
 import pytest
 import yaml
 from test_ci_workflow import PINNED
-from test_testpypi_workflow import strings, triggers, uploads
+from test_package_uploads import strings, triggers, uploads
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -99,8 +99,8 @@ APPROVED = {
 # Licenses that allow the use in the workflows of an AGPL project, without conditions on it
 LICENSES = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<ref>\S+)(?:[ \t]+#[ \t]*(?P<comment>\S+))?[ \t]*$")
-# The secrets each workflow may name; every other workflow only the token of the run
-SECRETS = {"testpypi.yml": {"TESTPYPI_TOKEN"}}
+# The secrets each workflow may name besides the token of the run: none
+SECRETS: dict[str, set[str]] = {}
 TOKEN_OF_THE_RUN = "GITHUB_TOKEN"
 PULL_REQUEST_TARGET = {"cla.yml"}
 # The permissions to write, by workflow and job: nowhere else
@@ -314,9 +314,9 @@ COMMON_CHANGES = [
     ("every secret", "TOKEN: ${{ github.token }}", "TOKEN: ${{ toJSON(secrets) }}"),
     ("a secret by index", "TOKEN: ${{ github.token }}", "TOKEN: ${{ secrets['GHCR_TOKEN'] }}"),
     (
-        "the token of TestPyPI",
+        "a token of a package index",
         "TOKEN: ${{ github.token }}",
-        "TOKEN: ${{ secrets.TESTPYPI_TOKEN }}",
+        "TOKEN: ${{ secrets.PYPI_TOKEN }}",
     ),
     ("pull_request_target", "on:\n  pull_request:\n", "on:\n  pull_request_target:\n"),
     ("workflow_run", "on:\n", "on:\n  workflow_run:\n    workflows: [CI]\n"),
@@ -362,14 +362,10 @@ def test_a_changed_workflow_breaks_a_rule_for_every_workflow(
 
 def test_the_exceptions_hold_only_for_their_workflow() -> None:
     cla = (WORKFLOWS / "cla.yml").read_text(encoding="utf-8")
-    testpypi = (WORKFLOWS / "testpypi.yml").read_text(encoding="utf-8")
     assert common_problems("other.yml", cla) == [
         "pull_request_target",
         "job cla: writes ['actions', 'contents', 'pull-requests', 'statuses']",
     ]
-    elsewhere = common_problems("other.yml", testpypi)
-    assert elsewhere != []
-    assert all("TESTPYPI_TOKEN" in line for line in elsewhere)
 
 
 # --- packages.yml --------------------------------------------------------------------------------
@@ -570,7 +566,7 @@ def build_problems(job: dict[str, Any]) -> list[str]:
     summed = index(steps, running("sha256sum -- *.whl *.tar.gz > SHA256SUMS"))
     kept = index(steps, uses("actions/upload-artifact"))
     if index(steps, running("uv build --wheel --out-dir dist")) < 0 or built < 0:
-        found.append("build: the wheel and the source distribution are not built as in testpypi")
+        found.append("build: the wheel and the source distribution are not built into dist")
     if len(checked) != 1 or str(steps[checked[0]].get("run")).strip() != CHECK:
         found.append(f"build: the check of the packages {[steps[n].get('run') for n in checked]}")
     elif steps[checked[0]].get("env") != {"VERSION": VERSION}:
@@ -1371,6 +1367,48 @@ def test_a_changed_check_of_the_image_is_refused(change: str, old: str, new: str
     assert image_check_problems(text.replace(old, new, 1)) != [], change
 
 
+@pytest.mark.parametrize(
+    ("port", "accepted"),
+    [
+        ("1", True),
+        ("8100", True),
+        ("65535", True),
+        ("65536", False),
+        ("70000", False),
+        ("99999", False),
+        ("0", False),
+        ("08100", False),
+        ("-1", False),
+        ("8100x", False),
+        ("123456", False),
+    ],
+)
+def test_the_port_of_the_check_of_the_image_is_one_from_1_to_65535(
+    tmp_path: Path, port: str, accepted: bool
+) -> None:
+    """A port outside 1 to 65535 is wrong usage (exit code 2) before any container starts. Docker
+    is a stand-in that writes down its arguments and stops the script."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "docker-calls"
+    docker = bin_dir / "docker"
+    docker.write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\nexit 3\n')
+    docker.chmod(0o755)
+    done = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "check_image.sh"), "manypens:checked", "1.2.3", "c", port],
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if accepted:
+        assert done.returncode == 3, done.stderr
+        assert f"--publish 127.0.0.1:{port}:8100 " in calls.read_text()
+    else:
+        assert (done.returncode, done.stderr) == (2, f"check_image: not a port: {port}\n")
+        assert not calls.exists()
+
+
 # --- The channels: which event builds which version and which tags -------------------------------
 
 
@@ -1507,6 +1545,12 @@ def test_a_published_release_gets_its_tags_and_latest_only_as_the_newest_publish
     # The tag v0.2.0 exists, but its release is not published
     alone = checkout(promote=True, at="v0.1.0", TAG="v0.1.0", PUBLISHED="v0.1.0")
     assert (alone["version"], alone["docker_tags"]) == ("0.1.0", "0.1.0 latest")
+    # A run started again after the release was turned back into a draft, marked as a
+    # pre-release, or deleted: `gh release list` no longer lists it, and no tag is decided
+    with pytest.raises(subprocess.CalledProcessError) as withdrawn:
+        checkout(promote=True, TAG="v0.2.0", PUBLISHED="v0.1.0")
+    assert "not among the published releases" in withdrawn.value.stderr
+    assert "docker_tags" not in withdrawn.value.stdout
     with pytest.raises(subprocess.CalledProcessError) as refused:
         checkout(promote=True, at="v0.2.0rc1", TAG="v0.2.0rc1", PUBLISHED="v0.1.0")
     assert "nothing to promote" in refused.value.stderr

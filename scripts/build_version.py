@@ -22,11 +22,13 @@ image of a pull request keeps a tag that names it.
 
 The image of a release is pushed as X.Y.Z-candidate only. It gets its tags X.Y.Z and latest when
 the GitHub release of the tag is published, after the upload to the package index: `promote TAG`
-says which. "latest" goes to the release only if no newer release is published: FILE holds the
-tags of the GitHub releases that are published and not marked as pre-releases, one per line (the
-workflow asks the API for them), and the release itself counts as published. A tag alone does not
-count: a newer tag whose release is not published (or never will be) does not keep "latest" from
-the release that is published now, and a fix of an older release gets its own tag alone.
+says which. FILE holds the tags of the GitHub releases that are published and not marked as
+pre-releases, one per line (the workflow asks the API for them when it runs). The release has to
+be one of them, or nothing is promoted: a run that is started again (Re-run jobs) gets the event
+of the first run, even after the release was turned back into a draft, marked as a pre-release,
+or deleted. "latest" goes to the release only if no newer release is published. A tag alone does
+not count: a newer tag whose release is not published (or never will be) does not keep "latest"
+from the release that is published now, and a fix of an older release gets its own tag alone.
 
 For pr and edge, X.Y.Z is the release of pyproject.toml, or the one after it (the last number
 raised by one) once the tag of that release exists: a development version of a release that is
@@ -226,6 +228,11 @@ def derive(
             if channel == "tag":
                 # Its tags X.Y.Z and latest come when the release is published (promote)
                 return Build("stable", project, (f"{project}-candidate",))
+            if tag not in published:
+                raise VersionError(
+                    f"the release of the tag {tag} is not among the published releases (a draft, "
+                    "a pre-release, or deleted): nothing to promote"
+                )
             newest_published = max(releases(published), default=None)
             if newest_published is not None and release_of(project) < newest_published:
                 # A fix of an older release: "latest" stays with the newest one

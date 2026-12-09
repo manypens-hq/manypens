@@ -388,8 +388,9 @@ release opens.
 
 `edge` and `pr-P` move with every push; `pr-P-HASH` stays with its commit.
 All images of a pull request are deleted once it is closed. A release
-candidate is also a pre-release on GitHub, with its wheel attached; it is not
-on the package index.
+candidate is also a pre-release on GitHub, with its wheel attached, and is
+uploaded to the package index, where pip takes it only when it is named with
+its version (`manypens==X.Y.ZrcN`) or with the option `--pre`.
 
 To follow a pre-release with Docker Compose, set its tag in `.env` (see
 [Docker](#docker)); a change back to a release works only with the backup

@@ -6,8 +6,11 @@ docs/data-format.md is the example file, which is a valid board."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
 import re
+import shlex
 import shutil
 import sqlite3
 import stat
@@ -17,6 +20,10 @@ from types import SimpleNamespace
 
 import jsonschema
 import pytest
+import release_notes
+import yaml
+from prune_images import AGE
+from test_check_package import RELEASE_CHECK
 
 from manypens.core.config import SECRETS, Settings
 from manypens.draw import guide, mcp_tools
@@ -297,6 +304,55 @@ TEST_INDEX = "test.pypi.org/simple"
 SECOND_INDEX = re.compile(r"extra[-_]index|--ext[a-z-]*[= ]+\S*://", re.IGNORECASE)
 UPLOAD = "uv publish --publish-url https://test.pypi.org/legacy/ dist/*"
 DRY_RUN = "uv publish --dry-run --publish-url https://test.pypi.org/legacy/ dist/*"
+# The variables that `uv publish` reads for the upload address, the index, and the credentials:
+# set in the shell, they send the files elsewhere or sign in without asking for the token. Every
+# upload of the documentation removes them first, in the same code block
+PUBLISH_VARIABLES = (
+    "UV_PUBLISH_URL", "UV_PUBLISH_INDEX", "UV_PUBLISH_CHECK_URL", "UV_PUBLISH_TOKEN",
+    "UV_PUBLISH_USERNAME", "UV_PUBLISH_PASSWORD", "UV_KEYRING_PROVIDER",
+)  # fmt: skip
+UNSET = (
+    "unset UV_PUBLISH_URL UV_PUBLISH_INDEX UV_PUBLISH_CHECK_URL UV_PUBLISH_TOKEN \\\n"
+    "  UV_PUBLISH_USERNAME UV_PUBLISH_PASSWORD UV_KEYRING_PROVIDER"
+)
+# The oldest uv an upload takes: its dry run asks for nothing (an older one has no dry run or asks
+# there as well). The commands check it with awk, numerically and with POSIX means only (awk of
+# macOS, mawk, gawk, busybox), in the same command as the dry run and the upload, so that a pasted
+# block cannot go on to upload after a failed check; without a line from uv (none installed) the
+# check fails in END
+MINIMUM_UV = "0.13.2"
+UV_CHECK = (
+    'if uv --version | awk \'{ split($2, v, "."); ok = (v[1] + 0 > 0 || v[2] + 0 > 13 ||\n'
+    "    (v[2] + 0 == 13 && v[3] + 0 >= 2)) } END { exit ok ? 0 : 1 }'; then"
+)
+# What the check says when it stops: the version needed, the one found, and how to update uv the
+# way it was installed
+UV_REFUSAL = (
+    "else\n"
+    '  echo "Nothing was uploaded: this needs uv 0.13.2 or newer, not $(uv --version 2>&1)." >&2\n'
+    '  echo "Update uv the way it was installed: brew upgrade uv (Homebrew)," >&2\n'
+    '  echo "uv self update (the installer of uv), or with the pip that installed it (-U)." >&2\n'
+    "fi"
+)
+
+
+def upload_block(address: str, files: str) -> str:
+    """The commands of an upload, as the page shows them for a trial and for a release: the
+    variables of uv removed, then the version of uv checked, the dry run, and only after it the
+    upload."""
+    return (
+        f"{UNSET}\n{UV_CHECK}\n"
+        f"  uv publish --dry-run --publish-url {address} {files} &&\n"
+        f"    uv publish --publish-url {address} {files}\n{UV_REFUSAL}\n"
+    )
+
+
+def indented(text: str) -> str:
+    """`text` as a code block in a list item shows it: every line but an empty one indented by 3."""
+    return "".join("   " + line if line.strip() else line for line in text.splitlines(True))
+
+
+TRIAL_BLOCK = upload_block("https://test.pypi.org/legacy/", "dist/*")
 
 
 def index_problems(text: str) -> list[str]:
@@ -358,6 +414,22 @@ def test_no_page_and_no_workflow_installs_dependencies_from_the_test_index() -> 
 
 # An upload command with what follows it (not the name of the tool alone, in backticks)
 UPLOAD_COMMAND = re.compile(r"\b(?:uv(?:\s+-\S+)*\s+publish|twine\S*(?:\s+-\S+)*\s+upload)\b(?!`)")
+# The upload of a release, the one upload to the real index the documentation shows: the
+# variables of uv removed, then the dry run and the upload of exactly the two files that the
+# commands before it checked, to the upload address of the real index
+REAL_INDEX = "https://upload.pypi.org/legacy/"
+RELEASE_DRY_RUN = f'uv publish --dry-run --publish-url {REAL_INDEX} "$wheel" "$sdist"'
+RELEASE_UPLOAD = f'uv publish --publish-url {REAL_INDEX} "$wheel" "$sdist"'
+RELEASE_UNSET = "   " + UNSET.replace("\n", "\n   ")
+RELEASE_UPLOAD_BLOCK = (
+    "   ```bash\n" + indented(upload_block(REAL_INDEX, '"$wheel" "$sdist"')) + "   ```\n"
+)
+# The commands that check the two files of a release before they are uploaded
+RELEASE_CHECKS = (
+    '(cd "$release" && shasum -a 256 --check --strict SHA256SUMS)',
+    'gh attestation verify "$file"',
+    RELEASE_CHECK,
+)
 
 
 def upload_problems(text: str) -> list[str]:
@@ -377,6 +449,57 @@ def upload_problems(text: str) -> list[str]:
     return found
 
 
+def section(page: str, heading: str) -> tuple[int, int]:
+    """Where the section under `heading` starts and ends: at the next heading of its level or
+    above."""
+    start = page.index(f"\n{heading}\n")
+    level = heading.split(" ", 1)[0]
+    ends = [
+        match.start()
+        for match in re.finditer(r"^(#{1,6}) ", page[start + 1 :], re.MULTILINE)
+        if len(match[1]) <= len(level)
+    ]
+    return start, start + 1 + ends[1] if len(ends) > 1 else len(page)
+
+
+def release_upload_problems(page: str) -> list[str]:
+    """The page for developers shows the upload of a release once, in the section "A release",
+    right after the code block that checks the two files, and no other upload to the real index."""
+    count = page.count(RELEASE_UPLOAD_BLOCK)
+    if count != 1:
+        return [f"the upload of a release is shown {count} times"]
+    found = []
+    position = page.index(RELEASE_UPLOAD_BLOCK)
+    start, end = section(page, "### A release")
+    checks = page.rfind("```bash\n", 0, position)
+    checked = page[checks : page.find("```\n", checks + 8)]
+    if not start < position < end:
+        found.append("the upload of a release is not in the section A release")
+    elif checks < start or any(check not in checked for check in RELEASE_CHECKS):
+        found.append("the upload of a release does not follow the code block that checks")
+    found += upload_problems(page.replace(RELEASE_UPLOAD_BLOCK, "", 1))
+    found += cleared_problems(page)
+    return found
+
+
+CODE_FENCE = re.compile(r"^\s*```")
+
+
+def cleared_problems(text: str) -> list[str]:
+    """The upload commands in `text` that do not follow, in the same code block, an `unset` of
+    every variable that `uv publish` reads for the address, the index, and the credentials."""
+    found, cleared = [], set()
+    for number, line in commands(text):
+        if CODE_FENCE.match(line):
+            cleared = set()
+        elif re.fullmatch(r"\s*unset(?:\s+\w+)+\s*", line):
+            cleared |= set(line.split()[1:])
+        elif UPLOAD_COMMAND.search(line) and not set(PUBLISH_VARIABLES) <= cleared:
+            missing = sorted(set(PUBLISH_VARIABLES) - cleared)
+            found.append(f"line {number}: an upload with the variables {missing} still set")
+    return found
+
+
 # A variable that hands credentials to an upload tool, and a `read` into a variable named like a
 # secret. The page lets the tool ask for the token instead: nothing shows what a shell stored in a
 # variable
@@ -387,35 +510,90 @@ CREDENTIAL_VARIABLE = re.compile(
 
 
 def credential_problems(text: str) -> list[str]:
-    """The lines of `text` that put the credentials of an upload into a variable of the shell."""
+    """The lines of `text` that put the credentials of an upload into a variable of the shell (a
+    command that only removes variables puts nothing there)."""
     return [
         f"line {number}: credentials in a variable"
         for number, line in commands(text)
-        if CREDENTIAL_VARIABLE.search(line)
+        if CREDENTIAL_VARIABLE.search(line) and not re.fullmatch(r"\s*unset(?:\s+\w+)+\s*", line)
     ]
 
 
-def test_the_documentation_uploads_checked_packages_to_the_test_index_only() -> None:
+def test_the_documentation_uploads_checked_files_only() -> None:
+    """Every upload in the documentation goes to the test instance, except the upload of a
+    release, which the page for developers shows once, after the commands that check its files."""
+    page = read("development.md")
+    assert release_upload_problems(page) == []
     for path in markdown_files():
         text = path.read_text(encoding="utf-8")
+        if path == DOCS / "development.md":
+            text = text.replace(RELEASE_UPLOAD_BLOCK, "", 1)
         problems = upload_problems(text) + credential_problems(text)
-        assert problems == [], f"{path.relative_to(ROOT)}: {problems}"
+        assert problems + cleared_problems(path.read_text(encoding="utf-8")) == [], (
+            f"{path.relative_to(ROOT)}: {problems}"
+        )
     # The fixed rule: the packages are unpacked and checked before every upload
-    page = read("development.md")
     check = "uv run python scripts/check_package.py --require-tree dist/\n"
     assert page.count(check) == 1
     assert page.index(check) < page.index(UPLOAD)
-    assert "no file\nis uploaded that `scripts/check_package.py` has not passed" in page
+    assert "no file is uploaded that\n`scripts/check_package.py` has not passed" in page
     assert (ROOT / "scripts" / "check_package.py").is_file()
-    # The upload tool asks for the token itself: the page shows the dry run and then the upload,
-    # with nothing between them and no credentials around them, and names the user name of a token
-    assert f"```bash\n{DRY_RUN}\n{UPLOAD}\n```\n" in page
-    by_hand = page[page.index(DRY_RUN) : page.index("### Installing from TestPyPI")]
-    assert "Enter `__token__` as the user name" in by_hand
-    assert "paste the API token of TestPyPI as the password" in by_hand
-    assert "on no command line, in no variable, and\nin no shell history" in by_hand
-    # For the real index the option is left out; the page says so without showing such a command
-    assert "Without `--publish-url`,\n`uv publish` uploads to the real index" in by_hand
+    # The upload tool asks for the token itself, and the page names the user name of a token
+    by_hand = page[slice(*section(page, "### Uploading by hand"))]
+    assert "Enter `__token__` as the\nuser name" in by_hand
+    assert "paste the API token of the index as the\npassword" in by_hand
+    assert "on no command line, in no\nvariable, and in no shell history" in by_hand
+    assert "the index answers only with\n403" in by_hand
+    # A trial on the test instance removes the variables of uv and names its address
+    trial = page[slice(*section(page, "### A trial on TestPyPI"))]
+    assert f"```bash\n{TRIAL_BLOCK}```\n" in trial
+    assert (
+        "Without `--publish-url`,\n`uv publish` uploads to the address in a variable of the shell, "
+        "if one is\nset, and otherwise to the real index"
+    ) in trial
+    assert "So the commands of an upload start with `unset`" in by_hand
+    # The oldest uv: the same in the text, in the check, and in what the check says
+    assert f"An upload\nneeds uv {MINIMUM_UV} or newer" in by_hand
+    assert "press Enter" not in by_hand
+    assert f"this needs uv {MINIMUM_UV} or newer" in UV_REFUSAL
+    found = re.search(
+        r"v\[2\] \+ 0 > (\d+) \|\|\n.*v\[2\] \+ 0 == (\d+) && v\[3\] \+ 0 >= (\d+)", UV_CHECK
+    )
+    assert found
+    assert found[1] == found[2]
+    assert f"0.{found[2]}.{found[3]}" == MINIMUM_UV
+    assert "v[1] + 0 > 0 ||" in UV_CHECK  # every version from 1.0.0 on
+    for way in ("brew upgrade uv (Homebrew)", "uv self update (the installer of uv)", "pip"):
+        assert way in UV_REFUSAL
+    # Credentials stored for the address are not variables; the page says from which uv on they
+    # go first, and how to remove them: by the host, by the address with its path if the token
+    # was saved so, and the entry of ~/.netrc
+    stored = words(by_hand)
+    assert "a token saved with `uv auth login`, or one for the host in `~/.netrc`" in stored
+    assert f"From {MINIMUM_UV} on, uv sends such a token first, without asking" in stored
+    assert (
+        "`uv auth logout upload.pypi.org`. If that finds no entry (`No matching entry found`)"
+        in (stored)
+    )
+    assert f"then run `uv auth logout {REAL_INDEX}`" in stored
+    assert "Remove the entry for `upload.pypi.org` from `~/.netrc` by hand." in stored
+    # After the upload of a release: what a 403 for a right token can mean, and what helps
+    release = page[slice(*section(page, "### A release"))]
+    after = release[release.index(RELEASE_UPLOAD_BLOCK) + len(RELEASE_UPLOAD_BLOCK) :]
+    assert after.startswith(
+        "\n   If the index answers 403 although the token is right, the markers a\n"
+        "   terminal puts around pasted text (bracketed paste) may have become part\n"
+        "   of the password."
+    )
+    paste = words(after[: after.index("\n\n", 1)])
+    assert "type the token instead of pasting it" in paste
+    assert "copy" not in paste  # the terminal adds the markers, not what was copied
+    # When the markers come, and that the commands run again where the files are still named
+    assert (
+        "bash and zsh switch it on for their own prompt and off before they run a command" in paste
+    )
+    assert paste.endswith("run the commands of the upload again, in the same shell.")
+    assert "in the same shell, upload exactly these two files" in words(release)
     for line in (
         "read -rs UV_PUBLISH_TOKEN && export UV_PUBLISH_TOKEN",
         "export UV_PUBLISH_TOKEN",
@@ -426,10 +604,13 @@ def test_the_documentation_uploads_checked_packages_to_the_test_index_only() -> 
         "IFS= read -r secret_token < token.txt",
     ):
         assert credential_problems(line) == ["line 1: credentials in a variable"], line
-    for line in (DRY_RUN, UPLOAD, "The repository secret `TESTPYPI_TOKEN`", "read the token"):
+    for line in (DRY_RUN, UPLOAD, RELEASE_DRY_RUN, RELEASE_UPLOAD, "read the token", UNSET):
         assert credential_problems(line) == [], line
-    assert upload_problems(page.replace(UPLOAD, "uv publish dist/*")) == [
-        f"line {page[: page.index(UPLOAD)].count(chr(10)) + 1}: "
+    for line in ("unset UV_PUBLISH_URL; export UV_PUBLISH_TOKEN", "unset X && UV_PUBLISH_TOKEN=a"):
+        assert credential_problems(line) == ["line 1: credentials in a variable"], line
+    others = page.replace(RELEASE_UPLOAD_BLOCK, "", 1)
+    assert upload_problems(others.replace(UPLOAD, "uv publish dist/*")) == [
+        f"line {others[: others.index(UPLOAD)].count(chr(10)) + 1}: "
         "an upload that is not one to the test instance"
     ]
     for line in (
@@ -442,6 +623,8 @@ def test_the_documentation_uploads_checked_packages_to_the_test_index_only() -> 
         "uv publish --token pypi-abc --publish-url https://test.pypi.org/legacy/ dist/*",
         "uv publish -t pypi-abc --publish-url https://test.pypi.org/legacy/ dist/*",
         "twine upload -p pypi-abc --repository-url https://test.pypi.org/legacy/ dist/*",
+        RELEASE_DRY_RUN,
+        RELEASE_UPLOAD,
     ):
         assert len(upload_problems(line)) == 1, line
     assert (
@@ -449,6 +632,96 @@ def test_the_documentation_uploads_checked_packages_to_the_test_index_only() -> 
         == []
     )
     assert upload_problems("uv build --wheel --out-dir dist\nThe published package.") == []
+
+
+TRIAL_HEADING = "### A trial on TestPyPI\n"
+CHECK_BLOCK_START = "   ```bash\n   version=X.Y.Z\n   git checkout"
+# One change of the page per rule of the upload of a release: (what it breaks, the text, what it
+# becomes); the block of the upload is moved with "BLOCK" in the new text
+RELEASE_UPLOAD_CHANGES = [
+    ("shown twice", TRIAL_HEADING, TRIAL_HEADING + "\n" + RELEASE_UPLOAD_BLOCK),
+    ("moved to another section", TRIAL_HEADING, TRIAL_HEADING + "\nBLOCK\n"),
+    ("moved before the checks", CHECK_BLOCK_START, "BLOCK\n" + CHECK_BLOCK_START),
+    (
+        "to another address",
+        RELEASE_UPLOAD + "\n",
+        'uv publish --publish-url https://test.pypi.org/legacy/ "$wheel" "$sdist"\n',
+    ),
+    ("without the address", RELEASE_UPLOAD + "\n", 'uv publish "$wheel" "$sdist"\n'),
+    ("the dry run without the address", RELEASE_DRY_RUN, 'uv publish --dry-run "$wheel" "$sdist"'),
+    ("without removing the variables", RELEASE_UNSET + "\n", ""),
+    ("with the token left set", RELEASE_UNSET, RELEASE_UNSET.replace(" UV_PUBLISH_TOKEN", "")),
+    ("with the address left set", RELEASE_UNSET, RELEASE_UNSET.replace(" UV_PUBLISH_URL", "")),
+    (
+        "with the keyring left in use",
+        RELEASE_UNSET,
+        RELEASE_UNSET.replace(" UV_KEYRING_PROVIDER", ""),
+    ),
+    (
+        "the variables removed after the upload",
+        f"{RELEASE_UNSET}\n" + indented(UV_CHECK),
+        indented(UV_CHECK),
+    ),
+    ("the directory", RELEASE_UPLOAD + "\n", 'uv publish "$release"/*\n'),
+    ("with the token", RELEASE_UPLOAD + "\n", 'uv publish --token "$t" "$wheel" "$sdist"\n'),
+    ("without the dry run", f"   {RELEASE_DRY_RUN} &&\n", ""),
+    ("the upload whatever the dry run did", f"{RELEASE_DRY_RUN} &&\n", f"{RELEASE_DRY_RUN}\n"),
+    (
+        "without the check of uv",
+        indented(UV_CHECK) + "\n",
+        "   if true; then\n",
+    ),
+    (
+        "with another oldest uv",
+        "\n       (v[2] + 0 == 13 && v[3] + 0 >= 2))",
+        "\n       (v[2] + 0 == 13 && v[3] + 0 >= 1))",
+    ),
+    (
+        "without the ways to update uv",
+        '\n     echo "Update uv the way it was installed: brew upgrade uv (Homebrew)," >&2',
+        "",
+    ),
+    ("without the check of SHA256SUMS", f"   {RELEASE_CHECKS[0]}\n", ""),
+    ("without the check of the packages", f"   {RELEASE_CHECK}\n", ""),
+    (
+        "a second upload among the checks",
+        f"   {RELEASE_CHECK}\n",
+        f"   {RELEASE_CHECK}\n   {RELEASE_UPLOAD}\n",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("change", "old", "new"),
+    RELEASE_UPLOAD_CHANGES,
+    ids=[change for change, _, _ in RELEASE_UPLOAD_CHANGES],
+)
+def test_another_upload_of_a_release_is_refused(change: str, old: str, new: str) -> None:
+    page = read("development.md")
+    assert page.count(old) == 1, f"{change}: the page no longer has {old!r} once"
+    if "BLOCK" in new:
+        page = page.replace(RELEASE_UPLOAD_BLOCK, "", 1)
+        new = new.replace("BLOCK", RELEASE_UPLOAD_BLOCK.rstrip("\n"))
+    assert release_upload_problems(page.replace(old, new, 1)) != [], change
+
+
+def test_an_upload_without_removing_the_variables_of_uv_first_is_found() -> None:
+    """Each upload follows, in its code block, the removal of every variable that would change
+    where uv uploads or how it signs in."""
+    trial = f"```bash\n{TRIAL_BLOCK}```\n"
+    assert cleared_problems(trial) == []
+    changed = [
+        trial.replace(f"{UNSET}\n", ""),
+        trial.replace(f"{UNSET}\n", "") + f"```bash\n{UNSET}\n```\n",
+        f"```bash\n{UNSET}\n```\n" + trial.replace(f"{UNSET}\n", ""),
+        trial.replace(f"{UNSET}\n", "").replace("```\n", f"{UNSET}\n```\n"),
+        trial.replace(f"{UNSET}\n", "").replace(
+            f"  {DRY_RUN}", f"  unset UV_PUBLISH_URL; {DRY_RUN}"
+        ),
+        *(trial.replace(f" {name}", "", 1) for name in PUBLISH_VARIABLES),
+    ]
+    for text in changed:
+        assert len(cleared_problems(text)) == 2, text
 
 
 @pytest.mark.parametrize(
@@ -486,6 +759,592 @@ def test_the_safe_way_and_the_real_index_are_not_reported() -> None:
         )
         == []
     )
+
+
+# --- A release: the commands of the page for developers, against the workflow and in two shells --
+
+PACKAGES = ROOT / ".github" / "workflows" / "packages.yml"
+# A code block in a list item, indented
+INDENTED_BLOCK = re.compile(r"^( *)```bash\n(.*?)^\1```$", re.MULTILINE | re.DOTALL)
+# The options of `gh attestation verify` that take no value
+FLAGS = {"--deny-self-hosted-runners"}
+
+
+def release_blocks(page: str) -> list[str]:
+    """The code blocks of the section "A release", without their indentation."""
+    text = page[slice(*section(page, "### A release"))]
+    return [
+        "\n".join(line.removeprefix(match[1]) for line in match[2].splitlines()) + "\n"
+        for match in INDENTED_BLOCK.finditer(text)
+    ]
+
+
+def command_line(text: str, start: str) -> list[str]:
+    """The words of the one command in `text` that starts with `start`, as the shell reads them."""
+    (line,) = [line.strip() for _, line in commands(text) if line.strip().startswith(start)]
+    return shlex.split(line)
+
+
+def options(words: list[str]) -> dict[str, str | None]:
+    """--option value, and the flags (FLAGS) with None."""
+    found: dict[str, str | None] = {}
+    rest = iter(words)
+    for word in rest:
+        if word.startswith("--"):
+            found[word] = None if word in FLAGS else next(rest, "")
+    return found
+
+
+def release_command_problems(page: str, workflow: str) -> list[str]:
+    """What the commands of a release check differently from what the workflow Packages builds,
+    attests, and checks itself: the attestation of each of the two files with the options of the
+    check of the image in the job promote, the same two files as the GitHub release attaches,
+    the check of the packages with the options of the job build, and no comment that an
+    interactive zsh would run as a command."""
+    found = []
+    blocks = release_blocks(page)
+    checks = next((block for block in blocks if "gh release download" in block), "")
+    jobs = yaml.safe_load(workflow)["jobs"]
+    runs = {
+        name: "\n".join(str(step.get("run", "")) for step in job["steps"])
+        for name, job in jobs.items()
+    }
+    # The attestation: the same signer, tag, commit, and runners as promote checks for the image
+    repository = "manypens-hq/manypens"
+    expected = options(command_line(runs["promote"], "gh attestation verify")[4:])
+    expected = {
+        option: None if value is None else value.replace("$GITHUB_REPOSITORY", repository)
+        .replace("$TAG", "v$version")
+        .replace("$revision", "$(git rev-parse v$version^{commit})")
+        for option, value in expected.items()
+    }  # fmt: skip
+    if set(expected) != {"--repo", "--signer-workflow", "--source-ref", "--source-digest", *FLAGS}:
+        found.append(f"the attestation of the image in promote: {sorted(expected)}")
+    try:
+        verify = command_line(checks, "gh attestation verify")
+    except ValueError:
+        return [*found, "no single gh attestation verify"]
+    if options(verify[4:]) != expected:
+        found.append(f"the attestation is verified with {options(verify[4:])}, not {expected}")
+    if verify[:4] != ["gh", "attestation", "verify", "$file"] or (
+        'for file in "$wheel" "$sdist"; do\n' not in checks
+    ):
+        found.append("the attestation is not verified for each of the two files")
+    signer = expected.get("--signer-workflow") or ""
+    if signer != f"{repository}/.github/workflows/packages.yml":
+        found.append(f"the signer workflow: {signer}")
+    attested = [
+        step.get("with") for step in jobs["publish"]["steps"] if "attest@" in str(step.get("uses"))
+    ]
+    if {"subject-checksums": "dist/SHA256SUMS"} not in attested or (
+        "sha256sum -- *.whl *.tar.gz > SHA256SUMS" not in runs["build"]
+    ):
+        found.append("the workflow does not attest the two files of SHA256SUMS")
+    # The two files: those the GitHub release attaches
+    attached = re.findall(r'"dist/(manypens-\$VERSION[^"]+)"', runs["release"])
+    named = re.findall(r'^(wheel|sdist)="\$release/([^"]+)"$', checks, re.MULTILINE)
+    if [name.replace("$VERSION", "$version") for name in attached] != [name for _, name in named]:
+        found.append(f"the files {named} are not the attached {attached}")
+    # The check of SHA256SUMS, and the check of exactly the two files with the options of the build
+    if '(cd "$release" && shasum -a 256 --check --strict SHA256SUMS)\n' not in checks:
+        found.append("SHA256SUMS is not checked strictly")
+    check = 'scripts/check_package.py --require-tree --build-version "$VERSION" dist/'
+    if check not in runs["build"] or RELEASE_CHECK + "\n" not in checks:
+        found.append("the packages are not checked as the workflow checks them")
+    for block in blocks:
+        for line in block.splitlines():
+            if re.search(r"(?:^|\s)#", line):
+                found.append(f"a comment, which zsh runs as a command: {line.strip()!r}")
+    return found
+
+
+def test_the_commands_of_a_release_check_what_the_workflow_built_and_attested() -> None:
+    page = read("development.md")
+    assert len(release_blocks(page)) == 3
+    assert release_command_problems(page, PACKAGES.read_text(encoding="utf-8")) == []
+
+
+# One change of the page or of the workflow per rule: (what it breaks, the file, the text, what it
+# becomes)
+RELEASE_COMMAND_CHANGES = [
+    ("any runner", "page", "\n       --deny-self-hosted-runners\n", "\n"),
+    ("another signer", "page", "workflows/packages.yml \\", "workflows/ci.yml \\"),
+    ("another ref", "page", '"refs/tags/v$version"', '"refs/heads/main"'),
+    ("another commit", "page", '"$(git rev-parse "v$version^{commit}")"', '"$(git rev-parse @)"'),
+    ("another repository", "page", '"$file" --repo manypens-hq/manypens', '"$file" --repo a/b'),
+    ("the directory attested", "page", 'for file in "$wheel" "$sdist"', 'for file in "$release"/*'),
+    ("the directory checked", "page", '"$version" "$wheel" "$sdist"', '"$version" "$release"'),
+    (
+        "SHA256SUMS checked as a package",
+        "page",
+        RELEASE_CHECK + "\n",
+        RELEASE_CHECK + ' "$release/SHA256SUMS"\n',
+    ),
+    ("without the build version", "page", ' --build-version "$version" "$wheel"', ' "$wheel"'),
+    ("SHA256SUMS not strictly", "page", "--check --strict SHA256SUMS", "--check SHA256SUMS"),
+    ("another wheel", "page", 'wheel="$release/manypens-', 'wheel="$release/other-'),
+    ("a comment", "page", "   version=X.Y.Z\n   git", "   version=X.Y.Z  # the version\n   git"),
+    ("a comment of its own", "page", "   own=", "   # files of your own\n   own="),
+    (
+        "promote checks another signer",
+        "workflow",
+        '/.github/workflows/packages.yml" \\',
+        '/.github/workflows/ci.yml" \\',
+    ),
+    (
+        "promote allows any runner",
+        "workflow",
+        ' --source-digest "$revision" --deny-self-hosted-runners',
+        ' --source-digest "$revision"',
+    ),
+    (
+        "the files attested otherwise",
+        "workflow",
+        "subject-checksums: dist/SHA256SUMS",
+        "subject-path: dist/*.whl",
+    ),
+    (
+        "the build checked otherwise",
+        "workflow",
+        '--require-tree --build-version "$VERSION" dist/',
+        "--no-tree dist/",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("change", "where", "old", "new"),
+    RELEASE_COMMAND_CHANGES,
+    ids=[change for change, _, _, _ in RELEASE_COMMAND_CHANGES],
+)
+def test_commands_of_a_release_that_check_something_else_are_found(
+    change: str, where: str, old: str, new: str
+) -> None:
+    page = read("development.md")
+    workflow = PACKAGES.read_text(encoding="utf-8")
+    if where == "page":
+        assert page.count(old) == 1, f"{change}: the page no longer has {old!r} once"
+        page = page.replace(old, new)
+    else:
+        assert workflow.count(old) == 1, f"{change}: the workflow no longer has {old!r} once"
+        workflow = workflow.replace(old, new)
+    assert release_command_problems(page, workflow) != [], change
+
+
+def words(text: str) -> str:
+    """`text` as one line, with the comment signs of YAML and the line breaks gone."""
+    return " ".join(re.sub(r"^\s*#", "", text, flags=re.MULTILINE).split())
+
+
+def test_the_limits_in_days_are_those_of_github_and_of_the_cleanup() -> None:
+    """How long a run of promote can be re-run, and how old an image of a platform that no index
+    lists has to be before it goes: the page says what GitHub allows and the comment of the
+    workflow Packages repeats, and what scripts/prune_images.py does and the workflow Image
+    cleanup says."""
+    page = words(read("development.md"))
+    workflows = ROOT / ".github" / "workflows"
+    # GitHub: "You can re-run ... up to 30 days after its initial run."
+    rerun = "allows that up to 30 days after the initial run"
+    assert f"GitHub {rerun}" in page
+    assert f"GitHub {rerun}" in words(PACKAGES.read_text(encoding="utf-8"))
+    # The cleanup: older than AGE, strictly
+    assert AGE.seconds == 0
+    assert AGE.microseconds == 0
+    older = f"pushed more than {AGE.days} days ago"
+    assert older in page
+    assert older in words((workflows / "images-cleanup.yml").read_text(encoding="utf-8"))
+    code = (ROOT / "scripts" / "prune_images.py").read_text(encoding="utf-8")
+    assert "now - version.pushed > AGE" in code
+
+
+def test_the_text_of_a_release_with_files_of_its_own_is_the_one_the_page_describes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`release_notes.py --replaced`, as the page runs it: the same text, with the sentence that
+    the attached files are the ones on the package index and their sums in SHA256SUMS."""
+    page = read("development.md")
+    assert (
+        "with `--replaced`,\n   `scripts/release_notes.py` writes the same text with a sentence "
+        "saying\n   that the attached files are the ones on the package index, with their\n"
+        "   SHA-256 sums in `SHA256SUMS`." in page
+    )
+    words = command_line(release_blocks(page)[2], "python3 scripts/release_notes.py")
+    assert words[:4] == ["python3", "scripts/release_notes.py", "--replaced", "$version"]
+    assert words[4:] == [">", "$own/notes.md"]
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("# Changelog\n\n## 1.2.0\n\n- A change.\n", encoding="utf-8")
+    texts = {}
+    for replaced in ([], ["--replaced"]):
+        assert release_notes.main(["--changelog", str(changelog), *replaced, "1.2.0"]) == 0
+        texts[bool(replaced)] = capsys.readouterr().out.splitlines()
+    differs = [line for line in texts[True] if line not in texts[False]]
+    assert differs == [
+        "The attached files are the ones published on the package index (PyPI); their SHA-256 "
+        "sums are in SHA256SUMS."
+    ]
+    assert len(texts[True]) == len(texts[False])
+    with pytest.raises(SystemExit):
+        release_notes.main(["--changelog", str(changelog), "--rewritten", "1.2.0"])
+    capsys.readouterr()
+
+
+# The shells the commands of a release run in: bash (Linux) and zsh (macOS), each interactive and
+# without a configuration of the user, as a maintainer pastes the commands into a terminal
+SHELLS = {
+    "bash": ["bash", "--norc", "--noprofile", "-i"],
+    "zsh": ["zsh", "-f", "-i"],
+}
+# Stand-ins that write down how they are called, one line per call with the words separated by
+# the character 0x1f; `gh release download` copies the files of the release into its --dir
+RECORD = (
+    'record() { printf \'%s\' "$0"; for word in "$@"; do printf \'\\037%s\' "$word"; done;'
+    ' echo; } >> "$CALLS"\n'
+)
+STAND_INS = {
+    "gh": "#!/bin/sh\n" + RECORD + 'record "$@"\n'
+    'if [ "$1 $2" = "release download" ]; then\n'
+    '  while [ "$#" -gt 0 ]; do [ "$1" = "--dir" ] && cp "$FILES"/* "$2"; shift; done\n'
+    "fi\n",
+    # uv answers --version with STAND_IN_UV_VERSION and writes down every other call, with the
+    # names of the variables of uv it was handed after its words (set:NAME). "missing" answers as
+    # a shell does without uv (still writing down what was called); with STAND_IN_DRY_RUN_FAILS
+    # its dry run fails
+    "uv": "#!/bin/sh\n" + RECORD + 'version="${STAND_IN_UV_VERSION:-uv 0.13.13 (x86_64-linux)}"\n'
+    'missing() { echo "uv: command not found" >&2; exit 127; }\n'
+    'if [ "$1" = --version ]; then\n'
+    '  if [ "$version" = missing ]; then missing; fi\n'
+    '  echo "$version"; exit 0\n'
+    "fi\n"
+    "record \"$@\" $(env | sed -n 's/^\\(UV_[A-Z_]*\\)=.*/set:\\1/p' | sort)\n"
+    'if [ "$version" = missing ]; then missing; fi\n'
+    'if [ "$1 $2" = "publish --dry-run" ] && [ -n "${STAND_IN_DRY_RUN_FAILS:-}" ]; then\n'
+    "  exit 2\n"
+    "fi\n",
+}
+# What a shell may hold from before: another upload address and index, credentials, and a keyring;
+# the commands of an upload remove them, so that uv asks and uploads where its command line says
+LEFT_FROM_BEFORE = {
+    "UV_PUBLISH_URL": "http://127.0.0.1:9/legacy/",
+    "UV_PUBLISH_INDEX": "elsewhere",
+    "UV_PUBLISH_CHECK_URL": "http://127.0.0.1:9/simple/",
+    "UV_PUBLISH_TOKEN": "pypi-left-from-before",
+    "UV_PUBLISH_USERNAME": "someone",
+    "UV_PUBLISH_PASSWORD": "pypi-left-from-before",
+    "UV_KEYRING_PROVIDER": "subprocess",
+}
+
+
+class Release:
+    """A checkout with the tag of a release, the files of its GitHub release, and stand-ins for gh
+    and uv, in which the commands of the page run."""
+
+    def __init__(self, root: Path, version: str, project: str) -> None:
+        self.root, self.version = root, version
+        self.checkout, self.home, self.files = root / "checkout", root / "home", root / "files"
+        self.calls = root / "calls"
+        for directory in (self.checkout / "scripts", self.home, self.files, root / "bin"):
+            directory.mkdir(parents=True)
+        for name, text in STAND_INS.items():
+            (root / "bin" / name).write_text(text.replace("$0", name), encoding="utf-8")
+            (root / "bin" / name).chmod(0o755)
+        self.env = {
+            "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
+            "HOME": str(self.home),
+            "CALLS": str(self.calls),
+            "FILES": str(self.files),
+            "TERM": "dumb",
+            "LANG": "C.UTF-8",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_AUTHOR_NAME": "Ada Example",
+            "GIT_AUTHOR_EMAIL": "ada@example.com",
+            "GIT_COMMITTER_NAME": "Ada Example",
+            "GIT_COMMITTER_EMAIL": "ada@example.com",
+            **LEFT_FROM_BEFORE,
+        }
+        (self.checkout / "pyproject.toml").write_text(
+            f'[project]\nname = "manypens"\nversion = "{project}"\n', encoding="utf-8"
+        )
+        (self.checkout / "CHANGELOG.md").write_text(
+            f"# Changelog\n\n## {version}\n\n- A change.\n", encoding="utf-8"
+        )
+        notes = ROOT / "scripts" / "release_notes.py"
+        (self.checkout / "scripts" / "release_notes.py").write_bytes(notes.read_bytes())
+        self.git("init", "--quiet", "--initial-branch", "main")
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "release")
+        self.git("tag", f"v{version}")
+        self.errors = ""
+        self.commit = self.git("rev-parse", "HEAD")
+        self.git("commit", "--quiet", "--allow-empty", "-m", "after the release")
+        self.wheel = self.files / f"manypens-{version}-py3-none-any.whl"
+        self.sdist = self.files / f"manypens-{version}.tar.gz"
+        self.wheel.write_bytes(b"the wheel\n")
+        self.sdist.write_bytes(b"the source distribution\n")
+        sums = "".join(
+            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+            for path in (self.wheel, self.sdist)
+        )  # as sha256sum writes them in the job build
+        (self.files / "SHA256SUMS").write_text(sums, encoding="utf-8")
+
+    def git(self, *args: str) -> str:
+        done = subprocess.run(
+            ["git", "-C", str(self.checkout), *args],
+            env=self.env, capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        return done.stdout.strip()
+
+    def run(self, shell: list[str], commands: str) -> list[list[str]]:
+        """The calls of gh and uv when `commands` are pasted into `shell` in the checkout; what
+        the shell wrote to stderr is kept in `errors`."""
+        done = subprocess.run(
+            shell, input=commands.replace("version=X.Y.Z", f"version={self.version}"),
+            cwd=self.checkout, env=self.env, capture_output=True, text=True, timeout=60,
+            check=False,
+        )  # fmt: skip
+        self.errors = done.stderr
+        text = self.calls.read_text(encoding="utf-8") if self.calls.exists() else ""
+        return [line.split("\x1f") for line in text.splitlines()]
+
+    def expected(self) -> list[list[str]]:
+        release = self.home / f"release-{self.version}"
+        wheel, sdist = str(release / self.wheel.name), str(release / self.sdist.name)
+        verify = [
+            "--repo", "manypens-hq/manypens",
+            "--signer-workflow", "manypens-hq/manypens/.github/workflows/packages.yml",
+            "--source-ref", f"refs/tags/v{self.version}",
+            "--source-digest", self.commit,
+            "--deny-self-hosted-runners",
+        ]  # fmt: skip
+        return [
+            ["gh", "release", "download", f"v{self.version}", "--repo", "manypens-hq/manypens",
+             "--dir", str(release)],
+            ["gh", "attestation", "verify", wheel, *verify],
+            ["gh", "attestation", "verify", sdist, *verify],
+            ["uv", "run", "python", "scripts/check_package.py", "--require-tree",
+             "--build-version", self.version, wheel, sdist,
+             *(f"set:{name}" for name in sorted(LEFT_FROM_BEFORE))],
+            ["uv", "publish", "--dry-run", "--publish-url", REAL_INDEX, wheel, sdist],
+            ["uv", "publish", "--publish-url", REAL_INDEX, wheel, sdist],
+        ]  # fmt: skip
+
+
+def shell(name: str) -> list[str]:
+    """The command of an interactive `name`. Without zsh its tests are skipped, unless
+    MP_TEST_ZSH=required (the workflow Docs installs zsh and sets it): then they fail."""
+    missing = [tool for tool in (name, "shasum") if shutil.which(tool) is None]
+    if missing and name == "zsh" and os.environ.get("MP_TEST_ZSH") == "required":
+        pytest.fail(f"MP_TEST_ZSH=required, but {' and '.join(missing)} is not installed")
+    if missing:
+        pytest.skip(
+            f"{' and '.join(missing)} is not installed; the workflow Docs runs these tests with "
+            "zsh (MP_TEST_ZSH=required)"
+        )
+    return SHELLS[name]
+
+
+@pytest.mark.parametrize("name", sorted(SHELLS))
+@pytest.mark.parametrize(
+    ("version", "project"),
+    [("1.2.3", "1.2.3"), ("1.2.3rc1", "1.2.3"), ("1.2.3rc1", "1.2.3rc1")],
+)
+def test_the_commands_of_a_release_run_in_bash_and_in_zsh(
+    tmp_path: Path, name: str, version: str, project: str
+) -> None:
+    """The commands to check the files of a release and to upload them, pasted as they are into
+    an interactive shell: they check out the tag, download the files of its release, check them
+    against SHA256SUMS, verify the attestation of each, check the two files with the version of
+    the tag, and upload exactly them to the real index, the dry run first, with none of the
+    variables of uv that the shell held before."""
+    checks, upload, _ = release_blocks(read("development.md"))
+    release = Release(tmp_path, version, project)
+    assert release.run(shell(name), checks + upload) == release.expected()
+    assert release.git("rev-parse", "HEAD") == release.commit
+
+
+@pytest.mark.parametrize("name", sorted(SHELLS))
+def test_the_trial_on_the_test_instance_runs_in_bash_and_in_zsh(tmp_path: Path, name: str) -> None:
+    """The commands of a trial, pasted into a shell that holds variables of uv from before: uv
+    gets none of them and uploads the files of dist/ to the test instance, the dry run first."""
+    page = read("development.md")
+    trial = page[slice(*section(page, "### A trial on TestPyPI"))]
+    (block,) = re.findall(r"^```bash\n(.*?)^```$", trial, re.MULTILINE | re.DOTALL)
+    release = Release(tmp_path, "1.2.3", "1.2.3")
+    (release.checkout / "dist").mkdir()
+    for path in (release.wheel, release.sdist):
+        (release.checkout / "dist" / path.name).write_bytes(path.read_bytes())
+    files = ["dist/manypens-1.2.3-py3-none-any.whl", "dist/manypens-1.2.3.tar.gz"]
+    test_index = "https://test.pypi.org/legacy/"
+    assert release.run(shell(name), block) == [
+        ["uv", "publish", "--dry-run", "--publish-url", test_index, *files],
+        ["uv", "publish", "--publish-url", test_index, *files],
+    ]
+
+
+# Lines of `uv --version` and whether the upload takes that uv: around the oldest one, versions a
+# comparison as text would get wrong (0.13.10, 0.9.0), the line of Homebrew, and no uv at all
+UV_VERSIONS = [
+    ("uv 0.8.13", False),
+    ("uv 0.13.1", False),
+    ("uv 0.13.2", True),
+    ("uv 0.13.10", True),
+    ("uv 0.9.0", False),
+    ("uv 0.14.0", True),
+    ("uv 1.0.0", True),
+    ("uv 0.13.13 (Homebrew 2025-11-30)", True),
+    ("missing", False),
+]
+
+# The refusal of the block as the shell writes it when it runs the block. An interactive shell
+# may also echo the lines it reads to stderr (the bash 3.2 of macOS echoes them in full), and that
+# echo holds the same sentences with `$(uv --version 2>&1)` where the run puts the uv it found:
+# only the three lines one after the other, with a found uv in place, are the refusal.
+UV_REFUSAL_AS_RUN = re.compile(
+    r"Nothing was uploaded: this needs uv (?P<needed>\S+) or newer, not (?P<found>[^$\n]*)\.\n"
+    r"Update uv the way it was installed: brew upgrade uv \(Homebrew\),\n"
+    r"uv self update \(the installer of uv\), or with the pip that installed it \(-U\)\.\n"
+)
+
+
+def upload_outcome(
+    root: Path, name: str, block: str, version: str, dry_run_fails: bool = False
+) -> tuple[list[list[str]], str]:
+    """The calls of uv when the upload `block` of a release is pasted into the shell `name` with
+    the uv of `version`, and what the shell wrote to stderr."""
+    release = Release(root, "1.2.3", "1.2.3")
+    release.env["STAND_IN_UV_VERSION"] = version
+    if dry_run_fails:
+        release.env["STAND_IN_DRY_RUN_FAILS"] = "1"
+    calls = release.run(shell(name), 'wheel="$HOME/w.whl"\nsdist="$HOME/s.tar.gz"\n' + block)
+    return calls, release.errors
+
+
+def uploads(root: Path) -> list[list[str]]:
+    files = [str(root / "home" / "w.whl"), str(root / "home" / "s.tar.gz")]
+    return [
+        ["uv", "publish", "--dry-run", "--publish-url", REAL_INDEX, *files],
+        ["uv", "publish", "--publish-url", REAL_INDEX, *files],
+    ]
+
+
+@pytest.mark.parametrize("name", sorted(SHELLS))
+@pytest.mark.parametrize(("version", "taken"), UV_VERSIONS)
+def test_the_upload_of_a_release_takes_only_a_uv_that_is_new_enough(
+    tmp_path: Path, name: str, version: str, taken: bool
+) -> None:
+    """The block of the upload, pasted as a whole: with a uv older than the oldest one it takes,
+    or none, nothing runs after the check, and the shell says which uv it needs, which it found,
+    and how to update it."""
+    _, upload, _ = release_blocks(read("development.md"))
+    calls, errors = upload_outcome(tmp_path, name, upload, version)
+    refusal = UV_REFUSAL_AS_RUN.search(errors)
+    if taken:
+        assert calls == uploads(tmp_path)
+        assert refusal is None, errors
+    else:
+        assert calls == []
+        assert refusal is not None, errors
+        found = "uv: command not found" if version == "missing" else version
+        assert (refusal["needed"], refusal["found"]) == (MINIMUM_UV, found)
+
+
+@pytest.mark.parametrize("name", sorted(SHELLS))
+def test_a_failed_dry_run_uploads_nothing(tmp_path: Path, name: str) -> None:
+    _, upload, _ = release_blocks(read("development.md"))
+    calls, _ = upload_outcome(tmp_path, name, upload, "uv 0.13.13", dry_run_fails=True)
+    assert calls == uploads(tmp_path)[:1]
+
+
+AWK_TEXT = "if uv --version | awk '{ ok = ($2 >= \"0.13.2\") } END { exit ok ? 0 : 1 }'; then"
+AWK_WITHOUT_END = (
+    'if uv --version | awk \'{ split($2, v, "."); exit (v[1] + 0 > 0 || v[2] + 0 > 13 ||\n'
+    "    (v[2] + 0 == 13 && v[3] + 0 >= 2)) ? 0 : 1 }'; then"
+)
+# One change of the block of the upload per rule of the check of uv: (what it breaks, the text,
+# what it becomes)
+UV_CHECK_CHANGES = [
+    (
+        "the check as a line of its own",
+        UV_CHECK,
+        UV_CHECK.removeprefix("if ").removesuffix("; then") + " || false\nif true; then",
+    ),
+    ("a comparison as text", UV_CHECK, AWK_TEXT),
+    ("without END", UV_CHECK, AWK_WITHOUT_END),
+    ("the upload whatever the dry run did", '"$sdist" &&\n    uv', '"$sdist"\n    uv'),
+]
+
+
+@pytest.mark.parametrize(
+    ("change", "old", "new"), UV_CHECK_CHANGES, ids=[change for change, _, _ in UV_CHECK_CHANGES]
+)
+def test_another_check_of_uv_lets_an_upload_through(
+    tmp_path: Path, change: str, old: str, new: str
+) -> None:
+    """Each change of the check lets an upload run that the block of the page stops: for a uv
+    that is too old or missing, or after a failed dry run."""
+    _, upload, _ = release_blocks(read("development.md"))
+    assert upload.count(old) == 1, change
+    changed = upload.replace(old, new)
+    wrong = []
+    for number, (version, taken) in enumerate([*UV_VERSIONS, ("uv 0.13.13", None)]):
+        root = tmp_path / str(number)
+        calls, _ = upload_outcome(root, "bash", changed, version, dry_run_fails=taken is None)
+        expected = uploads(root)[:1] if taken is None else uploads(root) if taken else []
+        if calls != expected:
+            wrong.append(version)
+    assert wrong != [], change
+
+
+@pytest.mark.parametrize("name", sorted(SHELLS))
+def test_a_file_that_does_not_match_sha256sums_stops_the_commands(
+    tmp_path: Path, name: str
+) -> None:
+    """Run so that the first command that fails stops it: after the check of SHA256SUMS fails,
+    nothing is verified, checked, or uploaded."""
+    checks, upload, _ = release_blocks(read("development.md"))
+    release = Release(tmp_path, "1.2.3", "1.2.3")
+    release.wheel.write_bytes(b"another wheel\n")
+    stopping = [*shell(name), "-e"]
+    assert release.run(stopping, checks + upload) == release.expected()[:1]
+
+
+def test_a_comment_after_the_version_would_leave_zsh_without_the_version(tmp_path: Path) -> None:
+    """Why the commands carry no comment: an interactive zsh without the option
+    interactive_comments runs `#` as a command, and `version=X.Y.Z` in front of it is set for
+    that command only. bash takes it as a comment."""
+    checks, upload, _ = release_blocks(read("development.md"))
+    commented = checks.replace("version=X.Y.Z\n", "version=X.Y.Z  # the version of the release\n")
+    bash = Release(tmp_path / "bash", "1.2.3", "1.2.3")
+    assert bash.run(shell("bash"), commented + upload) == bash.expected()
+    zsh = Release(tmp_path / "zsh", "1.2.3", "1.2.3")
+    calls = zsh.run(shell("zsh"), commented + upload)
+    assert calls[0][:4] == ["gh", "release", "download", "v"]
+    assert calls != zsh.expected()
+
+
+@pytest.mark.parametrize("name", sorted(SHELLS))
+def test_the_commands_for_files_of_its_own_run_in_bash_and_in_zsh(
+    tmp_path: Path, name: str
+) -> None:
+    """The files built on the checked-out tag replace those of the draft, with a SHA256SUMS that
+    the tools of both systems check, and the text that says so."""
+    *_, own_files = release_blocks(read("development.md"))
+    release = Release(tmp_path, "1.2.3", "1.2.3")
+    release.git("checkout", "--quiet", "v1.2.3")
+    dist = release.checkout / "dist"
+    dist.mkdir()
+    for path in (release.wheel, release.sdist):
+        (dist / path.name).write_bytes(path.read_bytes())
+    own = release.home / "release-1.2.3-own"
+    assert release.run(shell(name), own_files) == [
+        ["gh", "release", "upload", "v1.2.3", "--repo", "manypens-hq/manypens", "--clobber",
+         "dist/manypens-1.2.3-py3-none-any.whl", "dist/manypens-1.2.3.tar.gz",
+         str(own / "SHA256SUMS")],
+        ["gh", "release", "edit", "v1.2.3", "--repo", "manypens-hq/manypens",
+         "--notes-file", str(own / "notes.md")],
+    ]  # fmt: skip
+    assert (own / "SHA256SUMS").read_text() == (release.files / "SHA256SUMS").read_text()
+    assert "the ones published on the package index" in (own / "notes.md").read_text()
 
 
 # --- Backups: the commands of the page create files for their owner only ------------------------
