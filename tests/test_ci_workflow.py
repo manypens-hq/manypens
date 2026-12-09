@@ -11,12 +11,15 @@ services of the continuous integration.
 
 Further checked for ci.yml (the decision on the Actions minutes): the jobs its matrices start for
 each event (the slim run of a push or pull request, the full run of workflow_dispatch), with the
-Python tests on 3.12 and 3.15 only and PostgreSQL only with 3.12; the files whose change starts no
-run (the filter `paths`): exactly the Markdown files that none of its checks, the build, or a script
-reads; and the time limit of every job. A reader counts when it names the file (its path, or its
-name together with its directory), so the files that checks read are named one by one, as the
-generated documents of the license check are (scripts/dependencies.py); a reader that finds
-Markdown files by a pattern is recognized as such and has to be listed (PATTERN_READERS).
+Python tests on 3.12 and 3.15 only and PostgreSQL only with 3.12; the groups into which the Python
+tests and the browser tests are split (PYTHON_GROUPS and BROWSER_GROUPS in tests/conftest.py): the
+matrix runs exactly these groups, and every test module is in exactly one group of each table it
+has tests for; the files whose change starts no run (the filter `paths`): exactly the Markdown
+files that none of its checks, the build, or a script reads; and the time limit of every job. A
+reader counts when it names the file (its path, or its name together with its directory), so the
+files that checks read are named one by one, as the generated documents of the license check are
+(scripts/dependencies.py); a reader that finds Markdown files by a pattern is recognized as such
+and has to be listed (PATTERN_READERS).
 
 And for docs.yml, the small workflow for the documentation: it starts for every Markdown file, it
 runs the section "docs" of scripts/test.sh, and the tests of that section (DOCS_MODULES in
@@ -36,7 +39,13 @@ from typing import Any
 
 import pytest
 import yaml
-from conftest import DOCS_MODULES
+from conftest import (
+    BROWSER_GROUPS,
+    DOCS_MODULES,
+    PYTHON_GROUPS,
+    chosen_group,
+    group_of_module,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
@@ -269,20 +278,23 @@ MARKDOWN_PATTERN = re.compile(
     r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|endswith\(\s*["']\.md["']|suffix[^\n]{0,40}["']\.md["']"""
     r"""|-name\s+["']?\*\.md"""
 )
-# The time limit of every job, in minutes. The Python tests (unit) took up to about 56 minutes
-# (PostgreSQL in the full run); a limit is raised when a job takes more than 75 % of it.
+# The time limit of every job, in minutes. A job of the Python tests (unit, one group) is
+# estimated to take up to about 8 minutes, set-up included, a job of the browser tests (e2e, one
+# group) up to about 12 minutes in Chromium and Firefox; a limit is raised when a job takes more
+# than 75 % of it.
 LIMITS = {
     "lint": 10,
-    "unit": 80,
+    "unit": 15,
     "web": 10,
-    "e2e": 60,
+    "e2e": 20,
     "proxy": 20,
     "install": 15,
     "install-macos": 20,
     "licenses": 5,
     "check-clean": 10,
 }
-LONGEST_PYTHON_JOB_MIN = 56
+LONGEST_PYTHON_JOB_MIN = 8
+LONGEST_BROWSER_JOB_MIN = 12
 
 
 def ci() -> dict[str, Any]:
@@ -320,6 +332,11 @@ def started(job: str, event: str) -> set[tuple[tuple[str, str], ...]]:
     return jobs
 
 
+def without_group(jobs: set[tuple[tuple[str, str], ...]]) -> set[tuple[tuple[str, str], ...]]:
+    """The jobs without their group: one entry for all the groups of a combination."""
+    return {tuple(pair for pair in job if pair[0] != "group") for job in jobs}
+
+
 def python_jobs(event: str) -> set[tuple[str, str]]:
     """(Python version, database) of every job of the Python tests."""
     return {(dict(job)["python-version"], dict(job)["database"]) for job in started("unit", event)}
@@ -329,7 +346,7 @@ def python_jobs(event: str) -> set[tuple[str, str]]:
 def test_the_slim_run_tests_python_3_12_on_sqlite(event: str) -> None:
     assert python_jobs(event) == {("3.12", "sqlite")}
     assert started("install", event) == {(("python-version", "3.12"),)}
-    assert started("e2e", event) == {(("database", "sqlite"),)}
+    assert without_group(started("e2e", event)) == {(("database", "sqlite"),)}
 
 
 def test_the_full_run_tests_python_3_12_on_both_databases_and_3_15_on_sqlite() -> None:
@@ -342,7 +359,7 @@ def test_the_full_run_tests_python_3_12_on_both_databases_and_3_15_on_sqlite() -
     assert started("install", "workflow_dispatch") == {
         (("python-version", version),) for version in ("3.12", "3.13", "3.14", "3.15")
     }
-    assert started("e2e", "workflow_dispatch") == {
+    assert without_group(started("e2e", "workflow_dispatch")) == {
         (("database", "postgresql"),),
         (("database", "sqlite"),),
     }
@@ -355,6 +372,175 @@ def test_python_3_13_and_3_14_and_postgresql_beyond_3_12_are_not_in_the_python_t
     jobs = python_jobs(event)
     assert not {version for version, _ in jobs} & {"3.13", "3.14"}
     assert {version for version, database in jobs if database == "postgresql"} <= {"3.12"}
+
+
+# --- Groups of the Python tests and the browser tests --------------------------------------------
+
+# The job of each table, with the table of its groups
+GROUP_TABLES = {"unit": PYTHON_GROUPS, "e2e": BROWSER_GROUPS}
+TESTS = ROOT / "tests"
+
+
+@pytest.mark.parametrize("event", EVENTS)
+@pytest.mark.parametrize("job", sorted(GROUP_TABLES))
+def test_every_job_of_the_tests_runs_in_every_group_of_its_table(job: str, event: str) -> None:
+    """In both sizes, every combination of Python version, database, and so on runs once for
+    each group of the table, 1 to the number of groups, and for no other group."""
+    groups = [str(number) for number in range(1, len(GROUP_TABLES[job]) + 1)]
+    jobs = started(job, event)
+    assert {dict(each)["group"] for each in jobs} == set(groups)
+    assert jobs == {
+        tuple(sorted((*combination, ("group", group))))
+        for combination in without_group(jobs)
+        for group in groups
+    }
+    # A plain list, the same in both sizes
+    assert ci()["jobs"][job]["strategy"]["matrix"]["group"] == list(range(1, len(groups) + 1))
+
+
+@pytest.mark.parametrize("job", sorted(GROUP_TABLES))
+def test_a_job_of_the_tests_runs_its_group_and_names_it(job: str) -> None:
+    """scripts/test.sh takes the group from MP_TEST_GROUP; the name of the job shows the group
+    and the number of groups."""
+    spec = ci()["jobs"][job]
+    assert spec["env"]["MP_TEST_GROUP"] == "${{ matrix.group }}"
+    assert spec["name"].endswith(f", ${{{{ matrix.group }}}}/{len(GROUP_TABLES[job])})")
+
+
+def marked(node: ast.AST, marker: str) -> bool:
+    """Whether the expression or statement uses `pytest.mark.<marker>` (also with arguments)."""
+    return any(
+        isinstance(sub, ast.Attribute)
+        and sub.attr == marker
+        and isinstance(sub.value, ast.Attribute)
+        and sub.value.attr == "mark"
+        for sub in ast.walk(node)
+    )
+
+
+def kinds_of_tests(source: str) -> tuple[bool, bool]:
+    """(Python tests, browser tests) of a test module, read from the markers in its source. A
+    module whose `pytestmark` carries the marker "e2e" or "proxy" has only tests of that kind;
+    the marker "e2e" elsewhere (on a test, a class, a parameter) means browser tests besides the
+    Python tests. Read from the source rather than collected: a collection imports every test
+    module and takes several seconds, and these checks run without the development environment.
+    What the reading could miss, the runs of the groups find: a run with MP_TEST_GROUP stops
+    when it collects a test whose module is in no group of its table (tests/conftest.py)."""
+    module = ast.parse(source)
+    whole = [
+        node.value
+        for node in module.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "pytestmark" for target in node.targets
+        )
+    ]
+    if any(marked(value, "e2e") for value in whole):
+        return False, True
+    if any(marked(value, "proxy") for value in whole):
+        return False, False
+    return True, marked(module, "e2e")
+
+
+def modules_by_kind() -> dict[str, set[str]]:
+    """The test modules under tests/ (paths relative to it) with Python tests and with browser
+    tests."""
+    found: dict[str, set[str]] = {"unit": set(), "e2e": set()}
+    for path in sorted(TESTS.rglob("test_*.py")):
+        python, browser = kinds_of_tests(path.read_text(encoding="utf-8"))
+        module = path.relative_to(TESTS).as_posix()
+        if python:
+            found["unit"].add(module)
+        if browser:
+            found["e2e"].add(module)
+    return found
+
+
+# (name, source of a test module, (Python tests, browser tests))
+KINDS_OF_TESTS = [
+    ("browser-module", "pytestmark = pytest.mark.e2e\ndef test_a(page): ...", (False, True)),
+    (
+        "browser-module-with-more-markers",
+        "pytestmark = [pytest.mark.e2e, pytest.mark.skipif(True, reason='')]",
+        (False, True),
+    ),
+    ("proxy-module", "pytestmark = pytest.mark.proxy\ndef test_a(page): ...", (False, False)),
+    (
+        "one-browser-test",
+        "def test_a(): ...\n@pytest.mark.e2e\ndef test_b(page): ...",
+        (True, True),
+    ),
+    (
+        "browser-class",
+        "@pytest.mark.e2e\nclass TestBoth:\n    def test_b(self, page): ...",
+        (True, True),
+    ),
+    (
+        "other-module-marker",
+        "pytestmark = pytest.mark.skipif(True, reason='')\ndef test_a(): ...",
+        (True, False),
+    ),
+    ("python-module", "def test_a(): ...", (True, False)),
+]
+
+
+@pytest.mark.parametrize(
+    ("source", "kinds"),
+    [(source, kinds) for _, source, kinds in KINDS_OF_TESTS],
+    ids=[name for name, _, _ in KINDS_OF_TESTS],
+)
+def test_the_kinds_of_tests_of_a_module_are_read_from_its_markers(
+    source: str, kinds: tuple[bool, bool]
+) -> None:
+    assert kinds_of_tests(source) == kinds
+
+
+def test_every_test_module_is_in_exactly_one_group_of_each_table_it_has_tests_for() -> None:
+    """Every module with Python tests is in exactly one group of PYTHON_GROUPS, every module with
+    browser tests in exactly one of BROWSER_GROUPS, and the tables name no other module; no group
+    is empty. The modules under tests/e2e/ hold browser tests only (those through nginx, marker
+    "proxy", are in neither table: their job is not divided)."""
+    found = modules_by_kind()
+    for job, table in GROUP_TABLES.items():
+        listed = [module for group in table for module in group]
+        twice = sorted({module for module in listed if listed.count(module) > 1})
+        assert twice == [], f"{job}: in more than one group"
+        assert sorted(found[job] - set(listed)) == [], f"{job}: in no group"
+        assert sorted(set(listed) - found[job]) == [], f"{job}: no such tests"
+        assert all(table), f"{job}: an empty group"
+    assert {module for module in found["unit"] if module.startswith("e2e/")} == set()
+    # Both kinds in one module are found (two modules today)
+    assert len(found["unit"] & found["e2e"]) >= 2
+    assert len(found["unit"]) > 100
+    assert len(found["e2e"]) > 50
+
+
+def test_a_group_out_of_range_or_a_module_in_no_group_stops_the_run() -> None:
+    """MP_TEST_GROUP must name a group of the table of the tests collected; a test of a module in
+    no group stops the run instead of running in no job."""
+    python, browser = len(PYTHON_GROUPS), len(BROWSER_GROUPS)
+    assert chosen_group(str(python), browser=False) == python
+    assert chosen_group(str(browser), browser=True) == browser
+    assert chosen_group(str(max(python, browser)), browser=None) == max(python, browser)
+    for value, kind in [
+        ("0", False),
+        (str(python + 1), False),
+        (str(browser + 1), True),
+        (str(max(python, browser) + 1), None),
+        ("-1", False),
+        ("1.0", False),
+        ("one", True),
+        ("\u0661", False),  # a digit, but not 0 to 9
+    ]:
+        with pytest.raises(pytest.UsageError, match="MP_TEST_GROUP"):
+            chosen_group(value, browser=kind)
+    # A module with Python tests only: in the last group of its table, in no group of the other
+    module = min(PYTHON_GROUPS[-1] - set().union(*BROWSER_GROUPS))
+    assert group_of_module(module, browser=False) == python
+    with pytest.raises(pytest.UsageError, match=f"{module} is in no group of BROWSER_GROUPS"):
+        group_of_module(module, browser=True)
+    with pytest.raises(pytest.UsageError, match="in no group of PYTHON_GROUPS"):
+        group_of_module("test_that_does_not_exist.py", browser=False)
 
 
 def test_macos_runs_only_in_a_manual_run_when_asked_for() -> None:
@@ -681,5 +867,6 @@ def test_the_license_check_runs_in_every_size_and_fails_with_its_findings() -> N
 def test_every_job_has_its_time_limit() -> None:
     limits = {name: job["timeout-minutes"] for name, job in ci()["jobs"].items()}
     assert limits == LIMITS
-    # The longest Python job stays under 75 % of its limit
+    # The longest job of the Python tests and of the browser tests stays under 75 % of its limit
     assert LONGEST_PYTHON_JOB_MIN / limits["unit"] < 0.75
+    assert LONGEST_BROWSER_JOB_MIN / limits["e2e"] < 0.75

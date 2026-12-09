@@ -106,6 +106,7 @@ them):
 | `MP_TEST_DATABASE` | `postgresql` (the default) or `sqlite`: the database of the application and of the tests. Run both for a change that touches the database. |
 | `MP_TEST_WORKERS` | The number of parallel pytest workers, 4 by default. |
 | `MP_TEST_BROWSERS` | The browsers of the section `e2e`, `chromium firefox` by default. |
+| `MP_TEST_GROUP` | Only this group of the sections `unit` and `e2e`, counted from 1, see [below](#groups-of-the-continuous-integration). The sections `proxy` and `docs` refuse it. |
 
 ### Single tests
 
@@ -125,6 +126,26 @@ fail under the load of parallel workers. They are listed by the name of their
 file in `SERIAL_MODULES` in `tests/conftest.py`; `scripts/test.sh` runs them
 one by one after the parallel part. A new test with a time limit belongs in
 that list.
+
+### Groups of the continuous integration
+
+The continuous integration splits the Python tests and the browser tests
+into groups of test modules and runs each group as a job of its own, so that
+no job takes long. The groups are listed in `tests/conftest.py`:
+`PYTHON_GROUPS` for the tests without a browser, `BROWSER_GROUPS` for the
+tests with the marker `e2e`; a module with both kinds of tests is in both.
+With `MP_TEST_GROUP` set, a run takes only the tests of that group and
+deselects the others, as one job of the continuous integration does:
+
+```bash
+MP_TEST_WORKERS=2 MP_TEST_GROUP=3 scripts/test.sh unit
+```
+
+A new test module belongs in one group of each table it has tests for, the
+one that is the shortest now; the comment above the tables says how they are
+balanced. `tests/test_ci_workflow.py` fails until the module is listed, and a
+run with `MP_TEST_GROUP` stops when it collects a test whose module is in no
+group.
 
 ### Checking the documentation
 

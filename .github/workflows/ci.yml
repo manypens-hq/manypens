@@ -20,8 +20,15 @@ name: CI
 #                                The browser tests run in Chromium and Firefox
 #                                on SQLite and PostgreSQL; the other jobs run
 #                                3.12.
+# The Python tests and the browser tests are each split into groups of test
+# modules (matrix key "group"), in both sizes: every group is a job of its own,
+# so that no job takes much longer than ten minutes, where one job for all of
+# them took over half an hour. scripts/test.sh runs one group when
+# MP_TEST_GROUP is set; the groups, and how they are balanced, are in
+# tests/conftest.py (PYTHON_GROUPS, BROWSER_GROUPS), and
+# tests/test_ci_workflow.py checks that the matrix has exactly those groups.
 # The browser tests through nginx as the reverse proxy run only in a manual
-# run.
+# run, undivided.
 # The installation test runs on Linux in both sizes. On macOS it runs only in
 # a manual run with the input "macos" checked, once before the release: a
 # macOS runner costs several times the minutes of a Linux runner.
@@ -129,16 +136,22 @@ jobs:
       - run: scripts/test.sh lint
 
   unit:
-    name: Python tests (Python ${{ matrix.python-version }}, ${{ matrix.database }})
+    # The number after the slash is the number of groups (PYTHON_GROUPS in
+    # tests/conftest.py, checked by tests/test_ci_workflow.py).
+    name: Python tests (Python ${{ matrix.python-version }}, ${{ matrix.database }}, ${{ matrix.group }}/6)
     runs-on: ubuntu-latest
-    # The longest of these jobs takes up to about 56 minutes (PostgreSQL in the
-    # full run); a limit is raised when a job takes more than 75 % of it.
-    timeout-minutes: 80
+    # The groups are balanced to about 6 minutes of tests each; with the set-up
+    # the longest of these jobs is estimated at about 8 minutes, until it has
+    # been measured on GitHub. A limit is raised when a job takes more than
+    # 75 % of it, and lowered when the longest job stays far below that.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         python-version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.12", "3.15"]' || '["3.12"]') }}
         database: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["postgresql", "sqlite"]' || '["sqlite"]') }}
+        # The groups of PYTHON_GROUPS, the same in both sizes
+        group: [1, 2, 3, 4, 5, 6]
         # PostgreSQL only with Python 3.12 (in the slim run there is no such
         # job to leave out)
         exclude:
@@ -146,6 +159,7 @@ jobs:
             database: postgresql
     env:
       MP_TEST_DATABASE: ${{ matrix.database }}
+      MP_TEST_GROUP: ${{ matrix.group }}
     services:
       postgres:
         image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -200,15 +214,26 @@ jobs:
       - run: scripts/test.sh web
 
   e2e:
-    name: Browser tests (${{ github.event_name == 'workflow_dispatch' && 'Chromium and Firefox' || 'Chromium' }}, ${{ matrix.database }})
+    # The number after the slash is the number of groups (BROWSER_GROUPS in
+    # tests/conftest.py, checked by tests/test_ci_workflow.py).
+    name: Browser tests (${{ github.event_name == 'workflow_dispatch' && 'Chromium and Firefox' || 'Chromium' }}, ${{ matrix.database }}, ${{ matrix.group }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The groups are balanced to about 4 minutes of tests each in Chromium, and
+    # about 9 minutes in Chromium and Firefox (the full run); with the set-up,
+    # which installs the browsers, the longest of these jobs is estimated at
+    # about 12 minutes, until it has been measured on GitHub. Three groups
+    # keep a slim run well under ten minutes without a fourth set-up per run.
+    # A limit is raised when a job takes more than 75 % of it.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         database: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["postgresql", "sqlite"]' || '["sqlite"]') }}
+        # The groups of BROWSER_GROUPS, the same in both sizes
+        group: [1, 2, 3]
     env:
       MP_TEST_DATABASE: ${{ matrix.database }}
+      MP_TEST_GROUP: ${{ matrix.group }}
       MP_TEST_BROWSERS: ${{ github.event_name == 'workflow_dispatch' && 'chromium firefox' || 'chromium' }}
     services:
       postgres:
