@@ -1,15 +1,18 @@
 """What OAuth stores (manypens.core.oauth, migration core_0002): no plain text of a secret in the
-database or in the log of a running instance, and an existing database keeps its data when it is
-migrated to the tables of OAuth (on the database the tests run on, MP_TEST_DATABASE)."""
+database or in the log of a running instance, no handle of a pending request in its access log, and
+an existing database keeps its data when it is migrated to the tables of OAuth and back (on the
+database the tests run on, MP_TEST_DATABASE)."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import os
+import re
 import secrets
 import subprocess
 import sys
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -25,17 +28,23 @@ from conftest import (
     Instance,
     _admin_execute,
     _db_url,
+    _free_port,
     _instance,
+    cli_environment,
+    create_database,
     drop_database,
+    start_serve,
+    stop_serve,
 )
 from leftovers import database_name
+from oauth_site import verifier_and_challenge
 from sqlalchemy import Engine, bindparam, inspect, select, text
 from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.types import DateTime, Uuid
 
 from manypens.core import apikeys, security
 from manypens.core.db import make_engine
-from manypens.core.models import AgentAction, ApiKey
+from manypens.core.models import AgentAction, ApiKey, OAuthClient, OAuthToken
 
 REDIRECT = "https://client.example.test/callback"
 
@@ -155,13 +164,112 @@ def test_no_secret_of_oauth_is_stored_or_written_to_the_log(instance: Instance) 
         raw = b"".join(p.read_bytes() for p in path.parent.glob(path.name + "*"))
         for what, value in secret_texts.items():
             assert value.encode() not in raw, what
-    # The handle is part of the path of the consent page and of its requests, and so of the access
-    # log; alone it decides nothing (the cookie of the browser, the session, and the CSRF token are
-    # needed)
     log = instance.log.read_text(errors="replace")
-    for what, value in secret_texts.items():
+    for what, value in {**secret_texts, "handle": handle}.items():
         assert value not in log, what
     assert f"OAuth client {client_id} registered" in log
+
+
+# --- The access log -------------------------------------------------------------------------------
+
+
+@pytest.fixture(params=["manypens serve", "uvicorn manypens.main:app"])
+def started(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Instance]:
+    """An instance with OAuth, started either way: `manypens serve` configures the logging itself
+    (log_config.json), uvicorn alone with its own configuration."""
+    env = {"MP_OAUTH_REDIRECT_URIS": REDIRECT, "MP_SMTP_HOST": ""}
+    if request.param == "uvicorn manypens.main:app":
+        yield from _instance(tmp_path, env)
+        return
+    db_url = create_database()
+    port = _free_port()
+    url = f"http://127.0.0.1:{port}"
+    env = {
+        **cli_environment(tmp_path / "home"),
+        **env,
+        "MP_SECRET_KEY": "k" * 10 + "Random-1234567890-abcdefghijklmnop",
+        "MP_DATABASE_URL": db_url,
+        "MP_DATA_DIR": str(tmp_path / "data"),
+        "MP_BASE_URL": url,
+    }
+    log = tmp_path / "serve.log"
+    proc, _ = start_serve(["--port", str(port)], env, log, port)
+    try:
+        assert proc.poll() is None, log.read_text(errors="replace")[-3000:]
+        match = re.search(r"Setup key[^:]*: (\S+)", log.read_text(errors="replace"))
+        yield Instance(url, db_url, match.group(1) if match else None, log)
+    finally:
+        stop_serve(proc)
+        drop_database(db_url)
+
+
+def test_the_access_log_shows_no_handle_of_a_pending_request(started: Instance) -> None:
+    """The handle is in the path of the consent page and of its API. The access log keeps every
+    request with its method, its path, and its status, with *** in place of the handle."""
+    with httpx.Client(base_url=started.url, timeout=10) as browser:
+        body = {
+            "setupKey": started.setup_key,
+            "email": "admin@example.test",
+            "name": "Ada",
+            "password": ADMIN_PASSWORD,
+        }
+        browser.post("/api/setup", json=body, headers=csrf(browser)).raise_for_status()
+        team = browser.post("/api/workspaces", json={"name": "Team"}, headers=csrf(browser))
+        team.raise_for_status()
+        client_id = httpx.post(
+            f"{started.url}/oauth/register",
+            json={"redirect_uris": [REDIRECT], "token_endpoint_auth_method": "none"},
+        ).json()["client_id"]
+        handles = []
+        for decision in ("approve", "deny"):
+            _, challenge = verifier_and_challenge()
+            r = browser.get(
+                "/oauth/authorize",
+                params={
+                    "response_type": "code",
+                    "client_id": client_id,
+                    "redirect_uri": REDIRECT,
+                    "state": "s-1",
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256",
+                    "resource": f"{started.url}/mcp",
+                },
+                follow_redirects=False,
+            )
+            assert r.status_code == 303, r.text
+            handle = r.headers["location"].rsplit("/", 1)[1]
+            handles.append(handle)
+            browser.get(f"/oauth/consent/{handle}")
+            assert browser.get(f"/api/oauth/requests/{handle}").status_code == 200
+            r = browser.post(
+                f"/api/oauth/requests/{handle}/{decision}",
+                json={"workspaceId": team.json()["id"], "role": "editor"},
+                headers=csrf(browser),
+            )
+            assert r.status_code == 200, r.text
+    assert len(set(handles)) == 2
+    expected = [
+        r'"GET /oauth/authorize\?response_type=code&\S+ HTTP/1\.1" 303',
+        r'"GET /oauth/consent/\*\*\* HTTP/1\.1" \d{3}',
+        r'"GET /api/oauth/requests/\*\*\* HTTP/1\.1" 200',
+        r'"POST /api/oauth/requests/\*\*\*/approve HTTP/1\.1" 200',
+        r'"POST /api/oauth/requests/\*\*\*/deny HTTP/1\.1" 200',
+    ]
+    deadline = time.monotonic() + 10  # the server writes its log as it goes
+    while True:
+        log = started.log.read_text(errors="replace")
+        missing = [line for line in expected if not re.search(line, log)]
+        if not missing or time.monotonic() > deadline:
+            break
+        time.sleep(0.1)
+    assert missing == [], log[-3000:]
+    for handle in handles:
+        assert handle not in log
+    # Each line of the access log as before, with the address of the client
+    assert re.search(
+        r'127\.0\.0\.1:\d+ - "POST /api/oauth/requests/\*\*\*/deny HTTP/1\.1" 200', log
+    )
+    assert re.search(r'"POST /oauth/register HTTP/1\.1" 201', log)
 
 
 # --- Migration of an existing database ------------------------------------------------------------
@@ -296,5 +404,92 @@ def test_an_existing_database_keeps_its_data_when_oauth_comes(database: str) -> 
         with DbSession(engine) as db:
             assert apikeys.key_for_token(db, "mp_the-key") is not None
             assert db.scalars(select(AgentAction.key_id)).one() == made["key"]
+    finally:
+        engine.dispose()
+
+
+def test_going_back_to_the_first_release_removes_the_connections(database: str) -> None:
+    """A connection without the columns of OAuth would be a key nobody can use: the downgrade
+    removes the connections, active or revoked, and keeps the access keys and the action log."""
+    alembic(database, "core", "upgrade", "head")
+    alembic(database, "draw", "upgrade", "head")
+    engine = make_engine(database)
+    try:
+        made = fill_as_before(engine)
+        now = datetime.now(UTC)
+        with DbSession(engine) as db, db.begin():
+            client = OAuthClient(
+                client_id="mpc_" + "c" * 22,
+                auth_method="none",
+                name="Notes app",
+                redirect_uris=[REDIRECT],
+            )
+            db.add(client)
+            db.flush()
+            connections = []
+            for revoked in (None, now):
+                key = ApiKey(
+                    workspace_id=made["workspace"],
+                    name="Notes app",
+                    role="editor",
+                    key_hash=security.new_token(),
+                    prefix="oauth",
+                    created_by=made["account"],
+                    expires_at=now + timedelta(days=90),
+                    revoked_at=revoked,
+                    client_id=client.id,
+                    resource="https://pens.example.org/mcp",
+                )
+                db.add(key)
+                db.flush()
+                connections.append(key.id)
+                db.add(
+                    OAuthToken(
+                        token_hash=security.new_token(),
+                        kind="refresh",
+                        key_id=key.id,
+                        expires_at=now + timedelta(days=30),
+                    )
+                )
+                db.add(
+                    AgentAction(
+                        workspace_id=made["workspace"],
+                        actor_kind="key",
+                        actor_id=str(key.id),
+                        key_id=key.id,
+                        key_name="Notes app",
+                        key_prefix="oauth",
+                        tool="draw",
+                        action="draw_list_boards",
+                        item_ids=[],
+                        result="ok",
+                    )
+                )
+        alembic(database, "core", "downgrade", "core_0001")
+        with engine.connect() as conn:
+            keys = conn.execute(text("SELECT id, prefix FROM api_keys")).all()
+            actions = conn.execute(
+                text("SELECT key_id, key_name, key_prefix FROM agent_actions ORDER BY id")
+            ).all()
+        # Only the access key of the first release is left
+        assert [prefix for _, prefix in keys] == ["mp_AbC123"]
+        # Every entry of the action log stays; those of the connections without their key
+        assert [(name, prefix) for _, name, prefix in actions] == [
+            ("Build agent", "mp_AbC123"),
+            ("Notes app", "oauth"),
+            ("Notes app", "oauth"),
+        ]
+        assert actions[0][0] is not None
+        assert [key_id for key_id, _, _ in actions[1:]] == [None, None]
+        alembic(database, "core", "upgrade", "head")
+        assert "No new upgrade operations detected" in alembic(database, "core", "check")
+        with DbSession(engine) as db:
+            assert apikeys.key_for_token(db, "mp_the-key") is not None
+            assert db.scalars(select(ApiKey).where(ApiKey.prefix == "oauth")).all() == []
+            assert db.scalars(select(AgentAction.key_id).order_by(AgentAction.id)).all() == [
+                made["key"],
+                None,
+                None,
+            ]
     finally:
         engine.dispose()

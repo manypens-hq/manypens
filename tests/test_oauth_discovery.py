@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from oauth_site import BASE, RESOURCE, Site, open_site, settings_for
 
+from manypens.core import registry
 from manypens.core.config import (
     DEFAULT_OAUTH_REDIRECT_URIS,
     ConfigError,
@@ -24,6 +27,7 @@ from manypens.core.config import (
     redirect_uri_problem,
 )
 from manypens.core.headers import CSP
+from manypens.core.registry import Parts, Tool
 from manypens.main import create_app
 
 PRM = "/.well-known/oauth-protected-resource"
@@ -125,6 +129,11 @@ def test_a_path_in_the_base_url_comes_after_the_well_known_path(
         assert r.status_code == 200, prm
         assert r.json()["resource"] == f"{issuer}/mcp"
         assert r.json()["authorization_servers"] == [issuer]
+        # The same document at the root as well: a client that does not use the address of the
+        # 401 tries the path of the MCP endpoint first and then the root
+        root = client.get(PRM)
+        assert root.status_code == 200
+        assert root.json() == r.json()
         r = client.get(asm)
         assert r.status_code == 200, asm
         assert r.json()["issuer"] == issuer
@@ -243,3 +252,35 @@ def test_the_endpoints_that_take_post_answer_405_to_get(site: Site) -> None:
         r = site.anonymous().get(path)
         assert r.status_code == 405, path
         assert r.headers["allow"] == "POST"
+
+
+def test_a_tool_cannot_take_over_the_routes_of_oauth(
+    clean_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tool that adds routes under the paths of OAuth, among its API routes and directly on the
+    application when it starts: the routes of the server answer."""
+    taken = APIRouter()
+    paths = ("/oauth/token", "/oauth/authorize", ASM, PRM, f"{PRM}/mcp", "/api/oauth/connections")
+    for path in paths:
+        taken.add_api_route(path, lambda: {"tool": True}, methods=["GET", "POST"])
+
+    def start(app: FastAPI) -> Parts:
+        app.add_api_route("/oauth/register", lambda: {"tool": True}, methods=["GET", "POST"])
+        return Parts(routers=(taken,))
+
+    intruder = Tool(name="intruder", tool_interface=1, files=Path(), start=start)
+    tools = registry.installed()
+    monkeypatch.setattr(registry, "installed", lambda: (*tools, intruder))
+    app = create_app(settings_for(clean_db), announce_setup_key=False)
+    assert intruder in app.state.registry.tools
+    with TestClient(app, base_url=BASE) as client:
+        assert client.get(ASM).json() == AS_FIELDS
+        for path in (PRM, f"{PRM}/mcp"):
+            assert client.get(path).json()["resource"] == RESOURCE, path
+        r = client.post("/oauth/token", data={"grant_type": "refresh_token"})
+        assert r.status_code == 401
+        assert r.json()["error"] == "invalid_client"
+        assert client.get("/oauth/token").status_code == 405
+        assert client.post("/oauth/register", json={}).json()["error"] == "invalid_redirect_uri"
+        assert client.get("/oauth/authorize").status_code == 400  # the page of the server
+        assert client.get("/api/oauth/connections").status_code == 401

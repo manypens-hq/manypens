@@ -230,8 +230,12 @@ class Events(Protocol):
 class Parts:
     """What a running tool brings into the application.
 
-    - `routers`: API routes, after those of the workspaces and before those of the access keys and
-      the catch-all routes of the platform;
+    - `routers`: API routes, after those of OAuth (manypens.core.oauth) and of the workspaces and
+      before those of the access keys and the catch-all routes of the platform. A route OAuth
+      defines answers before a route of a tool with the same method and path; any other method or
+      path under /oauth, /api/oauth, and /.well-known (also a GET of the consent page, which the
+      web client otherwise answers last) a tool could take. A tool is trusted code and adds no
+      routes there;
     - `channels`: realtime channels (WebSocket routes), after every API route;
     - `events`: the receiver of the events of the platform for the realtime channels (`Events`);
     - `content`: its part of the answers of the platform (`Content`);

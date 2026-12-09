@@ -116,11 +116,19 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # The tables that refer to api_keys and api_oauth_clients go first, then the columns of api_keys
-    # (copied without them on SQLite), then the clients.
+    # The tables that refer to api_keys and api_oauth_clients go first, then the connections, then
+    # the columns of api_keys (copied without them on SQLite), then the clients.
     op.drop_table("api_oauth_tokens")
     op.drop_table("api_oauth_codes")
     op.drop_table("api_oauth_requests")
+    # Without these columns a connection would be a key that nobody can use. The entries of the
+    # action log stay, without the key as for any deleted key (the foreign key would do that on
+    # PostgreSQL; the migrations run with foreign keys off on SQLite).
+    op.execute(
+        "UPDATE agent_actions SET key_id = NULL "
+        "WHERE key_id IN (SELECT id FROM api_keys WHERE resource IS NOT NULL)"
+    )
+    op.execute("DELETE FROM api_keys WHERE resource IS NOT NULL")
     with op.batch_alter_table("api_keys") as batch:
         batch.drop_index("ix_api_keys_client_id")
         batch.drop_column("resource")

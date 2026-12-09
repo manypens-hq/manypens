@@ -16,8 +16,10 @@ checks it on every request the same way (manypens.core.mcp_server.key_for).
   A request with an unknown client or a redirect URI that is not registered for it gets a page of
   its own, never a redirect (no open redirector); every other error goes back to the client with
   `state` and `iss` (RFC 9207). A valid request is stored as a pending request and bound to the
-  browser by a cookie; the consent page decides it once, with the session of the person and its
-  CSRF token (`/api/oauth/requests/...`).
+  browser by a cookie (one value per browser, so that several requests of it can be open side by
+  side); the consent page decides it once, with the session of the person and its CSRF token
+  (`/api/oauth/requests/...`). The access log of the server shows these paths without the handle
+  (`AccessLogMask`).
 - Token endpoint: the code (single use, 60 s) and refresh tokens (single use, rotated). A code or a
   refresh token used a second time revokes the whole connection. Access tokens live one hour,
   refresh tokens 30 days, a connection 90 days from its approval.
@@ -110,6 +112,10 @@ STATE_MAX = 500
 BIDI_CONTROLS = frozenset(
     "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 )
+# The separators of lines and of paragraphs (U+2028, U+2029): they would break the name of a client
+# into several lines. Python counts them as white space, so they are looked for before the name is
+# stripped.
+LINE_SEPARATORS = frozenset("\u2028\u2029")
 AUTH_METHODS = ("none", "client_secret_post", "client_secret_basic")
 # RFC 7591, 2: a client that names no method authenticates with HTTP Basic.
 DEFAULT_AUTH_METHOD = "client_secret_basic"
@@ -121,7 +127,11 @@ CONNECTION_PREFIX = "oauth"
 VERIFIER = re.compile(r"[A-Za-z0-9\-._~]{43,128}")
 CHALLENGE = re.compile(r"[A-Za-z0-9\-_]{43}")
 HANDLE = re.compile(r"[A-Za-z0-9\-_]{43}")
+BROWSER = HANDLE  # the value of the cookie that binds a request: the same form as a handle
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+# The paths that carry the handle of a pending request: the consent page and its API.
+HANDLE_IN_PATH = re.compile(r"(/oauth/consent/|/api/oauth/requests/)[^/?&#\s\"]+")
+HANDLE_MASK = "***"
 
 
 # --- Where OAuth is -------------------------------------------------------------------------------
@@ -213,6 +223,31 @@ def _server(request: Request) -> Server:
 
 def _address(request: Request) -> str:
     return ratelimit.client_key(ratelimit.client_ip(request.scope))
+
+
+# --- The access log -------------------------------------------------------------------------------
+
+
+class AccessLogMask(logging.Filter):
+    """Replaces the handle of a pending request in the lines of the access log (uvicorn.access) with
+    HANDLE_MASK: the log keeps the method, the path, and the status of every request, but no handle.
+    The handle alone decides nothing; it stays out of the log all the same, as every other secret
+    of OAuth."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_masked(a) if isinstance(a, str) else a for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = _masked(record.msg)
+        return True
+
+
+def _masked(text: str) -> str:
+    return HANDLE_IN_PATH.sub(lambda m: m.group(1) + HANDLE_MASK, text)
+
+
+# One filter for the process: adding it again changes nothing (logging.Filterer.addFilter).
+ACCESS_LOG_MASK = AccessLogMask()
 
 
 # --- Access tokens at /mcp ------------------------------------------------------------------------
@@ -456,16 +491,18 @@ def client_metadata(settings: Settings, body: Any) -> dict:
     name = body.get("client_name")
     if name is not None and not isinstance(name, str):
         raise Invalid("invalid_client_metadata", "client_name must be a string")
-    name = (name or "").strip()
+    given = name or ""
+    name = given.strip()
     if (
         len(name) > NAME_MAX
         or security.has_control_characters(name)
         or not BIDI_CONTROLS.isdisjoint(name)
+        or not LINE_SEPARATORS.isdisjoint(given)
     ):
         raise Invalid(
             "invalid_client_metadata",
-            f"client_name must be at most {NAME_MAX} characters, without control characters or "
-            "marks of the text direction",
+            f"client_name must be at most {NAME_MAX} characters, without control characters, "
+            "separators of lines or paragraphs, or marks of the text direction",
         )
     return {
         "redirect_uris": list(dict.fromkeys(uris)),
@@ -558,7 +595,8 @@ def _single(params: dict[str, list[str]], name: str) -> tuple[str | None, bool]:
 @router.get("/oauth/authorize")
 def authorize(request: Request, db: Db) -> Response:
     """Check an authorization request, store it as a pending request bound to this browser, and
-    send the browser to the consent page."""
+    send the browser to the consent page. The cookie that binds it is set again with its full
+    lifetime, also when the browser has it already."""
     server = _server(request)
     limiter = request.app.state.limits.oauth_token
     if retry := limiter.hit(f"authorize|{_address(request)}"):
@@ -619,7 +657,13 @@ def authorize(request: Request, db: Db) -> Response:
     if twice or resource not in server.resources():
         return back("invalid_target", f"resource must be {server.resource}")
     handle = security.new_token()
-    browser = security.new_token()
+    # A browser keeps the value of its cookie: a newer request is bound to the same value, so the
+    # requests this browser started earlier stay decidable in it (another site that opens the
+    # authorization endpoint in this browser does not take them away). A missing cookie, or one
+    # that is not a value this server hands out, gets a new value.
+    browser = request.cookies.get(oauth_cookie_name(request)) or ""
+    if not BROWSER.fullmatch(browser):
+        browser = security.new_token()
     now = utcnow()
     db.add(
         OAuthRequest(
@@ -755,7 +799,9 @@ def approve(
     if signed_in is None or signed_in.account_id != me.id or signed_in.expires_at <= utcnow():
         raise error(401, "not_authenticated")
     if member is None:
-        raise error(404, "not_found")
+        # Not (or no longer) a member of the chosen workspace: the request stays open, and the
+        # consent page offers the workspaces of the account again.
+        raise error(403, "workspace_unavailable")
     if RANK[Role(body.role)] > RANK[Role(member.role)]:
         raise error(403, "role_too_high")
     now = utcnow()
@@ -1256,8 +1302,13 @@ def disconnect(key_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
 
 def install(app: FastAPI) -> None:
     """The routes of OAuth. They are always there (answering 404 without OAuth), except those of the
-    metadata, whose paths follow the base URL; without OAuth the log says once why."""
+    metadata, whose paths follow the base URL; without OAuth the log says once why. The access log
+    masks the handles of pending requests (AccessLogMask)."""
     settings: Settings = app.state.settings
+    # On the logger, not on a handler: a configuration of the logging that comes later (that of
+    # `manypens serve`, which uvicorn applies again when it starts) replaces the handlers and keeps
+    # the filters of a logger.
+    logging.getLogger("uvicorn.access").addFilter(ACCESS_LOG_MASK)
     server, reason = server_of(settings)
     app.state.oauth = server
     if server is None:

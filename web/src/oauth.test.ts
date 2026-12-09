@@ -181,7 +181,7 @@ describe("The redirect URI on the consent page", () => {
 describe("The refusals of a request", () => {
   const codes = [
     ["not_found", 404], ["wrong_browser", 403], ["request_decided", 409], ["request_expired", 410], ["role_invalid", 422],
-    ["role_too_high", 403], ["too_many_connections", 409], ["forbidden", 403],
+    ["role_too_high", 403], ["too_many_connections", 409], ["forbidden", 403], ["workspace_unavailable", 403],
   ] as const;
 
   it("each have a text of their own in English and in German", () => {
