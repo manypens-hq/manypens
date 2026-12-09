@@ -186,7 +186,7 @@ SERIAL_MODULES = {
     "test_event_loop_stays_free.py",  # answers < 0.5 s while another party holds the lock for 2.5 s
     "test_sync_requests.py",      # answers to requests for the state within 1.5 to 5 s
     "test_stop_during_long_work.py",  # starts `manypens serve`; a stop ends in < 9 s during an export
-    "test_signin_per_address.py",  # a window of 10 s; times of answers; cost of an event < 1 ms
+    "test_signin_per_address.py",  # times of answers; cost of an event < 1 ms
     "test_mcp_read_queue.py",     # read jobs of 0.3 to 0.6 s wait in turn; a refusal comes at once
     "test_serve_forwarded_headers.py",  # starts `manypens serve` twice and waits up to 30 s for it
     "test_second_tool.py",        # starts `manypens serve` with a second tool and waits up to 30 s for it
