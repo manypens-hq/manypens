@@ -1068,7 +1068,12 @@ class Relay:
     close): it passes the answer and a FIN to the client and goes on reading, and dropping, what the
     client still sends, for up to LINGER_S, before it closes. Closed at once, the client socket
     would answer the upload still arriving with a RST, and a browser that is still uploading may
-    report that as a network error before it reads the answer."""
+    report that as a network error before it reads the answer.
+
+    When the client goes away before the server has answered (its FIN arrives first), the relay
+    closes both connections at once: the server sees the client leave as it would without the
+    relay. `ended` holds, by the address of each client, an event that is set when the relay has
+    stopped reading from the server for that client."""
 
     LINGER_S = 3.0
 
@@ -1076,27 +1081,32 @@ class Relay:
         self.target, self.rate = target, rate
         self.sock = socket.create_server(("127.0.0.1", 0))
         self.port = self.sock.getsockname()[1]
+        self.ended: dict[tuple[str, int], threading.Event] = {}
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self) -> None:
         while True:
             try:
-                client, _ = self.sock.accept()
+                client, address = self.sock.accept()
             except OSError:
                 return
             upstream = socket.create_connection(("127.0.0.1", self.target))
             answered = threading.Event()
+            self.ended[address] = threading.Event()
             threading.Thread(
                 target=self._up, args=(client, upstream, answered), daemon=True
             ).start()
             threading.Thread(
-                target=self._down, args=(upstream, client, answered), daemon=True
+                target=self._down,
+                args=(upstream, client, answered, self.ended[address]),
+                daemon=True,
             ).start()
 
     def _up(
         self, client: socket.socket, upstream: socket.socket, answered: threading.Event
     ) -> None:
-        """What the client sends: slowly to the server; once the server has answered, dropped."""
+        """What the client sends: slowly to the server; once the server has answered, dropped. When
+        the client has closed before that, both connections are closed."""
         try:
             while not answered.is_set():
                 data = client.recv(1000)
@@ -1116,12 +1126,22 @@ class Relay:
         except OSError:
             pass
         finally:
+            # close() alone does not end a connection that another thread is reading from (here
+            # `_down`, still waiting for the server): Linux keeps it open until that read returns,
+            # and the server would never see the client leave. shutdown() ends it at once and
+            # wakes that read.
+            with contextlib.suppress(OSError):
+                upstream.shutdown(socket.SHUT_RDWR)
             for s in (client, upstream):
                 with contextlib.suppress(OSError):
                     s.close()
 
     def _down(
-        self, upstream: socket.socket, client: socket.socket, answered: threading.Event
+        self,
+        upstream: socket.socket,
+        client: socket.socket,
+        answered: threading.Event,
+        ended: threading.Event,
     ) -> None:
         """What the server answers: at full speed to the client, then a FIN (the reading side of the
         client socket stays open for the lingering close)."""
@@ -1136,6 +1156,7 @@ class Relay:
                 client.shutdown(socket.SHUT_WR)
             with contextlib.suppress(OSError):
                 upstream.close()
+            ended.set()
 
     def close(self) -> None:
         self.sock.close()
@@ -1145,7 +1166,10 @@ class Relay:
 def test_a_browser_does_not_send_an_import_again_after_the_time_limit(served, browser, monkeypatch):
     """An upload slower than the time limit of the body (here 3 s) is ended once: the browser gets
     import_timeout and does not send the request again by itself (Chromium sends a request again
-    after 408 on a connection it has used before, which would take the slot up to three times)."""
+    after 408 on a connection it has used before, which would take the slot up to three times).
+
+    A client that goes away through the relay before the server has answered (half a request, then
+    its FIN) gets the end of its connection, and the relay ends its connection to the server."""
     url, _, board = served
     port = int(url.rsplit(":", 1)[1])
     reads = {"n": 0}
@@ -1179,6 +1203,16 @@ def test_a_browser_does_not_send_an_import_again_after_the_time_limit(served, br
             [board, PASSWORD],
         )
         time.sleep(2)  # a request sent again would have arrived by now
+        # Headers without their end: the server waits for the rest and does not answer.
+        with socket.create_connection(("127.0.0.1", relay.port), timeout=5) as leaving:
+            address = leaving.getsockname()
+            leaving.sendall(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+            leaving.shutdown(socket.SHUT_WR)
+            try:
+                rest = leaving.recv(1000)
+            except TimeoutError:
+                rest = None
+        server_side_ended = relay.ended[address].wait(5)
     finally:
         context.close()
         relay.close()
@@ -1186,6 +1220,8 @@ def test_a_browser_does_not_send_an_import_again_after_the_time_limit(served, br
     assert answer["status"] == 400, answer
     assert answer["body"] == {"detail": {"code": "import_timeout"}}
     assert boardio.SLOTS.busy == 0
+    assert rest == b"", f"the relay did not close the connection of a client that left: {rest!r}"
+    assert server_side_ended, "the relay did not close its connection to the server"
 
 
 def test_imports_beyond_the_slots_are_refused_while_others_read_their_body(site):
