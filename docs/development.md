@@ -417,7 +417,7 @@ wheel; the build argument `WHEEL_SHA256` makes the build check its SHA-256.
 with such an image and the `manypens` of the development environment: a pip
 installation with an account and a board with an image moves into a volume
 and back, and a copy without the owner of the image is refused with a
-message. It needs Docker and takes about 20 seconds once the image is built;
+message. It needs Docker and takes about 40 seconds once the image is built;
 run it after a change to the guide, the image, or `docker/entrypoint.sh`:
 
 ```bash
