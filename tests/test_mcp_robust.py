@@ -5,8 +5,9 @@ rendering its element; a valid key works from an address that is throttled for i
 keys; and refused calls above the limit of a key are recorded once per time window.
 
 Tests with time limits (jobs stopped after 4 s, waits of a few seconds): tests/conftest.py,
-SERIAL_MODULES. The time limit of a job includes the start of a new worker process (about 1 s), so
-the jobs here first start the workers they need.
+SERIAL_MODULES. The time limit of a job includes the start of a new worker process, so the jobs here
+first start the workers they need, and the job functions live in worker_jobs, which a new worker
+process imports quickly.
 """
 
 import asyncio
@@ -29,6 +30,7 @@ from board_tools import login, read_elements, write_elements
 from mcp_client import Agent, image_of, text_of
 from PIL import Image as PilImage
 from sqlalchemy.orm import Session as DbSession
+from worker_jobs import hang, pid_after
 
 from manypens.core import mcp_server, security
 from manypens.core.config import Settings
@@ -39,21 +41,6 @@ from manypens.main import create_app
 
 PASSWORD = "a-long-password"
 LIMIT_S = 4.0  # the time limit of a job in these tests
-
-
-# --- Jobs (run in the worker processes) -----------------------------------------------------------
-
-
-def hang(*_: Any) -> None:
-    time.sleep(3600)
-
-
-def pid_after(seconds: float, marks: str) -> int:
-    """Wait, then give the process ID; every start leaves a line in the file `marks`."""
-    with Path(marks).open("a", encoding="utf-8") as f:
-        f.write(f"{os.getpid()}\n")
-    time.sleep(seconds)
-    return os.getpid()
 
 
 def alive(pid: int) -> bool:
@@ -114,7 +101,7 @@ def test_a_hanging_read_job_is_stopped_and_the_job_beside_it_runs_again(short_li
     marks = str(tmp_path / "marks")
 
     async def scenario() -> int:
-        # both workers are running and have this module loaded
+        # both workers are running and have the module of the jobs loaded
         warm = str(tmp_path / "warm")
         await asyncio.gather(
             *(mcp_jobs.read([f"key:w{i}"], pid_after, 0.5, warm) for i in range(2))

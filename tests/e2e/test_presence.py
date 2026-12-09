@@ -5,12 +5,14 @@ Ben's pointer with his name and color for Anna and Carla, the pointer following 
 after the tab is closed.
 """
 
+import contextlib
 import re
 import time
 
 import pytest
 from editor_helpers import canvas_box, create_board, open_board
 from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 pytestmark = pytest.mark.e2e
 NAMES = ["Anna", "Ben", "Carla"]
@@ -23,6 +25,24 @@ def names(page: Page) -> list[str]:
 def pointer_pos(page: Page, name: str) -> tuple[float, float] | None:
     box = page.get_by_test_id("remote-pointer").and_(page.locator(f'[data-name="{name}"]')).bounding_box()
     return (box["x"], box["y"]) if box else None
+
+
+def wait_pointer_at(page: Page, name: str, x: float, y: float, timeout: float = 3000) -> None:
+    """Waits until the tip of the pointer of `name` is at (x, y) on the canvas of `page` (within 2 px). The last
+    position of a movement passes the tab of the sender, the server, and the tab of the receiver, each of which
+    forwards only the latest state, and then a short transition; how long that takes depends on the load of the
+    machine. Returns on timeout as well: the caller checks the position itself and names the one it found."""
+    with contextlib.suppress(PlaywrightTimeoutError):
+        page.wait_for_function(
+            """([name, x, y]) => {
+                const canvas = document.querySelector('[data-testid="board-canvas"]');
+                const pointer = [...document.querySelectorAll('[data-testid="remote-pointer"]')]
+                    .find((e) => e.dataset.name === name);
+                if (!canvas || !pointer) return false;
+                const c = canvas.getBoundingClientRect(), p = pointer.getBoundingClientRect();
+                return Math.abs(p.x - c.x - x) <= 2 && Math.abs(p.y - c.y - y) <= 2;
+            }""",
+            arg=[name, x, y], timeout=timeout)
 
 
 def test_names_and_pointers_of_all_participants(browser: Browser, fresh_instance):
@@ -62,8 +82,9 @@ def test_names_and_pointers_of_all_participants(browser: Browser, fresh_instance
             seen.append(p)
     # smooth: many intermediate positions, not one jump at the end
     assert len(seen) >= 8, f"only {len(seen)} intermediate positions in {time.monotonic() - start:.1f} s"
-    # In the end the pointer is where Ben's mouse is (the same view in both tabs; the tip of the arrow)
-    anna.wait_for_timeout(300)
+    # In the end the pointer is where Ben's mouse is (the same view in both tabs; the tip of the arrow): Anna's tab
+    # receives the last position, not only one on the way there
+    wait_pointer_at(anna, "Ben", 800, 400)
     a_box = canvas_box(anna)
     x, y = pointer_pos(anna, "Ben")
     assert abs((x - a_box["x"]) - 800) <= 2 and abs((y - a_box["y"]) - 400) <= 2

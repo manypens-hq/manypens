@@ -19,11 +19,12 @@ limit, and above 100,000 keys every further event went over all of them (about 3
 The development environment sets a high limit (scripts/dev-env.sh), because the tests sign in far
 more often than 30 times a minute from one address; these tests set their own values.
 
-Time limits (the window, the times of the answers): tests/conftest.py, SERIAL_MODULES.
+Time limits (the times of the answers, the cost of an event): tests/conftest.py, SERIAL_MODULES.
 """
 
 from __future__ import annotations
 
+import math
 import os
 import statistics
 import subprocess
@@ -115,28 +116,52 @@ def other(n: int) -> str:
 
 @pytest.mark.parametrize("route", ["sign-in", "reset"])
 def test_thirty_per_address_then_429_another_address_is_free_and_after_the_window_again(
-    clean_db: str, route: str
+    clean_db: str, route: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A window longer than the 30 attempts take (a sign-in hashes the password: about 0.1 s each)
     window = 10.0
     app = make_app(clean_db, signin_ip_rate_window_seconds=window)
     send = login if route == "sign-in" else reset
     allowed = 401 if route == "sign-in" else 200
+    # The limit counts on the monotonic clock. Here it counts on a clock of the test instead, which
+    # moves only when the test moves it: what is in the window and Retry-After are then exact,
+    # however long a request takes (a sign-in hashes the password)
+    limiter = app.state.limits.client
+    assert limiter.clock is time.monotonic
+    clock = Clock()
+    monkeypatch.setattr(limiter, "clock", clock)
+    step = 0.25
     with TestClient(app, client=(A, 4711)) as a, TestClient(app, client=(B, 4711)) as b:
-        start = time.monotonic()
-        # Every attempt with another email address: none reaches the limits per address of before
-        assert [send(a, other(n)).status_code for n in range(LIMIT)] == [allowed] * LIMIT
-        took = time.monotonic() - start
-        assert took < window - 2, f"the attempts took {took:.1f} s, the window is too short"
-        assert limited(send(a, other(LIMIT)))
+        first = clock.now
+        # Every attempt with another email address: none reaches the limits per address of before.
+        # One every 0.25 s: all 30 within the first 7.5 s of the window of 10 s
+        statuses = []
+        for n in range(LIMIT):
+            statuses.append(send(a, other(n)).status_code)
+            clock.now += step
+        assert statuses == [allowed] * LIMIT
+        r = send(a, other(LIMIT))
+        assert limited(r)
+        # Retry-After is the rest of the window of the first attempt, rounded up: 2.5 s, so 3
+        assert int(r.headers["Retry-After"]) == math.ceil(first + window - clock.now) == 3
         assert send(b, other(LIMIT + 1)).status_code == allowed
         # The right password does not help above the limit
         if route == "sign-in":
             assert limited(login(a, EMAIL, PASSWORD))
-        time.sleep(max(0.0, start + window + 0.2 - time.monotonic()))
+        # The window slides: until the first attempt leaves it, the address stays at its limit; then
+        # there is room for exactly one more, and once the second attempt has left, for the next
+        clock.now = first + window - 0.05
+        assert limited(send(a, other(LIMIT + 2)))
+        clock.now = first + window + 0.05
         assert send(a, other(LIMIT + 2)).status_code == allowed
+        r = send(a, other(LIMIT + 3))
+        assert limited(r)
+        assert int(r.headers["Retry-After"]) == math.ceil(first + step + window - clock.now) == 1
+        clock.now = first + step + window + 0.05
         if route == "sign-in":
             assert login(a, EMAIL, PASSWORD).status_code == 200
+        else:
+            assert send(a, other(LIMIT + 3)).status_code == allowed
+        assert limited(send(a, other(LIMIT + 4)))
 
 
 def test_sign_in_and_reset_requests_are_counted_each_on_their_own(clean_db: str) -> None:

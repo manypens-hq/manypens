@@ -186,7 +186,7 @@ SERIAL_MODULES = {
     "test_event_loop_stays_free.py",  # answers < 0.5 s while another party holds the lock for 2.5 s
     "test_sync_requests.py",      # answers to requests for the state within 1.5 to 5 s
     "test_stop_during_long_work.py",  # starts `manypens serve`; a stop ends in < 9 s during an export
-    "test_signin_per_address.py",  # a window of 10 s; times of answers; cost of an event < 1 ms
+    "test_signin_per_address.py",  # times of answers; cost of an event < 1 ms
     "test_mcp_read_queue.py",     # read jobs of 0.3 to 0.6 s wait in turn; a refusal comes at once
     "test_serve_forwarded_headers.py",  # starts `manypens serve` twice and waits up to 30 s for it
     "test_second_tool.py",        # starts `manypens serve` with a second tool and waits up to 30 s for it
@@ -251,6 +251,21 @@ DOCS_MODULES = {
 
 def pytest_configure(config) -> None:
     config.addinivalue_line("markers", "docs: checks of the documentation, without the development environment")
+
+
+def pytest_terminal_summary(terminalreporter) -> None:
+    """Lines a test records with `record_property("timing", ...)` (how long the parts of a load test took), in a
+    section "timings" at the end of the run, for passed and failed tests alike: the output of a passed test is not
+    shown, and these numbers should be visible in every run. With pytest-xdist the properties come with the report of
+    the worker."""
+    lines = [f"{report.nodeid}: {value}"
+             for reports in terminalreporter.stats.values() for report in reports
+             if getattr(report, "when", None) == "call"
+             for name, value in getattr(report, "user_properties", ()) if name == "timing"]
+    if lines:
+        terminalreporter.section("timings")
+        for line in lines:
+            terminalreporter.write_line(line)
 
 
 def pytest_collection_modifyitems(config, items) -> None:

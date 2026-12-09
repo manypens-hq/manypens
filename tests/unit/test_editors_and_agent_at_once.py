@@ -2,7 +2,10 @@
 
 Two people are connected over the realtime channel (Yjs, like the browser) and an agent works over MCP (one session,
 like an agent does). For several seconds all three create elements, change the same elements (each one its own
-field, so that every value has exactly one writer), change their own elements, and delete elements. An element is
+field, so that every value has exactly one writer), change their own elements, and delete elements. A round goes on
+past its planned duration until each participant has done every kind of change a few times, so it is not cut short
+when one of them is slow under load: whoever still owes changes makes only those, the others keep the full mix, and
+the editors stop only after the agent, so all three work at the same time until the end. An element is
 deleted only once every change to it has reached both editors: a delete never races a change that is still on its way
 (such a change would land on a deleted element, and no one could see it). Afterwards both editors hold exactly the
 expected state, every change has reached every other participant, and the log of the instance shows no error. The
@@ -11,8 +14,9 @@ test also measures how long the MCP calls take and how long a change takes to re
 The stored state is checked in two ways, one after the other on the same database:
 
 1. Crash: the instance is killed while everyone is still connected and updates have been stored since the last
-   compaction. The database (and a restarted instance) must hold every change: each one has to be in board_updates
-   on its own before it is distributed, not only in the memory of the room.
+   compaction (if the round ended right after one, the editors first make a few more changes and wait until they
+   have arrived). The database (and a restarted instance) must hold every change: each one has to be in
+   board_updates on its own before it is distributed, not only in the memory of the room.
 2. Orderly end: on the restarted instance a second, shorter round of the same load; then everyone leaves (the last
    one compacts the room), the instance is stopped, and the database and a freshly started instance must again hold
    every change.
@@ -28,6 +32,7 @@ import statistics
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 
 import httpx2
@@ -61,6 +66,18 @@ FIELDS = ("x", "y", "width")
 WRITES = {"anna": "x", "ben": "y", "agent": "width"}  # the field each participant changes on shared elements
 # Each participant does at least this much of every kind of change in each round.
 AT_LEAST = {"create": 5, "set": 10, "delete": 3}
+# A round runs past its planned duration until everyone has done AT_LEAST (see RoundEnd): under load the agent gets to
+# only a few dozen MCP calls in a round, so a kind of change it picks less often can fall short. After OVERTIME_S more
+# the round ends anyway and the test fails. An owed change is one create, update, or delete call (at most about a
+# quarter second measured under full load); reads are never owed, though one still running at the planned end lengthens
+# the round.
+OVERTIME_S = 20.0
+KIND = {"create": "create", "shared": "set", "own": "set", "delete": "delete", "read": None}  # action -> change
+EDITOR_ACTIONS = {"create": 25, "shared": 40, "own": 20, "delete": 15}  # with their weights
+AGENT_ACTIONS = {"create": 25, "shared": 30, "own": 15, "delete": 20, "read": 10}
+# Rows of the board in board_updates when the instance is killed, at least: the snapshot of the last compaction and
+# the updates stored after it.
+ROWS_AT_CRASH = 10
 SETTLE_S = 30.0  # time for the last changes to arrive everywhere
 # Lines of the instance log that point to a lost or refused change, a database error, or a crash.
 ERRORS_IN_LOG = re.compile(r"database is locked|Traceback|Exception|ERROR|[Rr]ollback|rolled back|failed|could not|"
@@ -128,6 +145,50 @@ class Ledger:
         ready = [i for i, eid in enumerate(self.pool) if self.arrived(eid)]
         return self.pool.pop(rnd.choice(ready)) if ready else None
 
+    def owed(self, since: int) -> dict[str, set[str]]:
+        """For each participant the kinds of change it has done fewer than AT_LEAST times since write `since`."""
+        done = Counter((w.writer, w.kind) for w in self.writes[since:])
+        return {name: {kind for kind, n in AT_LEAST.items() if done[name, kind] < n} for name in WRITES}
+
+
+@dataclass
+class RoundEnd:
+    """The end of a round: at `deadline` if every participant has done AT_LEAST of every kind of change by then,
+    otherwise as soon as all have, at `overtime` at the latest. All three keep working until the end: the editors
+    stop only after the agent, whose last change is recorded before its MCP call and so still on its way to the
+    instance when the agent is done."""
+
+    since: int  # index of the first change of the round in Ledger.writes
+    deadline: float
+    overtime: float
+    stopped: dict[str, float] = field(default_factory=dict)  # when each participant made its last change
+
+    def owed(self, ledger: Ledger, name: str) -> set[str] | None:
+        """None once the round is over for `name`; otherwise the kinds of change it may make next, where an empty
+        set means any kind (the full mix). Until the deadline that is any kind. After it, while any participant
+        still owes changes, a participant that owes some makes only those and one that owes none keeps the full mix;
+        once no one owes anything, the agent stops, and the editors keep the full mix until it has. What a
+        participant that has already stopped still owes does not count: when the agent fails with an error, the
+        editors do not go on until `overtime` for changes it will never make."""
+        now = time.monotonic()
+        if now < self.deadline:
+            return set()
+        if now < self.overtime:
+            with ledger.lock:
+                owed = {n: set() if n in self.stopped else kinds for n, kinds in ledger.owed(self.since).items()}
+            if any(owed.values()):
+                return owed[name]
+            if name != "agent" and "agent" not in self.stopped:
+                return set()
+        self.stopped[name] = now
+        return None
+
+
+def choose(rnd: random.Random, actions: dict[str, int], owed: set[str]) -> str:
+    """A random action by weight; if changes are owed, only one of those."""
+    names = [a for a in actions if not owed or KIND[a] in owed]
+    return rnd.choices(names, weights=[actions[a] for a in names])[0]
+
 
 def element_fields(elements: Map) -> dict[str, dict[str, float]]:
     return {eid: {f: m.get(f) for f in FIELDS} for eid, m in elements.items()}
@@ -173,9 +234,9 @@ class Editor:
             if msg[0] == 0:
                 handle_sync_message(msg[1:], self.client.doc)
 
-    def step(self, rnd: random.Random, shared: list[str]) -> None:
-        ledger, my_field = self.ledger, WRITES[self.name]
-        action = rnd.choices(["create", "shared", "own", "delete"], weights=[25, 40, 20, 15])[0]
+    def step(self, rnd: random.Random, shared: list[str], owed: set[str]) -> None:
+        ledger = self.ledger
+        action = choose(rnd, EDITOR_ACTIONS, owed)
         with ledger.lock:
             if action == "delete":
                 eid = ledger.deletable(rnd)
@@ -195,17 +256,23 @@ class Editor:
                 ledger.deleted.add(eid)
                 ledger.record(Write(self.name, start, "delete", eid))
             else:
-                eid = rnd.choice(shared if action == "shared" else ledger.own[self.name])
-                value = ledger.value(self.name)
-                self.client.change(lambda els: els[eid].__setitem__(my_field, value))
-                ledger.state[eid][my_field] = value
-                ledger.record(Write(self.name, start, "set", eid, my_field, value))
+                self.set(rnd.choice(shared if action == "shared" else ledger.own[self.name]), start)
 
-    def run(self, seed: int, shared: list[str], deadline: float, done: threading.Barrier) -> None:
+    def set(self, eid: str, start: float) -> Write:
+        """Change the own field of an element (with the lock of the ledger held)."""
+        ledger, my_field = self.ledger, WRITES[self.name]
+        value = ledger.value(self.name)
+        self.client.change(lambda els: els[eid].__setitem__(my_field, value))
+        ledger.state[eid][my_field] = value
+        write = Write(self.name, start, "set", eid, my_field, value)
+        ledger.record(write)
+        return write
+
+    def run(self, seed: int, shared: list[str], ending: RoundEnd, done: threading.Barrier) -> None:
         rnd = random.Random(seed)
         try:
-            while time.monotonic() < deadline:
-                self.step(rnd, shared)
+            while (owed := ending.owed(self.ledger, self.name)) is not None:
+                self.step(rnd, shared, owed)
                 self.pump(rnd.uniform(0.005, 0.03))
             done.wait(timeout=120)
             end = time.monotonic() + SETTLE_S
@@ -216,7 +283,7 @@ class Editor:
             done.abort()
 
 
-async def agent(url: str, key: str, board: str, shared: list[str], ledger: Ledger, seed: int, deadline: float,
+async def agent(url: str, key: str, board: str, shared: list[str], ledger: Ledger, seed: int, ending: RoundEnd,
                 done: threading.Barrier) -> None:
     """An agent with one MCP session that creates, changes, deletes, and reads."""
     rnd = random.Random(seed)
@@ -230,8 +297,8 @@ async def agent(url: str, key: str, board: str, shared: list[str], ledger: Ledge
 
     async with httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30.0, read=120.0)) as http, \
             McpClient(streamable_http_client(url + "/mcp", http_client=http)) as client:
-        while time.monotonic() < deadline:
-            action = rnd.choices(["create", "shared", "own", "delete", "read"], weights=[25, 30, 15, 20, 10])[0]
+        while (owed := ending.owed(ledger, "agent")) is not None:
+            action = choose(rnd, AGENT_ACTIONS, owed)
             if action == "own" and not ledger.own["agent"]:
                 action = "create"
             if action == "create":
@@ -259,12 +326,14 @@ async def agent(url: str, key: str, board: str, shared: list[str], ledger: Ledge
             elif action == "delete":
                 with ledger.lock:
                     eid = ledger.deletable(rnd)
-                    if eid is None:
-                        continue
-                    state = ledger.state.pop(eid)
-                    ledger.deleted.add(eid)
-                    write = Write("agent", time.monotonic(), "delete", eid)
-                    ledger.record(write)
+                    if eid is not None:
+                        state = ledger.state.pop(eid)
+                        ledger.deleted.add(eid)
+                        write = Write("agent", time.monotonic(), "delete", eid)
+                        ledger.record(write)
+                if eid is None:  # nothing may be deleted yet: the editors go on meanwhile
+                    await asyncio.sleep(0.01)
+                    continue
                 start, result = await call("draw_delete_elements", {"ids": [eid]})
                 if result.is_error:
                     ledger.errors.append(f"agent draw_delete_elements {eid}: {result.content}")
@@ -281,11 +350,13 @@ async def agent(url: str, key: str, board: str, shared: list[str], ledger: Ledge
 
 
 def run_agent(*args) -> None:
-    ledger, done = args[4], args[-1]
+    ledger, ending, done = args[4], args[-2], args[-1]
     try:
         asyncio.run(agent(*args))
     except Exception as exc:  # noqa: BLE001
         ledger.errors.append(f"agent: {exc!r}")
+        # What it still owes no longer counts (see RoundEnd.owed): the editors do not wait for it until `overtime`.
+        ending.stopped.setdefault("agent", time.monotonic())
         done.abort()
 
 
@@ -399,29 +470,37 @@ def close_editors(editors: dict[str, Editor]) -> None:
 
 
 def run_round(label: str, url: str, key: str, board: str, shared: list[str], ledger: Ledger,
-              editors: dict[str, Editor], duration: float, seed: int) -> None:
-    """All three change the board at once for `duration` seconds; afterwards both editors hold the expected state,
-    every change of the round has reached the others, and each participant has done every kind of change."""
+              editors: dict[str, Editor], duration: float, seed: int, record_property) -> None:
+    """All three change the board at once for `duration` seconds (longer while changes are owed, see RoundEnd);
+    afterwards both editors hold the expected state, every change of the round has reached the others, and each
+    participant has done every kind of change. How long the changes went on past `duration` is recorded as the
+    property "timing" (shown at the end of the run, see tests/conftest.py) as soon as all three have finished, before
+    the other checks, so that it shows also when a participant failed or a check fails and a creeping rise is
+    noticed."""
     first_write = len(ledger.writes)
-    deadline = time.monotonic() + duration
-    done = threading.Barrier(3)
-    threads = [threading.Thread(target=e.run, args=(seed + i, shared, deadline, done))
-               for i, e in enumerate(editors.values())]
-    threads.append(threading.Thread(target=run_agent, args=(url, key, board, shared, ledger, seed + 7, deadline,
-                                                            done)))
     began = time.monotonic()
+    ending = RoundEnd(first_write, began + duration, began + duration + OVERTIME_S)
+    done = threading.Barrier(3)
+    threads = [threading.Thread(target=e.run, args=(seed + i, shared, ending, done))
+               for i, e in enumerate(editors.values())]
+    threads.append(threading.Thread(target=run_agent, args=(url, key, board, shared, ledger, seed + 7, ending,
+                                                            done)))
     for t in threads:
         t.start()
     for t in threads:
-        t.join(timeout=duration + SETTLE_S + 120)
+        t.join(timeout=duration + OVERTIME_S + SETTLE_S + 120)
     assert not any(t.is_alive() for t in threads), f"{label}: a participant did not finish"
     took = time.monotonic() - began
+    writes = ledger.writes[first_write:]
+    # A participant that failed with an error may be missing from `stopped`; if none is in it, now stands in.
+    changing = max(ending.stopped.values(), default=time.monotonic()) - began
+    record_property("timing", f"{label}: planned {duration:.0f} s, changes for {changing:.1f} s "
+                              f"(overtime {changing - duration:.1f} s), {len(writes)} changes")
     assert not ledger.errors, ledger.errors[:5]
 
     expected = ledger.state
     for name, editor in editors.items():
         assert element_fields(editor.client.elements()) == expected, f"{label}: {name} differs from the expected state"
-    writes = ledger.writes[first_write:]
     done_by = {(name, kind): sum(1 for w in writes if w.writer == name and w.kind == kind)
                for name in WRITES for kind in AT_LEAST}
     too_few = {key: n for key, n in done_by.items() if n < AT_LEAST[key[1]]}
@@ -430,7 +509,8 @@ def run_round(label: str, url: str, key: str, board: str, shared: list[str], led
 
     timings, missing = latencies(writes, editors)
     assert not missing, missing[:5]
-    print(f"\n{label}: {len(writes)} changes in {took:.1f} s, {done_by}, {len(expected)} elements at the end")
+    print(f"\n{label}: {len(writes)} changes in {changing:.1f} s (planned {duration:.0f} s), all arrived after "
+          f"{took:.1f} s, {done_by}, {len(expected)} elements at the end")
     for name, values in timings.items():
         print(f"realtime, {name}: {summary(values)}")
     calls = {tool: values[ledger.mcp_seen.get(tool, 0):] for tool, values in ledger.mcp_ms.items()}
@@ -440,6 +520,29 @@ def run_round(label: str, url: str, key: str, board: str, shared: list[str], led
     print(f"MCP, all calls: {summary([v for values in calls.values() for v in values])}")
     # Generous: under this load a change reaches the others within seconds, not minutes.
     assert max(timings["editor to editor"] + timings["agent to editors"]) < 15_000
+
+
+def rows_before_crash(database_url: str, board: str, editors: dict[str, Editor], shared: list[str],
+                      ledger: Ledger) -> int:
+    """The rows of the board in board_updates, at least ROWS_AT_CRASH: a compaction (after 500 updates) can come
+    right before the end of a round and leave a single row. Then the editors take turns changing a shared element
+    until there are enough rows; each change is waited for until the other editor has it, and the instance stores
+    an update before it distributes it. These few changes cannot reach the next compaction."""
+    rows = stored_rows(database_url, board)
+    turns = itertools.cycle(editors.items())
+    for i in range(ROWS_AT_CRASH):
+        if rows >= ROWS_AT_CRASH:
+            break
+        name, editor = next(turns)
+        other = next(e for n, e in editors.items() if n != name)
+        with ledger.lock:
+            write = editor.set(shared[i % len(shared)], time.monotonic())
+        end = time.monotonic() + SETTLE_S
+        while write.key not in other.known:
+            assert time.monotonic() < end, f"{name}'s change did not reach {other.name}"
+            other.pump(0.05)
+        rows = stored_rows(database_url, board)
+    return rows
 
 
 def fresh_view(inst: Instance, email: str, board: str) -> dict[str, dict[str, float]]:
@@ -453,7 +556,7 @@ def fresh_view(inst: Instance, email: str, board: str) -> dict[str, dict[str, fl
         reader.close()
 
 
-def test_two_editors_and_an_agent_lose_no_change(instance):
+def test_two_editors_and_an_agent_lose_no_change(instance, record_property):
     start, stop = instance
     inst = start("app.log")
     emails = api_create_accounts(inst, ["Anna", "Ben"])
@@ -483,8 +586,9 @@ def test_two_editors_and_an_agent_lose_no_change(instance):
 
     # 1. Crash while everyone is connected.
     editors = connect_editors(inst.url, emails, board, ledger)
-    run_round("round 1 (ends with a crash)", inst.url, key, board, shared, ledger, editors, DURATION_S, 0)
-    rows = stored_rows(inst.database_url, board)
+    run_round("round 1 (ends with a crash)", inst.url, key, board, shared, ledger, editors, DURATION_S, 0,
+              record_property)
+    rows = rows_before_crash(inst.database_url, board, editors, shared, ledger)
     assert rows > 1, "no update stored since the last compaction: the crash would prove nothing"
     stop(crash=True)
     close_editors(editors)
@@ -495,7 +599,7 @@ def test_two_editors_and_an_agent_lose_no_change(instance):
     second = start("app-after-crash.log")
     assert fresh_view(second, emails["Ben"], board) == ledger.state, "the restarted instance serves a different state"
     editors = connect_editors(second.url, emails, board, ledger)
-    run_round("round 2 (ends in order)", second.url, key, board, shared, ledger, editors, SECOND_S, 20)
+    run_round("round 2 (ends in order)", second.url, key, board, shared, ledger, editors, SECOND_S, 20, record_property)
     close_editors(editors)
     stop()  # the last participant left the room (compacted), then the instance is stopped
     assert stored_state(second.database_url, board) == ledger.state, "the database differs from the expected state"

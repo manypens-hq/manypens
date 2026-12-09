@@ -196,7 +196,15 @@ class Site:
 @pytest.fixture
 def site(clean_db: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
     """An application whose read jobs each wait 0.6 s before they go to the worker process, with an
-    editor key; counts the snapshots of the board taken by the tools."""
+    editor key; counts the snapshots of the board taken by the tools.
+
+    draw_render_png reads first and then renders, and the PNG of a call waits in the PNG queue of
+    the key while the next call reads. How many PNGs pile up there would depend on how long
+    rendering takes against reading: on a busy machine more than RENDER_QUEUE_PER_KEY, and the
+    calls beyond that would be refused by the PNG queue. So the read job of a call to
+    draw_render_png goes to the worker process only when the PNG jobs of the calls before it have
+    ended: at most one PNG is in the queue, whatever the time of either job, and only the read
+    queue refuses calls."""
     settings = Settings(
         database_url=clean_db,
         secret_key=os.environ.get("MP_SECRET_KEY", "x" * 32),
@@ -210,15 +218,32 @@ def site(clean_db: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
     finally:
         engine.dispose()
     original = mcp_jobs._submit
+    original_render = mcp_jobs.render
+    pngs = {"read": 0, "ended": 0}  # read jobs of draw_render_png handed over, PNG jobs ended
+
+    async def render(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return await original_render(*args, **kwargs)
+        finally:
+            pngs["ended"] += 1
 
     def slow_submit(kind: str, fn: Any, *args: Any) -> asyncio.Future:
+        if kind != "read":
+            return original(kind, fn, *args)
+        before = pngs["read"]  # the PNG jobs of the calls before this one
+        if fn is mcp_jobs.image_ids_job:
+            pngs["read"] += 1
+
         async def later() -> Any:
             await asyncio.sleep(0.6)
+            while pngs["ended"] < before:
+                await asyncio.sleep(0.01)
             return await original(kind, fn, *args)
 
         return asyncio.ensure_future(later())
 
     monkeypatch.setattr(mcp_jobs, "_submit", slow_submit)
+    monkeypatch.setattr(mcp_jobs, "render", render)
     with TestClient(app) as c:
         h = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
         setup = {
@@ -265,7 +290,8 @@ def test_parallel_calls_beyond_the_queue_get_the_message_and_take_no_snapshot(
     results = at_the_same_time([lambda: site.call(tool, arguments) for _ in range(calls)])
     refused = [text for failed, text in results if failed]
     assert len(refused) == 2, results
-    assert all("wait for their results" in text for text in refused), refused
+    message = f"already has {mcp_jobs.READ_QUEUE_PER_KEY} read jobs"
+    assert all(message in text and "wait for their results" in text for text in refused), refused
     # One snapshot per accepted call, each taken only when its turn had come: one at a time, the
     # next about 0.6 s (the job before) after the one before
     assert len(site.snapshots) == mcp_jobs.READ_QUEUE_PER_KEY
