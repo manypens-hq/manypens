@@ -20,7 +20,8 @@ image="$1"
 version="$2"
 name="${3:-manypens}"
 port="${4:-8100}"
-if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]]; then
+# A port is a number from 1 to 65535, written without leading zeros
+if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$port" -gt 65535 ]; then
     echo "check_image: not a port: $port" >&2
     exit 2
 fi

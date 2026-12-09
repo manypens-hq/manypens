@@ -71,12 +71,33 @@ release may change.
 - The warnings before an account is disabled, a member is removed, or a role
   is lowered name the connected apps as well; the sign-in page after a
   password reset says how many apps were disconnected.
+- **Release candidates on the package index.** A release candidate is
+  uploaded by hand like a release, from the checked and attested files of
+  its pre-release on GitHub; pip takes it only when it is named with its
+  version or with `--pre`. The commands of
+  [A release](docs/development.md#a-release) run in bash and in zsh, and the
+  text of a release candidate checks its wheel with `shasum`, which macOS has
+  as well. Every upload in the documentation names its upload address,
+  first removes the variables of the shell that would send the files
+  elsewhere or sign in without asking for the token, and uploads only with
+  uv 0.13.2 or newer and only after its dry run succeeded.
+
+### Removed
+
+- The workflow TestPyPI. The workflow Packages builds, checks, and attests
+  the files of a release, and a maintainer uploads them by hand; a trial on
+  TestPyPI is by hand as well. See
+  [Uploading by hand](docs/development.md#uploading-by-hand).
 
 ### Fixed
 
 - **MCP worker processes start in the background.** The first MCP job after
   the start of the server, or after its worker processes were replaced,
   briefly held the whole server while they started.
+- **No image tags for a withdrawn release.** When the tagging of a published
+  release is run again after the release was turned back into a draft,
+  marked as a pre-release, or deleted, it stops and tags nothing.
+- `scripts/check_image.sh` refuses a port above 65535.
 
 ### Security
 

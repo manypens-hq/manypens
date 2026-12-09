@@ -8,7 +8,10 @@ name: Docs
 # images, every page under docs/ reachable from docs/index.md) and the tests
 # that compare the documentation with the code (marker "docs", list in
 # tests/conftest.py). The section needs no database, no browser, and no
-# Node.js.
+# Node.js. It needs zsh: the commands of a release in docs/development.md run
+# in bash and in zsh (the shell of macOS), and zsh is not on the runner.
+# MP_TEST_ZSH=required makes those tests fail without zsh instead of skipping
+# them.
 #
 # A change to code runs the same tests in the Python tests of CI, so a setting
 # or an MCP tool without its documentation, or a link to a file that was
@@ -46,4 +49,10 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
+      - name: Install zsh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh
       - run: scripts/test.sh docs
+        env:
+          MP_TEST_ZSH: required

@@ -2,6 +2,9 @@
 # One version of the build backend, so that every build (here, in the continuous integration, and of the source
 # distribution on the machine of a user) writes the same metadata: Metadata-Version 2.4, which the checks and the
 # upload tools in use read. hatchling writes 2.5 from 1.32 on. tests/unit/test_package.py checks what the build wrote.
+# Re-check the pin when a field of a newer Metadata-Version is wanted: the expected version moves
+# with it in scripts/check_package.py, .github/workflows/packages.yml, tests/unit/test_package.py
+# (METADATA_VERSION), and tests/test_check_package.py.
 requires = ["hatchling==1.31.0"]
 build-backend = "hatchling.build"
 

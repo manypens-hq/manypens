@@ -10,9 +10,9 @@ Docker image), how to check the attached files, and the section of the version i
 (the file CHANGELOG.md of the repository), if it has one. A release candidate takes the section of
 its own version, else the one of the release it is for.
 
-A release candidate is installed from the wheel attached to its release, since it is not on the
-package index; a release from the package index, where it is uploaded by hand before its draft is
-published.
+A release candidate is installed from the wheel attached to its release: its release is published
+at once, before its files are uploaded to the package index by hand. A release is installed from
+the package index, where it is uploaded by hand before its draft is published.
 
 The text says that the attached files were built by the workflow of the tag and how to verify
 their attestation. Usually the maintainer uploads exactly these files to the package index. Only
@@ -20,8 +20,8 @@ when they cannot be taken, the maintainer uploads files of their own and replace
 files of the draft with them (docs/development.md, "A release"); the attestation of the workflow
 does not cover these. With --replaced the text says
 instead that the attached files are the ones on the package index, with their SHA-256 sums in
-SHA256SUMS. Only a release is uploaded to the package index, so --replaced refuses a release
-candidate.
+SHA256SUMS. A release candidate whose files cannot be taken is replaced by the next release
+candidate, with a tag of its own, so --replaced refuses a release candidate.
 """
 
 from __future__ import annotations
@@ -61,15 +61,16 @@ def notes(version: str, changelog: str, *, replaced: bool = False) -> str:
         raise ValueError(f"{version!r} is neither a release nor a release candidate")
     if candidate and replaced:
         raise ValueError(
-            f"{version} is a release candidate: its files are not on the package index"
+            f"{version} is a release candidate: its files are never replaced, the next release "
+            "candidate takes their place"
         )
     tag = f"v{version}"
     wheel = f"manypens-{version}-py3-none-any.whl"
     lines = [f"ManyPens {version}", ""]
     if candidate:
         lines += [
-            "**A release candidate, for trials: not for production.** It is not on the package "
-            "index; install it from the wheel attached to this release.",
+            "**A release candidate, for trials: not for production.** Install it from the wheel "
+            "attached to this release.",
             "",
         ]
     lines += ["## Install", ""]
@@ -78,11 +79,16 @@ def notes(version: str, changelog: str, *, replaced: bool = False) -> str:
             "Download the wheel and SHA256SUMS of this release into one directory, then:",
             "",
             "```bash",
-            "sha256sum --check --ignore-missing SHA256SUMS",
+            # shasum (of Perl) is there on macOS and on most Linux systems; sha256sum is not on
+            # every macOS, so it is named below for a Linux system without Perl
+            "shasum -a 256 --check --ignore-missing SHA256SUMS",
             "python3 -m venv ~/manypens-venv",
             "source ~/manypens-venv/bin/activate",
             f'pip install "./{wheel}"',
             "```",
+            "",
+            "On a Linux system without `shasum` (it comes with Perl), "
+            "`sha256sum --check --ignore-missing SHA256SUMS` checks the same.",
         ]
     else:
         lines += [

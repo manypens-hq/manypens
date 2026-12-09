@@ -272,7 +272,7 @@ def test_a_release_of_an_older_line_is_promoted_without_latest(repo: Repo) -> No
     repo.commit("0.1.1")
     repo.tag("v0.1.1")
     assert derived(repo, "tag", "v0.1.1").docker_tags == ("0.1.1-candidate",)
-    published = ("v0.2.0", "v0.1.0")
+    published = ("v0.2.0", "v0.1.1", "v0.1.0")
     assert derived(repo, "promote", "v0.1.1", published) == build_version.Build(
         "stable", "0.1.1", ("0.1.1",)
     )
@@ -280,7 +280,7 @@ def test_a_release_of_an_older_line_is_promoted_without_latest(repo: Repo) -> No
 
 def test_latest_goes_by_the_published_releases_not_by_the_tags(repo: Repo) -> None:
     """A newer tag whose release is not published does not keep latest; a newer published
-    release does. The release itself counts as published, whether the list has it or not."""
+    release does."""
     repo.commit("0.1.0")
     repo.tag("v0.1.0")
     repo.commit("0.2.0")
@@ -288,12 +288,42 @@ def test_latest_goes_by_the_published_releases_not_by_the_tags(repo: Repo) -> No
     repo.commit("0.3.0")
     repo.tag("v0.3.0")
     repo.git("checkout", "--quiet", "v0.2.0")
-    for published in [(), ("v0.1.0",), ("v0.1.0", "v0.2.0")]:
+    for published in [("v0.2.0",), ("v0.1.0", "v0.2.0")]:
         assert derived(repo, "promote", "v0.2.0", published).docker_tags == ("0.2.0", "latest")
-    assert derived(repo, "promote", "v0.2.0", ("v0.1.0", "v0.3.0")).docker_tags == ("0.2.0",)
+    assert derived(repo, "promote", "v0.2.0", ("v0.1.0", "v0.2.0", "v0.3.0")).docker_tags == (
+        "0.2.0",
+    )
     # Only release tags count, not a release candidate or another name
-    others = ("v0.4.0rc1", "v0.4", "0.4.0", "release-0.4.0")
+    others = ("v0.2.0", "v0.4.0rc1", "v0.4", "0.4.0", "release-0.4.0")
     assert derived(repo, "promote", "v0.2.0", others).docker_tags == ("0.2.0", "latest")
+
+
+@pytest.mark.parametrize(
+    "published",
+    [
+        (),
+        ("v0.1.0",),
+        ("v0.1.0", "v0.3.0"),
+        ("v0.2.0rc1", "0.2.0", "release-v0.2.0", "v0.2.0.post1"),
+    ],
+)
+def test_a_release_that_is_not_published_is_not_promoted(
+    repo: Repo, published: tuple[str, ...]
+) -> None:
+    """A run of promote that is started again gets the event of its first run: by then the
+    release may be a draft again, a pre-release, or deleted. Then it is not in the list of the
+    published releases, and no tag is decided."""
+    repo.commit("0.1.0")
+    repo.tag("v0.1.0")
+    repo.commit("0.2.0")
+    repo.tag("v0.2.0")
+    repo.commit("0.3.0")
+    repo.tag("v0.3.0")
+    repo.git("checkout", "--quiet", "v0.2.0")
+    with pytest.raises(build_version.VersionError) as error:
+        derived(repo, "promote", "v0.2.0", published)
+    assert "the release of the tag v0.2.0 is not among the published releases" in str(error.value)
+    assert "nothing to promote" in str(error.value)
 
 
 @pytest.mark.parametrize(
@@ -345,9 +375,13 @@ def test_the_published_releases_are_read_from_a_file(
     published.write_text("v0.1.0\nv0.2.0\n")
     code, values, _ = run(repo, capsys, "promote", "v0.1.0", "--published", str(published))
     assert (code, values["docker_tags"]) == (0, "0.1.0")
-    published.write_text("")
+    published.write_text("v0.1.0\n")
     code, values, _ = run(repo, capsys, "promote", "v0.1.0", "--published", str(published))
     assert (code, values["docker_tags"]) == (0, "0.1.0 latest")
+    published.write_text("")
+    code, values, err = run(repo, capsys, "promote", "v0.1.0", "--published", str(published))
+    assert (code, values) == (1, {})
+    assert "not among the published releases" in err
     missing = str(repo.root.parent / "missing")
     code, values, err = run(repo, capsys, "promote", "v0.1.0", "--published", missing)
     assert (code, values) == (1, {})
@@ -435,7 +469,7 @@ def test_without_write_and_for_a_release_nothing_is_written(
     code, values, err = run(repo, capsys, "--write", "tag", "v0.1.0")
     assert (code, values["docker_tags"], err) == (0, "0.1.0-candidate", "")
     published = repo.root.parent / "published"
-    published.write_text("v0.0.9\n")
+    published.write_text("v0.0.9\nv0.1.0\n")
     code, values, err = run(repo, capsys, "promote", "v0.1.0", "--published", str(published))
     assert (code, values["docker_tags"], err) == (0, "0.1.0 latest", "")
     assert repo.pyproject() == before

@@ -204,11 +204,18 @@ uv run python scripts/dependencies.py
 
 ## Uploading the package
 
+The package is uploaded by hand, by a maintainer, and only as part of
+[a release](#a-release): no workflow uploads to a package index. The files
+that are uploaded are the ones the workflow Packages built, checked, and
+attested for the tag.
+
 ### The check before every upload
 
-Before every upload, to TestPyPI or as a release, the wheel and the source
-distribution are built, unpacked, and checked. This is a fixed rule: no file
-is uploaded that `scripts/check_package.py` has not passed.
+Before every upload the wheel and the source distribution are unpacked and
+checked. This is a fixed rule: no file is uploaded that
+`scripts/check_package.py` has not passed. For a release, the files of its
+GitHub release are checked as described under [A release](#a-release). Files
+of your own are built into an empty `dist/` and checked like this:
 
 ```bash
 uv build --wheel --out-dir dist
@@ -236,7 +243,7 @@ put there, so the script unpacks each of them and checks the content:
 - [The hygiene check](#the-hygiene-check) runs over the unpacked content,
   with the same rule sets as for the repository.
 - The file names and the metadata carry the same version, the one of
-  `pyproject.toml`.
+  `pyproject.toml`, or the one of `--build-version`.
 
 It prints the SHA-256 of every file it checked; compare them with what the
 index shows after the upload. Exit code 0 means clean, 1 findings, 2 that
@@ -249,63 +256,85 @@ use it. `scripts/test.sh install` runs the script on the wheel it builds
 without the comparison (`--no-tree`), so that the installation test also runs
 on a work tree with changes.
 
-### Trial upload to TestPyPI
+### Uploading by hand
 
-[TestPyPI](https://test.pypi.org/) is the test instance of the Python package
-index. A trial upload shows how the package and its description look on an
-index and lets an installation from one be tried. It is a trial only: what is
-on TestPyPI is not a release. The links and the image of the description lead
-to the files of the tag of the version, `v0.1.0` for version 0.1.0; they work
-once that tag is public.
-
-The workflow TestPyPI (`.github/workflows/testpypi.yml`) does all of it. A
-maintainer starts it by hand, under Actions, on the branch or tag to upload.
-It builds the wheel, as the installation test does, and the source
-distribution, checks their names, their metadata, and that the description
-renders, runs `scripts/check_package.py`, writes the SHA-256 of both files to
-the log and the summary of the run, and uploads them. It never uploads to the
-real index. With the input `dry_run` checked it builds and checks, and
-uploads nothing.
-
-- The upload needs the repository secret `TESTPYPI_TOKEN`, an API token of
-  TestPyPI. Without it the run stops before it builds; a dry run needs no
-  token.
-- An index takes a file name only once. A second upload of the same version
-  fails; for another trial, raise the version on a branch (for example to
-  `0.1.0.dev1`) and run the workflow there.
-
-To upload by hand instead, after the check above:
-
-```bash
-uv publish --dry-run --publish-url https://test.pypi.org/legacy/ dist/*
-uv publish --publish-url https://test.pypi.org/legacy/ dist/*
-```
+`uv publish` uploads, and asks for the credentials itself. An upload
+needs uv 0.13.2 or newer: its dry run (`--dry-run`) asks for nothing, and an
+older uv either has no dry run or asks there as well. The commands of an
+upload check the version first, in the same command as the dry run and the
+upload; with an older uv, or none, they upload nothing and say how to update
+it.
 
 Run the dry run first: with `--dry-run`, uv reads the files and uploads
-nothing. The option needs uv 0.8.15 or newer; an older uv stops with
-`unexpected argument '--dry-run'`. From uv 0.13.2 on, the dry run asks for
-nothing. Older versions ask for the user name and the password here as well
-and send neither: press Enter at both questions.
+nothing. The upload then asks for the credentials. Enter `__token__` as the
+user name, exactly this word, and paste the API token of the index as the
+password; uv does not show it. The token is then on no command line, in no
+variable, and in no shell history. This works the same in bash and in zsh,
+also in the Terminal of macOS.
 
-The upload then asks for the credentials. Enter `__token__` as the user name,
-exactly this word, and paste the API token of TestPyPI as the password; uv
-does not show it. The token is then on no command line, in no variable, and
-in no shell history. Let uv ask for it: a token handed over in a variable of
-the shell is sent as the variable holds it, an empty one too, and the index
-answers only with 403.
+Let uv ask for it: a token handed over in a variable of the shell is sent as
+the variable holds it, an empty one too, and the index answers only with
+403. A variable can also name another upload address or another index.
+So the commands of an upload start with `unset`: in this shell, it
+removes the variables that `uv publish` reads for the address, the index,
+and the credentials, and uv asks for the token and uploads to the address
+on its command line. `unset` is the same in bash and in zsh, and a
+variable that is not set is no error.
 
-Always name the upload address of a trial. Without `--publish-url`,
-`uv publish` uploads to the real index: a release is uploaded with the same
-two commands without that option, and with an API token of the real index.
+Credentials stored for the upload address are not variables, and `unset`
+does not remove them: a token saved with `uv auth login`, or one for the
+host in `~/.netrc`. From 0.13.2 on, uv sends such a token first, without
+asking, and asks only if the index refuses it. Remove them before an
+upload, so that the token you paste is the one that uploads:
+`uv auth logout upload.pypi.org`. If that finds no entry
+(`No matching entry found`), the token may be saved under the upload
+address with its path: then run
+`uv auth logout https://upload.pypi.org/legacy/`. Remove the entry for
+`upload.pypi.org` from `~/.netrc` by hand.
+
+An index takes a file name only once, even after the file was deleted there:
+a second upload of the same version fails.
+
+### A trial on TestPyPI
+
+[TestPyPI](https://test.pypi.org/) is the test instance of the Python package
+index. A trial upload there is optional and by hand, with an API token of
+TestPyPI: it shows how the package and its description look on an index. It
+is a trial only; what is on TestPyPI is not a release. The links and the
+image of the description lead to the files of the tag of the version; they
+work once that tag is public. After [the check](#the-check-before-every-upload),
+on a branch whose `pyproject.toml` says a version that is not on TestPyPI yet
+(for example `0.2.0.dev1`):
+
+```bash
+unset UV_PUBLISH_URL UV_PUBLISH_INDEX UV_PUBLISH_CHECK_URL UV_PUBLISH_TOKEN \
+  UV_PUBLISH_USERNAME UV_PUBLISH_PASSWORD UV_KEYRING_PROVIDER
+if uv --version | awk '{ split($2, v, "."); ok = (v[1] + 0 > 0 || v[2] + 0 > 13 ||
+    (v[2] + 0 == 13 && v[3] + 0 >= 2)) } END { exit ok ? 0 : 1 }'; then
+  uv publish --dry-run --publish-url https://test.pypi.org/legacy/ dist/* &&
+    uv publish --publish-url https://test.pypi.org/legacy/ dist/*
+else
+  echo "Nothing was uploaded: this needs uv 0.13.2 or newer, not $(uv --version 2>&1)." >&2
+  echo "Update uv the way it was installed: brew upgrade uv (Homebrew)," >&2
+  echo "uv self update (the installer of uv), or with the pip that installed it (-U)." >&2
+fi
+```
+
+Always name the upload address, of a trial as of [a release](#a-release),
+and remove the variables and check the version of uv first, as above.
+Without `--publish-url`,
+`uv publish` uploads to the address in a variable of the shell, if one is
+set, and otherwise to the real index.
 
 ### Installing from TestPyPI
 
 To try an installation, take only ManyPens from TestPyPI and its dependencies
 from the real index. Install it into a new virtual environment, outside the
-checkout and its `.venv`, as in [Installation](installation.md#install-and-start):
+checkout and its `.venv`, as in [Installation](installation.md#install-and-start).
+Replace X.Y.Z with the version you uploaded, for example 0.2.0.dev1:
 
 ```bash
-version=X.Y.Z  # replace X.Y.Z with the version you uploaded, for example 0.1.0.dev1
+version=X.Y.Z
 python3 -m venv ~/manypens-trial
 source ~/manypens-trial/bin/activate
 pip download --no-deps --index-url https://test.pypi.org/simple/ "manypens==$version"
@@ -394,31 +423,48 @@ releases, their candidates, release candidates, `edge`, and earlier images of
 
 ### A release
 
+A release candidate and the release go the same way: tag, check the files
+the workflow built, upload exactly these files by hand. The upload of a
+release candidate to the package index is the rehearsal of the upload of the
+release.
+
 1. On `main`, `pyproject.toml` says the version, and `CHANGELOG.md` has its
    section.
 2. For a release candidate, push the tag `vX.Y.ZrcN`. The workflow publishes
    the image `X.Y.ZrcN` and a pre-release on GitHub with the wheel, the
-   source distribution, and `SHA256SUMS`.
+   source distribution, and `SHA256SUMS`. A pre-release is published at
+   once, not as a draft: anyone can download its files before the upload,
+   and GitHub never marks it as the latest release. Upload its files as in
+   step 4. On the package index, pip takes a release candidate only when it
+   is named with its version (`manypens==X.Y.ZrcN`) or with the option
+   `--pre`; an installation without either stays on the newest release.
 3. For the release, push the tag `vX.Y.Z`. The workflow builds and checks as
    for every channel, pushes the image as `X.Y.Z-candidate` only, and creates
    a draft release with the three files. No image tag `X.Y.Z` or `latest`
    exists yet.
-4. Upload the files of the draft to the package index, by hand. This is the
-   usual way: the files the workflow built, checked, and attested are the
-   ones on the package index and on the release, and the text of the release
-   stays true. In a clean checkout of the tag (`git status` shows nothing),
+4. Upload the files of the GitHub release (the pre-release, or the draft of
+   the release) to the package index, by hand. This is the usual way: the
+   files the workflow built, checked, and attested are the ones on the
+   package index and on the release, and the text of the release stays
+   true. In a clean checkout of the tag (`git status` shows nothing),
    download them, check them against `SHA256SUMS`, verify the attestation of
    each, and run the check before every upload over exactly these two files.
    A draft is visible only to those who may write to the repository: `gh`
    has to be logged in (`gh auth login`) with such an account.
 
+   In the first line, put the version of the tag without the `v`: `X.Y.Z`
+   for the release, `X.Y.ZrcN` for a release candidate. The commands run in
+   bash and in zsh (the shell of macOS); paste them as they are, without
+   comments of your own, since an interactive zsh does not take `#` as the
+   start of a comment.
+
    ```bash
-   version=X.Y.Z  # the version of the release
+   version=X.Y.Z
    git checkout "v$version"
    release="$HOME/release-$version"
    mkdir "$release"
    gh release download "v$version" --repo manypens-hq/manypens --dir "$release"
-   (cd "$release" && sha256sum --check --strict SHA256SUMS)
+   (cd "$release" && shasum -a 256 --check --strict SHA256SUMS)
    wheel="$release/manypens-$version-py3-none-any.whl"
    sdist="$release/manypens-$version.tar.gz"
    for file in "$wheel" "$sdist"; do
@@ -427,33 +473,71 @@ releases, their candidates, release candidates, `edge`, and earlier images of
        --source-ref "refs/tags/v$version" --source-digest "$(git rev-parse "v$version^{commit}")" \
        --deny-self-hosted-runners
    done
-   uv run python scripts/check_package.py --require-tree "$wheel" "$sdist"
+   uv run python scripts/check_package.py --require-tree --build-version "$version" "$wheel" "$sdist"
    ```
 
-   `SHA256SUMS` stays out of the check: the two files are named one by one.
-   Add any further checks of your own. Then upload exactly these two files
-   with the two commands under [Trial upload to TestPyPI](#trial-upload-to-testpypi),
-   the dry run first: with `"$wheel" "$sdist"` in place of `dist/*`, without
-   `--publish-url`, and with an API token of the real index.
+   `shasum` is there on macOS and on most Linux systems (it comes with
+   Perl), unlike `sha256sum`, which macOS has only in newer versions and
+   with options of its own. The attestation of the workflow covers the
+   files of `SHA256SUMS`, one by one; `SHA256SUMS` itself stays out of the
+   check of the packages, so the two files are named one by one. Add any
+   further checks of your own.
+
+   `--build-version "$version"` is the option the workflow checked its
+   files with: before it builds, it writes the version of the tag into the
+   line `version = "..."` of `pyproject.toml`. For a release candidate whose
+   `pyproject.toml` says the version of its release (`X.Y.Z` at the tag
+   `vX.Y.ZrcN`), that line is the one difference between the files and the
+   checkout, and the option accepts exactly it; without it the check reports
+   `pyproject.toml` and the version. Where `pyproject.toml` says the version
+   of the tag already, the option changes nothing.
+
+   Every command has to succeed. If one fails, stop: upload nothing. Then,
+   in the same shell, upload exactly these two files to the upload address
+   of the real index, the dry run first (see
+   [Uploading by hand](#uploading-by-hand)), with an API token of the real
+   index:
+
+   ```bash
+   unset UV_PUBLISH_URL UV_PUBLISH_INDEX UV_PUBLISH_CHECK_URL UV_PUBLISH_TOKEN \
+     UV_PUBLISH_USERNAME UV_PUBLISH_PASSWORD UV_KEYRING_PROVIDER
+   if uv --version | awk '{ split($2, v, "."); ok = (v[1] + 0 > 0 || v[2] + 0 > 13 ||
+       (v[2] + 0 == 13 && v[3] + 0 >= 2)) } END { exit ok ? 0 : 1 }'; then
+     uv publish --dry-run --publish-url https://upload.pypi.org/legacy/ "$wheel" "$sdist" &&
+       uv publish --publish-url https://upload.pypi.org/legacy/ "$wheel" "$sdist"
+   else
+     echo "Nothing was uploaded: this needs uv 0.13.2 or newer, not $(uv --version 2>&1)." >&2
+     echo "Update uv the way it was installed: brew upgrade uv (Homebrew)," >&2
+     echo "uv self update (the installer of uv), or with the pip that installed it (-U)." >&2
+   fi
+   ```
+
+   If the index answers 403 although the token is right, the markers a
+   terminal puts around pasted text (bracketed paste) may have become part
+   of the password. The terminal adds them while that mode is on; bash and
+   zsh switch it on for their own prompt and off before they run a command,
+   so they do not reach the question of uv as a rule. Where they do, type
+   the token instead of pasting it. Nothing was uploaded: run the commands
+   of the upload again, in the same shell.
 
 5. Only if the files of the draft cannot be taken: build and check your own
    on the checked-out tag, as described under
    [The check before every upload](#the-check-before-every-upload) (`dist/`
    holds the wheel and the source distribution, nothing else), and upload
-   them in the same way. Then the draft no longer offers what the package
-   index has, and its text, which says that the attached files were built by
-   the workflow and how to verify their attestation, no longer holds.
-   Replace its files and its `SHA256SUMS` with yours, and its text: with
-   `--replaced`, `scripts/release_notes.py` writes the same text with a
-   sentence saying that the attached files are the ones on the package
-   index, with their SHA-256 sums in `SHA256SUMS`. Still on the checked-out
-   tag:
+   them in the same way, with `dist/*` in place of `"$wheel" "$sdist"`.
+   Then the draft no longer offers what the package index has, and its
+   text, which says that the attached files were built by the workflow and
+   how to verify their attestation, no longer holds. Replace its files and
+   its `SHA256SUMS` with yours, and its text: with `--replaced`,
+   `scripts/release_notes.py` writes the same text with a sentence saying
+   that the attached files are the ones on the package index, with their
+   SHA-256 sums in `SHA256SUMS`. Still on the checked-out tag:
 
    ```bash
-   version=X.Y.Z  # the version of the release
+   version=X.Y.Z
    own="$HOME/release-$version-own"
    mkdir "$own"
-   (cd dist && sha256sum -- *.whl *.tar.gz) > "$own/SHA256SUMS"
+   (cd dist && shasum -a 256 -- *.whl *.tar.gz) > "$own/SHA256SUMS"
    gh release upload "v$version" --repo manypens-hq/manypens --clobber \
      "dist/manypens-$version-py3-none-any.whl" "dist/manypens-$version.tar.gz" \
      "$own/SHA256SUMS"
@@ -462,18 +546,25 @@ releases, their candidates, release candidates, `edge`, and earlier images of
    ```
 
    The image stays the one built from the wheel of the workflow, and the
-   attestation of the files covers only the files of the workflow.
+   attestation of the files covers only the files of the workflow. This
+   step is for a release only: a release candidate whose files cannot be
+   taken is replaced by the next release candidate, with a tag of its own.
 6. Publish the draft. That starts the workflow again: the job promote checks
-   the image `X.Y.Z-candidate` (both platforms, version and commit in its
-   labels, the attestation of this workflow for the tag) and gives that same
-   image, without a new build, the tag `X.Y.Z`, and `latest` if no newer
-   release is published (the GitHub releases that are published and not
-   pre-releases; a newer tag whose release is not published does not count).
-   Only then the images `X.Y.Z` and `latest` exist. The runs of promote wait
-   for each other in one queue, so that releases published at nearly the same
-   time never leave `latest` on the older one. GitHub keeps only one waiting
-   run in it: if a third release is published while one runs and one waits,
-   the waiting run is cancelled. Run it again (Re-run jobs in the run of the
-   workflow). That is safe: promote changes nothing but the tags, checks the
-   candidate again, gives the same image the same tags, and decides `latest`
-   from the releases published at that moment.
+   that the release is published, checks the image `X.Y.Z-candidate` (both
+   platforms, version and commit in its labels, the attestation of this
+   workflow for the tag), and gives that same image, without a new build,
+   the tag `X.Y.Z`, and `latest` if no newer release is published (the
+   GitHub releases that are published and not pre-releases; a newer tag
+   whose release is not published does not count). Only then the images
+   `X.Y.Z` and `latest` exist. The runs of promote wait for each other in
+   one queue, so that releases published at nearly the same time never
+   leave `latest` on the older one. GitHub keeps only one waiting run in
+   it: if a third release is published while one runs and one waits, the
+   waiting run is cancelled. Run it again (Re-run jobs in the run of the
+   workflow); GitHub allows that up to 30 days after the initial run. That
+   is safe: promote changes nothing but the tags, checks the candidate
+   again, gives the same image the same tags, and decides `latest` from the
+   releases published at that moment. A re-run gets the event of the first
+   run, so promote asks again whether the release is published: if it was
+   turned back into a draft, marked as a pre-release, or deleted in
+   between, the run fails and tags nothing.
