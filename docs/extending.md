@@ -87,7 +87,8 @@ Routes use `Db` (the session of the database), `CurrentAccount` or `require_acco
 signed-in account), `require_csrf` (the CSRF token of every changing request), `error(status,
 code)`, and `check_workspace(db, account_id, workspace_id, Action.VIEW)`, which raises `NotFound`
 or `Forbidden`. The actions are `VIEW`, `EDIT_CONTENT`, `DELETE_CONTENT`, and `MANAGE`; the roles
-`owner`, `editor`, and `viewer`.
+`owner`, `editor`, and `viewer`. Paths under `/oauth`, `/api/oauth`, and `/.well-known` belong to
+the server: a tool adds no routes there.
 
 The body of every HTTP request is at most 64 KiB (`manypens.core.bodylimit.BODY_BYTES`), counted
 before any route runs; a larger one is refused with 413 `body_too_large` and the limit, unread. A

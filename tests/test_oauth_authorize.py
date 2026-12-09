@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from datetime import timedelta
 from functools import partial
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -20,7 +21,9 @@ from oauth_site import (
     LOOPBACK,
     REDIRECT,
     RESOURCE,
+    Flow,
     Site,
+    login,
     open_site,
     query_of,
     site_factory,
@@ -366,11 +369,97 @@ def test_only_the_browser_that_started_the_request_decides_it(site: Site) -> Non
     assert site.decide(flow).status_code == 200
 
 
-def test_a_newer_request_in_the_same_browser_replaces_the_binding_of_the_older(site: Site) -> None:
+HOST = urlsplit(BASE).hostname or ""
+
+
+def binding_cookie(response: httpx.Response) -> tuple[str, str]:
+    """The value of the cookie an authorization request set, and the whole header."""
+    header = response.headers["set-cookie"]
+    assert header.startswith("__Host-mp_oauth="), header
+    return header.split(";")[0].split("=", 1)[1], header
+
+
+def test_requests_of_the_same_browser_are_open_side_by_side(site: Site) -> None:
+    """Every request of a browser is bound to the one value of its cookie: a newer request, also
+    one that another site starts in this browser, leaves the older ones decidable."""
     older = site.start(site.register())
+    value = site.browsers["Anna"].cookies.get("__Host-mp_oauth")
     newer = site.start(site.register())
-    assert site.decide(older).json()["detail"]["code"] == "wrong_browser"
-    assert site.decide(newer).status_code == 200
+    assert site.browsers["Anna"].cookies.get("__Host-mp_oauth") == value
+    with site.db() as db:
+        bound = set(db.scalars(select(OAuthRequest.browser_hash)).all())
+    assert bound == {security.sha256_hex(value or "")}
+    assert flow_is_open(site, older)
+    assert flow_is_open(site, newer)
+    assert site.decide(older).status_code == 200
+    r = site.decide(newer, deny=True)
+    assert r.status_code == 200
+    assert query_of(r.json()["redirect"])["error"] == "access_denied"
+    assert len(site.connections()) == 1
+
+
+def flow_is_open(site: Site, flow: Flow) -> bool:
+    return flow.browser.get(f"/api/oauth/requests/{flow.handle}").status_code == 200
+
+
+def test_another_browser_decides_none_of_the_requests_of_a_browser(site: Site) -> None:
+    first = site.start(site.register())
+    second = site.start(site.register())
+    anna = site.browsers["Anna"]
+    value = anna.cookies.get("__Host-mp_oauth") or ""
+    # Other browsers of the same account: one with a request of its own, one with a cookie in the
+    # right form, and one without a cookie
+    other = login(site.app, "Anna", "198.51.100.60")
+    _, challenge = verifier_and_challenge()
+    assert site.authorize(other, site.params(site.register(), challenge, "s")).status_code == 303
+    assert other.cookies.get("__Host-mp_oauth") not in (None, value)
+    forged = login(site.app, "Anna", "198.51.100.61")
+    forged.cookies.set("__Host-mp_oauth", security.new_token(), domain=HOST)
+    bare = login(site.app, "Anna", "198.51.100.62")
+    for browser in (other, forged, bare):
+        for flow in (first, second):
+            r = browser.post(
+                f"/api/oauth/requests/{flow.handle}/approve",
+                json={"workspaceId": site.team, "role": "editor"},
+                headers=site.csrf(browser),
+            )
+            assert r.status_code == 403, r.text
+            assert r.json()["detail"]["code"] == "wrong_browser"
+    assert site.connections() == []
+    assert site.decide(first).status_code == 200
+    assert site.decide(second).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["short", "a" * 42, "a" * 44, "a" * 42 + "!", "a" * 42 + ".", " " + "a" * 42],
+)
+def test_a_cookie_not_in_the_form_the_server_hands_out_is_replaced(site: Site, value: str) -> None:
+    anna = site.browsers["Anna"]
+    anna.cookies.set("__Host-mp_oauth", value, domain=HOST)
+    flow = site.start(site.register())
+    new = anna.cookies.get("__Host-mp_oauth") or ""
+    assert new != value
+    assert oauth.BROWSER.fullmatch(new)
+    with site.db() as db:
+        assert db.scalars(select(OAuthRequest.browser_hash)).one() == security.sha256_hex(new)
+    assert site.decide(flow).status_code == 200
+
+
+def test_every_request_sets_the_cookie_again_with_its_full_lifetime(site: Site) -> None:
+    client = site.register()
+    anna = site.browsers["Anna"]
+    _, challenge = verifier_and_challenge()
+    first, header = binding_cookie(site.authorize(anna, site.params(client, challenge, "s-1")))
+    for r in (
+        site.authorize(anna, site.params(client, challenge, "s-2")),
+        site.authorize(anna, site.params(client, challenge, "s-3")),
+    ):
+        value, again = binding_cookie(r)
+        assert value == first
+        for part in ("HttpOnly", "Secure", "SameSite=lax", "Path=/", "Max-Age=600"):
+            assert part.lower() in again.lower(), part
+    assert again == header
 
 
 def test_an_unknown_handle_is_not_found(site: Site) -> None:
@@ -387,8 +476,8 @@ def test_an_unknown_handle_is_not_found(site: Site) -> None:
         ("Ben", "team", "owner", 422, "role_invalid"),
         ("Anna", "team", "owner", 422, "role_invalid"),
         ("Anna", "team", "admin", 422, "role_invalid"),
-        ("Anna", "other", "viewer", 404, "not_found"),
-        ("Ada", "team", "viewer", 404, "not_found"),
+        ("Anna", "other", "viewer", 403, "workspace_unavailable"),
+        ("Ada", "team", "viewer", 403, "workspace_unavailable"),
     ],
 )
 def test_the_role_is_at_most_the_own_and_never_owner_in_an_own_workspace(
@@ -402,6 +491,26 @@ def test_the_role_is_at_most_the_own_and_never_owner_in_an_own_workspace(
     # The request stays open for a correct decision
     if person in ("Carla", "Ben", "Anna"):
         assert site.decide(flow, "viewer").status_code == 200
+
+
+def test_a_workspace_the_account_left_is_refused_and_the_request_stays_open(site: Site) -> None:
+    """Ben is removed from the workspace he chose while the consent page is open: the approval is
+    refused with a code of its own, and he can still approve the request in another workspace."""
+    ben = site.accounts["Ben"]
+    with site.db() as db, db.begin():
+        db.add(Membership(workspace_id=uuid.UUID(site.other), account_id=ben, role="viewer"))
+    flow = site.start(site.register(), person="Ben")
+    anna = site.browsers["Anna"]
+    r = anna.delete(f"/api/workspaces/{site.team}/members/{ben}", headers=site.csrf(anna))
+    assert r.status_code in (200, 204), r.text
+    r = site.decide(flow, "viewer", site.team)
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"]["code"] == "workspace_unavailable"
+    assert site.connections() == []
+    data = flow.browser.get(f"/api/oauth/requests/{flow.handle}").json()
+    assert [w["id"] for w in data["workspaces"]] == [site.other]
+    assert site.code(flow, "viewer", site.other).startswith("mpk_")
+    assert str(site.connection().workspace_id) == site.other
 
 
 def test_an_expired_request_cannot_be_decided(site: Site) -> None:
@@ -555,7 +664,7 @@ def change_of(site: Site, how: str) -> Callable[[], None]:
         ("reset", 401, "not_authenticated"),
         ("disabled", 403, "forbidden"),
         ("flag", 403, "forbidden"),
-        ("removed", 404, "not_found"),
+        ("removed", 403, "workspace_unavailable"),
         ("lowered", 403, "role_too_high"),
     ],
 )

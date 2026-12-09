@@ -15,8 +15,11 @@ release may change.
   workspace and a role that is at most their own. ManyPens is the
   authorization server itself, with the metadata of RFC 9728 and RFC 8414,
   dynamic client registration, PKCE (S256), resource indicators, refresh
-  tokens that rotate, and token revocation. OAuth needs a `base_url` with
-  `https://`. See [docs/mcp.md](docs/mcp.md#connecting-apps-with-oauth).
+  tokens that rotate, and token revocation. Several consent requests can be
+  open in the same browser; if the chosen workspace is no longer available,
+  the consent page says so and offers the others. The access log shows the
+  consent page without the handle of the request. OAuth needs a `base_url`
+  with `https://`. See [docs/mcp.md](docs/mcp.md#connecting-apps-with-oauth).
 - **Connected apps.** The settings list the apps a person connected, with
   their workspace and role, and disconnect them. Owners see the connected
   apps of their members among the access keys of the workspace and revoke
@@ -60,9 +63,11 @@ release may change.
   the body of the answer are unchanged.
 - The database gets the migration `core_0002` with the tables of OAuth.
   `manypens serve` and `manypens migrate` run it; an older version of
-  ManyPens does not open the database afterwards.
+  ManyPens does not open the database afterwards. Going back to `core_0001`
+  removes the connected apps; access keys and the action log stay.
 - `/oauth` belongs to the server: a tool can no longer use it as the path of
-  its web interface.
+  its web interface, and the routes of OAuth answer before those of the
+  tools.
 - The warnings before an account is disabled, a member is removed, or a role
   is lowered name the connected apps as well; the sign-in page after a
   password reset says how many apps were disconnected.

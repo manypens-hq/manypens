@@ -159,7 +159,10 @@ under an https `base_url` (or a loopback address for a trial).
   authorization request sets a cookie (`HttpOnly`, `SameSite=Lax`, `Secure`
   and bound to the host under https); only that browser can decide the
   request. Someone who passes a prepared link to another person cannot make
-  them approve it.
+  them approve it. A browser keeps the value of this cookie for every
+  request it starts, so several requests in the same browser stay open side
+  by side, and another site that opens the authorization endpoint in it
+  cannot take away a request that is being decided.
 - **Consent only after sign-in, at most the own role.** Deciding needs a
   session and its CSRF token. The app gets `viewer`, or `editor` if the
   person is an editor or owner, never `owner`; the server checks the role
@@ -300,10 +303,11 @@ address. This is deliberate:
   revocation endpoints of OAuth send no CORS headers, so an MCP client that
   runs as a web page in a browser cannot use them; clients that run on a
   server or on a computer can.
-- **The access log names open consent requests.** The path of the consent
-  page (`/oauth/consent/…`) and of its API carry the handle of a pending
-  request, and the access log of the server shows it. The handle alone is
-  of no use: deciding needs the cookie of the browser that started the
-  request, a session of an account, and its CSRF token, and the request
-  lives 10 minutes and can be decided once. Codes and tokens never appear in
-  addresses of ManyPens.
+- **The log of a reverse proxy names open consent requests.** The path of
+  the consent page (`/oauth/consent/…`) and of its API carry the handle of a
+  pending request. The access log of ManyPens shows these paths with `***`
+  in place of the handle; a reverse proxy in front of it logs the paths as
+  they are. The handle alone is of no use: deciding needs the cookie of the
+  browser that started the request, a session of an account, and its CSRF
+  token, and the request lives 10 minutes and can be decided once. Codes
+  and tokens never appear in addresses of ManyPens.

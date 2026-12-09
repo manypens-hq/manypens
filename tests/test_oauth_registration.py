@@ -146,6 +146,43 @@ def test_metadata_this_server_cannot_serve_is_refused(
     assert clients(site) == []
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        name
+        for mark in ("\u2028", "\u2029")
+        for name in (f"{mark}Notes app", f"Notes{mark}app", f"Notes app{mark}")
+    ],
+)
+def test_a_name_with_a_line_or_paragraph_separator_is_refused(site: Site, name: str) -> None:
+    r = site.anonymous().post("/oauth/register", json=body(client_name=name))
+    assert r.status_code == 400, r.text
+    assert r.json()["error"] == "invalid_client_metadata"
+    assert "separators of lines or paragraphs" in r.json()["error_description"]
+    assert clients(site) == []
+
+
+# Every mark that changes the direction of text (Unicode bidi controls), written out here: each one
+# missing from the check of the server fails its own case.
+DIRECTION_MARKS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+
+
+@pytest.mark.parametrize("mark", list(DIRECTION_MARKS))
+def test_a_name_with_a_mark_of_the_text_direction_is_refused(site: Site, mark: str) -> None:
+    for name in (f"{mark}Notes app", f"Notes{mark}app", f"Notes app{mark}"):
+        r = site.anonymous().post("/oauth/register", json=body(client_name=name))
+        assert r.status_code == 400, (mark, name)
+    assert clients(site) == []
+
+
+def test_joiners_in_a_name_are_kept(site: Site) -> None:
+    """The zero-width joiner and non-joiner belong to the spelling of some scripts and emoji."""
+    for name in ("Notes\u200dapp", "Notes\u200capp", "\U0001f469\u200d\U0001f4bb Notes"):
+        r = site.anonymous().post("/oauth/register", json=body(client_name=name))
+        assert r.status_code == 201, r.text
+        assert r.json()["client_name"] == name
+
+
 def test_a_body_that_is_not_a_small_json_object_is_refused(site: Site) -> None:
     client = site.anonymous()
     for content, content_type in (

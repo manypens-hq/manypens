@@ -130,9 +130,10 @@ export function splitRedirect(uri: string, host: string): [string, string, strin
 }
 
 // The refusals of the API of the consent page, each with a text of its own. Those of FINAL end the page: the request
-// cannot be decided any more (or not by this account); after the others the person can choose again.
+// cannot be decided any more (or not by this account); after the others the person can choose again. After
+// workspace_unavailable (the account is no longer a member of the chosen workspace) the page loads the workspaces anew.
 const CONSENT_ERRORS = ["not_found", "wrong_browser", "request_decided", "request_expired", "role_invalid", "role_too_high",
-  "too_many_connections", "forbidden"];
+  "too_many_connections", "forbidden", "workspace_unavailable"];
 const FINAL = ["not_found", "wrong_browser", "request_decided", "request_expired", "forbidden"];
 
 /** The message for a failed request of the consent page: its own text for a refusal of the request, the general
@@ -170,6 +171,16 @@ export function ConsentPage(props: { handle: string }) {
   const [role, setRole] = useState<AppRole>("viewer");
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  /** The request as the server sees it now. The chosen workspace stays chosen while the account is a member of it;
+   * otherwise the first one is. */
+  function load(handle: string) {
+    api<ConsentRequest>("GET", `/api/oauth/requests/${handle}`)
+      .then((r) => {
+        setRequest(r);
+        setWorkspace((current) => (r.workspaces.some((w) => w.id === current) ? current : (r.workspaces[0]?.id ?? "")));
+      })
+      .catch((e: unknown) => setFailure(consentErrorText(e)));
+  }
   useEffect(() => {
     forgetConsentReturn();  // arrived: the way back is used up
     setRequest(null);
@@ -178,12 +189,7 @@ export function ConsentPage(props: { handle: string }) {
       setFailure(t("consent.error.not_found"));
       return;
     }
-    api<ConsentRequest>("GET", `/api/oauth/requests/${props.handle}`)
-      .then((r) => {
-        setRequest(r);
-        setWorkspace(r.workspaces[0]?.id ?? "");
-      })
-      .catch((e: unknown) => setFailure(consentErrorText(e)));
+    load(props.handle);
   }, [props.handle]);
 
   if (failure)
@@ -227,6 +233,8 @@ export function ConsentPage(props: { handle: string }) {
     } catch (e) {
       if (e instanceof ApiError && FINAL.includes(e.code)) setFailure(consentErrorText(e));
       else setError(consentErrorText(e));
+      // The request is still open: offer the workspaces the account is a member of now
+      if (e instanceof ApiError && e.code === "workspace_unavailable") load(props.handle);
     } finally {
       setBusy(false);
     }

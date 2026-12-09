@@ -103,6 +103,12 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     app.state.events = events.Bus(
         (*events.CORE_EVENTS, *(event_type for tool in tools for event_type in tool.event_types)),
         (adminlog.AdminLog(app.state.sessionmaker), *chosen.sinks))
+    # OAuth for /mcp: its metadata, the authorization and token endpoints, and the API of the consent page. Before
+    # the tools start, so that a route OAuth defines answers before a route a tool adds with the same method and path.
+    # Any other method or path under /oauth, /api/oauth, and /.well-known (also a GET of the consent page, which the
+    # web client answers last) a tool could take; tools are trusted code and add no routes there
+    # (manypens.core.registry.Parts).
+    oauth.install(app)
     # The platform (manypens.core) with its tools (manypens.core.registry): what they hold in the answers of the
     # workspaces, the admin area, and the action log, their API routes after those of the workspaces, their realtime
     # channels after every API route, and their tools in the MCP server.
@@ -114,8 +120,6 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     for router in running.routers():
         app.include_router(router)
     app.include_router(apikeys.router)
-    # OAuth for /mcp: its metadata, the authorization and token endpoints, and the API of the consent page
-    oauth.install(app)
     for router in running.channels():
         app.include_router(router)
     mcp_server.install(app, running.mcp_server(app))

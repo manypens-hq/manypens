@@ -22,8 +22,10 @@ import os
 import re
 import secrets
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -32,17 +34,22 @@ import httpx
 import pytest
 from editor_helpers import BOARD_NAME, BoardSetup, create_board
 from playwright.sync_api import Browser, Page, Request, Route, expect
+from sqlalchemy import update
+from sqlalchemy.orm import Session as DbSession
 
 from board_tools import login
 from conftest import (
     ADMIN_PASSWORD,
     Instance,
     _instance,
+    api_create_workspace,
     api_set_language,
     browser_login,
     interface_texts,
     wait_for_mail_matching,
 )
+from manypens.core.db import make_engine
+from manypens.core.models import OAuthRequest, utcnow
 from mcp_client import Agent, text_of
 from tool_site import STANDIN, STANDIN_ENTRY_POINTS, distribution
 
@@ -652,6 +659,204 @@ def test_the_consent_page_in_german(browser: Browser, team: BoardSetup, callback
     expect(page.get_by_test_id("consent-allow")).to_have_text(de["consent.allow"])
     expect(page.get_by_test_id("consent-deny")).to_have_text(de["consent.deny"])
     assert de["consent.title"] != EN["consent.title"]
+    anna.context.close()
+
+
+def test_both_buttons_are_locked_while_the_decision_is_on_its_way(
+    browser: Browser, team: BoardSetup, callback: Callback
+) -> None:
+    app = loopback_app(team.url, callback)
+    anna = signed_in(browser, team, "Anna")
+    anna.goto(app.authorization_url())
+    consent_path(anna, team.url)
+    decisions: list[str] = []
+
+    def note(request: Request) -> None:
+        if request.method == "POST" and "/api/oauth/requests/" in request.url:
+            decisions.append(request.url)
+
+    anna.on("request", note)
+    # The answer of the server waits until the test lets it through
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    anna.route("**/api/oauth/requests/*/deny", hold)
+    anna.get_by_test_id("consent-deny").click()
+    expect(anna.get_by_test_id("consent-deny")).to_be_disabled()
+    expect(anna.get_by_test_id("consent-allow")).to_be_disabled()
+    anna.get_by_test_id("consent-allow").click(force=True)
+    anna.get_by_test_id("consent-deny").click(force=True)
+    deadline = time.monotonic() + 10
+    while not held and time.monotonic() < deadline:
+        anna.wait_for_timeout(50)
+    assert len(held) == 1, "the decision did not reach the server"
+    held[0].continue_()
+    expect(anna.locator("#back")).to_be_visible()
+    (query,) = callback.queries
+    assert query["error"] == "access_denied"
+    assert len(decisions) == 1, decisions
+    anna.context.close()
+
+
+def expire_requests(database_url: str) -> None:
+    engine = make_engine(database_url)
+    try:
+        with DbSession(engine) as db, db.begin():
+            db.execute(update(OAuthRequest).values(expires_at=utcnow() - timedelta(seconds=1)))
+    finally:
+        engine.dispose()
+
+
+def test_a_request_that_expired_before_the_decision_ends_the_page(
+    browser: Browser, instance: Instance, team: BoardSetup, callback: Callback
+) -> None:
+    app = loopback_app(team.url, callback)
+    anna = signed_in(browser, team, "Anna")
+    anna.goto(app.authorization_url())
+    consent_path(anna, team.url)
+    expect(anna.get_by_test_id("consent-allow")).to_be_visible()
+    expire_requests(instance.database_url)
+    anna.get_by_test_id("consent-allow").click()
+    expect(anna.get_by_test_id("consent-error")).to_have_text(EN["consent.error.request_expired"])
+    # Nothing left to decide here
+    expect(anna.get_by_test_id("consent-allow")).to_have_count(0)
+    expect(anna.get_by_test_id("consent-deny")).to_have_count(0)
+    assert callback.queries == []
+    anna.context.close()
+
+
+def second_workspace(team: BoardSetup) -> str:
+    """Ben, an editor of "Team A", is a viewer of "Team B" as well (Carla owns it)."""
+    return api_create_workspace(
+        team.url, "Team B", team.emails["Carla"], {team.emails["Ben"]: "viewer"}
+    )
+
+
+def connections_of(team: BoardSetup, name: str) -> list[dict]:
+    client = login(team.url, team.emails[name], ADMIN_PASSWORD)
+    try:
+        found: list[dict] = client.get("/api/oauth/connections").json()["connections"]
+        return found
+    finally:
+        client.close()
+
+
+def test_the_role_follows_the_chosen_workspace(
+    browser: Browser, team: BoardSetup, callback: Callback
+) -> None:
+    other = second_workspace(team)
+    app = loopback_app(team.url, callback)
+    ben = signed_in(browser, team, "Ben")
+    ben.goto(app.authorization_url())
+    consent_path(ben, team.url)
+    workspace, role = ben.get_by_test_id("consent-workspace"), ben.get_by_test_id("consent-role")
+    expect(workspace.locator("option")).to_have_text(["Team A", "Team B"])
+    role.select_option("editor")
+    expect(role).to_have_value("editor")
+    # In "Team B" Ben is a viewer: the editor role chosen before falls back to viewer
+    workspace.select_option(label="Team B")
+    expect(role.locator("option")).to_have_text(["Viewer"])
+    expect(role).to_have_value("viewer")
+    ben.get_by_test_id("consent-allow").click()
+    expect(ben.locator("#back")).to_be_visible()
+    (query,) = callback.queries
+    assert query["code"].startswith("mpk_")
+    (connection,) = connections_of(team, "Ben")
+    assert (connection["workspace"]["id"], connection["role"]) == (other, "viewer")
+    ben.context.close()
+
+
+def test_a_workspace_the_person_left_is_offered_no_more(
+    browser: Browser, team: BoardSetup, callback: Callback
+) -> None:
+    """Ben is removed from the workspace he chose while the consent page is open: the page says so,
+    offers the workspaces he is still a member of, and the request can still be decided."""
+    other = second_workspace(team)
+    app = loopback_app(team.url, callback)
+    ben = signed_in(browser, team, "Ben")
+    ben.goto(app.authorization_url())
+    consent_path(ben, team.url)
+    workspace = ben.get_by_test_id("consent-workspace")
+    expect(workspace).to_have_value(team.workspace_id)
+    anna = login(team.url, team.emails["Anna"], ADMIN_PASSWORD)
+    try:
+        members = anna.get(f"/api/workspaces/{team.workspace_id}").json()["members"]
+        (ben_id,) = [m["accountId"] for m in members if m["email"] == team.emails["Ben"]]
+        csrf = {"X-CSRF-Token": anna.get("/api/session").json()["csrfToken"]}
+        anna.delete(
+            f"/api/workspaces/{team.workspace_id}/members/{ben_id}", headers=csrf
+        ).raise_for_status()
+    finally:
+        anna.close()
+    ben.get_by_test_id("consent-allow").click()
+    expect(ben.get_by_test_id("consent-error")).to_have_text(
+        EN["consent.error.workspace_unavailable"]
+    )
+    expect(workspace.locator("option")).to_have_text(["Team B"])
+    expect(workspace).to_have_value(other)
+    expect(ben.get_by_test_id("consent-role")).to_have_value("viewer")
+    assert callback.queries == []
+    ben.get_by_test_id("consent-allow").click()
+    expect(ben.locator("#back")).to_be_visible()
+    (query,) = callback.queries
+    app.answer(query)
+    assert query["code"].startswith("mpk_")
+    (connection,) = connections_of(team, "Ben")
+    assert (connection["workspace"]["id"], connection["role"]) == (other, "viewer")
+    ben.context.close()
+
+
+RETURN_KEY = "manypens.consentReturn"
+
+
+def keep_way_back(page: Page, path: str) -> None:
+    """A way back to a consent page kept in this tab, as the sign-in keeps it."""
+    page.evaluate(
+        "([key, path]) => sessionStorage.setItem(key, JSON.stringify({ path, at: Date.now() }))",
+        [RETURN_KEY, path],
+    )
+
+
+def kept_way_back(page: Page) -> str | None:
+    kept: str | None = page.evaluate("key => sessionStorage.getItem(key)", RETURN_KEY)
+    return kept
+
+
+def test_signing_out_forgets_the_way_back(browser: Browser, team: BoardSetup) -> None:
+    page = signed_in(browser, team, "Anna")
+    page.goto(f"{team.url}/settings")
+    # The page has its session: a way back kept from now on is not taken by the start of the page
+    expect(page.get_by_test_id("connected-apps")).to_be_visible()
+    keep_way_back(page, f"/oauth/consent/{'A' * 43}")
+    page.get_by_test_id("logout").click()
+    expect(page).to_have_url(f"{team.url}/login")
+    assert kept_way_back(page) is None
+    # Whoever signs in next in this tab lands on the start page
+    page.locator("#email").fill(team.emails["Ben"])
+    page.locator("#password").fill(ADMIN_PASSWORD)
+    page.locator("button[type=submit]").click()
+    expect(page).to_have_url(f"{team.url}/draw")
+    page.context.close()
+
+
+def test_a_consent_page_forgets_an_older_way_back(
+    browser: Browser, team: BoardSetup, callback: Callback
+) -> None:
+    """A consent page that opens while the tab still keeps the way back to another one: the page
+    that opened stays, and the older way back is gone."""
+    app = loopback_app(team.url, callback)
+    anna = signed_in(browser, team, "Anna")
+    expect(anna.get_by_test_id("logout")).to_be_visible()  # the page has its session
+    older = f"/oauth/consent/{'B' * 43}"
+    keep_way_back(anna, older)
+    anna.goto(app.authorization_url())
+    expect(anna.get_by_test_id("consent-client")).to_have_text(APP_NAME)
+    assert consent_path(anna, team.url) != older
+    anna.wait_for_timeout(500)
+    assert consent_path(anna, team.url) != older
+    assert kept_way_back(anna) is None
     anna.context.close()
 
 

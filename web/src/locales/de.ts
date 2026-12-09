@@ -116,6 +116,7 @@ export const de: Record<TextKey, string> = {
   "consent.error.role_too_high": "Deine Rolle in diesem Arbeitsbereich ist niedriger als die gewählte. Wähle eine niedrigere.",
   "consent.error.too_many_connections": "Du hast schon so viele Apps verbunden, wie ein Konto haben kann. Trenne eine in den Einstellungen unter „{section}“ und beginne die Verbindung dann neu.",
   "consent.error.forbidden": "Dein Konto ist gesperrt und kann keine Apps verbinden.",
+  "consent.error.workspace_unavailable": "Der gewählte Arbeitsbereich steht dir nicht mehr zur Verfügung. Wähle einen anderen oder lehne die Anfrage ab.",
   "consent.error.redirect": "Die Antwort des Servers führt nicht zu der oben gezeigten Adresse, darum bleibt dein Browser hier.",
   "apps.title": "Verbundene Apps",
   "apps.intro": "Apps, denen du erlaubt hast, über MCP in einem deiner Arbeitsbereiche zu arbeiten. Wenn du eine App trennst, endet ihr Zugriff sofort.",

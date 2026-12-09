@@ -113,6 +113,7 @@ export const en = {
   "consent.error.role_too_high": "Your role in this workspace is lower than the role you chose. Choose a lower one.",
   "consent.error.too_many_connections": "You have connected the most apps an account can have. Disconnect one in the settings under “{section}”, then start the connection again.",
   "consent.error.forbidden": "Your account is disabled and cannot connect apps.",
+  "consent.error.workspace_unavailable": "The workspace you chose is no longer available to you. Choose another one, or deny the request.",
   "consent.error.redirect": "The answer of the server does not lead to the address shown above, so your browser stays here.",
   "apps.title": "Connected apps",
   "apps.intro": "Apps you allowed to work in one of your workspaces through MCP. Disconnecting an app ends its access at once.",

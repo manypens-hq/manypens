@@ -261,15 +261,20 @@ can connect:
   do decides the role chosen on the consent page, not the scope.
 
 The client finds every address in two metadata documents, which it reads
-first:
+first. In their addresses `<origin>` is the scheme and host of `base_url`
+and `<path>` its path (empty without one): the well-known part comes before
+the path (RFC 8414, RFC 9728). With the `base_url`
+`https://example.org/pens`, the first address is
+`https://example.org/.well-known/oauth-protected-resource/pens/mcp`.
 
 | Address | What it is |
 |---|---|
-| `<base_url>/.well-known/oauth-protected-resource/mcp` | The metadata of the protected resource (RFC 9728): `resource` is `<base_url>/mcp`, `authorization_servers` is `<base_url>`. |
-| `<base_url>/.well-known/oauth-authorization-server` | The metadata of the authorization server (RFC 8414): `issuer` is `<base_url>`, with the authorization, token, registration, and revocation endpoints under `<base_url>/oauth/`. |
+| `<origin>/.well-known/oauth-protected-resource<path>/mcp` | The metadata of the protected resource (RFC 9728): `resource` is `<base_url>/mcp`, `authorization_servers` is `<base_url>`. |
+| `<origin>/.well-known/oauth-protected-resource` | The same document, also when `base_url` has a path: an MCP client that finds no address in the answer 401 tries the path of the MCP endpoint first and then the root, as the MCP specification says. |
+| `<origin>/.well-known/oauth-authorization-server<path>` | The metadata of the authorization server (RFC 8414): `issuer` is `<base_url>`, with the authorization, token, registration, and revocation endpoints under `<base_url>/oauth/`. |
 
 A request to `/mcp` without a valid token gets 401 with the header
-`WWW-Authenticate: Bearer resource_metadata="<base_url>/.well-known/oauth-protected-resource/mcp", scope="mcp"`;
+`WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource<path>/mcp", scope="mcp"`;
 a client that supports OAuth starts from there. A client that runs inside a
 web page cannot connect: the token endpoint does not answer requests of
 other web pages (no CORS).
