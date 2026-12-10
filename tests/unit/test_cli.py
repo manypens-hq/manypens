@@ -4,6 +4,7 @@ its owner, migrated SQLite database, never overwritten), migrate, and serve (mig
 message that names `manypens init` when there is no secret)."""
 
 import hashlib
+import os
 import re
 import secrets
 import socket
@@ -267,6 +268,25 @@ def test_init_where_a_file_is_in_the_way(env, tmp_path):
         assert "a file is in the way" in r.stderr and "Traceback" not in r.stderr, r.stderr
 
 
+def test_init_in_a_data_directory_of_another_user_says_who_has_to_own_it(tmp_path, monkeypatch, capsys):
+    """A data directory that this process may not look into (one copied into the volume of a container without
+    changing its owner): a message instead of a traceback. Simulated, since the tests may run as root, who may look
+    into every directory."""
+    from manypens import cli
+
+    def refused(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(cli, "write_config_file", refused)
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)
+    assert cli.main(["init", "--data-dir", str(data)]) == 2
+    err = capsys.readouterr().err
+    assert err == (f"manypens init: {data / 'manypens.toml'} cannot be created or read (Permission denied). The data "
+                   f"directory and everything in it have to belong to the user who runs ManyPens (this process runs "
+                   f"as the user {os.getuid()}).\n")
+
+
 def test_init_with_a_bad_configuration_file_names_it(env, tmp_path):
     data = tmp_path / "data"
     data.mkdir(mode=0o700)  # for its owner only, as `manypens init` creates both
@@ -400,6 +420,23 @@ def test_listening_on_every_address_without_https_is_a_warning(env, tmp_path, ho
             assert f"the base URL is not https (http://127.0.0.1:{port})" in line
         else:
             assert warnings == [], warnings
+    finally:
+        stop_serve(proc)
+
+
+def test_a_small_pool_of_database_connections_starts_with_a_warning(env, tmp_path):
+    """A database_pool_size below the threads of the server does not stop the start (a PostgreSQL server with few
+    connections); the server warns once. The default gives no warning (test_serve_an_initialized_data_directory)."""
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_POOL_SIZE": "5"}
+    port = _free_port()
+    proc, url = start_serve(["--data-dir", str(tmp_path / "data"), "--port", str(port)], env, tmp_path / "serve.log",
+                            port)
+    try:
+        log = (tmp_path / "serve.log").read_text()
+        assert proc.poll() is None, log[-3000:]
+        assert httpx.get(f"{url}/api/health", timeout=5).json()["database"] == "ok"
+        (line,) = [line for line in log.splitlines() if "database_pool_size" in line]
+        assert "WARNING" in line and "database_pool_size is 5, less than the 40 threads" in line, line
     finally:
         stop_serve(proc)
 

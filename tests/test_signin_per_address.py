@@ -361,6 +361,7 @@ NUMBERS = [
     "import_document_max_bytes",
     "session_lifetime_days",
     "agent_idle_seconds",
+    "database_pool_size",
     "port",
     "smtp_port",
 ]

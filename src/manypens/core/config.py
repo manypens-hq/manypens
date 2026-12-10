@@ -45,6 +45,10 @@ DEFAULT_DATABASE_FILE = "manypens.sqlite3"  # in the data directory, used when n
 CONFIG_FILE = "manypens.toml"  # in the data directory
 EMPTY_DATA_DIR = "MP_DATA_DIR is empty (leave it out for the default data directory)"
 APP_NAME = "manypens"  # name of the default data directory
+# The threads that run the synchronous endpoints and `run_in_threadpool`; the application sets anyio's limiter of the
+# event loop to this number at its start. The pool of the database has a connection for each of them by default
+# (database_pool_size).
+REQUEST_THREADS = 40
 # Default port of the SMTP server for each value of smtp_tls: submission with STARTTLS, implicit TLS, plain SMTP.
 SMTP_PORTS = {"starttls": 587, "tls": 465, "none": 25}
 # The name of a provider (an authentication, image store, quota policy, or receiver of events).
@@ -240,6 +244,11 @@ class Settings(BaseSettings):
 
     # Not given: the SQLite database in data_dir (default_database_url, filled in after validation).
     database_url: str = ""
+    # Connections the server keeps in the pool of its database, at least one (manypens.core.db); up to POOL_OVERFLOW
+    # more while all of them are taken. The default is one for every thread of the thread pool. Any smaller value is
+    # allowed, for a PostgreSQL server with a small max_connections; the server warns about it at the start
+    # (manypens.cli.pool_warning).
+    database_pool_size: int = Field(REQUEST_THREADS, ge=1)
     secret_key: str = ""
     # Address and port of `manypens serve`. 127.0.0.1 is reachable from this machine only; "0.0.0.0" or "::" listen
     # on every address (the log warns about that without an https base_url).

@@ -53,6 +53,10 @@ release may change.
   candidates, with attested build provenance; release candidates also as
   pre-releases on GitHub with their wheel. See
   [Pre-release images](docs/installation.md#pre-release-images).
+- **Moving a pip installation to Docker**, and back: the data directory
+  into the volume of the image, with its owner, the settings to check, nginx
+  in a container, and containers of earlier trials. See
+  [the guide](docs/installation.md#moving-a-pip-installation-to-docker).
 
 ### Changed
 
@@ -81,6 +85,13 @@ release may change.
   first removes the variables of the shell that would send the files
   elsewhere or sign in without asking for the token, and uploads only with
   uv 0.13.2 or newer and only after its dry run succeeded.
+- **Setting** `database_pool_size` (40 by default): the connections to the
+  database the server keeps for its requests, now on PostgreSQL as well; up
+  to 10 more when all of them are in use. With PostgreSQL the server needs up
+  to 50 connections instead of 15. A smaller value stays allowed, for a
+  PostgreSQL server with a small `max_connections`; below 40 the server
+  warns at its start. See
+  [Connections to PostgreSQL](docs/installation.md#connections-to-postgresql).
 
 ### Removed
 
@@ -98,6 +109,26 @@ release may change.
   release is run again after the release was turned back into a draft,
   marked as a pre-release, or deleted, it stops and tags nothing.
 - `scripts/check_image.sh` refuses a port above 65535.
+- **The health check and reads no longer wait behind writers on
+  PostgreSQL.** The server had the default pool of 15 connections there; when
+  15 writers waited for a lock with their connection, `/api/health` and every
+  read waited until one of them was done. The pool now has a connection for
+  every thread that handles requests, as with SQLite.
+- **The server ends after a worker process died, also on Python 3.12.0 to
+  3.12.7 and 3.13.0.** On these versions, `manypens serve` could hang when
+  it was stopped after an MCP worker process had died (for example out of
+  memory) or had been stopped because its job took too long (CPython issue
+  [gh-125451](https://github.com/python/cpython/issues/125451)). ManyPens
+  now avoids that deadlock.
+- **The stop of the server waits for MCP worker processes it ends while they
+  run.** When `manypens serve` stopped during an MCP job, it ended the worker
+  process but did not wait until that process was collected. A worker could
+  still exist for a moment after the stop, and Python could report a leaked
+  semaphore.
+- **`manypens init` in a data directory of another user** says that the
+  directory has to belong to the user who runs ManyPens, instead of ending
+  with a traceback. This happens in a container whose volume holds a copied
+  data directory with its old owner.
 
 ### Security
 

@@ -232,6 +232,13 @@ NOT_READ |= {
     "docs/configuration.md": {"src/manypens/cli.py", "tests/unit/test_cli.py"},
 }
 NOT_READ |= {
+    # A check run by hand with Docker, not by ci.yml: it runs the commands of the guide to the move
+    # into the Docker image. What the guide can get wrong for it (a missing step, a changed
+    # command, a quoted message of `manypens init`) is checked without Docker by
+    # tests/test_docker_move_guide.py, one of the checks of docs.yml
+    "docs/installation.md": {"scripts/check_docker_move.py"},
+}
+NOT_READ |= {
     # The notice on the name, the logo, and the icons, which the package carries as a license
     # file: the build packs it whatever it says, and the tests of the package compare the packed
     # file with this one byte for byte and name it as one of the license files. No content of it

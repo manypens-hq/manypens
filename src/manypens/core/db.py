@@ -53,7 +53,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session
 
 from . import private
-from .config import ConfigError, get_settings
+from .config import REQUEST_THREADS, ConfigError, get_settings
 
 
 class Base(DeclarativeBase):
@@ -78,15 +78,17 @@ SQLITE_PRAGMAS = (
     "PRAGMA foreign_keys = ON",
 )
 
-# Connections of the pool of an SQLite database file. A writer takes its connection before it waits for the write
-# lock (see begin_write) and keeps it while it waits. With SQLAlchemy's default pool (5 + 10) fifteen waiting writers
-# held every connection, and a reader or the health check waited for one until a writer was done, although readers
-# never wait for the lock. So the pool holds a connection for every thread of the thread pool that runs synchronous
-# endpoints and `run_in_threadpool` (anyio's default limiter, 40 threads, which the application does not change),
-# plus the default overflow for connections held across an `await` in async endpoints. SQLite connections are cheap:
-# one open file each, the pragmas take a fraction of a millisecond.
-SQLITE_POOL_SIZE = 40
-SQLITE_POOL_OVERFLOW = 10
+# Connections of the pool of the application, on both databases. A writer takes its connection before it waits: on
+# SQLite for the write lock (see begin_write), on PostgreSQL for a row or table lock another transaction holds. It keeps
+# the connection while it waits. With SQLAlchemy's default pool (5 + 10) fifteen waiting writers held every
+# connection, and a reader or the health check waited for one until a writer was done, although readers never wait
+# for those locks. So the pool holds a connection for every thread of the thread pool that runs synchronous endpoints
+# and `run_in_threadpool` (REQUEST_THREADS), plus the default overflow for connections held across an `await` in async
+# endpoints. POOL_SIZE is the default of the setting database_pool_size; at most POOL_SIZE + POOL_OVERFLOW connections
+# are open (the installation guide counts them for the max_connections of a PostgreSQL server). SQLite connections are
+# cheap: one open file each, the pragmas take a fraction of a millisecond.
+POOL_SIZE = REQUEST_THREADS
+POOL_OVERFLOW = 10
 
 _HOLDS_WRITE_LOCK = "manypens_holds_write_lock"  # key in the info dictionary of a pooled connection
 _write_locks: dict[str, threading.Lock] = {}
@@ -97,11 +99,17 @@ def is_sqlite(url: str) -> bool:
     return make_url(url).get_backend_name() == "sqlite"
 
 
-def make_engine(url: str, **kwargs: Any) -> Engine:
+def make_engine(url: str, *, pool_size: int = POOL_SIZE, **kwargs: Any) -> Engine:
     """Engine for the database URL, set up as described in the docstring of this module.
+
+    A database with a pool of connections (PostgreSQL, an SQLite database file) gets `pool_size` connections in it and
+    POOL_OVERFLOW more when they are all taken, unless `kwargs` choose the pool themselves.
 
     For an SQLite database file the directory is created if it does not exist yet (the default database lives in the
     data directory, which a new installation does not have yet), and so is the file; both for their owner only."""
+    pooled = not is_sqlite(url) or _is_file_database(url)
+    if pooled and not {"poolclass", "max_overflow"} & kwargs.keys():
+        kwargs = {"pool_size": pool_size, "max_overflow": POOL_OVERFLOW, **kwargs}
     if not is_sqlite(url):
         return sqlalchemy.create_engine(url, pool_pre_ping=True, **kwargs)
     database = make_url(url).database
@@ -120,8 +128,6 @@ def make_engine(url: str, **kwargs: Any) -> Engine:
         # would create the target, and creating a file at the link itself fails, since the link is there already.
         with contextlib.suppress(OSError):
             private.make_file(Path(os.path.realpath(database)))
-    if _is_file_database(url) and not {"poolclass", "pool_size", "max_overflow"} & kwargs.keys():
-        kwargs = {"pool_size": SQLITE_POOL_SIZE, "max_overflow": SQLITE_POOL_OVERFLOW, **kwargs}
     engine = sqlalchemy.create_engine(url, **kwargs)
     _set_up_sqlite(engine)
     return engine

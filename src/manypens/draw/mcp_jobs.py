@@ -19,10 +19,12 @@ import contextlib
 import multiprocessing
 import os
 import signal
+import sys
 import threading
 import time
 from collections import deque
 from concurrent.futures import CancelledError, Future, InvalidStateError, ProcessPoolExecutor
+from concurrent.futures import process as _process
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -211,6 +213,7 @@ class _Workers:
             if inner.cancelled():
                 _settle(job.outer, exc=CancelledError())
             elif isinstance(exc := inner.exception(), BrokenProcessPool):
+                _let_go_later(job.pool)  # before this callback drops what may be the last reference to the pool
                 if self.pool is job.pool:
                     self.pool = None
                 if job.pool in self.stopped and not job.again:
@@ -255,20 +258,61 @@ class _Workers:
         if pool is None:
             return
         if wait and busy:
-            _stop(pool)
-        pool.shutdown(wait=wait, cancel_futures=True)
+            _stop(pool, wait=True)
+        else:
+            pool.shutdown(wait=wait, cancel_futures=True)
 
 
-def _stop(pool: ProcessPoolExecutor) -> None:
-    """End the worker processes of a pool at once, the running job included (shutdown alone waits for it)."""
+# The class of the thread that runs every pool: it hands the results and errors to the jobs, so that their callbacks
+# (_Workers._finished) run in it
+_MANAGER_THREAD = getattr(_process, "_ExecutorManagerThread", None)
+# The versions of Python on which that thread can wait for itself for ever when a pool is let go of in it (CPython issue
+# gh-125451, fixed in 3.12.8 and 3.13.1); only on them _let_go_later does anything
+MANAGER_THREAD_CAN_DEADLOCK = (3, 12) <= sys.version_info < (3, 12, 8) or sys.version_info[:3] == (3, 13, 0)
+
+
+def _let_go_later(pool: ProcessPoolExecutor | None) -> None:
+    """Keep a broken pool alive until the thread that called this, the manager thread of the pool, has ended.
+
+    That thread hands BrokenProcessPool to the jobs of the pool while it holds the shutdown lock of the pool. If the
+    last reference to the pool went away in a callback there, Python 3.12.0 to 3.12.7 and 3.13.0 would call the weak
+    reference callback of the pool in the same thread, and that callback takes the same lock: the thread would wait
+    for itself for ever, and the process would hang at its exit, which waits for that thread (CPython issue
+    gh-125451, fixed in 3.12.8 and 3.13.1). A thread of its own holds the pool until the manager thread has ended
+    and only then lets go of it, so that the callback finds the lock free. Called from any other thread, or on a
+    version of Python without that deadlock (MANAGER_THREAD_CAN_DEADLOCK), it does nothing: only the manager thread
+    holds that lock while it calls back."""
+    caller = threading.current_thread()
+    if (pool is None or not MANAGER_THREAD_CAN_DEADLOCK or _MANAGER_THREAD is None
+            or not isinstance(caller, _MANAGER_THREAD)):
+        return
+    # If no thread can be started (the interpreter is ending), the pool is let go of here, as without this function
+    with contextlib.suppress(RuntimeError):
+        threading.Thread(target=_hold_until_end, args=(caller, pool), name="mcp-pool-release", daemon=True).start()
+
+
+def _hold_until_end(thread: threading.Thread, pool: ProcessPoolExecutor) -> None:
+    """Wait for the end of `thread` while `pool` is held; the thread lets go of it when this returns."""
+    thread.join()
+
+
+def _stop(pool: ProcessPoolExecutor, *, wait: bool = False) -> None:
+    """End the worker processes of a pool at once, the running job included (shutdown alone waits for it). With
+    `wait`, return when the pool has collected its processes and closed its queues."""
+    # The thread of the pool that collects the killed processes. Both ways below call shutdown(wait=False), after which
+    # the pool no longer knows the thread: a later shutdown(wait=True) would return at once, while the processes may
+    # still be running.
+    manager = getattr(pool, "_executor_manager_thread", None)
     kill = getattr(pool, "kill_workers", None)  # Python 3.14
     if kill is not None:
         kill()
-        return
-    for process in list((getattr(pool, "_processes", None) or {}).values()):
-        with contextlib.suppress(Exception):
-            process.kill()
-    pool.shutdown(wait=False, cancel_futures=True)
+    else:
+        for process in list((getattr(pool, "_processes", None) or {}).values()):
+            with contextlib.suppress(Exception):
+                process.kill()
+        pool.shutdown(wait=False, cancel_futures=True)
+    if wait and manager is not None:
+        manager.join()
 
 
 _workers = {"read": _Workers("read", READ_WORKERS), "render": _Workers("render", 1)}

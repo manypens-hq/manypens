@@ -180,7 +180,7 @@ SERIAL_MODULES = {
     "test_database_guarantees.py",  # writers and readers do not wait for a lock (< 2 s)
     "test_invitation_mail_order.py",  # a registration during the invitation mail (waits up to 2 s)
     "test_hash_outside_the_lock.py",  # a write answers < 0.3 s while passwords are hashed
-    "test_sqlite_pool.py",        # health and a read answer < 0.5 s while twenty writers wait for the lock
+    "test_database_pool.py",      # health and a read answer < 0.5 s while twenty writers wait for a lock
     "test_recheck_under_the_lock.py",  # holds a request until another one waited up to 2 s for the lock
     "test_reset_ends_sessions.py",  # open boards are closed in < 5 s; quiet connections for 1 s
     "test_event_loop_stays_free.py",  # answers < 0.5 s while another party holds the lock for 2.5 s
@@ -246,6 +246,7 @@ DOCS_MODULES = {
     "test_ci_workflow.py",         # which files start which workflow
     "test_contribution_policy.py",  # the interim wording on external contributions
     "test_install_instructions.py",  # pip install in a virtual environment only
+    "test_docker_move_guide.py",   # the commands of the move to Docker, as its check runs them
 }
 
 

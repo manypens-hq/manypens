@@ -26,6 +26,7 @@ from .core import images, private
 from .core.config import (
     CONFIG_FILE,
     EMPTY_DATA_DIR,
+    REQUEST_THREADS,
     ConfigError,
     Settings,
     config_file,
@@ -132,7 +133,15 @@ def cmd_init(args: argparse.Namespace) -> int:
         reason = "a file is in the way" if isinstance(exc, (FileExistsError, NotADirectoryError)) else exc.strerror
         raise ConfigError(f"The data directory {data_dir} cannot be created ({reason})") from None
     path = config_file(data_dir)
-    if write_config_file(path):
+    try:
+        created = write_config_file(path)
+    except OSError as exc:
+        # Mostly a data directory of another user, such as one copied into the volume of a container without changing
+        # its owner: this process may not look into it.
+        user = f" (this process runs as the user {os.getuid()})" if hasattr(os, "getuid") else ""
+        raise ConfigError(f"{path} cannot be created or read ({exc.strerror}). The data directory and everything in "
+                          f"it have to belong to the user who runs ManyPens{user}.") from None
+    if created:
         print(f"Created {path} with a generated secret (readable only by you).")
     else:
         print(f"ManyPens is already initialized: {path} exists and stays as it is.")
@@ -218,6 +227,22 @@ def proxy_warning(settings: Settings) -> str | None:
             "ManyPens needs https and an https base_url. Browsers run the editor only on pages that came over https "
             "(or from this machine), and agents that send an Origin header are checked against base_url. Set "
             "base_url to the https address of the proxy.")
+
+
+def pool_warning(settings: Settings) -> str | None:
+    """The warning for a pool of database connections smaller than the thread pool, or None. A request that writes
+    keeps its connection while it waits for a lock; with fewer connections than threads, such writers can take all of
+    them, and the health check and every read wait behind them (manypens.core.db, POOL_SIZE)."""
+    size = settings.database_pool_size
+    if size >= REQUEST_THREADS:
+        return None
+    text = (f"database_pool_size is {size}, less than the {REQUEST_THREADS} threads that handle requests: when writers "
+            "that wait for a lock hold every connection, the health check and reads wait behind them until a writer "
+            "is done.")
+    if make_url(settings.database_url).get_backend_name() == "sqlite":
+        return f"{text} Set database_pool_size to {REQUEST_THREADS} or more; SQLite does not limit its connections."
+    return (f"{text} Give the PostgreSQL server more connections (max_connections), or put a connection pooler between "
+            f"ManyPens and PostgreSQL, and set database_pool_size to {REQUEST_THREADS} or more.")
 
 
 # The longest a stop (SIGINT, SIGTERM) takes, from the signal to the end of the process. Open WebSockets and streams of
@@ -416,6 +441,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         log.info("Trusted proxies (their X-Forwarded-For and X-Forwarded-Proto count): %s",
                  ", ".join(settings.trusted_proxies))
     if warning := proxy_warning(settings):
+        log.warning("%s", warning)
+    if warning := pool_warning(settings):
         log.warning("%s", warning)
     app = create_app(settings)
     # The application reads the forwarding headers itself, only from trusted_proxies (manypens.core.proxy). uvicorn's
