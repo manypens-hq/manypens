@@ -97,6 +97,24 @@ def boxes_apart(a: dict, b: dict) -> bool:
             or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"])
 
 
+def drag_bar(page: Page, a: tuple[float, float], b: tuple[float, float]) -> None:
+    """Drags a bar by its handle and returns once it has been dropped: the new arrangement is stored and no bar is
+    being dragged any more. The editor stores the arrangement and ends the drag in the same handler of the release,
+    and places the bars (also those it moves aside) before the next frame, so the boxes are read after that frame.
+    Under load the browser can take a while for the events of the drag; a fixed pause would then read a state from
+    before the drop."""
+    before = page.evaluate("localStorage.getItem('manypens.layout')")
+    drag(page, a, b)
+    page.wait_for_function(
+        "before => localStorage.getItem('manypens.layout') !== before && !document.querySelector('.dragging')",
+        arg=before)
+    next_frame(page)
+
+
+def next_frame(page: Page) -> None:
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+
 def test_bars_cannot_be_dropped_over_the_participants(browser: Browser, fresh_instance):
     """Circles dragged onto the view bar (or the other way round) once lay below it and could neither be seen nor
     reached. A dropped bar moves to the nearest free spot."""
@@ -110,8 +128,7 @@ def test_bars_cannot_be_dropped_over_the_participants(browser: Browser, fresh_in
 
     # Drag the circles by their handle onto the middle of the view bar
     g = anna.get_by_test_id("participants-grip").bounding_box()
-    drag(anna, center(g), center(view.bounding_box()))
-    anna.wait_for_timeout(300)
+    drag_bar(anna, center(g), center(view.bounding_box()))
     assert boxes_apart(parts.bounding_box(), view.bounding_box()), (parts.bounding_box(), view.bounding_box())
     anna.get_by_test_id("participants-toggle").click()
     expect(anna.get_by_test_id("participants-list")).to_be_visible()
@@ -119,8 +136,7 @@ def test_bars_cannot_be_dropped_over_the_participants(browser: Browser, fresh_in
 
     # The other way round: drag the view bar onto the circles; both are clear of each other after a reload too
     g = anna.get_by_test_id("viewbar-grip").bounding_box()
-    drag(anna, center(g), center(parts.bounding_box()))
-    anna.wait_for_timeout(300)
+    drag_bar(anna, center(g), center(parts.bounding_box()))
     anna.reload()
     wait_synced(anna)
     expect(anna.get_by_test_id("participant")).to_have_count(2, timeout=5000)
@@ -152,8 +168,11 @@ def test_no_bar_covers_another_at_narrow_widths_in_every_preset(browser: Browser
     for preset in ("standard", "toolsBottom", "toolsLeft", "toolsRight"):
         anna.get_by_test_id("layout-open").click()
         anna.get_by_test_id(f"layout-{preset}").click()
+        # The arrangement is applied (the menu marks it), the menu closed, and the bars placed in the next frame
+        expect(anna.get_by_test_id(f"layout-{preset}")).to_have_attribute("aria-pressed", "true")
         anna.keyboard.press("Escape")
-        anna.wait_for_timeout(200)
+        expect(anna.get_by_test_id("layout-pop")).to_have_count(0)
+        next_frame(anna)
         assert overlapping(anna) == [], (preset, width, overlapping(anna))
         # The circles and the tools can be reached: at its center each one is the topmost element
         for testid in ("participants-toggle", "tool-rectangle"):
@@ -175,8 +194,7 @@ def test_the_open_list_lies_above_every_bar(browser: Browser, fresh_instance):
     parts = anna.locator(".participants").bounding_box()
     g = anna.get_by_test_id("menubar-grip").bounding_box()
     target = (parts["x"] + 20, parts["y"] + parts["height"] + 30)
-    drag(anna, (g["x"] + g["width"] / 2, g["y"] + g["height"] / 2), target)
-    anna.wait_for_timeout(300)
+    drag_bar(anna, (g["x"] + g["width"] / 2, g["y"] + g["height"] / 2), target)
     menu, parts = anna.locator(".menubar").bounding_box(), anna.locator(".participants").bounding_box()
     assert menu["y"] >= parts["y"] + parts["height"] and menu["y"] < parts["y"] + parts["height"] + 80, (menu, parts)
     assert menu["x"] < parts["x"] + parts["width"] and parts["x"] < menu["x"] + menu["width"], (menu, parts)
