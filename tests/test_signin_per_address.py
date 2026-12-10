@@ -349,6 +349,7 @@ NUMBERS = [
     "mcp_rate_window_seconds",
     "invalid_key_max",
     "invalid_key_window_seconds",
+    "invalid_key_lookups",
     "reset_request_max",
     "reset_request_window_seconds",
     "signin_ip_rate_limit",

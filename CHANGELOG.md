@@ -108,6 +108,27 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   being skipped.
 - The trial installation from TestPyPI downloads the wheel into the
   directory of the trial, not into the current directory.
+- **Setting** `invalid_key_lookups` (2 by default): the keys of requests to
+  `/mcp` from addresses throttled for invalid keys are looked up at most
+  that many at a time; the others wait for their turn without taking a
+  thread. Requests from other addresses never wait for their turn. During
+  a lasting flood of wrong keys from 200 throttled addresses, requests with
+  a valid key from elsewhere took about 0.5 to 0.6 s in the median before;
+  now about 11 ms (the slowest one in twenty about 20 ms). Just after a
+  flood starts, before the waiting builds up, their median is somewhat
+  higher than before (about 10 ms instead of 4). The valid keys of a shared
+  address that is throttled itself wait at the limit as well: about 0.3 to
+  0.5 s during a lasting flood from many addresses, 0.6 to 1 s if it floods
+  too, about as long as without the limit. See
+  [Access keys for agents](docs/security.md#access-keys-for-agents).
+- **Invalid arguments of an MCP tool** get a message of their own instead of
+  the text of the argument check of the MCP SDK: each field with what its
+  value must be and the value that was given, for example "Invalid
+  arguments for draw_render_png, nothing changed: scale must be at most 4
+  (got 9)." The action log keeps this message.
+- A call of an MCP tool looks up its access key twice instead of three
+  times: the endpoint hands the key on to the frame of the call, and the
+  tool still checks it again when it runs.
 
 ### Removed
 
@@ -155,6 +176,32 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   When both shapes of an arrow were moved together and an end was bound to the
   center of its shape, the arrow could end askew, because that end was aligned
   with the old place of the other. It now lands as if it had been drawn anew.
+- **`/mcp` answers 503 while the database cannot be reached** for the lookup
+  of an access key (no connection, a connection that broke, or no free
+  connection in time), with `Retry-After: 5`, and counts nothing. Before,
+  each such request got 500 and wrote a traceback to the log; now the log
+  says it at most once a minute, with the number of requests answered so.
+  Other database errors stay errors of the server with a traceback.
+- **A refused MCP call names the role of the key.** A key whose role is too
+  low for a tool was always told it had the viewer role; the message now
+  names its role and what it cannot do (for example "has the editor role and
+  cannot delete content"). The message for a viewer key that tries to change
+  something is unchanged.
+- **Unknown MCP tools are recognized by the list of tools** of the server,
+  not by the wording of the error of the MCP SDK. A call with invalid
+  arguments whose error quoted the words "not found" was recorded in the
+  action log as `not_found` instead of `invalid`.
+- **The lock of an address at `/mcp` stays while requests wait for it.**
+  When more than 10,000 addresses had locks, the cleanup could drop the lock
+  of an address that a request was waiting for, so that a further request
+  of that address could be checked at the same time and get one more
+  attempt with a wrong key. A lock is now removed exactly when no request of
+  its address holds it or waits for it.
+- **Arrows stay in place when both of their shapes move in one call.** When
+  `draw_update_elements` moved both shapes of an arrow bound to their
+  centers, the start aimed at the old place of the end, so the arrow ran at
+  a slant, for example from the bottom of one shape to the side of the
+  other. It now lies as a newly bound arrow would.
 
 ### Security
 

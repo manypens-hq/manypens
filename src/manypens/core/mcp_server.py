@@ -6,14 +6,18 @@ access key serves the MCP tools of every tool.
   (manypens.core.oauth), which is a key of its own from here on: everything below holds for it alike. Without a key,
   or with an unknown, expired, or revoked one, `/mcp` answers 401 before the SDK sees the request (429 while the
   address is throttled for such requests; a valid key works from there all the same, `Endpoint`); with OAuth, the
-  401 names the metadata of the protected resource (RFC 9728). Every tool checks the key again when it runs (a key
-  revoked during a session is refused at the next call) and works with the role of the key in the workspace it is
-  bound to.
+  401 names the metadata of the protected resource (RFC 9728). While the database cannot be reached for the lookup,
+  the endpoint answers 503 with `Retry-After`. The endpoint hands the key it found on to the frame of the call (in
+  the ASGI scope of the request, `SCOPE_KEY`), which counts the call against the limit of the key and records it
+  without looking the key up again. Every tool checks the key again when it runs (a key revoked during a session is
+  refused at the next call) and works with the role of the key in the workspace it is bound to.
 - A tool may show the agent of a key to the people in its realtime channel (as a participant with a pointer,
   `Hub.agent_active`).
 - Every call is recorded in the action log (`AgentAction`), refused ones too: the key as its actor, the tool and the
   MCP tool, and the target as the tool of the call finds it (`Tools.target_argument`, `Tools.find_target`); then
-  the event core.mcp.called (manypens.core.events).
+  the event core.mcp.called (manypens.core.events). A call of an MCP tool that is not there is recorded as
+  `not_found`, one whose arguments do not fit the schema of its tool as `invalid`; the agent then gets a message that
+  names each field and what is wrong with it (`Audit`).
 - A request is at most as large as the largest call of a tool may be for the key (`Tools.request_bytes`, at least
   4 MiB); a larger one is refused (413, with a JSON-RPC error that names the limit) before it is read further.
 
@@ -24,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import logging
 import re
 import sys
@@ -36,6 +41,9 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, TransportSecuritySettings
 from mcp_types import CallToolResult, TextContent
+from pydantic import ValidationError
+from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
@@ -47,6 +55,15 @@ log = logging.getLogger("manypens.mcp")
 
 # The size of a request (its HTTP body) that the endpoint accepts at least: the default of the MCP SDK (4 MiB).
 REQUEST_BYTES = DEFAULT_MAX_REQUEST_BODY_SIZE
+
+
+# The entry of the ASGI scope in which the endpoint hands the key it found to the SDK and so to the frame of the call
+# (Audit). The scope is made by the server for each request; a client cannot set an entry of it.
+SCOPE_KEY = "manypens.mcp_key"
+
+# What a key cannot do when its role is below what an action needs, for the message of a refused call.
+_CANNOT = {Action.VIEW: "see this workspace", Action.EDIT_CONTENT: "make changes",
+           Action.DELETE_CONTENT: "delete content", Action.MANAGE: "manage the workspace"}
 
 
 # One marker per tool call: has Tools.run recorded the call already? Otherwise the middleware records it (calls
@@ -198,8 +215,7 @@ class Tools:
         token = _storing.set(storing)
         try:
             if not allowed(key["role"], action):
-                raise Denied("denied",
-                             f'"{key["name"]}" has the viewer role and cannot make changes')
+                raise Denied("denied", f'"{key["name"]}" has the {key["role"]} role and cannot {_CANNOT[action]}')
             if target_ref is not None:
                 target = await run_in_threadpool(self.find_target, key, target_ref)
             outcome = await work(key, target)
@@ -243,6 +259,11 @@ class Audit:
     """SDK middleware: tool calls that fail before Tools.run (invalid arguments, unknown tool) are recorded in the
     action log as well, with the result `invalid` or `not_found`.
 
+    The key of the call is the one the endpoint found for the request (`SCOPE_KEY`); only a call that did not come
+    through the endpoint has its key looked up here. A tool is unknown if the MCP server has no tool of its name (its
+    list of tools, not the wording of the error of the SDK). A call of a known tool whose arguments do not fit its
+    schema gets a message of its own instead of the text of the argument check of the SDK (`_invalid_arguments`).
+
     Calls above the limit of their key (`rate_limited`) are recorded at most once per time window of the limit and
     key, so that a flood of refused calls does not write a row for each: the first refusal is recorded, further ones
     within the window are only counted, and at the end of the window (or at the next refusal after it, whichever
@@ -252,13 +273,18 @@ class Audit:
         self.app = app
         self.frames = frames
         self.clock = clock
+        self.server: MCPServer | None = None  # new_server sets it once the MCP server is made
+        # The names of the MCP tools of the server as last asked (MCPServer.list_tools); asked again for a name that
+        # is not among them, so that a tool added later is not taken for an unknown one.
+        self.names: frozenset[str] = frozenset()
         # Per access key the window of its last recorded refusal: [start, refusals left out, entry ID, length]
         self.refusals: dict[str, list] = {}
         self.notes: set[asyncio.Task] = set()  # references to running notes, so that they are not collected
 
-    async def _refused(self, ctx, key_id: str, window_s: float, message: str) -> None:
+    async def _refused(self, ctx, key: dict, window_s: float, message: str) -> None:
         # The window is entered before the first await: concurrent refusals of the key then find it and are counted
         # instead of each writing a row of its own.
+        key_id = str(key["id"])
         now = self.clock()
         window = self.refusals.get(key_id)
         if window is not None and now - window[0] < window_s:
@@ -277,7 +303,7 @@ class Audit:
         asyncio.get_running_loop().call_later(window_s, at_the_end)
         if old is not None:
             await self._note(key_id, old)
-        window[2] = await self._log(ctx, "rate_limited", message)
+        window[2] = await self._log(ctx, key, "rate_limited", message)
         if window[1] and self.clock() - window[0] >= window_s:  # the window ended while its entry was being written
             await self._note(key_id, window)
 
@@ -312,28 +338,70 @@ class Audit:
                 return frame, False
         return None, False
 
+    async def _key(self, ctx) -> dict | None:
+        """The key of the call: the one the endpoint found for its request, or, for a call that did not come through
+        the endpoint, the key of its Authorization header as it is now."""
+        scope = getattr(getattr(ctx, "request", None), "scope", None)
+        if isinstance(scope, dict) and SCOPE_KEY in scope:
+            key: dict | None = scope[SCOPE_KEY]
+            return key
+        return await run_in_threadpool(key_for, self.app.state.sessionmaker, bearer(_headers(ctx)),
+                                       oauth.resource_of(self.app))
+
+    async def _known(self, name: str) -> bool:
+        """Whether the MCP server has a tool of this name."""
+        if name in self.names:
+            return True
+        if self.server is None:
+            return False
+        self.names = frozenset(tool.name for tool in await self.server.list_tools())
+        return name in self.names
+
+    def _invalid_arguments(self, name: str, arguments: dict) -> str | None:
+        """The message for a call of the known tool `name` whose arguments do not fit its schema: the arguments are
+        checked again with the model the SDK checked them with, and each error is put in words (`invalid_arguments`).
+        None if they pass this check, or if the model cannot be reached: the text of the SDK stays then.
+
+        The model of a tool is only reachable through the tool manager of the SDK (`MCPServer._tool_manager`, not a
+        public interface; the SDK is held to mcp>=2.3,<3). Anything unexpected on that way, an attribute that is not
+        there or any other error, leaves the text of the SDK as it was, so that the call still gets its error."""
+        try:
+            tool = self.server._tool_manager.get_tool(name)  # type: ignore[union-attr]
+            tool.fn_metadata.validate_arguments(arguments)
+        except ValidationError as exc:
+            try:
+                return invalid_arguments(name, exc.errors(include_url=False))
+            except Exception:
+                log.exception("The invalid arguments of a call of %s could not be put in words", name)
+                return None
+        except Exception:
+            log.warning("The arguments of a call of %s could not be checked again", name, exc_info=True)
+            return None
+        return None
+
     async def __call__(self, ctx, call_next):
         if getattr(ctx, "method", None) != "tools/call":
             return await call_next(ctx)
         # Every tool call counts per key, also one with invalid arguments or for an unknown tool; above the limit it
         # does not run and is recorded as rate_limited.
-        key = await run_in_threadpool(key_for, self.app.state.sessionmaker, bearer(_headers(ctx)),
-                                      oauth.resource_of(self.app))
+        key = await self._key(ctx)
         if key is not None:
             limiter = self.app.state.limits.mcp
             if retry := limiter.hit(str(key["id"])):
                 message = limiter.rule.message or (
                     f"Too many requests: at most {limiter.rule.limit} tool calls in "
                     f"{limiter.rule.window_s:g} s per access key. Try again in {retry} s.")
-                await self._refused(ctx, str(key["id"]), limiter.rule.window_s, message)
+                await self._refused(ctx, key, limiter.rule.window_s, message)
                 return _error(message)
         mark = {"logged": False}
         token = _logged.set(mark)
+        params = dict(getattr(ctx, "params", None) or {})
+        name = str(params.get("name", ""))
         try:
             result = await call_next(ctx)
         except Exception as exc:
             if not mark["logged"]:
-                await self._log(ctx, "not_found" if "unknown tool" in str(exc).lower() else "invalid", str(exc))
+                await self._log(ctx, key, "invalid" if await self._known(name) else "not_found", str(exc))
             raise
         finally:
             _logged.reset(token)
@@ -345,19 +413,27 @@ class Audit:
             content = getattr(result, "content", None) or (result.get("content") if isinstance(result, dict) else [])
             for c in content or []:
                 text += getattr(c, "text", None) or (c.get("text", "") if isinstance(c, dict) else "")
-            unknown = "unknown tool" in text.lower() or "not found" in text.lower()
-            await self._log(ctx, "not_found" if unknown else ("invalid" if is_error else "ok"), text or None)
+            if not await self._known(name):
+                outcome = "not_found"
+            elif is_error:
+                # A known tool whose call failed before Tools.run: its arguments did not fit its schema.
+                outcome = "invalid"
+                arguments = params.get("arguments")
+                message = self._invalid_arguments(name, arguments if isinstance(arguments, dict) else {})
+                if message is not None:
+                    result, text = _error(message), message
+            else:
+                outcome = "ok"
+            await self._log(ctx, key, outcome, text or None)
         return result
 
-    async def _log(self, ctx, result: str, message: str | None) -> int | None:
-        """Record the call; the ID of the entry (None: no valid key). The message without the links to the
+    async def _log(self, ctx, key: dict | None, result: str, message: str | None) -> int | None:
+        """Record the call of `key`; the ID of the entry (None: no valid key). The message without the links to the
         documentation of the argument check (Pydantic) that it may end with: the log keeps what went wrong."""
-        if message:
-            message = _DOC_LINK.sub("", message).strip() or None
-        sessionmaker = self.app.state.sessionmaker
-        key = await run_in_threadpool(key_for, sessionmaker, bearer(_headers(ctx)), oauth.resource_of(self.app))
         if key is None:
             return None
+        if message:
+            message = _DOC_LINK.sub("", message).strip() or None
         params = dict(getattr(ctx, "params", None) or {})
         tool = str(params.get("name", "?"))[:64]
         args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
@@ -373,6 +449,87 @@ class Audit:
             except Denied:
                 target = None
         return await run_in_threadpool(record, self.app, key, owner, tool, target, target_ref, [], result, message)
+
+
+# The rules of the argument check (the types of the errors of Pydantic) in the words of the messages: what the value
+# must be. The values in braces come from the context of the error. A type not listed here keeps the text of Pydantic.
+_RULES = {
+    "less_than_equal": "must be at most {le}",
+    "less_than": "must be less than {lt}",
+    "greater_than_equal": "must be at least {ge}",
+    "greater_than": "must be greater than {gt}",
+    "multiple_of": "must be a multiple of {multiple_of}",
+    "finite_number": "must be a finite number",
+    "literal_error": "must be one of {expected}",
+    "enum": "must be one of {expected}",
+    "string_too_short": "must have at least {min_length} characters",
+    "string_too_long": "must have at most {max_length} characters",
+    "too_short": "must have at least {min_length} items",
+    "too_long": "must have at most {max_length} items",
+    "string_type": "must be a string",
+    "int_type": "must be an integer",
+    "int_parsing": "must be an integer",
+    "int_from_float": "must be an integer",
+    "float_type": "must be a number",
+    "float_parsing": "must be a number",
+    "bool_type": "must be true or false",
+    "bool_parsing": "must be true or false",
+    "list_type": "must be a list",
+    "dict_type": "must be an object",
+    "model_type": "must be an object",
+    "model_attributes_type": "must be an object",
+    "uuid_type": "must be a UUID",
+    "uuid_parsing": "must be a UUID",
+    "none_required": "must be null",
+    "extra_forbidden": "is not an argument of this tool",
+}
+# At most this many errors are named in one message; the others are counted.
+_ERRORS_SHOWN = 5
+# A value the call gave is quoted in the message up to this many characters.
+_VALUE_SHOWN = 60
+
+
+def invalid_arguments(tool: str, errors: list) -> str:
+    """The message for arguments of `tool` that do not fit its schema, from the errors of the argument check
+    (Pydantic, `ValidationError.errors()`): per error the field (its path, e.g. `area.width` or `ids[2]`), what its
+    value must be, and the value the call gave (shortened), e.g. `Invalid arguments for draw_render_png, nothing
+    changed: scale must be at most 4 (got 9).`"""
+    parts = [_field_error(error) for error in errors[:_ERRORS_SHOWN]]
+    if len(errors) > _ERRORS_SHOWN:
+        more = len(errors) - _ERRORS_SHOWN
+        parts.append(f"{more} more {'error' if more == 1 else 'errors'}")
+    return f"Invalid arguments for {tool}, nothing changed: {'; '.join(parts)}."
+
+
+def _field_error(error: dict) -> str:
+    path = ""
+    for part in error.get("loc", ()):
+        path += f"[{part}]" if isinstance(part, int) else (f".{part}" if path else str(part))
+    path = path or "an argument"
+    kind = error.get("type", "")
+    if kind == "missing":
+        return f"{path} is required"
+    context = {k: _number(v) for k, v in (error.get("ctx") or {}).items()}
+    try:
+        rule = _RULES[kind].format(**context)
+    except (KeyError, IndexError, ValueError):
+        message = error.get("msg")
+        rule = f"is invalid: {message}" if message else "is invalid"
+    return f"{path} {rule} (got {_shown(error.get('input'))})"
+
+
+def _number(value):
+    """A limit as the schema has it: 4 rather than 4.0."""
+    return int(value) if isinstance(value, float) and value.is_integer() else value
+
+
+def _shown(value) -> str:
+    """The value a call gave, as JSON (a text in quotes), shortened to _VALUE_SHOWN characters."""
+    try:
+        text = json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        text = repr(value)
+    return text if len(text) <= _VALUE_SHOWN else text[: _VALUE_SHOWN - 1] + "…"
 
 
 # A line of an error of Pydantic that points to its documentation ("For further information visit https://...")
@@ -399,6 +556,12 @@ def transport_security(base_url: str) -> TransportSecuritySettings:
                                      allowed_origins=sorted(origins))
 
 
+# The errors of a lookup that mean the database cannot be reached right now (it is down, a connection broke, or the
+# pool had no free connection in time): the endpoint answers them with 503. Other database errors (a wrong statement,
+# wrong data) are faults of the program.
+_UNREACHABLE = (OperationalError, InterfaceError, PoolTimeoutError)
+
+
 class Endpoint:
     """ASGI application for /mcp: check the key (401 without a valid one), then hand the request to the SDK.
 
@@ -417,7 +580,17 @@ class Endpoint:
     Per address, checking the limit, looking up the key, and counting happen one after another under a lock, so that
     concurrent requests cannot slip past the limit. Nothing is sent to the client and nothing is read from it while
     the lock is held: a client that does not read its answers holds up its own connection, not the other requests
-    of its address.
+    of its address. The lock of an address is there while a request of it holds it or waits for it, and no longer.
+
+    The keys of requests from throttled addresses are looked up at most `invalid_key_lookups` at a time (a semaphore
+    of the event loop: the requests above it wait without taking a thread), so that a flood of wrong keys from many
+    throttled addresses cannot take the threads and the database from everyone else. The requests of addresses that
+    are not throttled never wait for it; a valid key from a throttled address works as well, after its turn.
+
+    If the database cannot be reached for the lookup (no connection, a connection that broke, or no free connection
+    of the pool in time; other database errors are faults of the program and stay errors of the server), the
+    request gets 503 with `Retry-After` and is not counted; the log gets one line per minute at most, with the
+    number of requests answered so, and no traceback (a flood during an outage would write one per request).
 
     The body of a request with a valid key is read here, up to the largest request a tool may need for the key
     (`Tools.request_bytes`, asked only once a request is larger than REQUEST_BYTES); a larger one is refused with
@@ -425,12 +598,44 @@ class Endpoint:
     tool is not known before it is read), so it is not in the action log, like the other refusals of the
     endpoint."""
 
-    def __init__(self, app, sdk_app) -> None:
+    # How long a client should wait before it tries again while the database cannot be reached (Retry-After, s),
+    # and how often at most the log says so (s).
+    RETRY_UNAVAILABLE = 5
+    UNAVAILABLE_LOG_INTERVAL = 60.0
+
+    def __init__(self, app, sdk_app, clock=time.monotonic) -> None:
         self.app = app
         self.sdk_app = sdk_app
         self.factory = None
         self.started = False
+        self.clock = clock
         self.locks: dict[str, asyncio.Lock] = {}
+        # Per address the number of requests that hold its lock or wait for it; at 0 the lock is removed.
+        self.users: dict[str, int] = {}
+        self.throttled_lookups = asyncio.Semaphore(app.state.settings.invalid_key_lookups)
+        # Requests answered 503 since the last line in the log about it, and when that line was written.
+        self.unavailable = 0
+        self.unavailable_logged: float | None = None
+
+    def renew(self) -> None:
+        """A new semaphore for a new run of the event loop (an asyncio primitive that has waited belongs to one); the
+        locks of the addresses are gone once their requests are."""
+        self.throttled_lookups = asyncio.Semaphore(self.app.state.settings.invalid_key_lookups)
+
+    def _unavailable(self, exc: Exception) -> JSONResponse:
+        """The answer while the database cannot be reached for the lookup of a key; one line in the log per
+        UNAVAILABLE_LOG_INTERVAL at most, with the number of requests answered so since the last one."""
+        self.unavailable += 1
+        now = self.clock()
+        if self.unavailable_logged is None or now - self.unavailable_logged >= self.UNAVAILABLE_LOG_INTERVAL:
+            count = self.unavailable
+            log.warning("/mcp: the database could not be reached for the lookup of an access key (%s); %d %s "
+                        "answered 503 since the last such message", type(exc).__name__, count,
+                        "request was" if count == 1 else "requests were")
+            self.unavailable, self.unavailable_logged = 0, now
+        return JSONResponse({"error": "temporarily_unavailable",
+                             "error_description": "The access key cannot be checked right now. Try again in a few "
+                             "seconds."}, status_code=503, headers={"Retry-After": str(self.RETRY_UNAVAILABLE)})
 
     @staticmethod
     def _rate_limited(limiter, retry: int) -> JSONResponse:
@@ -457,32 +662,35 @@ class Endpoint:
         # with a /64 cannot fill the table with its addresses (and so leave the failures of new addresses uncounted)
         ip = ratelimit.client_key(ratelimit.client_ip(scope))
         refusal: JSONResponse | None = None
+        key: dict | None = None
         # Per address, checking the limit, looking up the key, and counting happen one after another, so that
         # concurrent requests cannot slip past the limit. The answer is only decided here; it is sent once the lock
-        # is free again (a client that does not read would hold the lock otherwise).
-        async with self.locks.setdefault(ip, asyncio.Lock()):
-            throttled = limiter.retry_after(ip)
-            # The key is looked up also for a throttled address: a valid key always works, the limit is on failures.
-            # The lookup is one query by the SHA-256 of the key over a unique index, the same below and at the limit.
-            key = await run_in_threadpool(lookup) if token else None
-            if key is None:
-                # A failure at the limit is refused and not counted again. Below the limit it is counted; from a new
-                # address while the table is full of addresses at their limit it cannot be counted, so it is refused
-                # like one above the limit (not let through uncounted).
-                if retry := throttled or limiter.record(ip):
-                    refusal = self._rate_limited(limiter, retry)
-                elif several:
-                    refusal = JSONResponse({"error": "invalid_request",
-                                            "error_description": "More than one Authorization header"},
-                                           status_code=400,
-                                           headers={"WWW-Authenticate": 'Bearer error="invalid_request"'})
+        # is free again (a client that does not read would hold the lock otherwise). The lock stays in the table
+        # while anyone holds it or waits for it (counted before the first await), so that all requests of an address
+        # wait for one and the same lock.
+        lock = self.locks.setdefault(ip, asyncio.Lock())
+        self.users[ip] = self.users.get(ip, 0) + 1
+        try:
+            async with lock:
+                throttled = limiter.retry_after(ip)
+                # The key is looked up also for a throttled address: a valid key always works, the limit is on
+                # failures. The lookup is one query by the SHA-256 of the key over a unique index, the same below and
+                # at the limit; for throttled addresses only invalid_key_lookups at a time.
+                try:
+                    if token and throttled:
+                        async with self.throttled_lookups:
+                            key = await run_in_threadpool(lookup)
+                    elif token:
+                        key = await run_in_threadpool(lookup)
+                except _UNREACHABLE as exc:
+                    refusal = self._unavailable(exc)  # not counted: nothing is known about the key
                 else:
-                    refusal = JSONResponse({"error": "invalid_token",
-                                            "error_description": "Access key is missing, unknown, expired, or "
-                                            "revoked"}, status_code=401,
-                                           headers={"WWW-Authenticate": oauth.challenge(self.app, token is not None)})
-        if len(self.locks) > 10_000:
-            self.locks = {k: v for k, v in self.locks.items() if v.locked()}
+                    refusal = self._refusal(limiter, ip, key, token, throttled, several)
+        finally:
+            self.users[ip] -= 1
+            if not self.users[ip]:
+                del self.users[ip]
+                del self.locks[ip]
         if refusal is not None:
             await refusal(scope, receive, send)
             return
@@ -504,8 +712,26 @@ class Endpoint:
         async def replay():
             return messages.pop(0) if messages else await receive()
 
-        scope = dict(scope, path="/", raw_path=b"/")  # the SDK serves its path "/"
+        # The SDK serves its path "/"; the key found here goes with the request to the frame of the call (Audit).
+        scope = dict(scope, path="/", raw_path=b"/", **{SCOPE_KEY: key})
         await self.sdk_app(scope, replay, send)
+
+    def _refusal(self, limiter, ip: str, key: dict | None, token: str | None, throttled: int,
+                 several: bool) -> JSONResponse | None:
+        """The answer to a request whose key was looked up (None: it goes on to the SDK)."""
+        if key is not None:
+            return None
+        # A failure at the limit is refused and not counted again. Below the limit it is counted; from a new address
+        # while the table is full of addresses at their limit it cannot be counted, so it is refused like one above
+        # the limit (not let through uncounted).
+        if retry := throttled or limiter.record(ip):
+            return self._rate_limited(limiter, retry)
+        if several:
+            return JSONResponse({"error": "invalid_request", "error_description": "More than one Authorization header"},
+                                status_code=400, headers={"WWW-Authenticate": 'Bearer error="invalid_request"'})
+        return JSONResponse({"error": "invalid_token",
+                             "error_description": "Access key is missing, unknown, expired, or revoked"},
+                            status_code=401, headers={"WWW-Authenticate": oauth.challenge(self.app, token is not None)})
 
     def request_limit(self, key: dict) -> int:
         """The size of the largest request the key may send: the largest of every tool, at least REQUEST_BYTES. A
@@ -564,7 +790,10 @@ def new_server(app, tools: Tools | Frames, instructions: str | None) -> MCPServe
     tools (manypens.core.registry.Registry.mcp_server)."""
     frames: Frames = [(tools, None)] if isinstance(tools, Tools) else tools
     app.state.mcp_frames = frames  # the endpoint asks them for the size of a request (Tools.request_bytes)
-    return MCPServer("ManyPens", instructions=instructions, version=app.version, middleware=[Audit(app, frames)])
+    audit = Audit(app, frames)
+    server = MCPServer("ManyPens", instructions=instructions, version=app.version, middleware=[audit])
+    audit.server = server  # it knows the tools of the server (MCPServer.list_tools) and their schemas
+    return server
 
 
 def install(app, server: MCPServer) -> None:
@@ -593,5 +822,6 @@ async def running(app):
     if endpoint.started:
         endpoint.sdk_app = endpoint.factory()
     endpoint.started = True
+    endpoint.renew()
     async with app.state.mcp.session_manager.run():
         yield

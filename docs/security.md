@@ -129,9 +129,30 @@ whatever the account (30 per minute each by default;
 - The limit slows down noise, not guessing. What protects a key is its
   length, 256 random bits, of which the server stores only the SHA-256 (and
   the first six characters, to recognize the key in lists). Checking a key
-  is one indexed database query and no password hash. There is no limit on
-  requests per address as such: invalid keys from many addresses cost the
-  server one such query each, which a reverse proxy can limit.
+  is one indexed database query and no password hash.
+- The key of a request from a throttled address is still looked up, so that
+  a valid key works there, but only a few such lookups run at a time (2,
+  `invalid_key_lookups`); the others wait for their turn without taking a
+  thread of the server. A flood of wrong keys from many throttled addresses
+  therefore cannot take the threads and the database from everyone else:
+  requests from addresses that are not throttled never wait for their turn
+  and only share the processor with the lookups that run. Measured on one
+  machine during a lasting flood from 200 addresses, their median was about
+  11 ms with 2 (the slowest one in twenty about 20 ms), against 0.5 to 0.6 s
+  without the limit; just after a flood starts it is somewhat higher than
+  without the limit (about 10 ms instead of 4). The valid keys of a
+  throttled address do wait: if many people share an address that is
+  throttled itself during a lasting flood from many addresses, their
+  requests take about 0.3 to 0.5 s, or 0.6 to 1 s if that address floods
+  too, about as long as without the limit.
+  There is no limit on requests per address as such: invalid keys from
+  addresses that are not throttled yet cost the server one query each, and
+  a reverse proxy can limit the requests per address.
+- If the database cannot be reached while a key is checked (no connection,
+  a connection that broke, or no free connection in time), `/mcp` answers
+  503 with `Retry-After: 5` and counts nothing; the log says so at most once
+  a minute, with the number of requests answered this way. Other database
+  errors stay errors of the server (500, with a traceback in the log).
 - Keys are accepted only by `/mcp`. They do not sign in to the web interface
   and do not fetch images.
 

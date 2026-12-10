@@ -222,7 +222,13 @@ def snap_end(shape: dict, anchor, abs_points: list[list[float]], end: str) -> li
 
 
 def follow_arrows(els: dict[str, dict], changed: set[str]) -> dict[str, dict]:
-    """Arrows bound to a changed shape get new points (followArrows in the editor)."""
+    """Arrows bound to a changed shape get new points (followArrows in the editor).
+
+    The ends that follow (one or both) first go to the anchor of their shape in its new place, and only then are
+    they snapped onto the outline. A center anchor snaps toward the neighboring point: when both shapes moved in
+    the same change, the start has to aim at the new place of the end, not at the old one. So the arrow lies as a
+    newly bound one would (_snap_bound); an end whose shape did not change stays where it is.
+    """
     out = {}
     for el in els.values():
         if el["type"] != "arrow" or len(el.get("points") or []) < 2:
@@ -232,6 +238,12 @@ def follow_arrows(els: dict[str, dict], changed: set[str]) -> dict[str, dict]:
         if not ends:
             continue
         pts = world_points(el)
+        for end in ends:
+            b = el[f"{end}Binding"]
+            shape = els[b["elementId"]]
+            i = 0 if end == "start" else len(pts) - 1
+            pts[i] = [*to_world(shape, b["anchor"][0] * shape["width"], b["anchor"][1] * shape["height"]),
+                      *pts[i][2:]]
         for end in ends:
             b = el[f"{end}Binding"]
             pts = snap_end(els[b["elementId"]], b["anchor"], pts, end)
