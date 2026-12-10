@@ -230,6 +230,7 @@ SERIAL_MODULES = {
     "test_reverse_proxy.py",       # starts `manypens serve` and nginx; changes reach the other browser in < 5 s
     "test_tool_switcher.py",       # starts `manypens serve` with a second tool and waits up to 30 s for it
     "test_leaving_a_board.py",     # the others see a participant leave within 10 s
+    "test_last_pointer_position.py",  # the last position of a pointer arrives < 0.5 s after the mouse stops
 }
 
 
@@ -476,6 +477,7 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_images.py",
         "e2e/test_import_sanitizing.py",
         "e2e/test_invitation_flow.py",
+        "e2e/test_last_pointer_position.py",
         "e2e/test_layout.py",
         "e2e/test_load_errors.py",
         "e2e/test_mcp_live.py",
