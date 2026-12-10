@@ -6,10 +6,11 @@ import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import numpy as np
 from PIL import Image as PilImage
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, Download, Page, expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from board_tools import login, read_elements
@@ -71,11 +72,26 @@ def import_file(page: Page, path: Path) -> None:
 
 
 def export_file(page: Page, tmp_path: Path) -> dict:
-    page.get_by_test_id("menu-file").click()
-    with page.expect_download() as dl:
-        page.get_by_test_id("menu-exportJson").click()
-    target = tmp_path / dl.value.suggested_filename
-    dl.value.save_as(target)
+    """Exports the board as JSON through the menu and returns the file. Waits for the whole answer of the server to
+    the export first, as long as it takes (the time limit of the test applies): a board with many elements on a
+    loaded machine can take longer than the 30 s Playwright waits for an event. Then waits for the download, which
+    the editor starts as soon as it has the answer."""
+    downloads: list[Download] = []
+
+    def on_download(download: Download) -> None:
+        downloads.append(download)
+
+    page.on("download", on_download)
+    try:
+        page.get_by_test_id("menu-file").click()
+        with page.expect_request_finished(
+                lambda r: r.method == "GET" and urlsplit(r.url).path.endswith("/export"), timeout=0):
+            page.get_by_test_id("menu-exportJson").click()
+        download = downloads[0] if downloads else page.wait_for_event("download")
+    finally:
+        page.remove_listener("download", on_download)
+    target = tmp_path / download.suggested_filename
+    download.save_as(target)
     return json.loads(target.read_text(encoding="utf-8"))
 
 
