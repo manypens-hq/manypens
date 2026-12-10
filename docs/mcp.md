@@ -321,8 +321,9 @@ overview.
 | `draw_upload_image` | editor | Uploads an image to a board, to be shown by image elements. |
 
 A call with a viewer key to a tool that needs the editor role fails with a
-clear tool error ("… has the viewer role and cannot make changes"). Boards
-cannot be deleted over MCP; an owner does that in the web interface.
+clear tool error ("… has the viewer role and cannot make changes"); the
+error names the role of the key and what it cannot do. Boards cannot be
+deleted over MCP; an owner does that in the web interface.
 
 Coordinates are in board units: one unit is one pixel at 100 % zoom, x grows
 to the right, y grows downward. Elements use the fields of the
@@ -530,7 +531,10 @@ The same text is available in two ways:
 Errors of a tool call (a board that does not exist, invalid elements, a
 viewer key that tries to change something, a limit) come back as the result
 of the call, marked as an error, with a message written for the agent. They
-say whether anything changed; almost always nothing has.
+say whether anything changed; almost always nothing has. Arguments that do
+not fit the schema of the tool are named one by one, with what their value
+must be and the value that was given, for example "Invalid arguments for
+draw_render_png, nothing changed: scale must be at most 4 (got 9)."
 
 The endpoint itself answers with these HTTP status codes before any tool
 runs:
@@ -540,6 +544,7 @@ runs:
 | 401 | `{"error": "invalid_token", …}` | The key or access token is missing, unknown, expired, or revoked. With OAuth, the header `WWW-Authenticate` names the metadata of the protected resource ([Connecting other OAuth clients](#connecting-other-oauth-clients)). |
 | 400 | `{"error": "invalid_request", …}` | The request has more than one `Authorization` header. It counts as a request without a valid key; from an address that is at the limit below, the answer is 429 instead. |
 | 429 | `{"error": "rate_limited", "retryAfter": …}` | Too many requests without a valid key from this address (10 in 10 minutes by default). The header `Retry-After` says how long this lasts; requests refused this way are not counted again. A request with a valid key is not affected. |
+| 503 | `{"error": "temporarily_unavailable", …}` | The database could not be reached while the key was checked. The header `Retry-After` says when to try again (5 seconds); nothing was counted. |
 | 413 | a JSON-RPC error with `data.maxRequestBytes` | The request is larger than the server accepts from this key: 4 MiB, or more for an editor key so that an image of 10 MB fits. |
 | 421, 403 | `Invalid Host header`, `Invalid Origin header` | The request did not come under the address in `base_url` ([Configuration](configuration.md#server)). |
 

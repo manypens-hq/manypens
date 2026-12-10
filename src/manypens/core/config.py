@@ -290,6 +290,11 @@ class Settings(BaseSettings):
     mcp_rate_window_seconds: float = Field(60, gt=0)
     invalid_key_max: int = Field(10, ge=1)
     invalid_key_window_seconds: float = Field(600, gt=0)
+    # Lookups of the keys of requests from addresses throttled by invalid_key_max that run at the same time; further
+    # ones wait for their turn without taking a thread. Requests from other addresses never wait for them. Each lookup
+    # that runs takes a thread and a share of the processor, so a small number keeps the other addresses fast during a
+    # flood from many throttled addresses.
+    invalid_key_lookups: int = Field(2, ge=1)
     # Requests for a password reset link per address (forgot password), whether it has an account or not.
     reset_request_max: int = Field(5, ge=1)
     reset_request_window_seconds: float = Field(3600, gt=0)

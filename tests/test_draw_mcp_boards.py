@@ -845,20 +845,28 @@ def test_a_name_stored_before_the_rule_keeps_working(team: Team) -> None:
 
 
 def test_a_call_with_wrong_arguments_is_logged_with_the_message_alone(team: Team) -> None:
-    """The argument check of the MCP SDK (Pydantic) ends its message with a link to its
-    documentation; the action log keeps what went wrong, without the link."""
+    """Arguments that do not fit the schema of the tool: the agent gets a message that names each
+    field and what its value must be, without the text and the links of the argument check of the
+    MCP SDK (Pydantic), and the action log keeps the same message."""
     result = team.editor.call("draw_create_board", {"name": 5})
     assert result.is_error
+    message = (
+        "Invalid arguments for draw_create_board, nothing changed: name must be a string (got 5)."
+    )
+    assert text_of(result) == message
     logged = entry(team, "draw_create_board")
-    assert logged["result"] == "invalid"
-    assert "name" in logged["message"]
-    assert "valid string" in logged["message"]
+    assert (logged["result"], logged["message"]) == ("invalid", message)
     assert "http" not in logged["message"]
     assert "further information" not in logged["message"].lower()
     two = team.editor.call("draw_rename_board", {"board_id": 7, "name": ["x"]})
     assert two.is_error
+    message = (
+        "Invalid arguments for draw_rename_board, nothing changed: board_id must be a string "
+        '(got 7); name must be a string (got ["x"]).'
+    )
+    assert text_of(two) == message
     logged = entry(team, "draw_rename_board")
-    assert ("board_id" in logged["message"], "name" in logged["message"]) == (True, True)
+    assert (logged["result"], logged["message"]) == ("invalid", message)
     assert "http" not in logged["message"]
 
 
