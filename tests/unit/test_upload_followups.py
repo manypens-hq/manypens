@@ -3,8 +3,10 @@ size; a JPEG in MPO format (cameras, phones) is accepted and stored as JPEG; lar
 block the application."""
 
 import base64
+import contextlib
 import io
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -166,36 +168,16 @@ def test_waiting_uploads_do_not_hold_threads(monkeypatch):
     assert peak <= images.UPLOAD_SLOTS, f"{peak} threads of the thread pool were occupied at the same time"
 
 
-@pytest.fixture
-def instance_and_held_connections(request, tmp_path):
-    """An instance and a function that counts the database connections the instance holds in an open transaction.
-
-    PostgreSQL: a fresh instance in its own process; its connections show in pg_stat_activity. SQLite has no list
-    of the connections of another process (and a session that only reads has no open SQLite transaction, see
-    manypens.core.db), so there the instance runs with uvicorn in a thread of the test process, and the count is the
-    number of connections its sessions have taken from the pool."""
-    from sqlalchemy import text
-    from sqlalchemy.engine import make_url
-
-    from conftest import DEV_DB_URL, SQLITE, Instance, _free_port, create_database, drop_database
-    from manypens.core.db import make_engine
-
-    if not SQLITE:
-        instance = request.getfixturevalue("fresh_instance")
-        database = make_url(instance.database_url).database
-        admin = make_engine(DEV_DB_URL, isolation_level="AUTOCOMMIT")
-        with admin.connect() as conn:
-            yield instance, lambda: conn.execute(text(
-                "SELECT count(*) FROM pg_stat_activity WHERE datname = :d AND state = 'idle in transaction'"),
-                {"d": database}).scalar()
-        admin.dispose()
-        return
-
+@contextlib.contextmanager
+def instance_in_this_process(tmp_path: Path) -> Iterator[tuple]:
+    """An instance with its own database, served by uvicorn in a thread of the test process, and its application: a
+    test can replace functions of the application (monkeypatch) and read its state."""
     import threading
     import time
 
     import uvicorn
 
+    from conftest import Instance, _free_port, create_database, drop_database
     from manypens.core import auth
     from manypens.core.config import Settings
     from manypens.main import create_app
@@ -212,12 +194,40 @@ def instance_and_held_connections(request, tmp_path):
         while not server.started and thread.is_alive() and time.monotonic() < deadline:
             time.sleep(0.05)
         assert server.started, "the instance does not start"
-        yield Instance(url=url, database_url=db_url, setup_key=key, log=tmp_path / "app.log"), \
-            app.state.engine.pool.checkedout
+        yield Instance(url=url, database_url=db_url, setup_key=key, log=tmp_path / "app.log"), app
     finally:
         server.should_exit = True
         thread.join(timeout=30)
         drop_database(db_url)
+
+
+@pytest.fixture
+def instance_and_held_connections(request, tmp_path):
+    """An instance and a function that counts the database connections the instance holds in an open transaction.
+
+    PostgreSQL: a fresh instance in its own process; its connections show in pg_stat_activity. SQLite has no list
+    of the connections of another process (and a session that only reads has no open SQLite transaction, see
+    manypens.core.db), so there the instance runs with uvicorn in a thread of the test process, and the count is the
+    number of connections its sessions have taken from the pool."""
+    from sqlalchemy import text
+    from sqlalchemy.engine import make_url
+
+    from conftest import DEV_DB_URL, SQLITE
+    from manypens.core.db import make_engine
+
+    if not SQLITE:
+        instance = request.getfixturevalue("fresh_instance")
+        database = make_url(instance.database_url).database
+        admin = make_engine(DEV_DB_URL, isolation_level="AUTOCOMMIT")
+        with admin.connect() as conn:
+            yield instance, lambda: conn.execute(text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = :d AND state = 'idle in transaction'"),
+                {"d": database}).scalar()
+        admin.dispose()
+        return
+
+    with instance_in_this_process(tmp_path) as (instance, app):
+        yield instance, app.state.engine.pool.checkedout
 
 
 def test_many_waiting_uploads_do_not_hold_the_database_pool(instance_and_held_connections):
@@ -271,95 +281,88 @@ def test_many_waiting_uploads_do_not_hold_the_database_pool(instance_and_held_co
     assert worst < 2.0, f"a request that needs the database waited {worst:.1f} s behind the uploads"
 
 
-def test_upload_rights_are_checked_again_after_waiting(fresh_instance):
+def test_upload_rights_are_checked_again_after_waiting(tmp_path, monkeypatch):
     """The upload returns the database connection before waiting and checks the rights again afterwards. If someone
-    becomes a viewer during the re-encoding, their image does not end up in the board."""
-    import threading
-    import time
+    becomes a viewer while their upload waits for a slot, their image does not end up in the board.
 
-    from PIL import ImageFilter
+    The order is fixed by events of the application instead of waiting times: Anna's two uploads hold both slots
+    until the test lets them go, Ben's upload has passed the first check, has been read, and waits for a slot when
+    his role changes."""
+    import threading
+
     from sqlalchemy import text
 
     from board_tools import login
     from conftest import ADMIN_PASSWORD, api_create_accounts, api_create_workspace
     from manypens.core.db import make_engine
 
-    emails = api_create_accounts(fresh_instance, ["Anna", "Ben"])
-    anna, ben = (login(fresh_instance.url, emails[n], ADMIN_PASSWORD) for n in ("Anna", "Ben"))
-    a_csrf = {"X-CSRF-Token": anna.get("/api/session").json()["csrfToken"]}
-    b_csrf = {"X-CSRF-Token": ben.get("/api/session").json()["csrfToken"]}
-    ws = api_create_workspace(fresh_instance.url, "W", emails["Anna"], {emails["Ben"]: "editor"})
-    ben_id = next(m["accountId"] for m in anna.get(f"/api/workspaces/{ws}").json()["members"]
-                  if m["email"] == emails["Ben"])
-    # Anna occupies both slots with large, noisy images; Ben's image is large as well. The order is fixed instead of
-    # relying on fixed waiting times: the test continues only when all uploads are sent completely. Otherwise, under
-    # load, Ben's upload could still be uploading at the role change, so that the first check (not the repeated
-    # one) refuses it, or a small image could be finished before the change (201).
-    def noisy(side: int) -> bytes:
+    def picture(width: int) -> bytes:
         buf = io.BytesIO()
-        Image.effect_noise((side, side), 60).convert("RGB").filter(ImageFilter.GaussianBlur(0.6)).save(
-            buf, "JPEG", quality=40)
+        Image.new("RGB", (width, 40), (30, 120, 200)).save(buf, "JPEG")
         return buf.getvalue()
 
-    out = io.BytesIO(noisy(6300))
-    small = io.BytesIO(noisy(4000))  # Ben's image (stays below 10 MB when cleaned), recognizable by its width of 4000
+    annas, bens = picture(120), picture(160)  # Ben's image is recognizable by its width of 160
+    in_slot = threading.Semaphore(0)  # one release per upload of Anna's that holds a slot
+    let_go = threading.Event()
+    ben_waits = threading.Event()
+    reencode, reencode_limited = images.reencode, images.reencode_limited
 
-    def multipart(name: str, data: bytes, sent: threading.Event):
-        """Multipart content as a stream; `sent` is set when the last part is sent. This makes sure that the server
-        has the file (and is no longer busy uploading) before the test continues."""
-        boundary = "mpTestBoundary7f3a"
-        head = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
-                "Content-Type: image/jpeg\r\n\r\n").encode()
+    def holding_reencode(data: bytes):
+        if data == annas:
+            in_slot.release()
+            assert let_go.wait(60), "the test did not let the slots go"
+        return reencode(data)
 
-        def body():
-            yield head
-            for i in range(0, len(data), 1 << 20):
-                yield data[i:i + (1 << 20)]
-            yield f"\r\n--{boundary}--\r\n".encode()
-            sent.set()
-        return body(), {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+    async def watched_reencode_limited(data: bytes):
+        if data == bens:
+            ben_waits.set()  # after the first check and the body, before the slot
+        return await reencode_limited(data)
 
-    def scenario(board: str) -> dict:
-        result: dict = {}
+    monkeypatch.setattr(images, "reencode", holding_reencode)
+    monkeypatch.setattr(images, "reencode_limited", watched_reencode_limited)
 
-        def post(client, headers, name, data, sent, key=None):
-            content, ctype = multipart(name, data, sent)
-            r = client.post(f"/api/boards/{board}/images", content=content, headers={**headers, **ctype}, timeout=120)
-            if key:
-                result["status"], result["done"] = r.status_code, time.monotonic()
+    with instance_in_this_process(tmp_path) as (instance, _):
+        emails = api_create_accounts(instance, ["Anna", "Ben"])
+        anna, ben = (login(instance.url, emails[n], ADMIN_PASSWORD) for n in ("Anna", "Ben"))
+        a_csrf = {"X-CSRF-Token": anna.get("/api/session").json()["csrfToken"]}
+        b_csrf = {"X-CSRF-Token": ben.get("/api/session").json()["csrfToken"]}
+        ws = api_create_workspace(instance.url, "W", emails["Anna"], {emails["Ben"]: "editor"})
+        ben_id = next(m["accountId"] for m in anna.get(f"/api/workspaces/{ws}").json()["members"]
+                      if m["email"] == emails["Ben"])
+        board = anna.post(f"/api/workspaces/{ws}/boards", json={"name": "B"}, headers=a_csrf).json()["id"]
+        statuses: dict[str, list[int]] = {"anna": [], "ben": []}
 
-        sent_big = [threading.Event() for _ in range(8)]
-        blockers = [threading.Thread(target=post, args=(anna, a_csrf, "large.jpg", out.getvalue(), e))
-                    for e in sent_big]  # two are computing, six wait ahead of Ben (about 0.7 s of re-encoding each)
-        for t in blockers:
-            t.start()
-        assert all(e.wait(60) for e in sent_big), "the large uploads were not sent"
-        time.sleep(0.5)  # the server has accepted them; two are computing, six wait for a slot
-        sent_ben = threading.Event()
-        worker = threading.Thread(target=post, args=(ben, b_csrf, "ben.jpg", small.getvalue(), sent_ben, "ben"))
-        worker.start()
-        engine = make_engine(fresh_instance.database_url)
+        def post(client, headers, data, who):
+            r = client.post(f"/api/boards/{board}/images", files={"file": ("photo.jpg", data, "image/jpeg")},
+                            headers=headers, timeout=120)
+            statuses[who].append(r.status_code)
+
+        uploads = [threading.Thread(target=post, args=(anna, a_csrf, annas, "anna"))
+                   for _ in range(images.UPLOAD_SLOTS)]
         try:
-            assert sent_ben.wait(60), "Ben's upload was not sent"
-            # Ben's upload has passed the first check and waits for a slot behind six uploads (the first check can be
-            # delayed under load, because the re-encoding in the threads slows down the event loop)
-            time.sleep(1.5)
-            result["patch"] = time.monotonic()
+            for t in uploads:
+                t.start()
+            for _ in uploads:
+                assert in_slot.acquire(timeout=60), "Anna's uploads did not take the slots"
+            uploads.append(threading.Thread(target=post, args=(ben, b_csrf, bens, "ben")))
+            uploads[-1].start()
+            assert ben_waits.wait(60), "Ben's upload did not reach the wait for a slot"
             anna.patch(f"/api/workspaces/{ws}/members/{ben_id}", json={"role": "viewer"},
                        headers=a_csrf).raise_for_status()
-            result["patched"] = time.monotonic()  # the role change is stored
-            worker.join()
-            for t in blockers:
-                t.join()
+        finally:
+            let_go.set()
+            for t in uploads:
+                t.join(120)
+        engine = make_engine(instance.database_url)
+        try:
             with engine.connect() as conn:
-                result["linked"] = conn.execute(text(
+                linked = conn.execute(text(
                     "SELECT count(*) FROM draw_board_images bi JOIN draw_images i ON i.id = bi.image_id "
-                    "WHERE bi.board_id = :b AND i.width = 4000"), {"b": board}).scalar()
+                    "WHERE bi.board_id = :b AND i.width = :w"), {"b": board, "w": 160}).scalar()
         finally:
             engine.dispose()
-        return result
-
-    board = anna.post(f"/api/workspaces/{ws}/boards", json={"name": "B"}, headers=a_csrf).json()["id"]
-    result = scenario(board)
-    assert result["status"] in (403, 404), result
-    assert result["linked"] == 0, "the image is in the board although the rights were withdrawn"
+        anna.close()
+        ben.close()
+    assert statuses["anna"] == [201] * images.UPLOAD_SLOTS, statuses
+    assert statuses["ben"] in ([403], [404]), statuses
+    assert linked == 0, "the image is in the board although the rights were withdrawn"
