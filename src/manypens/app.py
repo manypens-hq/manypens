@@ -83,6 +83,7 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     app.add_middleware(ratelimit.ApiRateLimit, exempt=registry.exemptions(tools))
     app.add_middleware(headers.SecurityHeaders, https=settings.base_url.startswith("https://"))
     app.add_middleware(StripApiSlash)
+    app.add_middleware(HeadLikeGet)
     # The WebSockets and streams that stay open end when the server stops (`manypens serve` calls end)
     app.state.connections = shutdown.OpenConnections()
     # Called by `manypens serve` when the stop begins, with its deadline (time.monotonic()): background work starts
@@ -102,17 +103,17 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     app.state.quotas = quotas.Quotas(chosen.quota)
     app.state.limits = ratelimit.Limits(settings, quotas=app.state.quotas)
     app.state.engine = engine
+    # OAuth for /mcp: its metadata, the authorization and token endpoints, and the API of the consent page. First of
+    # all routes, so that a route OAuth defines answers before a route of the authentication (a sign-in extension may
+    # legitimately serve routes under /oauth) or of a tool with the same method and path. Tools add no routes under
+    # /oauth, /api/oauth, and /.well-known at all: the registry refuses them when they start
+    # (manypens.core.registry.SERVER_PREFIXES).
+    oauth.install(app)
     auth.install(app, engine)
     # The events of the platform and of the tools; the admin log keeps the admin events, then every chosen receiver
     app.state.events = events.Bus(
         (*events.CORE_EVENTS, *(event_type for tool in tools for event_type in tool.event_types)),
         (adminlog.AdminLog(app.state.sessionmaker), *chosen.sinks))
-    # OAuth for /mcp: its metadata, the authorization and token endpoints, and the API of the consent page. Before
-    # the tools start, so that a route OAuth defines answers before a route a tool adds with the same method and path.
-    # Any other method or path under /oauth, /api/oauth, and /.well-known (also a GET of the consent page, which the
-    # web client answers last) a tool could take; tools are trusted code and add no routes there
-    # (manypens.core.registry.Parts).
-    oauth.install(app)
     # The platform (manypens.core) with its tools (manypens.core.registry): what they hold in the answers of the
     # workspaces, the admin area, and the action log, their API routes after those of the workspaces, their realtime
     # channels after every API route, and their tools in the MCP server.
@@ -233,6 +234,32 @@ def first_line(exc: BaseException) -> str:
     orig = getattr(exc, "orig", None)
     lines = str(orig if orig is not None else exc).strip().splitlines()
     return f"{type(orig if orig is not None else exc).__name__}: {lines[0]}" if lines else type(exc).__name__
+
+
+class HeadLikeGet:
+    """Answer HEAD on an API path like GET, without the body.
+
+    The routes of the API are defined for GET only; without this, a HEAD request would pass them by and reach the
+    pages of the web client, which answer every path with index.html (200), also where the API answers 404 or 503.
+    So a monitor or a link checker that asks with HEAD gets the status and the headers GET would get, and everything
+    on the way (the rate limit and its exemptions for GET) treats it as the GET it stands for."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or scope["method"] != "HEAD" or not scope.get("path", "").startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+
+        async def headers_only(message) -> None:
+            if message["type"] == "http.response.pathsend":  # a file the server would send by itself
+                message = {"type": "http.response.body", "body": b""}
+            elif message["type"] == "http.response.body":
+                message = {**message, "body": b""}
+            await send(message)
+
+        await self.app(dict(scope, method="GET"), receive, headers_only)
 
 
 class StripApiSlash:

@@ -311,6 +311,46 @@ def test_the_guest_limit_counts_per_client_behind_the_proxy(make_app):
         anna.__exit__(None, None, None)
 
 
+def test_the_guest_limit_counts_an_ipv6_client_per_64_network(make_app):
+    """The limit of guests per address counts as the other limits per address do (ratelimit.client_key): an IPv6
+    client by its /64 network, an IPv4 address also when it comes IPv4-mapped, and behind a trusted proxy the address
+    it forwarded."""
+    app = make_app(trusted_proxies=[PROXY])
+    anna, board = owner_with_board(app)
+    link = read_link(anna, board)
+    clients = (
+        ("2001:db8:1:2::10", None),
+        ("2001:db8:1:2:aaaa:bbbb:cccc:20", None),  # the same /64 network
+        (PROXY, "2001:db8:1:2::99"),  # the same network again, forwarded by the trusted proxy
+        ("2001:db8:1:3::10", None),  # another /64 network
+        ("192.0.2.7", None),
+        ("::ffff:192.0.2.7", None),  # the same IPv4 address, IPv4-mapped
+    )
+    guests = []
+    try:
+        for peer, forwarded_for in clients:
+            guest = TestClient(app, client=(peer, 4711))
+            headers = {} if forwarded_for is None else {"X-Forwarded-For": forwarded_for}
+            token = guest.get("/api/session", headers=headers).json()["csrfToken"]
+            r = guest.post("/api/read-links/open", json={"token": link["token"]},
+                           headers={**headers, "X-CSRF-Token": token})
+            assert r.status_code == 200, r.text
+            conn = guest.websocket_connect(f"/ws/boards/{board}",
+                                           headers={**headers, "origin": "http://testserver"})
+            conn.__enter__()
+            conn.receive_bytes()  # the state of the board: the connection has joined
+            guests.append(conn)
+        groups = [c.state.identity.group for room in app.state.hub.rooms.values() for c in room.clients
+                  if c.state.identity.guest]
+        prefix = f"link:{link['id']}:"
+        assert sorted(groups) == sorted([prefix + "2001:db8:1:2::/64"] * 3 + [prefix + "2001:db8:1:3::/64"]
+                                        + [prefix + "192.0.2.7"] * 2)
+    finally:
+        for conn in guests:
+            conn.__exit__(None, None, None)
+        anna.__exit__(None, None, None)
+
+
 # --- Secure cookies over https forwarded by a trusted proxy -----------------------------------------------------
 
 

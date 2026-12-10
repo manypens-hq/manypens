@@ -649,7 +649,9 @@ def _role_for(ws: WebSocket, board_id: uuid.UUID) -> Role | int:
         if link is None:
             return code
         ws.state.read_link_id = link.id
-        address = ratelimit.client_ip(ws.scope)
+        # The guests of a read link count per client address as the other limits per address do: an IPv6 client by
+        # its /64 network, which it can fill with addresses of its own (manypens.core.ratelimit.client_key)
+        address = ratelimit.client_key(ratelimit.client_ip(ws.scope))
         ident = guests.guest_id(settings.secret_key, ws.cookies.get(guests.guest_cookie_name(secure)))
         ws.state.identity = presence.Identity(id=ident or f"guest:{uuid.uuid4()}", name="Guest", guest=True,
                                               group=f"link:{link.id}:{address}",

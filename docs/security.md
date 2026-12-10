@@ -228,6 +228,12 @@ have several, and each is revoked on its own. Revoking a link cuts its open
 connections at once. Treat a read link like the board's content: whoever gets
 the link sees the board.
 
+Guests of a read link appear on the board with a pointer, at most 20 of one
+link per client address and 200 per link; further guests see the board
+without a pointer until there is room. A client address is an IPv4 address
+or the /64 network of an IPv6 address, as for the limits on sign-ins, so a
+client cannot take more places by using more addresses of its network.
+
 ### Uploads, imports, and images
 
 - Images are PNG, JPEG, or WebP, at most 10 MB and 40 million pixels. The
@@ -281,11 +287,11 @@ made only of them is imported as "Imported board".
 To protect against DNS rebinding, `/mcp` checks the `Host` and, if sent, the
 `Origin` header of every request. Besides the address of `base_url` it always
 accepts the loopback addresses with a port, whichever port it is:
-`localhost`, `127.0.0.1`, and `[::1]` as `Host` (such as `localhost:8200`),
-and `http://localhost` and `http://127.0.0.1` as `Origin` (such as
-`http://127.0.0.1:6274`), also when `base_url` is a public address. Without a
-port, and as `Origin` with `[::1]` or `https`, they are refused like any other
-address. This is deliberate:
+`localhost`, `127.0.0.1`, and `[::1]`, as `Host` (such as `localhost:8200`)
+and as `Origin` over http (such as `http://127.0.0.1:6274` or
+`http://[::1]:6274`), also when `base_url` is a public address. Without a
+port, and as `Origin` with `https`, they are refused like any other address.
+This is deliberate:
 
 - `/mcp` signs in only with `Authorization: Bearer`, an access key or an
   access token of OAuth, never with a cookie. A web page cannot make a
