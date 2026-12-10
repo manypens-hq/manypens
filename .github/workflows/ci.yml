@@ -202,10 +202,12 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # scripts/apt-update.sh loads the package lists until those of Ubuntu are there: on the
+      # runner, apt-get update now and then loads only the other sources of the image.
       - name: Install zsh
         if: matrix.group == 3
         run: |
-          sudo apt-get update
+          scripts/apt-update.sh zsh
           sudo apt-get install -y --no-install-recommends zsh
       - run: scripts/test.sh unit
 
@@ -284,6 +286,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: uv sync --locked --extra postgres
+      # playwright installs the libraries of the browsers with apt-get (--with-deps); the package
+      # lists of Ubuntu are loaded first, as for zsh (scripts/apt-update.sh).
+      - run: scripts/apt-update.sh
       - run: uv run --no-sync playwright install --with-deps $MP_TEST_BROWSERS
       - run: scripts/test.sh e2e
 
@@ -320,6 +325,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: uv sync --locked --extra postgres
+      # playwright installs the libraries of the browsers with apt-get (--with-deps); the package
+      # lists of Ubuntu are loaded first, as for zsh (scripts/apt-update.sh).
+      - run: scripts/apt-update.sh
       - run: uv run --no-sync playwright install --with-deps chromium
       - run: docker pull "$MP_NGINX_IMAGE"
       - run: scripts/test.sh proxy
@@ -351,6 +359,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: uv sync --locked --extra postgres
+      # playwright installs the libraries of the browsers with apt-get (--with-deps); the package
+      # lists of Ubuntu are loaded first, as for zsh (scripts/apt-update.sh).
+      - run: scripts/apt-update.sh
       - run: uv run --no-sync playwright install --with-deps chromium
       - run: scripts/test.sh install
 
