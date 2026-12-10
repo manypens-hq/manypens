@@ -27,7 +27,7 @@ from manypens.core.config import (
     redirect_uri_problem,
 )
 from manypens.core.headers import CSP
-from manypens.core.registry import Parts, Tool
+from manypens.core.registry import ExtensionError, Parts, Tool
 from manypens.main import create_app
 
 PRM = "/.well-known/oauth-protected-resource"
@@ -254,19 +254,36 @@ def test_the_endpoints_that_take_post_answer_405_to_get(site: Site) -> None:
         assert r.headers["allow"] == "POST"
 
 
-def test_a_tool_cannot_take_over_the_routes_of_oauth(
+def test_a_tool_with_routes_under_the_paths_of_oauth_does_not_start(
     clean_db: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A tool that adds routes under the paths of OAuth, among its API routes and directly on the
-    application when it starts: the routes of the server answer."""
+    """A tool whose API routes lie under the paths of OAuth is refused when the application
+    starts; the message names the method and the path."""
     taken = APIRouter()
     paths = ("/oauth/token", "/oauth/authorize", ASM, PRM, f"{PRM}/mcp", "/api/oauth/connections")
     for path in paths:
         taken.add_api_route(path, lambda: {"tool": True}, methods=["GET", "POST"])
+    intruder = Tool(
+        name="intruder", tool_interface=1, files=Path(), start=lambda app: Parts(routers=(taken,))
+    )
+    tools = registry.installed()
+    monkeypatch.setattr(registry, "installed", lambda: (*tools, intruder))
+    with pytest.raises(
+        ExtensionError,
+        match=r"^The tool intruder did not start: it adds the route GET POST /oauth/token, and ",
+    ):
+        create_app(settings_for(clean_db), announce_setup_key=False)
+
+
+def test_a_tool_cannot_take_over_the_routes_of_oauth(
+    clean_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tool that adds a route under the paths of OAuth directly on the application when it
+    starts: the routes of the server answer."""
 
     def start(app: FastAPI) -> Parts:
         app.add_api_route("/oauth/register", lambda: {"tool": True}, methods=["GET", "POST"])
-        return Parts(routers=(taken,))
+        return Parts()
 
     intruder = Tool(name="intruder", tool_interface=1, files=Path(), start=start)
     tools = registry.installed()

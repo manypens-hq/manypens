@@ -80,9 +80,9 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   removes the connected apps; access keys and the action log stay.
 - `/oauth` belongs to the server: a tool can no longer use it as the path of
   its web interface, and the routes of OAuth answer before those of the
-  tools and of the authentication. A tool with a route or a realtime channel
-  under `/oauth`, `/api/oauth`, or `/.well-known` does not start; the message
-  names the route. An authentication may still serve its own routes under
+  tools and of the authentication. A tool whose routers or realtime channels
+  have a route under `/oauth`, `/api/oauth`, or `/.well-known` does not
+  start; the message names the route. An authentication may still serve its own routes under
   `/oauth`.
 - The warnings before an account is disabled, a member is removed, or a role
   is lowered name the connected apps as well; the sign-in page after a
