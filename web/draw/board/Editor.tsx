@@ -4,8 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
-import { api, ApiError, apiText, apiWithHeaders, sessionEnded, uploadFile, Icon, type IconName, nightColor, NIGHT_CANVAS, useDark, KALAM_URL } from "@manypens/shell";
-import { errorMessage, errorText, importErrorText, locale, t, tCount, type TextKey } from "../i18n";
+import { api, apiWithHeaders, sessionEnded, uploadFile, Icon, type IconName, nightColor, NIGHT_CANVAS, useDark, KALAM_URL } from "@manypens/shell";
+import { errorMessage, locale, t, tCount, type TextKey } from "../i18n";
+import { importedElementIds, importFile } from "../importfile";
 import { corners, elementBox, insideBox, resize, rotationAngle, rotationHandle, topmostAt, unionBox, type Corner } from "./geometry";
 import {
   FONT_FAMILY,
@@ -1838,12 +1839,11 @@ export function Editor(props: {
 
   async function importJson(file: File) {
     setMessage("");
-    try {
-      const r = await apiText<{ ids: Record<string, string> }>("POST", `/api/boards/${boardId}/import`, await file.text());
-      setSelected(Object.values(r.ids));
-    } catch (err) {
-      setMessage(err instanceof ApiError ? importErrorText({ code: err.code, ...err.detail }) : errorText(undefined));
-    }
+    // An answer without the ids of the new elements gets the general message and selects nothing
+    const failure = await importFile<unknown>(`/api/boards/${boardId}/import`, file, (answer) =>
+      setSelected(importedElementIds(answer)),
+    );
+    if (failure) setMessage(failure);
   }
 
   const toolList = canEdit ? TOOLS : TOOLS.filter((x) => VIEW_TOOLS.includes(x.tool));

@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Editor } from "./board/Editor";
-import { api, ApiError, apiText, refused, type SessionState, AgentLog, ApiKeys, Field, Form, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
+import { api, refused, type SessionState, AgentLog, ApiKeys, Field, Form, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ShareDialog } from "./readlinks";
-import { errorMessage, errorText, importErrorText, t, tCount, type TextKey } from "./i18n";
+import { errorMessage, t, tCount, type TextKey } from "./i18n";
+import { importedBoardId, importFile } from "./importfile";
+import { LoadError, useLoadAttempts } from "./loaderror";
 
 export type Role = "owner" | "editor" | "viewer";
 type WorkspaceItem = { id: string; name: string; role: Role };
@@ -76,6 +78,8 @@ function RoleSelect(props: { id: string; label: string; value: Role; onChange: (
 export function HomePage(props: { nav: Nav }) {
   const [items, setItems] = useState<WorkspaceItem[] | null>(null);
   const [loadError, setLoadError] = useState("");
+  // Trying again after a failed load starts the request once more
+  const { attempt, retry } = useLoadAttempts();
   const [name, setName] = useState("");
   useEffect(() => {
     // With error handling: otherwise the page keeps loading forever on a network error, and a request aborted
@@ -83,7 +87,7 @@ export function HomePage(props: { nav: Nav }) {
     api<{ workspaces: WorkspaceItem[] }>("GET", "/api/workspaces")
       .then((r) => setItems(r.workspaces))
       .catch((e) => setLoadError(errorMessage(e)));
-  }, []);
+  }, [attempt]);
   return (
     <section className="page" data-testid="home">
       <header className="page-head">
@@ -92,7 +96,15 @@ export function HomePage(props: { nav: Nav }) {
       <div className="split">
       <section className="card">
         {loadError ? (
-          <ErrorLine error={loadError} />
+          <LoadError
+            text={loadError}
+            inline
+            retried={attempt > 0}
+            onRetry={() => {
+              setLoadError("");
+              retry();
+            }}
+          />
         ) : items === null ? (
           <Loading shape="rows" />
         ) : items.length === 0 ? (
@@ -126,7 +138,7 @@ export function HomePage(props: { nav: Nav }) {
 }
 
 /** No access or not found: the message as a card of its own with a way back, instead of a red line at the top
- * edge. */
+ * edge. A load that failed for another reason shows LoadError instead, with a way to try again. */
 function NoAccess(props: { testId: string; text: string; nav: Nav }) {
   return (
     <section className="card state-card">
@@ -335,6 +347,8 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   const [missing, setMissing] = useState(false);
   // Why the workspace could not be loaded (no connection, a limit): not a missing right (refused)
   const [failure, setFailure] = useState("");
+  // Trying again after a failed load starts the request once more
+  const { attempt, retry } = useLoadAttempts(props.id);
   const [error, setError] = useState("");
   const [boardName, setBoardName] = useState("");
   const reload = useCallback(
@@ -352,14 +366,18 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     setMissing(false);
     setFailure("");
     reload();
-  }, [reload]);
+  }, [reload, attempt]);
   useTitle(ws?.name);
   const { setWorkspace } = props;
   useEffect(() => {
     if (ws) setWorkspace(ws.id);
   }, [ws, setWorkspace]);
   if (missing) return <NoAccess testId="workspace-no-access" text={t("ws.noAccess")} nav={props.nav} />;
-  if (!ws) return failure ? <NoAccess testId="load-error" text={failure} nav={props.nav} /> : <Loading />;
+  if (!ws) {
+    if (!failure) return <Loading />;
+    // Loading again shows the loading state until the answer is there, as on the first load (the effect above)
+    return <LoadError text={failure} onRetry={retry} retried={attempt > 0} toHome={() => props.nav("/")} />;
+  }
   const onError = (e: unknown) => setError(errorMessage(e));
   return (
     <section className="page" data-testid="workspace">
@@ -408,12 +426,11 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
                   e.target.value = "";
                   if (!file) return;
                   setError("");
-                  try {
-                    const b = await apiText<{ id: string }>("POST", `/api/workspaces/${ws.id}/boards/import`, await file.text());
-                    props.nav(`/b/${b.id}`);
-                  } catch (err) {
-                    setError(err instanceof ApiError ? importErrorText({ code: err.code, ...err.detail }) : errorText(undefined));
-                  }
+                  // An answer without the id of the new board gets the general message and leads nowhere
+                  const failure = await importFile<unknown>(`/api/workspaces/${ws.id}/boards/import`, file, (answer) =>
+                    props.nav(`/b/${importedBoardId(answer)}`),
+                  );
+                  if (failure) setError(failure);
                 }}
               />
             </label>
@@ -435,6 +452,8 @@ export function BoardPage(props: { id: string; nav: Nav; head: Element | null; s
   const [missing, setMissing] = useState(false);
   // Why the board could not be loaded (no connection, a limit): not a missing right (refused)
   const [failure, setFailure] = useState("");
+  // Trying again after a failed load starts the request once more
+  const { attempt, retry } = useLoadAttempts(props.id);
   const [me, setMe] = useState<{ id: string; name: string } | null>(null);
   const [sharing, setSharing] = useState(false);
   // The board head lives in the top bar of the shell (index.tsx asks for its slot, context.head): one bar instead
@@ -453,13 +472,13 @@ export function BoardPage(props: { id: string; nav: Nav; head: Element | null; s
     api<BoardDetail>("GET", `/api/boards/${props.id}`)
       .then(setBoard)
       .catch((e: unknown) => (refused(e) ? setMissing(true) : setFailure(errorMessage(e))));
-  }, [props.id]);
+  }, [props.id, attempt]);
   const { setWorkspace } = props;
   useEffect(() => {
     if (board) setWorkspace(board.workspaceId);
   }, [board, setWorkspace]);
   if (missing) return <NoAccess testId="board-no-access" text={t("board.noAccess")} nav={props.nav} />;
-  if (failure) return <NoAccess testId="load-error" text={failure} nav={props.nav} />;
+  if (failure) return <LoadError text={failure} onRetry={retry} retried={attempt > 0} toHome={() => props.nav("/")} />;
   if (!board) return <Loading shape="canvas" />;
   const canEdit = board.role === "owner" || board.role === "editor";
   const head = (

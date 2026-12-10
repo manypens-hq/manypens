@@ -1,7 +1,8 @@
 """Exporting a board as JSON (manypens-board/v1), importing it into a new, empty board, refusing invalid files with
-a message."""
+a message, and saying so when an import ends without an answer of the server."""
 
 import json
+import re
 import socket
 import time
 from contextlib import contextmanager
@@ -18,9 +19,10 @@ from editor_helpers import (
     wait_count,
     wait_synced,
 )
-from playwright.sync_api import Browser, expect
+from playwright.sync_api import Browser, Route, expect
 
 from board_tools import read_elements
+from conftest import api_set_language, interface_texts
 from manypens.draw import boardio
 
 pytestmark = pytest.mark.e2e
@@ -221,3 +223,124 @@ def test_a_busy_server_says_so_on_export(browser: Browser, fresh_instance, tmp_p
             c.close()
     assert answers == [200] * boardio.EXPORT_SLOTS
     assert len(export_file(page, tmp_path)["elements"]) == 10_000
+
+
+def test_an_import_without_an_answer_says_that_the_connection_broke_off(browser: Browser, fresh_instance):
+    """Without a reverse proxy, the server refuses a file above the limit before the browser has sent all of it, and
+    Firefox then reports a network error instead of the answer. The interface says that the connection broke off and
+    what the reason may be, in the editor and in the workspace; an answer of the server keeps its own message, the
+    one that names the limit. The broken connection is simulated in the browser (Playwright route)."""
+    setup = create_board(fresh_instance)
+    page = open_board(browser, setup)
+    texts = interface_texts("en")
+    broke_off = texts["import.connectionLost"]
+    too_large = "The file was not imported. Location $: The file is larger than 5 kB, the limit for a whole file."
+
+    def refused_as_too_large(route: Route) -> None:
+        detail = {"code": "import_invalid", "path": "$", "kind": "too_large", "field": "", "limit": 5000}
+        route.fulfill(status=422, content_type="application/json", body=json.dumps({"detail": detail}))
+
+    imports = re.compile(r"/api/(boards/[^/]+/import|workspaces/[^/]+/boards/import)$")
+    page.route(imports, lambda route: route.abort("connectionreset"))
+    import_file(page, EXAMPLE)
+    expect(page.get_by_test_id("editor-message")).to_have_text(broke_off + "×")
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    page.get_by_test_id("import-board-input").set_input_files(str(EXAMPLE))
+    expect(page.get_by_test_id("action-error")).to_have_text(broke_off)
+    expect(page.get_by_test_id("board-row")).to_have_count(1)
+
+    page.unroute(imports)
+    page.route(imports, refused_as_too_large)
+    page.get_by_test_id("import-board-input").set_input_files(str(EXAMPLE))
+    expect(page.get_by_test_id("action-error")).to_have_text(too_large)
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(page)
+    import_file(page, EXAMPLE)
+    expect(page.get_by_test_id("editor-message")).to_have_text(too_large + "×")
+    assert setup.elements() == {}
+    page.context.close()
+
+
+def test_an_answer_that_cannot_be_handled_gets_the_general_message(browser: Browser, fresh_instance):
+    """A successful answer of the import that does not have the expected shape (no board id, no element ids) cannot
+    be handled by the editor or by the workspace. The interface says that something went wrong, in the language of
+    the account, instead of saying nothing; the request was answered, so it does not claim that the connection broke
+    off. The answer is simulated in the browser (Playwright route)."""
+    setup = create_board(fresh_instance)
+    imports = re.compile(r"/api/(boards/[^/]+/import|workspaces/[^/]+/boards/import)$")
+
+    def unexpected_answer(route: Route) -> None:
+        # The editor reads the ids of the new elements (an answer without them), the workspace the id of the new
+        # board (an answer without anything to read it from; other answers without an id in the test below)
+        body = "null" if "/workspaces/" in route.request.url else "{}"
+        route.fulfill(status=200, content_type="application/json", body=body)
+
+    def check(page, language: str) -> None:
+        texts = interface_texts(language)
+        general, broke_off = texts["error.unknown"], texts["import.connectionLost"]
+        page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+        wait_synced(page)
+        import_file(page, EXAMPLE)
+        message = page.get_by_test_id("editor-message")
+        expect(message).to_have_text(general + "×")
+        expect(message).not_to_contain_text(broke_off)
+        page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+        page.get_by_test_id("import-board-input").set_input_files(str(EXAMPLE))
+        error = page.get_by_test_id("action-error")
+        expect(error).to_have_text(general)
+        expect(error).not_to_contain_text(broke_off)
+        expect(page).to_have_url(re.compile(re.escape(f"/draw/w/{setup.workspace_id}") + "$"))
+
+    page = open_board(browser, setup)
+    page.route(imports, unexpected_answer)
+    check(page, "en")
+    api_set_language(setup.url, setup.emails["Anna"], "de")
+    check(page, "de")
+    page.unroute(imports)
+    assert setup.elements() == {}
+    expect(page.get_by_test_id("board-row")).to_have_count(1)
+    page.context.close()
+
+
+def test_an_answer_without_the_ids_of_the_import_leads_nowhere(browser: Browser, fresh_instance):
+    """A successful answer that can be read but names no new board (no id, an empty one, one that is no string) or no
+    new elements (ids that are no object of strings): the general message, without a way to a board that is not there
+    and without selecting anything. The answer is simulated in the browser (Playwright route)."""
+    setup = create_board(fresh_instance)
+    workspace_import = re.compile(r"/api/workspaces/[^/]+/boards/import$")
+    board_import = re.compile(r"/api/boards/[^/]+/import$")
+    page = open_board(browser, setup)
+    general = interface_texts("en")["error.unknown"]
+    # Every address the page goes to, also those of the history of the page (a page of the tool)
+    addresses: list[str] = []
+    page.on("framenavigated", lambda frame: addresses.append(frame.url) if frame == page.main_frame else None)
+    workspace = f"{setup.url}/draw/w/{setup.workspace_id}"
+
+    def answer_with(body: str):
+        return lambda route: route.fulfill(status=200, content_type="application/json", body=body)
+
+    for body in ("{}", '{"id": ""}', '{"id": 7}', '{"id": null}', '{"name": "Plan"}'):
+        page.route(workspace_import, answer_with(body))
+        page.goto(workspace)
+        expect(page.get_by_test_id("board-row")).to_have_count(1)
+        addresses.clear()
+        page.get_by_test_id("import-board-input").set_input_files(str(EXAMPLE))
+        expect(page.get_by_test_id("action-error")).to_have_text(general)
+        page.wait_for_timeout(300)
+        expect(page).to_have_url(workspace)
+        assert addresses == [], (body, addresses)
+        page.unroute(workspace_import)
+
+    for body in ('{"ids": "abc"}', '{"ids": ["1"]}', '{"ids": {"a": 1}}', '{"ids": null}'):
+        page.route(board_import, answer_with(body))
+        page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+        wait_synced(page)
+        import_file(page, EXAMPLE)
+        expect(page.get_by_test_id("editor-message")).to_have_text(general + "×")
+        expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", "")
+        page.unroute(board_import)
+
+    assert setup.elements() == {}
+    page.goto(workspace)
+    expect(page.get_by_test_id("board-row")).to_have_count(1)
+    page.context.close()

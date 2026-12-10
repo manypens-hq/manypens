@@ -6,7 +6,7 @@ import pytest
 from editor_helpers import create_board, open_board
 from playwright.sync_api import Browser, Page, expect
 
-from conftest import ADMIN_PASSWORD, browser_login
+from conftest import ADMIN_PASSWORD
 
 pytestmark = pytest.mark.e2e
 
@@ -62,7 +62,23 @@ def test_disabled_account_is_sent_to_login_and_cannot_sign_in_until_enabled(brow
 
     row(admin, setup.emails["Ben"]).get_by_test_id("account-toggle").click()
     expect(row(admin, setup.emails["Ben"]).get_by_test_id("account-status")).to_have_text("active")
-    browser_login(ben, setup.url, setup.emails["Ben"])
+    # Enabled again, Ben signs in and is back on the page where the server ended his session: the board, or the
+    # workspace he clicked. The sign-in page that a reload led to was loaded anew without a session in between: the
+    # start page then.
+    ben.goto(f"{setup.url}/login")
+    ben.locator("#email").fill(setup.emails["Ben"])
+    ben.locator("#password").fill(ADMIN_PASSWORD)
+    ben.locator("button[type=submit]").click()
+    back = {
+        "board-open": f"/draw/b/{setup.board_id}",
+        "click": f"/draw/w/{setup.workspace_id}",
+        "reload": "/draw",
+    }[action]
+    expect(ben).to_have_url(f"{setup.url}{back}")
+    if action == "reload":
+        expect(ben.get_by_test_id("home")).to_be_visible()
+    else:
+        expect(ben.get_by_test_id("board" if action == "board-open" else "workspace")).to_be_visible()
     ben.goto(f"{setup.url}/draw/b/{setup.board_id}")
     expect(ben.get_by_test_id("board-sync")).to_have_attribute("data-synced", "true", timeout=10000)
     ben.context.close()

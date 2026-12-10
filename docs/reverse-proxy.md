@@ -146,6 +146,12 @@ protocol"); remove it there.
 itself, with 413, before ManyPens sees it. If you raise the limit in
 ManyPens, raise it here too.
 
+nginx also receives an upload completely before it passes it on. ManyPens
+refuses a file above its limit before the upload is complete; through nginx
+the browser still receives that answer with the message that names the
+limit. Without a reverse proxy it can be lost, so importing large files
+without one is not supported ([Known limits](operations.md#known-limits)).
+
 If another proxy or a load balancer stands in front of nginx, use
 `$proxy_add_x_forwarded_for` instead of `$remote_addr`, so that nginx appends
 to the list it received, and add the address of that proxy to

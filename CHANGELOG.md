@@ -202,6 +202,28 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   centers, the start aimed at the old place of the end, so the arrow ran at
   a slant, for example from the bottom of one shape to the side of the
   other. It now lies as a newly bound arrow would.
+- **Back to the page after the session ended.** When the server ended the
+  session during work (it expired, the account was disabled), signing in again
+  led to the start page. The page the person was on is now kept in the tab for
+  an hour and opened again when the same account signs in, with the password
+  or another authentication, or when the sign-in page is loaded again after
+  signing in in another tab. Only pages of the same instance are opened;
+  another account comes to its own start page, and signing out forgets the
+  page.
+- **Try again after a failed load.** When a board, a workspace, the list of
+  workspaces, or a read link cannot be loaded (no connection, a limit, an
+  error of the server), the message shows as an error with a button to try
+  again, which loads the data anew without reloading the page.
+- **An import without an answer says so.** If the connection breaks off while
+  a file is uploaded, the import says that, and that the file may be above
+  the import limit, instead of a general error. An answer of the server that
+  cannot be used gets the general error message instead of opening a board
+  that does not exist.
+- **Importing large files without a reverse proxy is not supported**, as the
+  documentation now says: the server refuses a file above the limit before it
+  has arrived, and a browser can then report a network error instead of the
+  message that names the limit (Firefox, for example). See
+  [Known limits](docs/operations.md#known-limits).
 
 ### Security
 
