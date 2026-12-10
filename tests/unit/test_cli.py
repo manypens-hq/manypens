@@ -104,14 +104,14 @@ def listening_from_lsof(port: int) -> set[str]:
 
 def test_version_comes_from_the_package_metadata(env, tmp_path):
     expected = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    assert expected == "0.1.0" == version("manypens")
+    assert expected == "0.2.0" == version("manypens")
     r = manypens("--version", env=env, cwd=tmp_path)
-    assert (r.returncode, r.stdout, r.stderr) == (0, "0.1.0\n", "")
+    assert (r.returncode, r.stdout, r.stderr) == (0, "0.2.0\n", "")
     r = subprocess.run([sys.executable, "-m", "manypens", "--version"], cwd=tmp_path, env=env, capture_output=True,
                        text=True, timeout=60)
-    assert (r.returncode, r.stdout) == (0, "0.1.0\n")
+    assert (r.returncode, r.stdout) == (0, "0.2.0\n")
     from manypens import __version__
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.2.0"
 
 
 def test_without_a_command_the_help_is_shown(env, tmp_path):
@@ -357,7 +357,7 @@ def test_serve_an_initialized_data_directory(env, tmp_path):
         log = (tmp_path / "serve.log").read_text()
         assert proc.poll() is None, log[-3000:]
         health = httpx.get(f"{url}/api/health", timeout=5)
-        assert health.json() == {"status": "ok", "database": "ok", "version": "0.1.0"}
+        assert health.json() == {"status": "ok", "database": "ok", "version": "0.2.0"}
         page = httpx.get(f"{url}/", timeout=5)
         assert page.status_code == 200 and "<title>ManyPens</title>" in page.text
         assert httpx.get(f"{url}/api/session", timeout=5).json()["setupRequired"] is True

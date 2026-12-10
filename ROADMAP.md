@@ -12,12 +12,12 @@ useful on its own; together they link to each other.
 
 One principle holds for all of them: agents propose, people decide.
 
-## Now: ManyPens Draw 0.1.0
+## Now: ManyPens Draw 0.2.0
 
 A whiteboard for people and agents: see the [README](README.md) and the
 [changelog](CHANGELOG.md).
 
-After 0.1.0:
+After 0.2.0:
 
 - Search across boards via MCP (find text in labels, texts and board names of
   a workspace; results with board, element and position)
