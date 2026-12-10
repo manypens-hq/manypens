@@ -167,8 +167,9 @@ It runs:
   every MCP tool is documented, the example of the board format is valid.
 
 The continuous integration runs this section for every change to a Markdown
-file. The other sections do not run then, unless a test reads the changed
-file.
+file, together with [the hygiene check](#the-hygiene-check)
+(`scripts/test.sh docs clean`). The other sections do not run then, unless a
+test reads the changed file.
 
 ### The hygiene check
 
@@ -222,6 +223,35 @@ in `web/`):
 ```bash
 uv run python scripts/dependencies.py
 ```
+
+### Known vulnerabilities
+
+The workflow Audit (`.github/workflows/audit.yml`) looks up the locked
+dependencies in the databases of known vulnerabilities: `uv audit` checks
+every package in `uv.lock` (all dependency groups and the extra `postgres`),
+`npm audit` every package in `web/package-lock.json`, the development
+packages included. Neither installs anything. It runs when a pull request or
+a push to `main` changes `pyproject.toml`, `uv.lock`, `web/package.json`,
+`web/package-lock.json`, or the workflow, every Monday morning (UTC), and by
+hand. Every finding fails it, also one for which no fixed version exists yet.
+Before a release, its last run on `main` has to be green; start it by hand if
+the last one is older than the last change to the dependencies.
+
+The same checks run locally; `uv audit` is still experimental in uv, and the
+option turns off the warning that says so:
+
+```bash
+uv audit --locked --preview-features audit-command
+(cd web && npm audit --include=dev)
+```
+
+The workflow pins the version of uv, so that a new uv cannot change what the
+check does; raising it is a change of its own. A finding that is accepted on
+purpose is left out by its ID on the command in the workflow, with a comment
+that says why, for example
+`uv audit --locked --preview-features audit-command --ignore GHSA-xxxx-xxxx-xxxx`.
+`npm audit` has no such option: update the package, or the package that
+pulls it in.
 
 ## Uploading the package
 
@@ -358,9 +388,12 @@ Replace X.Y.Z with the version you uploaded, for example 0.2.0.dev1:
 version=X.Y.Z
 python3 -m venv ~/manypens-trial
 source ~/manypens-trial/bin/activate
-pip download --no-deps --index-url https://test.pypi.org/simple/ "manypens==$version"
-pip install "./manypens-$version-py3-none-any.whl"
+pip download --no-deps --index-url https://test.pypi.org/simple/ --dest ~/manypens-trial "manypens==$version"
+pip install ~/manypens-trial/"manypens-$version-py3-none-any.whl"
 ```
+
+`--dest` puts the downloaded file into the directory of the trial, not into
+the current directory, which may be the checkout.
 
 Name the version: without it pip takes the newest final release, and a
 pre-release only if there is nothing else.
@@ -464,8 +497,9 @@ the workflow built, upload exactly these files by hand. The upload of a
 release candidate to the package index is the rehearsal of the upload of the
 release.
 
-1. On `main`, `pyproject.toml` says the version, and `CHANGELOG.md` has its
-   section.
+1. On `main`, `pyproject.toml` says the version, `CHANGELOG.md` has its
+   section, and the last run of the workflow Audit is green
+   ([Known vulnerabilities](#known-vulnerabilities)).
 2. For a release candidate, push the tag `vX.Y.ZrcN`. The workflow publishes
    the image `X.Y.ZrcN` and a pre-release on GitHub with the wheel, the
    source distribution, and `SHA256SUMS`. A pre-release is published at

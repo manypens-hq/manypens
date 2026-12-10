@@ -100,6 +100,10 @@ SIGNING = (
     r"(?:contributor license agreement|agreement|CLA)\b"
     r"|\bsigned (?:contributor license )?(?:agreement|CLA)\b"
     r"|\byou to sign\b"
+    # "it" for the agreement: an imperative at the start of a sentence or after "please", or a
+    # sentence that says that someone can, may, or must sign it
+    r"|(?:^|[.!?:] |\bplease |\byou (?:can|may|must|need to|have to|should|are asked to) )"
+    r"sign it\b"
 )
 # A request to accept the agreement: an imperative at the start of a sentence or after "please",
 # or a sentence that says that someone must or is asked to accept. "You accept" alone describes.
@@ -111,6 +115,14 @@ ACCEPTING = (
 )
 # Up to four words between a subject and what is said of it, none of them a negation
 GAP = r"(?:(?!(?:not|never|no|yet)\b)[\w-]+ ){0,4}?"
+# Contributions said to be open: "open" as what a sentence says of them, after a verb, with no
+# negation between them and no "not" or "yet" in the words after it. A sentence that starts with
+# a condition ("once contributions are open, ...") or a clause without a verb ("once external
+# contributions open") says when, not that they are.
+OPEN = (
+    r"(?:^|[.!?:#*>|-] )(?:(?!(?:once|when|until|before|after|if|unless|while)\b)[\w-]+ ){0,2}?"
+    rf"contributions? (?:are|is|will be|remain|stay) {GAP}open\b(?![^.!?]{{0,30}}\b(?:not|yet)\b)"
+)
 # Statements that invite code, documentation, a signature, or acceptance. They are looked for in
 # the text without the interim wording, whose refusals ("do not submit patches or accept the CLA")
 # name the same things. "Code" is not taken with "accepted", which also stands for a status code.
@@ -121,6 +133,7 @@ INVITING = re.compile(
     r"|\b(?:welcome|accept|appreciate|encourage)s? (?:\w+ )?"
     r"(?:contributions?|pull requests?|patches)\b"
     r"|\bhow to contribute\b"
+    rf"|{OPEN}"
     r"|\b(?:feel free to|you can|you may|invited to|want to|would like to) contribute\b"
     r"|\b(?:we|I) (?:are|am|'re) (?!not\b|no longer\b)(?:\w+ )?accepting\b"
     r"|\b(?:submit|open|send|create|file|make|rais)(?:s|es|e|ing)? "
@@ -222,6 +235,16 @@ def test_the_patterns_find_invitations_and_leave_the_interim_wording() -> None:
         "Please accept the ManyPens CLA with this statement.",
         "You must accept the CLA before the merge.",
         "A bot asks you to accept it.",
+        "You can sign it now.",
+        "Please sign it.",
+        "Sign it with your GitHub account.",
+        "You must sign it before the merge.",
+        "Contributions are open.",
+        "Contributions are open now.",
+        "External contributions are now open.",
+        "Contributions will be open from version 1.0.",
+        "## Contributing\n\nContributions are open.",
+        "- Contributions are open to everyone.",
     ):
         assert invitations(sentence), sentence
     for sentence in (
@@ -245,6 +268,17 @@ def test_the_patterns_find_invitations_and_leave_the_interim_wording() -> None:
         "CLA.md is the agreement that contributors will accept once external contributions open.",
         "Until then it cannot be accepted.",
         "I accept the ManyPens CLA version [version] at [immutable commit link].",
+        "Contributions are not open yet.",
+        "External contributions are not yet open.",
+        "Contributions are no longer open.",
+        "Contributions are open, but not yet.",
+        "Once external contributions open, the request on a pull request changes.",
+        "Once contributions are open, the template is used.",
+        "The process is published before contributions are open.",
+        "We will publish the contribution process before opening external contributions.",
+        "You cannot sign it yet.",
+        "Nobody can sign it yet.",
+        "Agents sign in with access keys, and people sign in with a password.",
     ):
         assert invitations(sentence) == [], sentence
     # A changed word takes the protection of the interim wording away

@@ -180,6 +180,19 @@ def all_pages() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in sorted(DOCS.glob("*.md"))}
 
 
+def test_the_guide_says_how_pipx_adds_the_driver_of_postgresql_to_an_installation() -> None:
+    """`pipx install` leaves a package that is installed already as it is, without the extra: the
+    section on PostgreSQL names the option that installs it again, with the driver."""
+    page = read("installation.md")
+    text = " ".join(page[slice(*section(page, "## PostgreSQL"))].split())
+    assert (
+        "pipx leaves an existing installation as it is; add the driver to one with "
+        '`pipx install --force "manypens[postgres]"`.'
+    ) in text
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'^postgres = \["psycopg', pyproject, re.MULTILINE)
+
+
 def test_the_connections_the_guide_counts_are_those_of_the_pool() -> None:
     page = (DOCS / "installation.md").read_text(encoding="utf-8")
     section = " ".join(
@@ -432,9 +445,12 @@ def test_no_page_and_no_workflow_installs_dependencies_from_the_test_index() -> 
     # pip takes a pre-release only if the index has no final release
     page = read("development.md")
     assert (
-        f'pip download --no-deps --index-url https://{TEST_INDEX}/ "manypens==$version"\n' in page
+        f"pip download --no-deps --index-url https://{TEST_INDEX}/ --dest ~/manypens-trial "
+        '"manypens==$version"\n' in page
     )
-    assert 'pip install "./manypens-$version-py3-none-any.whl"\n' in page
+    # The file goes into the directory of the trial, not into the working directory, which may be
+    # the checkout
+    assert 'pip install ~/manypens-trial/"manypens-$version-py3-none-any.whl"\n' in page
 
 
 # An upload command with what follows it (not the name of the tool alone, in backticks)
@@ -776,6 +792,8 @@ def test_the_safe_way_and_the_real_index_are_not_reported() -> None:
     assert (
         index_problems(
             "pip download --no-deps --index-url https://test.pypi.org/simple/ manypens==0.1.0\n"
+            "pip download --no-deps --index-url https://test.pypi.org/simple/ --dest ~/trial "
+            '"manypens==$version"\n'
             "pip download --no-deps \\\n  --index-url https://test.pypi.org/simple/ manypens\n"
             "pip install ./manypens-0.1.0-py3-none-any.whl\n"
             "uv sync --locked --extra postgres\n"
