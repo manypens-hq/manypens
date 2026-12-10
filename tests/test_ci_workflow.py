@@ -28,6 +28,12 @@ may read Markdown files without a run of ci.yml, whether they name the files or 
 pattern. The test of scripts/dev-env.sh in zsh runs where zsh is installed for it: in the group of
 the Python tests that holds its module, and on macOS.
 
+And for every workflow: apt on a runner of Ubuntu installs nothing before scripts/apt-update.sh has
+loaded the package lists of Ubuntu (on the runner, `apt-get update` now and then loads only the
+other sources of the image), neither by apt-get nor through `playwright install --with-deps`; and
+that script retries until the lists of Ubuntu are there, and fails with a message after its last
+attempt (run here with stand-ins for apt).
+
 And for audit.yml, the lookup of the locked dependencies in the databases of known
 vulnerabilities: when it runs (a change of the dependencies, once a week, by hand), the version of
 uv it pins, and its two commands, without an exception and without a limit on the severity.
@@ -215,8 +221,17 @@ PATHS = [
 DOCS_PATHS = ["**.md", ".github/workflows/docs.yml"]
 DOCS_WORKFLOW = ".github/workflows/docs.yml"
 DOCS = ROOT / DOCS_WORKFLOW
-# The step that installs zsh on a runner of Ubuntu, which has none
-INSTALL_ZSH = "sudo apt-get update\nsudo apt-get install -y --no-install-recommends zsh\n"
+# The step that installs zsh on a runner of Ubuntu, which has none, after the package lists of
+# Ubuntu are loaded (scripts/apt-update.sh)
+INSTALL_ZSH = "scripts/apt-update.sh zsh\nsudo apt-get install -y --no-install-recommends zsh\n"
+APT_UPDATE = ROOT / "scripts" / "apt-update.sh"
+
+
+# The release the stand-ins for apt play; the tests of scripts/apt-update.sh give the script a
+# file of its own in MP_OS_RELEASE that names it, whatever system they run on
+RELEASE = "resolute"
+
+
 # The checks of the documentation, which docs.yml runs (the section "docs" of scripts/test.sh): a
 # Markdown file that only they read needs no run of ci.yml
 DOCS_READERS = {"scripts/check_docs.py"} | {f"tests/{name}" for name in DOCS_MODULES}
@@ -1008,3 +1023,233 @@ def test_the_audit_fails_on_every_finding_with_the_uv_it_was_written_for() -> No
     # The header says why the version is pinned
     header = " ".join(AUDIT.read_text(encoding="utf-8").split("\non:", 1)[0].split())
     assert "`uv audit` is still experimental" in header
+
+
+def apt_steps(job: dict[str, Any]) -> Iterator[tuple[int, str]]:
+    """(index, command) of every step of a job that runs apt: apt-get, apt, or the installation of
+    the libraries of the browsers by playwright (--with-deps or install-deps)."""
+    for index, step in enumerate(job.get("steps") or []):
+        command = str(step.get("run", ""))
+        if re.search(
+            r"(?<![\w/.-])apt(-get)?\s|playwright install(-deps\b| [^\n]*--with-deps)", command
+        ):
+            yield index, command
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda p: p.name)
+def test_apt_installs_only_after_the_package_lists_of_ubuntu_are_loaded(workflow: Path) -> None:
+    """No step calls `apt-get update` itself, and every step that installs with apt is preceded,
+    in its own job, by scripts/apt-update.sh: in the same step, first, naming the packages that
+    apt-get installs; or in an earlier step, for playwright, which runs apt-get itself."""
+    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8")).get("jobs") or {}
+    for name, job in jobs.items():
+        steps = job.get("steps") or []
+        loaded = [
+            index
+            for index, step in enumerate(steps)
+            if str(step.get("run", "")).startswith("scripts/apt-update.sh")
+        ]
+        for index, command in apt_steps(job):
+            where = f"{workflow.name}, job {name}, step {index + 1}"
+            assert "apt-get update" not in command, where
+            if command.startswith("scripts/apt-update.sh"):
+                lines = command.splitlines()
+                installed = [
+                    line.split("--no-install-recommends", 1)[1].split()
+                    for line in lines[1:]
+                    if "apt-get install" in line
+                ]
+                assert installed, where
+                for packages in installed:
+                    assert set(packages) <= set(lines[0].split()[1:]), where
+                assert not [line for line in lines[1:] if "apt-update.sh" in line], where
+            else:
+                assert "apt-get" not in command, where
+                assert command.startswith("uv run --no-sync playwright install --with-deps "), where
+                assert [i for i in loaded if i < index], where
+                # The step that loads the lists comes right before, under the same condition
+                assert steps[index - 1] == {"run": "scripts/apt-update.sh"}, where
+                assert "if" not in steps[index], where
+            assert "macos" not in str(job.get("runs-on")), where
+
+
+def test_every_installation_with_apt_is_found() -> None:
+    """The steps that install with apt are found where they are: zsh in the Python tests and in
+    the documentation, the libraries of the browsers in the jobs with browsers; and not on macOS,
+    where playwright installs the browser alone."""
+    found = {
+        (workflow.name, name)
+        for workflow in WORKFLOWS
+        for name, job in (
+            yaml.safe_load(workflow.read_text(encoding="utf-8")).get("jobs") or {}
+        ).items()
+        if list(apt_steps(job))
+    }
+    assert {
+        ("ci.yml", "unit"),
+        ("ci.yml", "e2e"),
+        ("ci.yml", "proxy"),
+        ("ci.yml", "install"),
+    } <= found
+    assert ("docs.yml", "docs") in found
+    assert ("ci.yml", "install-macos") not in found
+    assert list(apt_steps({"steps": [{"run": "sudo apt-get update"}]}))
+    assert list(apt_steps({"steps": [{"run": "npx playwright install-deps"}]}))
+    assert list(apt_steps({"steps": [{"run": "playwright install --with-deps chromium"}]}))
+    assert not list(apt_steps({"steps": [{"run": "playwright install chromium"}]}))
+    assert not list(apt_steps({"steps": [{"run": "scripts/test.sh unit"}]}))
+
+
+# Stand-ins for apt, which the script runs: apt-get update counts its calls and, from the call
+# given in LOADED_FROM on, "loads" the sources listed in SOURCES (suite/component) and the packages
+# in PACKAGES; apt-cache answers from what is loaded. sleep and sudo do nothing of their own.
+FAKE_APT = {
+    "apt-config": "echo \"parts='$FAKE_ROOT/apt.conf.d/'\"\n",
+    "apt-get": (
+        'echo "$*" >> "$FAKE_ROOT/apt-get.log"\n'
+        'calls=$(wc -l < "$FAKE_ROOT/apt-get.log")\n'
+        '[ "$calls" -ge "$LOADED_FROM" ] && touch "$FAKE_ROOT/loaded"\n'
+        "exit 0\n"
+    ),
+    "apt-cache": (
+        'echo "500 https://packages.microsoft.com/ubuntu/24.04/prod noble/main amd64 Packages"\n'
+        'echo "     release o=microsoft-ubuntu-noble-prod noble,a=noble,c=main,b=amd64"\n'
+        '[ "$1" = policy ] || exit 2\n'
+        "shift\n"
+        'if [ ! -e "$FAKE_ROOT/loaded" ]; then\n'
+        '    [ "$#" -gt 0 ] && echo "  Candidate: (none)"\n'
+        "    exit 0\n"
+        "fi\n"
+        'if [ "$#" -eq 0 ]; then\n'
+        "    for source in $SOURCES; do\n"
+        '        suite="${source%%/*}"; component="${source#*/}"\n'
+        '        echo "     release v=26.04,o=Ubuntu,a=$suite,n=$CODENAME,l=Ubuntu,'
+        'c=$component,b=amd64"\n'
+        "    done\n"
+        'elif [[ " $PACKAGES " == *" $1 "* ]]; then\n'
+        '    echo "  Candidate: 1.0-1"\n'
+        "else\n"
+        '    echo "N: Unable to locate package $1"\n'
+        "fi\n"
+    ),
+    "sleep": 'echo "$*" >> "$FAKE_ROOT/sleep.log"\n',
+    "sudo": 'exec "$@"\n',
+}
+
+
+def run_apt_update(
+    tmp_path: Path,
+    *packages: str,
+    loaded_from: int,
+    sources: str = "{release}/main {release}/universe",
+    known: str = "zsh",
+) -> tuple[subprocess.CompletedProcess[str], list[str], list[str]]:
+    """Run scripts/apt-update.sh with the stand-ins; the result, the calls of apt-get update and
+    the pauses."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "apt.conf.d").mkdir()
+    os_release = tmp_path / "os-release"
+    os_release.write_text(f'NAME="Ubuntu"\nVERSION_CODENAME={RELEASE}\n', encoding="utf-8")
+    for name, body in FAKE_APT.items():
+        stand_in = bin_dir / name
+        stand_in.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+        stand_in.chmod(0o755)
+    environment = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "FAKE_ROOT": str(tmp_path),
+        "LOADED_FROM": str(loaded_from),
+        "SOURCES": sources.format(release=RELEASE),
+        "CODENAME": RELEASE,
+        "MP_OS_RELEASE": str(os_release),
+        "PACKAGES": known,
+    }
+    result = subprocess.run(
+        ["bash", str(APT_UPDATE), *packages],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=60,
+        check=False,
+    )
+
+    def lines(name: str) -> list[str]:
+        path = tmp_path / name
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    return result, lines("apt-get.log"), lines("sleep.log")
+
+
+def test_apt_update_stops_at_the_first_attempt_that_loads_the_lists_of_ubuntu(
+    tmp_path: Path,
+) -> None:
+    result, updates, pauses = run_apt_update(tmp_path, "zsh", loaded_from=1)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert updates == ["update -o Acquire::Retries=3"]
+    assert pauses == []
+    assert "the package lists of Ubuntu are loaded" in result.stdout
+    # Later calls of apt-get, as the one of playwright, retry a failed download as well
+    retries = tmp_path / "apt.conf.d" / "80-retries"
+    assert retries.read_text(encoding="utf-8") == 'Acquire::Retries "3";\n'
+
+
+def test_apt_update_tries_again_until_the_lists_of_ubuntu_are_loaded(tmp_path: Path) -> None:
+    result, updates, pauses = run_apt_update(tmp_path, "zsh", loaded_from=3)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(updates) == 3
+    assert pauses == ["10", "10"]
+    missing = f"the component main of Ubuntu {RELEASE} is not among the package sources"
+    assert result.stdout.count(missing) == 2
+    assert result.stdout.count("the package zsh has no installation candidate") == 2
+
+
+@pytest.mark.parametrize(
+    ("packages", "sources", "missing"),
+    [
+        # The lists of Ubuntu never come: only the other source of the image is there
+        (("zsh",), "", "the component main of Ubuntu {release} is not among"),
+        # Only the security suite of the release is loaded, not the release itself
+        (
+            (),
+            "{release}-security/main {release}-security/universe",
+            "the component main of Ubuntu {release} is not among",
+        ),
+        # A part of Ubuntu is missing, which the libraries of the browsers need
+        ((), "{release}/main", "the component universe of Ubuntu {release} is not among"),
+        # Ubuntu is there, the package is not
+        (
+            ("zsh", "no-such-package"),
+            "{release}/main {release}/universe",
+            "the package no-such-package has no",
+        ),
+    ],
+    ids=["no-ubuntu", "only-security", "no-universe", "no-package"],
+)
+def test_apt_update_fails_with_a_message_after_its_last_attempt(
+    tmp_path: Path, packages: tuple[str, ...], sources: str, missing: str
+) -> None:
+    result, updates, pauses = run_apt_update(tmp_path, *packages, loaded_from=1, sources=sources)
+    assert result.returncode == 1
+    assert len(updates) == 3
+    assert pauses == ["10", "10"]
+    assert result.stdout.count(missing.format(release=RELEASE)) == 3
+    assert (
+        result.stdout.rstrip()
+        .splitlines()[-1]
+        .startswith(
+            "::error::apt-get update did not load the package lists of Ubuntu in 3 attempts"
+        )
+    )
+    assert "the package zsh has no" not in result.stdout
+
+
+def test_apt_update_is_executable() -> None:
+    """The workflows call it directly, by its path."""
+    mode = subprocess.run(
+        ["git", "ls-files", "--stage", "scripts/apt-update.sh"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert mode.startswith("100755 "), mode

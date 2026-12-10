@@ -61,9 +61,11 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
+      # scripts/apt-update.sh loads the package lists until those of Ubuntu are there: on the
+      # runner, apt-get update now and then loads only the other sources of the image.
       - name: Install zsh
         run: |
-          sudo apt-get update
+          scripts/apt-update.sh zsh
           sudo apt-get install -y --no-install-recommends zsh
       - run: scripts/test.sh docs clean
         env:
