@@ -18,10 +18,13 @@ from fastapi import WebSocket
 from . import permissions, presence
 from .permissions import Action, Role
 
-# Heartbeat: y-websocket in the browser reconnects when no message arrives for 30 s. Someone who is alone on a board
-# would otherwise get nothing from the server (pointers only go to the others) and would reconnect every 30 s. The
-# browser renews its awareness every 15 s; the server answers that at most every HEARTBEAT_S with an empty awareness
-# message (no participants, changes nothing).
+# Heartbeat: y-websocket in the browser closes the connection and reconnects when no message has arrived for 30 s.
+# Someone who is alone on a board would otherwise get nothing from the server (pointers only go to the others). The
+# board channel therefore sends every connection an empty awareness message (no participants, changes nothing) every
+# HEARTBEAT_S, on its own clock and not in answer to the browser: browsers throttle the timers of hidden tabs (Chrome
+# to once a minute), so a background tab renews its awareness only about once a minute, and an answer to it would come
+# too rarely for the check of y-websocket. Receiving a message (onmessage) is not throttled, so the heartbeat of the
+# server keeps the connection of a hidden tab alive.
 HEARTBEAT = b"\x01\x01\x00"
 HEARTBEAT_S = 10.0
 

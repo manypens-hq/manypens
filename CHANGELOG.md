@@ -145,6 +145,16 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   directory has to belong to the user who runs ManyPens, instead of ending
   with a traceback. This happens in a container whose volume holds a copied
   data directory with its old owner.
+- **Boards in background tabs stay connected.** The server sent its
+  heartbeat only in answer to the presence of the browser. Browsers throttle
+  the timers of hidden tabs (Chrome to once a minute), so a board in a
+  background tab sent its presence too rarely, went "Offline", and
+  reconnected every one or two minutes. The server now sends the heartbeat
+  every 10 seconds on its own.
+- **Arrows between two shapes moved together land right in the editor.**
+  When both shapes of an arrow were moved together and an end was bound to the
+  center of its shape, the arrow could end askew, because that end was aligned
+  with the old place of the other. It now lands as if it had been drawn anew.
 
 ### Security
 
