@@ -195,6 +195,8 @@ A file above a limit is refused before it is read to the end, and the message
 says which of the two limits it is. The same limits apply when an agent copies
 a board. If you raise `import_max_bytes`, raise `client_max_body_size` of the
 reverse proxy with it ([Running behind nginx](reverse-proxy.md#nginx)).
+Importing large files without a reverse proxy is not supported; see
+[Known limits](operations.md#known-limits).
 
 An uploaded image is at most 10 MB; that is not a setting.
 

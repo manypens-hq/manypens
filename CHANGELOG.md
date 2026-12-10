@@ -210,6 +210,20 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   signing in in another tab. Only pages of the same instance are opened;
   another account comes to its own start page, and signing out forgets the
   page.
+- **Try again after a failed load.** When a board, a workspace, the list of
+  workspaces, or a read link cannot be loaded (no connection, a limit, an
+  error of the server), the message shows as an error with a button to try
+  again, which loads the data anew without reloading the page.
+- **An import without an answer says so.** If the connection breaks off while
+  a file is uploaded, the import says that, and that the file may be above
+  the import limit, instead of a general error. An answer of the server that
+  cannot be used gets the general error message instead of opening a board
+  that does not exist.
+- **Importing large files without a reverse proxy is not supported**, as the
+  documentation now says: the server refuses a file above the limit before it
+  has arrived, and a browser can then report a network error instead of the
+  message that names the limit (Firefox, for example). See
+  [Known limits](docs/operations.md#known-limits).
 
 ### Security
 

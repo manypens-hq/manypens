@@ -6,6 +6,11 @@
   with the message of the quota policy or the waiting time), says that instead of "not found or no
   access", "this link is invalid", or "only for administrators". A refused request (404) still says
   "no access".
+- A page of Draw whose data could not be loaded that way (the start page with its workspaces, a
+  workspace, a board, a read link) shows the message as an error with a button that loads the data
+  again, without reloading the page; it fails as often as the request does and shows the content
+  once the request succeeds. When an attempt of the button fails, the button has the focus again;
+  the first load of the page takes none, also when the button was used on another page before.
 - A part of the interface that fails while it renders shows a page that says so, translated, with
   a way to reload, instead of an empty window: in the shell and in a page of Draw, which renders
   into a React root of its own.
@@ -21,6 +26,7 @@ import pytest
 from editor_helpers import BoardSetup, create_board
 from playwright.sync_api import Browser, Page, Route, expect
 
+from board_tools import login
 from conftest import ADMIN_PASSWORD, api_set_language, browser_login, interface_texts
 
 pytestmark = pytest.mark.e2e
@@ -253,4 +259,190 @@ def test_a_page_of_draw_shows_a_page_when_it_fails_while_rendering(
     expect(page.get_by_test_id("nav-settings")).to_be_visible()
     page.get_by_test_id("nav-settings").click()
     expect(page.get_by_test_id("settings")).to_be_visible()
+    page.context.close()
+
+
+def read_link_token(setup: BoardSetup) -> str:
+    client = login(setup.url, setup.emails["Anna"], ADMIN_PASSWORD)
+    try:
+        csrf = {"X-CSRF-Token": client.get("/api/session").json()["csrfToken"]}
+        return client.post(f"/api/boards/{setup.board_id}/read-links", headers=csrf).json()["token"]
+    finally:
+        client.close()
+
+
+# Page of Draw → (its address, the request it loads with, the content it shows once it has loaded,
+# whether its message offers the way to the start page)
+DRAW_PAGES: dict[str, tuple[Callable[[BoardSetup], str], Callable[[BoardSetup], str], str, bool]] = {
+    "start page": (lambda s: "/draw", lambda s: "/api/workspaces", "workspace-list", False),
+    "workspace": (
+        lambda s: f"/draw/w/{s.workspace_id}",
+        lambda s: f"/api/workspaces/{s.workspace_id}",
+        "workspace",
+        True,
+    ),
+    "board": (
+        lambda s: f"/draw/b/{s.board_id}",
+        lambda s: f"/api/boards/{s.board_id}",
+        "board-canvas",
+        True,
+    ),
+    "read link": (
+        lambda s: f"/draw/r#{read_link_token(s)}",
+        lambda s: "/api/read-links/open",
+        "board-canvas",
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("page_name", list(DRAW_PAGES))
+def test_a_page_of_draw_that_cannot_load_offers_to_try_again(
+    browser: Browser, fresh_instance, page_name
+):
+    setup = create_board(fresh_instance, ("Anna",))
+    address, request, content, to_home = DRAW_PAGES[page_name]
+    page = (
+        browser.new_context().new_page()
+        if page_name == "read link"
+        else signed_in(browser, setup, setup.emails["Anna"])
+    )
+    texts = interface_texts("en")
+    pattern = re.compile(re.escape(setup.url + request(setup)) + r"$")
+    # How the request of the page goes: without a connection, refused by a limit, or through
+    answer = {"mode": "offline"}
+
+    def requests(route: Route) -> None:
+        if answer["mode"] == "offline":
+            offline(route)
+        elif answer["mode"] == "unavailable":
+            route.fulfill(status=503, content_type="text/plain", body="Service Unavailable")
+        elif answer["mode"] == "limited":
+            limited(route)
+        else:
+            route.continue_()
+
+    page.route(pattern, requests)
+    page.goto(setup.url + address(setup))
+    message = page.get_by_test_id("load-error")
+    retry = page.get_by_test_id("load-retry")
+    expect(message).to_have_text(texts["error.unknown"])
+    expect(message).to_have_attribute("role", "alert")
+    expect(message).to_have_class(re.compile(r"\berror\b"))
+    # In the color of errors, not in the one of ordinary text
+    colors = message.evaluate(
+        """(el) => {
+            const probe = document.createElement("span");
+            probe.style.color = "var(--danger)";
+            document.body.append(probe);
+            const danger = getComputedStyle(probe).color;
+            probe.remove();
+            return [getComputedStyle(el).color, danger, getComputedStyle(document.body).color];
+        }"""
+    )
+    assert colors[0] == colors[1] != colors[2]
+    expect(retry).to_have_text(texts["state.retry"])
+    home = page.get_by_role("button", name=texts["state.toHome"])
+    expect(home).to_have_count(1 if to_home else 0)
+    expect(page.get_by_test_id(content)).to_have_count(0)
+    # The first load of the page takes no focus
+    expect(retry).not_to_be_focused()
+    # Trying again loads the data again in the same page: what the page holds stays
+    page.evaluate("window.loadedOnce = true")
+    url = page.url
+
+    # It fails again, now because of an error of the server and then of a limit: the message is the
+    # one of the new failure each time. The message comes back with the focus on the button that
+    # tried again, so that the keyboard can try once more
+    answer["mode"] = "unavailable"
+    with page.expect_response(pattern):
+        retry.click()
+    expect(message).to_have_text(texts["error.unknown"])
+    expect(retry).to_be_focused()
+    answer["mode"] = "limited"
+    page.keyboard.press("Enter")
+    expect(message).to_have_text(POLICY)
+    expect(retry).to_be_visible()
+    expect(retry).to_be_focused()
+
+    # With the connection back, the content is there and the message is gone
+    answer["mode"] = "through"
+    retry.click()
+    expect(page.get_by_test_id(content)).to_be_visible()
+    expect(message).to_have_count(0)
+    expect(retry).to_have_count(0)
+    assert page.evaluate("window.loadedOnce") is True
+    assert page.url == url
+    page.context.close()
+
+
+def test_the_way_to_the_start_page_stays_next_to_trying_again(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    api_set_language(setup.url, setup.emails["Anna"], "de")
+    de = interface_texts("de")
+    page = signed_in(browser, setup, setup.emails["Anna"])
+    pattern = re.compile(re.escape(f"{setup.url}/api/boards/{setup.board_id}") + "$")
+    page.route(pattern, offline)
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    expect(page.get_by_test_id("load-error")).to_have_text(de["error.unknown"])
+    expect(page.get_by_test_id("load-retry")).to_have_text(de["state.retry"])
+    page.get_by_role("button", name=de["state.toHome"]).click()
+    expect(page.get_by_test_id("workspace-list")).to_be_visible()
+    expect(page).to_have_url(re.compile(r"/draw/?$"))
+    page.context.close()
+
+
+def test_another_board_starts_counting_its_attempts_anew(browser: Browser, fresh_instance):
+    """The attempts of the button belong to the page they were made on: a board whose load fails after the button
+    was used on another board is a first load. It is asked for once, and its button takes no focus. The board page
+    stays mounted for the second board, as when a person goes from one board to another within the application."""
+    setup = create_board(fresh_instance, ("Anna",))
+    client = login(setup.url, setup.emails["Anna"], ADMIN_PASSWORD)
+    try:
+        csrf = {"X-CSRF-Token": client.get("/api/session").json()["csrfToken"]}
+        other = client.post(
+            f"/api/workspaces/{setup.workspace_id}/boards", json={"name": "Second board"}, headers=csrf
+        ).json()["id"]
+    finally:
+        client.close()
+    page = signed_in(browser, setup, setup.emails["Anna"])
+    texts = interface_texts("en")
+    first = re.compile(re.escape(f"{setup.url}/api/boards/{setup.board_id}") + "$")
+    second = re.compile(re.escape(f"{setup.url}/api/boards/{other}") + "$")
+    asked_for_second: list[str] = []
+
+    # The second board fails because of a limit, so that its message differs from the one of the first board
+    def second_limited(route: Route) -> None:
+        asked_for_second.append(route.request.url)
+        limited(route)
+
+    page.route(first, offline)
+    page.route(second, second_limited)
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    message = page.get_by_test_id("load-error")
+    retry = page.get_by_test_id("load-retry")
+    expect(message).to_have_text(texts["error.unknown"])
+    expect(retry).not_to_be_focused()
+    with page.expect_event("requestfailed", lambda request: bool(first.search(request.url))):
+        retry.click()
+    expect(message).to_have_text(texts["error.unknown"])
+    expect(retry).to_be_focused()
+
+    # To the second board without loading the page again: the address changes and the application follows it, as
+    # it does for the back button of the browser
+    page.evaluate(
+        """(path) => {
+            window.loadedOnce = true;
+            history.pushState(null, "", path);
+            dispatchEvent(new PopStateEvent("popstate"));
+        }""",
+        f"/draw/b/{other}",
+    )
+    expect(message).to_have_text(POLICY)
+    expect(retry).to_be_visible()
+    # The button would take the focus in an effect after the message is shown: two frames later that has happened
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    expect(retry).not_to_be_focused()
+    assert asked_for_second == [f"{setup.url}/api/boards/{other}"]
+    assert page.evaluate("window.loadedOnce") is True
     page.context.close()

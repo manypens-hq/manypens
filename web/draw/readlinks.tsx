@@ -4,6 +4,7 @@ import { Loading, useTitle, api, refused } from "@manypens/shell";
 import { useEffect, useState } from "react";
 import { Editor } from "./board/Editor";
 import { errorMessage, locale, t } from "./i18n";
+import { LoadError, useLoadAttempts } from "./loaderror";
 
 type ReadLink = { id: string; prefix: string; createdAt: string; createdBy: string | null };
 
@@ -124,6 +125,8 @@ export function ReadLinkPage() {
   const [state, setState] = useState<"loading" | "ok" | "invalid" | "revoked">("loading");
   // Why the link could not be opened (no connection, a limit): not an invalid link (refused)
   const [failure, setFailure] = useState("");
+  // Trying again after a failed attempt sends the request once more
+  const { attempt, retry } = useLoadAttempts();
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
   useTitle(board?.name);
   useEffect(() => {
@@ -137,15 +140,20 @@ export function ReadLinkPage() {
         setState("ok");
       })
       .catch((e: unknown) => (refused(e) ? setState("invalid") : setFailure(errorMessage(e))));
-  }, [token]);
+  }, [token, attempt]);
 
+  // Without a way to the start page: a guest may have no account
   if (failure)
     return (
-      <section className="card state-card" data-testid="readlink-failed">
-        <p className="error" role="alert" data-testid="load-error">
-          {failure}
-        </p>
-      </section>
+      <LoadError
+        text={failure}
+        testId="readlink-failed"
+        retried={attempt > 0}
+        onRetry={() => {
+          setFailure("");
+          retry();
+        }}
+      />
     );
   if (state === "loading") return <Loading shape="canvas" />;
   if (state !== "ok" || !board)

@@ -228,10 +228,14 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
 - **One import at a time** per server; a second one is refused at once ("Too
   many imports are running") and can be repeated a few seconds later. Two
   exports can run at a time.
-- **In Firefox, without a reverse proxy**, an import that the server refuses
-  early because the file is too large can show up as a network error instead
-  of the message that names the limit. Behind nginx with the documented
-  configuration the message arrives.
+- **Importing large files without a reverse proxy** is not supported. The
+  server refuses a file above the limit before the browser has sent all of
+  it, and without a proxy in between some browsers lose the answer: Firefox,
+  for example, reports a network error instead of the message that names
+  the limit, and the interface can then only say that the connection broke
+  off during the upload. Run ManyPens behind nginx with the documented
+  configuration ([Running behind nginx](reverse-proxy.md#nginx)); there the
+  message arrives.
 - **PNG for agents** (`draw_render_png`): only a few renderings run at a
   time on the server, and further ones wait; see [MCP](mcp.md#time-limits).
 - **Fonts in server-side PNGs**: the server draws text with the fonts that

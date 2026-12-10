@@ -67,3 +67,14 @@ export function importErrorText(detail: Record<string, unknown>): string {
   const reason = t(`import.kind.${kind}` as TextKey, { field: String(detail.field ?? ""), limit });
   return t("import.error", { path: String(detail.path ?? "$"), reason });
 }
+
+/** Message for a failed import, for the errors of reading the file and of the request alone (sendImport):
+ * importErrorText for an error answer of the server. An import that ended without any answer says so, with the likely
+ * reason: fetch() fails with a TypeError when the connection breaks off, and without a reverse proxy the server
+ * refuses a file above the limit before the browser has sent all of it and closes the connection, which some browsers
+ * (Firefox) then report as a network error instead of the answer. Anything else, such as a file that cannot be read,
+ * gets the general message. */
+export function importFailureText(err: unknown): string {
+  if (err instanceof ApiError) return importErrorText({ code: err.code, ...err.detail });
+  return err instanceof TypeError ? t("import.connectionLost") : errorText(undefined);
+}
