@@ -142,6 +142,85 @@ export function signInReturn(path: string): string | null {
   return leavesForSignIn(path) ? path : null;
 }
 
+// --- The way back after the session ended ---------------------------------------------------------------------------
+//
+// When the server ends the session in the middle of the work (it expired, the account was disabled), the shell loads
+// the sign-in page anew, and the page the person was on would be lost with the memory of the page. It is therefore
+// kept in the session storage of the tab: only a path that signInReturn allows, together with the account whose
+// session ended, for a limited time, and it is used once. Only the same account returns there: whoever else signs in
+// in this tab comes to the own start page.
+
+const SESSION_RETURN_KEY = "manypens.sessionReturn";
+/** How long the way back after the end of a session is kept. */
+export const SESSION_RETURN_LIFETIME_MS = 60 * 60 * 1000;
+
+function tabStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null; // storage switched off in this browser: the sign-in then leads to the start page
+  }
+}
+
+/** Keep `path` as the way back for the account `accountId` whose session just ended, if signInReturn allows the path
+ * and the account is known; otherwise nothing. */
+export function rememberSessionReturn(
+  path: string,
+  accountId: string | null | undefined,
+  now: number = Date.now(),
+  store: Storage | null = tabStorage(),
+): void {
+  const back = signInReturn(path);
+  if (!store || !back || !accountId) return;
+  try {
+    store.setItem(SESSION_RETURN_KEY, JSON.stringify({ path: back, account: accountId, at: now }));
+  } catch {
+    // a full or blocked storage: the sign-in then leads to the start page
+  }
+}
+
+/** Forget the way back after the end of a session (the person signed out). */
+export function forgetSessionReturn(store: Storage | null = tabStorage()): void {
+  try {
+    store?.removeItem(SESSION_RETURN_KEY);
+  } catch {
+    // nothing kept
+  }
+}
+
+/** The way back kept by rememberSessionReturn, once: it is forgotten here. Only for the account whose session ended,
+ * and only within its lifetime; null otherwise, and for anything signInReturn does not allow (the storage could hold
+ * anything). */
+export function takeSessionReturn(
+  accountId: string | null | undefined,
+  now: number = Date.now(),
+  store: Storage | null = tabStorage(),
+): string | null {
+  if (!store) return null;
+  let kept: unknown = null;
+  try {
+    kept = JSON.parse(store.getItem(SESSION_RETURN_KEY) ?? "null");
+  } catch {
+    kept = null;
+  }
+  forgetSessionReturn(store);
+  if (!accountId || !kept || typeof kept !== "object") return null;
+  const { path, account, at } = kept as { path?: unknown; account?: unknown; at?: unknown };
+  if (typeof path !== "string" || account !== accountId) return null;
+  if (typeof at !== "number" || at > now || now - at > SESSION_RETURN_LIFETIME_MS) return null;
+  return signInReturn(path);
+}
+
+/** Whether a page that loads with a session follows the way back kept from the end of a session (takeSessionReturn).
+ * It does on the page a sign-in through another authentication than the password arrives on: the start page, or the
+ * start page of the first tool, where the start page leads (resolveRoute). It also does on the sign-in page: the
+ * person stayed there after the session ended and signed in again elsewhere (another tab), then loaded it anew. On any
+ * other page the person chose where to go. */
+export function followsSessionReturn(path: string, tools: ToolManifest[]): boolean {
+  const clean = path.length > 1 ? path.replace(/\/+$/, "") || "/" : path;
+  return clean === "/" || clean === "/login" || (tools.length > 0 && clean === tools[0].path);
+}
+
 export function App() {
   // Version of the application for the settings (from /api/health); empty as long as it is unknown
   const [version, setVersion] = useState("");
@@ -199,12 +278,23 @@ export function App() {
       .catch((error: unknown) => setLoadError({ error }));
   }, []);
 
+  // The account of the session, for the handler below, which is registered once; null while signing out, so that an
+  // answer that arrives in the meantime keeps no way back for the next person in this tab
+  const sessionAccount = useRef<string | null>(null);
+  const signingOut = useRef(false);
+  const accountId = session?.account?.id;
+  useEffect(() => {
+    sessionAccount.current = accountId ?? null;
+  }, [accountId]);
+
   // Session ended (account disabled, session expired): go to the login page, with fresh state from the server
   useEffect(() => {
     setSessionEndedHandler(() => {
       if (!leavesForSignIn(window.location.pathname)) return;
-      // The sign-in page loads anew: the way back to a consent page has to outlast that (oauth.tsx)
+      // The sign-in page loads anew: the way back to a consent page and to the page the person was on has to outlast
+      // that (oauth.tsx, rememberSessionReturn)
       rememberConsent(window.location.pathname);
+      if (!signingOut.current) rememberSessionReturn(window.location.pathname, sessionAccount.current);
       window.location.assign("/login");
     });
   }, []);
@@ -224,12 +314,23 @@ export function App() {
     if (route?.redirect) nav(route.redirect, true);
   }, [route?.redirect, nav]);
   // Signed in through another authentication, which leads to a page of its choice: back to the consent page that led
-  // to the sign-in, if there is one (once, oauth.tsx). After the redirect above, so that the way back wins over the
-  // redirect of the start page to its tool.
-  const accountId = session?.account?.id;
+  // to the sign-in, if there is one, otherwise to the page the person was on when the session ended (once each,
+  // oauth.tsx, takeSessionReturn). After the redirect above, so that the way back wins over the redirect of the start
+  // page to its tool. A way back is kept only from the end of a session until the next account in this tab, and a
+  // sign-in with the password takes it before (afterSignIn); a page that loads with a session leads elsewhere only for
+  // the same account that just signed in again.
+  // The way back after the end of a session leads on only from the page such an authentication arrives on, and from
+  // the sign-in page loaded anew after signing in in another tab (followsSessionReturn). On any other page the account
+  // signed in elsewhere (another tab) and the person opened this page themselves: it stays, and the way back is
+  // forgotten all the same, as with every sign-in, so that a later visit of the start page does not lead back to the
+  // page of a session long over. The page is the one of the render in which the account appeared (path, tools, read
+  // only then), not the address, which the redirect above has already changed from "/" to the start page of the tool,
+  // and from "/login" to the start page. The way back is followed after that redirect and wins over it.
   useEffect(() => {
     if (!accountId) return;
-    const back = takeConsentReturn();
+    const consent = takeConsentReturn();
+    const kept = takeSessionReturn(accountId);
+    const back = consent ?? (tools && followsSessionReturn(path, tools) ? kept : null);
     if (back && back !== window.location.pathname) nav(back, true);
   }, [accountId, nav]);
   // Load the entry module of the tool of the page
@@ -261,15 +362,20 @@ export function App() {
 
   async function logout() {
     setLogoutError("");
+    signingOut.current = true;
     try {
       await api("POST", "/api/auth/logout");
-      // A way back to a consent page belongs to this person, not to whoever signs in next in this tab
+      // A way back belongs to this person, not to whoever signs in next in this tab
       forgetConsentReturn();
+      forgetSessionReturn();
+      sessionAccount.current = null;
       returnTo.current = null;
       setSession(await loadSession());
       nav("/login");
     } catch (err) {
       setLogoutError(errorMessage(err));
+    } finally {
+      signingOut.current = false;
     }
   }
 
@@ -278,10 +384,12 @@ export function App() {
     setSession((before) => withSignIn(s, before));
   }
 
-  /** After signing in: the page that led to the sign-in page, otherwise the start page of the account. */
+  /** After signing in: the page that led to the sign-in page (a consent page before the page the session ended on),
+   * otherwise the start page of the account. */
   function afterSignIn(s: SessionState) {
     const kept = takeConsentReturn();
-    const back = returnTo.current ?? kept;
+    const ended = takeSessionReturn(s.account?.id);
+    const back = returnTo.current ?? kept ?? ended;
     returnTo.current = null;
     signedIn(s);
     nav(back ?? (s.account?.isAdmin ? "/admin" : "/"));

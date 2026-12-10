@@ -202,6 +202,14 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   centers, the start aimed at the old place of the end, so the arrow ran at
   a slant, for example from the bottom of one shape to the side of the
   other. It now lies as a newly bound arrow would.
+- **Back to the page after the session ended.** When the server ended the
+  session during work (it expired, the account was disabled), signing in again
+  led to the start page. The page the person was on is now kept in the tab for
+  an hour and opened again when the same account signs in, with the password
+  or another authentication, or when the sign-in page is loaded again after
+  signing in in another tab. Only pages of the same instance are opened;
+  another account comes to its own start page, and signing out forgets the
+  page.
 
 ### Security
 
