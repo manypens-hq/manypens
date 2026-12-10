@@ -386,9 +386,9 @@ def test_waiting_tab_moves_up_when_a_slot_frees(trio):
 
 
 def test_lonely_client_gets_a_heartbeat_on_its_awareness(trio):
-    """A client that is alone on the board gets, in answer to its awareness (the browser renews it every 15 s), an
-    empty awareness message at most every HEARTBEAT_S, so that y-websocket does not reconnect after 30 s without a
-    message. Without it nothing would arrive after the first sync."""
+    """A client that is alone on the board and renews its awareness like the browser (every 15 s) gets an empty
+    awareness message within HEARTBEAT_S, so that y-websocket does not reconnect after 30 s without a message. Without
+    it nothing would arrive after the first sync."""
     from manypens.draw import realtime
 
     clients, board = trio
@@ -403,4 +403,29 @@ def test_lonely_client_gets_a_heartbeat_on_its_awareness(trio):
         except TimeoutError:
             got.append(b"")
     assert realtime.HEARTBEAT in got
+    anna.close()
+
+
+def test_silent_client_gets_heartbeats_on_the_clock_of_the_server(trio):
+    """A client that sends nothing after joining (a hidden tab whose timers the browser throttles to once a minute)
+    still gets the heartbeat every HEARTBEAT_S, well within the 30 s after which y-websocket reconnects."""
+    from manypens.draw import realtime
+
+    clients, board = trio
+    anna = Peer(clients["Anna"], board)
+    joined = time.monotonic()
+    beats = []
+    end = joined + 3 * realtime.HEARTBEAT_S + 5
+    while len(beats) < 3 and (left := end - time.monotonic()) > 0:
+        try:
+            msg = anna.ws.recv(timeout=left)
+        except TimeoutError:
+            break
+        if msg == realtime.HEARTBEAT:
+            beats.append(time.monotonic())
+    assert len(beats) == 3, f"{len(beats)} heartbeats in {time.monotonic() - joined:.1f} s without sending anything"
+    times = [joined, *beats]
+    gaps = [times[i + 1] - times[i] for i in range(len(beats))]
+    assert all(gap <= realtime.HEARTBEAT_S + 2 for gap in gaps), gaps
+    assert realtime.HEARTBEAT_S + 2 < 30
     anna.close()

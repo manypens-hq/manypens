@@ -1,7 +1,7 @@
 """Someone who is alone on a board stays connected.
 
 y-websocket reconnects when no message has come from the server for 30 s. A single tab once received nothing and
-reconnected every 30 s. Now the server answers the regular awareness of the browser with a heartbeat.
+reconnected every 30 s. The server sends every connection a heartbeat on its own clock.
 """
 
 import pytest

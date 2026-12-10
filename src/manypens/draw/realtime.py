@@ -715,6 +715,19 @@ class SyncAnswers:
             self.task.cancel()
 
 
+async def _heartbeat(ws: WebSocket) -> None:
+    """Sends HEARTBEAT every HEARTBEAT_S, whatever the browser sends, until board_channel cancels it at the end of
+    the connection."""
+    try:
+        while True:
+            await asyncio.sleep(HEARTBEAT_S)
+            await ws.send_bytes(HEARTBEAT)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001  (closed meanwhile: the connection ends in board_channel)
+        return
+
+
 @router.websocket("/ws/boards/{board_id}")
 async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
     if not _origin_ok(ws):
@@ -730,6 +743,7 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
     await ws.accept()
     room = await hub.join(board_id, ws)
     answers: SyncAnswers | None = None
+    heartbeat: asyncio.Task | None = None
     try:
         # The session ended (account disabled, new password set) between its check in _role_for and joining: such a
         # connection is not reached by end_sessions, because it was not in the room yet; later ends do reach it.
@@ -754,7 +768,7 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
                 ws.state.can_edit = permissions.allowed(now, Action.EDIT_CONTENT)
                 await ws.close(code=CLOSE_ROLE_CHANGED if now is not None else CLOSE_FORBIDDEN)
                 return
-        heartbeat_at = time.monotonic()
+        heartbeat = asyncio.ensure_future(_heartbeat(ws))
         answers = SyncAnswers(ws, room)
         while True:
             frame = await ws.receive()
@@ -785,10 +799,6 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
                         return
             elif kind == YMessageType.AWARENESS:
                 hub.awareness(room, ws, message)
-                now = time.monotonic()
-                if now - heartbeat_at >= HEARTBEAT_S:
-                    heartbeat_at = now
-                    await ws.send_bytes(HEARTBEAT)
     except (WebSocketDisconnect, WebSocketDisconnected):
         # WebSocketDisconnected: a send from another task (such as the batched pointers) has noticed the connection
         # that is already closed; that is a normal end too, not an invalid message.
@@ -798,6 +808,8 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
         with contextlib.suppress(Exception):
             await ws.close(code=CLOSE_INVALID)
     finally:
+        if heartbeat is not None:
+            heartbeat.cancel()
         if answers is not None:
             answers.close()
         with contextlib.suppress(Exception):
