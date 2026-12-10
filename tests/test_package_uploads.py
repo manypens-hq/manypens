@@ -135,6 +135,7 @@ def test_an_upload_is_recognized(line: str) -> None:
         "      - run: gh release upload v1.2.3 dist/SHA256SUMS",
         "# the published package",
         "pip download --no-deps --index-url https://test.pypi.org/simple/ manypens==0.1.0",
+        "pip download --no-deps --index-url https://test.pypi.org/simple/ --dest ~/trial manypens",
     ],
 )
 def test_other_commands_are_not_taken_for_an_upload(line: str) -> None:
@@ -142,7 +143,7 @@ def test_other_commands_are_not_taken_for_an_upload(line: str) -> None:
 
 
 def test_every_workflow_that_builds_or_tests_has_a_time_limit_for_every_job() -> None:
-    """The time limits of ci.yml and docs.yml are checked value by value in
+    """The time limits of ci.yml, docs.yml, and audit.yml are checked value by value in
     tests/test_ci_workflow.py, those of packages.yml and images-cleanup.yml in
     tests/test_package_workflows.py. Here: no workflow that checks out the repository has a job
     without a limit."""

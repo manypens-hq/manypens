@@ -10,11 +10,15 @@ test, under `set -euo pipefail` as scripts/dev.sh and scripts/test.sh read it; w
 stays in that directory.
 
 The script also finds the repository it belongs to from its own path, in bash and in zsh: a
-developer reads it by hand in the shell of the terminal, which is zsh on macOS.
+developer reads it by hand in the shell of the terminal, which is zsh on macOS. Without zsh that
+test is skipped, unless MP_TEST_ZSH=required: then it fails. The continuous integration sets it in
+the job of the Python tests that runs this module, which installs zsh, and on macOS
+(.github/workflows/ci.yml).
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -145,6 +149,8 @@ def test_the_script_finds_its_repository_from_its_own_path(tmp_path: Path, shell
     in, and creates nothing outside of it. A shell that does not say where the file is that it
     reads would take the directory above the working directory."""
     command = shutil.which(shell)
+    if command is None and shell == "zsh" and os.environ.get("MP_TEST_ZSH") == "required":
+        pytest.fail("MP_TEST_ZSH=required, but zsh is not installed")
     if command is None:
         pytest.skip(f"{shell} is not installed")
     root = tmp_path / "work" / "repository"

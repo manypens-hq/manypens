@@ -13,6 +13,14 @@ name: Docs
 # MP_TEST_ZSH=required makes those tests fail without zsh instead of skipping
 # them.
 #
+# It also runs the section "clean": the hygiene check (scripts/check_clean.py)
+# of the whole tree and, with --git-log, of the commit messages and the names
+# of branches and tags. A change of Markdown files alone starts no run of CI,
+# so without this step its text and its commits would be checked only by the
+# next run of CI. --git-log reads the history of the branch itself, not the
+# temporary merge commit that a pull request checks out by default: hence the
+# ref and the full history in the checkout, as in the job check-clean of CI.
+#
 # A change to code runs the same tests in the Python tests of CI, so a setting
 # or an MCP tool without its documentation, or a link to a file that was
 # removed, fails there. tests/test_ci_workflow.py checks that every Markdown
@@ -45,6 +53,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history of the branch itself, not of the temporary merge
+          # commit that pull request builds check out by default.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -53,6 +65,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends zsh
-      - run: scripts/test.sh docs
+      - run: scripts/test.sh docs clean
         env:
           MP_TEST_ZSH: required

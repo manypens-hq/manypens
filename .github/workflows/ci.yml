@@ -54,12 +54,12 @@ name: CI
 # well) starts a run; the files whose path starts with a dot are named on
 # their own, so that this does not depend on whether "**" matches them. The
 # hygiene check (scripts/check_clean.py) scans the left-out files too: it
-# checks the whole tree and the whole history in every run, so the next run
-# finds what such a push brought in (and scripts/test.sh runs it locally
-# before every commit). tests/test_ci_workflow.py checks that the files left
-# out are exactly the Markdown files none of the checks of this workflow
-# reads, and that Docs starts for every Markdown file. A manual run always
-# runs.
+# checks the whole tree and the whole history of the branch in every run here,
+# and Docs runs it as well, so a change of Markdown files alone is checked in
+# its own run (and scripts/test.sh runs it locally before every commit).
+# tests/test_ci_workflow.py checks that the files left out are exactly the
+# Markdown files none of the checks of this workflow reads, and that Docs
+# starts for every Markdown file. A manual run always runs.
 # The full matrix runs before every release; local full runs of
 # scripts/test.sh stay the rule, the continuous integration does not replace
 # them.
@@ -161,6 +161,14 @@ jobs:
     env:
       MP_TEST_DATABASE: ${{ matrix.database }}
       MP_TEST_GROUP: ${{ matrix.group }}
+      # The group of tests/test_dev_env.py, which reads scripts/dev-env.sh in
+      # zsh as well (the shell of macOS), gets zsh, and the test fails there
+      # without it instead of skipping; so do the tests of the commands of a
+      # release in that group. Only that group: installing zsh takes several
+      # seconds. The module is in group 3, the shortest of PYTHON_GROUPS
+      # (tests/conftest.py), so that this time is not added to the longest
+      # job, which decides how long a run takes.
+      MP_TEST_ZSH: ${{ matrix.group == 3 && 'required' || '' }}
     services:
       postgres:
         image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -194,6 +202,11 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Install zsh
+        if: matrix.group == 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh
       - run: scripts/test.sh unit
 
   web:
@@ -380,6 +393,12 @@ jobs:
         run: uv run --no-sync pytest -p no:cacheprovider tests/test_docs_match_code.py -k "$SHELL_TESTS"
         env:
           SHELL_TESTS: in_bash_and_in_zsh or sha256sums_stops or zsh_without or new_enough or dry_run or check_of_uv
+          MP_TEST_ZSH: required
+          MP_TEST_DATABASE: sqlite
+      # scripts/dev-env.sh read in the zsh and the bash of macOS, as a developer reads it there.
+      - if: matrix.python-version == '3.12'
+        run: uv run --no-sync pytest -p no:cacheprovider tests/test_dev_env.py -k finds_its_repository
+        env:
           MP_TEST_ZSH: required
           MP_TEST_DATABASE: sqlite
 

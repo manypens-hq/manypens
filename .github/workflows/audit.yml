@@ -1,0 +1,92 @@
+name: Audit
+
+# Looks up the locked dependencies in the databases of known vulnerabilities:
+# the Python packages of uv.lock with `uv audit` (every dependency group and
+# the extra "postgres", as the lock holds them; the database is OSV), and the
+# packages of the web interface in web/package-lock.json with `npm audit`
+# (development packages included; the database is the one of the npm
+# registry). Neither installs anything: both read the lock file.
+#
+# It runs when a push to main or a pull request changes the declared or the
+# locked dependencies (pyproject.toml, uv.lock, web/package.json,
+# web/package-lock.json) or this workflow, once a week for findings published
+# since the lock last changed, and by hand. A pull request that does not touch
+# the dependencies is not held up by a finding that has nothing to do with it;
+# the weekly run reports it. The last run on main has to be green before a
+# release (docs/development.md, "Known vulnerabilities").
+#
+# Every finding fails the run, also one without a fixed version yet. A finding
+# that is accepted on purpose is left out by its ID with `--ignore <ID>` on the
+# command of `uv audit` below, with a comment that says why; there is none
+# today. `npm audit` has no such option: a finding in the web interface is
+# solved by an update of the package or of the package that pulls it in.
+#
+# `uv audit` is still experimental in uv: its output and its options may change
+# from one version to the next (`--preview-features audit-command` turns off
+# the warning that says so). The version of uv is therefore fixed here and not
+# the newest one at the time of the run; raising it is a change of its own,
+# checked like any other. tests/test_ci_workflow.py checks the triggers, the
+# version, and the commands.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "uv.lock"
+      - "pyproject.toml"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - ".github/workflows/audit.yml"
+  pull_request:
+    paths:
+      - "uv.lock"
+      - "pyproject.toml"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - ".github/workflows/audit.yml"
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Known vulnerabilities (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # The version of uv whose `uv audit` this workflow was written for
+          version: "0.13.13"
+          # Nothing is installed, so there is nothing to cache
+          enable-cache: false
+      # --locked: the lock must fit pyproject.toml, so that what is checked is
+      # what is declared
+      - run: uv audit --locked --preview-features audit-command
+
+  web:
+    name: Known vulnerabilities (web interface)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # A finding of any severity fails the run: no --audit-level, which
+      # would let the lower ones pass. --include=dev keeps the development
+      # packages in, even where the environment asks for production only.
+      - run: npm audit --include=dev
+        working-directory: web

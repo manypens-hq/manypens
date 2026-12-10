@@ -60,6 +60,12 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   into the volume of the image, with its owner, the settings to check, nginx
   in a container, and containers of earlier trials. See
   [the guide](docs/installation.md#moving-a-pip-installation-to-docker).
+- **Audit of the dependencies.** The workflow Audit looks up the locked
+  Python packages (`uv audit`) and the packages of the web interface
+  (`npm audit`) in the databases of known vulnerabilities: when the
+  dependencies change, once a week, and by hand. Every finding fails it, and
+  its last run on `main` has to be green before a release. See
+  [Known vulnerabilities](docs/development.md#known-vulnerabilities).
 
 ### Changed
 
@@ -95,6 +101,13 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   PostgreSQL server with a small `max_connections`; below 40 the server
   warns at its start. See
   [Connections to PostgreSQL](docs/installation.md#connections-to-postgresql).
+- The workflow Docs runs the hygiene check as well, so a change of Markdown
+  files alone is checked by it in its own run. The test that reads
+  `scripts/dev-env.sh` in zsh runs in the continuous integration, on Linux
+  and in the manual run on macOS, and fails there without zsh instead of
+  being skipped.
+- The trial installation from TestPyPI downloads the wheel into the
+  directory of the trial, not into the current directory.
 
 ### Removed
 

@@ -22,9 +22,15 @@ files that checks read are named one by one, as the generated documents of the l
 and has to be listed (PATTERN_READERS).
 
 And for docs.yml, the small workflow for the documentation: it starts for every Markdown file, it
-runs the section "docs" of scripts/test.sh, and the tests of that section (DOCS_MODULES in
-tests/conftest.py) are the only readers that may read Markdown files without a run of ci.yml,
-whether they name the files or find them by a pattern.
+runs the sections "docs" and "clean" of scripts/test.sh, the latter on the history of the branch,
+and the tests of the section "docs" (DOCS_MODULES in tests/conftest.py) are the only readers that
+may read Markdown files without a run of ci.yml, whether they name the files or find them by a
+pattern. The test of scripts/dev-env.sh in zsh runs where zsh is installed for it: in the group of
+the Python tests that holds its module, and on macOS.
+
+And for audit.yml, the lookup of the locked dependencies in the databases of known
+vulnerabilities: when it runs (a change of the dependencies, once a week, by hand), the version of
+uv it pins, and its two commands, without an exception and without a limit on the severity.
 """
 
 from __future__ import annotations
@@ -209,6 +215,8 @@ PATHS = [
 DOCS_PATHS = ["**.md", ".github/workflows/docs.yml"]
 DOCS_WORKFLOW = ".github/workflows/docs.yml"
 DOCS = ROOT / DOCS_WORKFLOW
+# The step that installs zsh on a runner of Ubuntu, which has none
+INSTALL_ZSH = "sudo apt-get update\nsudo apt-get install -y --no-install-recommends zsh\n"
 # The checks of the documentation, which docs.yml runs (the section "docs" of scripts/test.sh): a
 # Markdown file that only they read needs no run of ci.yml
 DOCS_READERS = {"scripts/check_docs.py"} | {f"tests/{name}" for name in DOCS_MODULES}
@@ -268,8 +276,13 @@ for path in ("CHANGELOG.md", "docs/installation.md"):
         "tests/test_release_notes.py",
     }
 # The headers of the script and of the workflow of the packages name the steps of a release in the
-# development guide, whose text neither reads
-NOT_READ["docs/development.md"] = {"scripts/release_notes.py", ".github/workflows/packages.yml"}
+# development guide, whose text neither reads; the header of the audit names the section of the
+# guide that describes it
+NOT_READ["docs/development.md"] = {
+    "scripts/release_notes.py",
+    ".github/workflows/packages.yml",
+    ".github/workflows/audit.yml",
+}
 # Readers outside the checks of the documentation that find Markdown files by a pattern, with the
 # files they find: none today. A new one is added here, and its files to the filter of ci.yml.
 PATTERN_READERS: dict[str, list[str]] = {}
@@ -575,6 +588,44 @@ def test_macos_runs_every_test_of_the_commands_of_a_release_in_its_shells() -> N
     assert selected == in_shells
 
 
+def test_the_group_with_the_test_of_dev_env_in_zsh_installs_zsh_and_requires_it() -> None:
+    """tests/test_dev_env.py reads scripts/dev-env.sh in zsh, and skips that without zsh unless
+    MP_TEST_ZSH=required. The job of the Python tests installs zsh and requires it in the group
+    that holds the module, in both sizes, and in no other group."""
+    group = group_of_module("test_dev_env.py", browser=False)
+    job = ci()["jobs"]["unit"]
+    condition = f"matrix.group == {group}"
+    assert job["env"]["MP_TEST_ZSH"] == f"${{{{ {condition} && 'required' || '' }}}}"
+    steps = job["steps"]
+    (install,) = [step for step in steps if step.get("run") == INSTALL_ZSH]
+    assert install["if"] == condition
+    assert steps.index(install) < steps.index({"run": "scripts/test.sh unit"})
+    # The other steps run in every group, the same in both sizes
+    assert [step for step in steps if "if" in step] == [install]
+    assert "matrix.group" not in str(job["strategy"])
+    # The test itself fails without zsh when it is required
+    source = (TESTS / "test_dev_env.py").read_text(encoding="utf-8")
+    assert 'os.environ.get("MP_TEST_ZSH") == "required"' in source
+    assert "pytest.fail(" in source
+
+
+def test_macos_runs_the_test_of_dev_env_in_its_shells() -> None:
+    """The run on macOS reads scripts/dev-env.sh in the zsh and the bash of macOS, once, and does
+    not let the zsh case skip."""
+    steps = ci()["jobs"]["install-macos"]["steps"]
+    (step,) = [step for step in steps if "test_dev_env.py" in str(step.get("run"))]
+    assert step["if"] == "matrix.python-version == '3.12'"
+    assert step["env"]["MP_TEST_ZSH"] == "required"
+    assert step["run"].endswith(" tests/test_dev_env.py -k finds_its_repository")
+    module = ast.parse((TESTS / "test_dev_env.py").read_text(encoding="utf-8"))
+    selected = [
+        node.name
+        for node in module.body
+        if isinstance(node, ast.FunctionDef) and "finds_its_repository" in node.name
+    ]
+    assert selected == ["test_the_script_finds_its_repository_from_its_own_path"]
+
+
 def test_markdown_starts_no_run_and_a_manual_run_always_runs() -> None:
     on = triggers(ci())
     assert on["push"] == {"branches": ["main"], "paths": PATHS}
@@ -674,8 +725,9 @@ def test_exactly_the_markdown_files_none_of_its_tests_reads_start_no_run() -> No
 
 def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:
     """docs.yml starts for every Markdown file, tracked or new, on a push to main and on a pull
-    request, and runs the section "docs" of scripts/test.sh, which runs the link check and the
-    tests with the marker "docs"."""
+    request, and runs the sections "docs" and "clean" of scripts/test.sh: the link check, the
+    tests with the marker "docs", and the hygiene check of the tree and of the history of the
+    branch, which the checkout holds in full."""
     workflow = yaml.safe_load(DOCS.read_text(encoding="utf-8"))
     on = triggers(workflow)
     assert on["push"] == {"branches": ["main"], "paths": DOCS_PATHS}
@@ -692,11 +744,21 @@ def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:
     assert workflow["permissions"] == {"contents": "read"}
     steps = workflow["jobs"]["docs"]["steps"]
     assert [step["run"] for step in steps if "run" in step] == [
-        "sudo apt-get update\nsudo apt-get install -y --no-install-recommends zsh\n",
-        "scripts/test.sh docs",
+        INSTALL_ZSH,
+        "scripts/test.sh docs clean",
     ]
     # The commands of a release run in zsh as well; without zsh those tests fail here
     assert steps[-1]["env"] == {"MP_TEST_ZSH": "required"}
+    # The hygiene check of the history (--git-log) reads the commits of the branch itself, not the
+    # merge commit of a pull request, with the whole history, as the job check-clean of ci.yml
+    (checkout,) = [step for step in steps if "actions/checkout@" in step.get("uses", "")]
+    assert checkout["with"] == {
+        "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+        "fetch-depth": 0,
+        "persist-credentials": False,
+    }
+    (clean,) = [s for s in ci()["jobs"]["check-clean"]["steps"] if "checkout@" in s.get("uses", "")]
+    assert checkout == clean
     for step in steps:  # every action pinned by its commit, as in ci.yml
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step.get("uses", "a/b@" + "0" * 40))
     used = {step["uses"] for step in steps if "uses" in step}
@@ -706,6 +768,10 @@ def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:
     assert "scripts/check_docs.py" in section
     assert "pytest -q -m docs " in section
     assert "dev.sh" not in section  # no development environment
+    section = script[script.index("if selected clean; then") :].split("\nfi\n", 1)[0]
+    assert "scripts/check_clean.py\n" in section
+    assert "scripts/check_clean.py --git-log" in section
+    assert "dev.sh" not in section
 
 
 def test_the_checks_of_the_documentation_exist_and_carry_their_marker() -> None:
@@ -731,7 +797,8 @@ def test_only_the_checks_of_the_documentation_find_markdown_files_by_a_pattern()
     found = pattern_readers(texts)
     assert "scripts/check_docs.py" in found
     assert "tests/test_docs_match_code.py" in found
-    # The hygiene check reads every file, whatever its kind; see the comment in ci.yml
+    # The hygiene check reads every file, whatever its kind, and runs in docs.yml as well; see the
+    # comment in ci.yml
     assert found - DOCS_READERS == set(PATTERN_READERS)
     patterns = triggers(ci())["push"]["paths"]
     for reader, read in PATTERN_READERS.items():
@@ -871,3 +938,73 @@ def test_every_job_has_its_time_limit() -> None:
     # The longest job of the Python tests and of the browser tests stays under 75 % of its limit
     assert LONGEST_PYTHON_JOB_MIN / limits["unit"] < 0.75
     assert LONGEST_BROWSER_JOB_MIN / limits["e2e"] < 0.75
+
+
+# audit.yml: the files whose change starts the audit (the declared and the locked dependencies of
+# Python and of the web interface, and the workflow itself), the version of uv it pins, and its
+# commands. An exception for a finding (`--ignore <ID>` with its reason) changes the command here
+# as well, on purpose.
+AUDIT = ROOT / ".github" / "workflows" / "audit.yml"
+AUDIT_PATHS = [
+    "uv.lock",
+    "pyproject.toml",
+    "web/package.json",
+    "web/package-lock.json",
+    ".github/workflows/audit.yml",
+]
+AUDIT_UV = "0.13.13"
+AUDIT_PYTHON = "uv audit --locked --preview-features audit-command"
+AUDIT_WEB = "npm audit --include=dev"
+
+
+def audit() -> dict[str, Any]:
+    return yaml.safe_load(AUDIT.read_text(encoding="utf-8"))
+
+
+def test_the_audit_runs_on_a_change_of_the_dependencies_every_week_and_by_hand() -> None:
+    on = triggers(audit())
+    assert set(on) == {"push", "pull_request", "schedule", "workflow_dispatch"}
+    assert on["push"] == {"branches": ["main"], "paths": AUDIT_PATHS}
+    assert on["pull_request"] == {"paths": AUDIT_PATHS}
+    assert on["workflow_dispatch"] is None  # a manual run, without a filter on files
+    # Once a week, on Monday, not on the full hour, when GitHub starts the most scheduled runs
+    (schedule,) = on["schedule"]
+    minute, hour, day, month, weekday = schedule["cron"].split()
+    assert (day, month, weekday) == ("*", "*", "1")
+    assert re.fullmatch(r"\d+", minute)
+    assert 0 < int(minute) < 60
+    assert re.fullmatch(r"\d+", hour)
+    assert int(hour) < 24
+    for path in AUDIT_PATHS:
+        assert (ROOT / path).is_file(), path
+        assert starts_a_run(AUDIT_PATHS, path), path
+    for path in ("src/manypens/cli.py", "web/src/App.tsx", "README.md", "web/node_modules/x.json"):
+        assert not starts_a_run(AUDIT_PATHS, path), path
+
+
+def test_the_audit_fails_on_every_finding_with_the_uv_it_was_written_for() -> None:
+    """Both commands read the lock files and fail on any finding: no exception, no lower limit on
+    the severity, nothing that skips a job or tolerates its failure. uv is pinned, because its
+    `uv audit` is still experimental."""
+    workflow = audit()
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    assert {name: job["timeout-minutes"] for name, job in jobs.items()} == {"python": 5, "web": 5}
+    for name, job in jobs.items():
+        assert not {"if", "needs", "continue-on-error", "strategy"} & set(job), name
+        for step in job["steps"]:
+            assert not {"if", "continue-on-error", "shell"} & set(step), (name, step)
+            if "actions/checkout@" in step.get("uses", ""):
+                assert step["with"] == {"persist-credentials": False}, name
+    python = jobs["python"]["steps"]
+    (setup,) = [step for step in python if "astral-sh/setup-uv@" in step.get("uses", "")]
+    assert setup["with"] == {"version": AUDIT_UV, "enable-cache": False}
+    assert [step["run"] for step in python if "run" in step] == [AUDIT_PYTHON]
+    web = jobs["web"]["steps"]
+    assert [(step["run"], step.get("working-directory")) for step in web if "run" in step] == [
+        (AUDIT_WEB, "web")
+    ]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", AUDIT_UV)
+    # The header says why the version is pinned
+    header = " ".join(AUDIT.read_text(encoding="utf-8").split("\non:", 1)[0].split())
+    assert "`uv audit` is still experimental" in header
