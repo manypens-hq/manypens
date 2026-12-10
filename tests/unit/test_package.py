@@ -45,7 +45,7 @@ from mcp_client import Agent, image_of, text_of
 from test_package_description import BUILD, MAIN, PAGES, RAW_FILES, description_problems, file_of, targets
 
 ROOT = Path(__file__).resolve().parents[2]
-NAME = "manypens-0.1.0"
+NAME = "manypens-0.2.0"
 SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
 EXAMPLE = json.loads((ROOT / "schema" / "examples" / "example-board.json").read_text(encoding="utf-8"))
 HEAD = ScriptDirectory(str(ROOT / "src" / "manypens" / "core" / "migrations")).get_current_head()
@@ -145,7 +145,7 @@ def test_the_wheel_carries_the_web_interface_schema_fonts_and_migrations(package
 
     info = f"{NAME}.dist-info"
     metadata = email.parser.Parser().parsestr(files[f"{info}/METADATA"].decode())
-    assert metadata["Name"] == "manypens" and metadata["Version"] == "0.1.0"
+    assert metadata["Name"] == "manypens" and metadata["Version"] == "0.2.0"
     assert metadata["License-Expression"] == "AGPL-3.0-or-later"
     # The license and the notices for the third-party parts the wheel carries: the browser packages in the
     # bundled web interface and the fonts (scripts/dependencies.py writes THIRD_PARTY_NOTICES.md)
@@ -245,7 +245,7 @@ def test_the_description_of_every_package_is_the_readme_with_absolute_links(pack
     for target in into_repository:
         assert file_of(target).is_file(), target
     # The description names the tag of the version, never the main branch, whose files change after the release
-    assert PAGES.endswith("/blob/v0.1.0/") and RAW_FILES.endswith("/manypens/v0.1.0/")
+    assert PAGES.endswith("/blob/v0.2.0/") and RAW_FILES.endswith("/manypens/v0.2.0/")
     assert "/blob/main/" not in description and "/manypens/main/" not in description
     urls = dict(u.split(", ", 1) for u in metadata.get_all("Project-URL"))
     assert urls == {"Repository": "https://github.com/manypens-hq/manypens",
@@ -308,7 +308,7 @@ def test_the_metadata_of_every_package_are_valid(packages, kind):
     and a field that the metadata version does not have."""
     raw = raw_metadata(packages, kind)
     metadata = Metadata.from_email(raw, validate=True)
-    assert (metadata.name, str(metadata.version), metadata.metadata_version) == ("manypens", "0.1.0", METADATA_VERSION)
+    assert (metadata.name, str(metadata.version), metadata.metadata_version) == ("manypens", "0.2.0", METADATA_VERSION)
     assert str(metadata.license_expression) == "AGPL-3.0-or-later"
     assert sorted(metadata.license_files) == ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md"]
     with pytest.raises(ExceptionGroup):  # a version nobody defined yet
@@ -556,7 +556,7 @@ def check_the_running_application(url: str, venv: Path, used_file: Path, log: Pa
     assert not [m for m in used["modules"] if Path(m).resolve().is_relative_to(ROOT)], used["modules"]
 
     health = httpx.get(f"{url}/api/health", timeout=10)
-    assert health.json() == {"status": "ok", "database": "ok", "version": "0.1.0"}, health.text
+    assert health.json() == {"status": "ok", "database": "ok", "version": "0.2.0"}, health.text
     page = httpx.get(f"{url}/", timeout=10)
     assert page.status_code == 200 and "<title>ManyPens</title>" in page.text
     assert page.content == (site / "static" / "index.html").read_bytes()

@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-TAG = "v0.1.0"  # the tag of the version of pyproject.toml
+TAG = "v0.2.0"  # the tag of the version of pyproject.toml
 PAGES = f"https://github.com/manypens-hq/manypens/blob/{TAG}/"
 RAW_FILES = f"https://raw.githubusercontent.com/manypens-hq/manypens/{TAG}/"
 # The addresses of the project in the metadata (Project-URL) follow the main branch

@@ -10,7 +10,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "manypens"
-version = "0.1.0"
+version = "0.2.0"
 description = "A self-hosted collaborative whiteboard for people and agents."
 # The description is README.md with its relative links made absolute (hatch_build.py).
 dynamic = ["readme"]

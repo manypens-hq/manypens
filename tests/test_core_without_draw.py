@@ -247,7 +247,7 @@ def test_the_platform_runs_without_the_whiteboard(platform_only, database, tmp_p
                 break
             except httpx.HTTPError:
                 time.sleep(0.1)
-        assert health == {"status": "ok", "database": "ok", "version": "0.1.0"}, log.read_text()[
+        assert health == {"status": "ok", "database": "ok", "version": "0.2.0"}, log.read_text()[
             -3000:
         ]
         key = re.search(r"Setup key[^:]*: (\S+)", log.read_text()).group(1)
