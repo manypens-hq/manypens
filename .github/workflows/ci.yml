@@ -141,9 +141,10 @@ jobs:
     name: Python tests (Python ${{ matrix.python-version }}, ${{ matrix.database }}, ${{ matrix.group }}/6)
     runs-on: ubuntu-latest
     # The groups are balanced to about 6 minutes of tests each; with the set-up
-    # the longest of these jobs is estimated at about 8 minutes, until it has
-    # been measured on GitHub. A limit is raised when a job takes more than
-    # 75 % of it, and lowered when the longest job stays far below that.
+    # the longest of these jobs takes about 8 minutes as measured on GitHub (a
+    # little less in the run of a pull request). A limit is raised when a job
+    # takes more than 75 % of it, and lowered when the longest job stays far
+    # below that.
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -220,9 +221,10 @@ jobs:
     runs-on: ubuntu-latest
     # The groups are balanced to about 4 minutes of tests each in Chromium, and
     # about 9 minutes in Chromium and Firefox (the full run); with the set-up,
-    # which installs the browsers, the longest of these jobs is estimated at
-    # about 12 minutes, until it has been measured on GitHub. Three groups
-    # keep a slim run well under ten minutes without a fourth set-up per run.
+    # which installs the browsers, the longest of these jobs takes about
+    # 11 minutes in Chromium and Firefox as measured on GitHub, and about
+    # 5.5 minutes in Chromium alone. Three groups keep a slim run well under
+    # ten minutes without a fourth set-up per run.
     # A limit is raised when a job takes more than 75 % of it.
     timeout-minutes: 20
     strategy:

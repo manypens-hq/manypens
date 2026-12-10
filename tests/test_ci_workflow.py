@@ -278,10 +278,11 @@ MARKDOWN_PATTERN = re.compile(
     r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|endswith\(\s*["']\.md["']|suffix[^\n]{0,40}["']\.md["']"""
     r"""|-name\s+["']?\*\.md"""
 )
-# The time limit of every job, in minutes. A job of the Python tests (unit, one group) is
-# estimated to take up to about 8 minutes, set-up included, a job of the browser tests (e2e, one
-# group) up to about 12 minutes in Chromium and Firefox; a limit is raised when a job takes more
-# than 75 % of it.
+# The time limit of every job, in minutes. As measured on GitHub, a job of the Python tests (unit,
+# one group) takes up to about 8 minutes, set-up included, and under 8 minutes in the run of a pull
+# request; a job of the browser tests (e2e, one group) takes up to about 11 minutes in Chromium and
+# Firefox, and about 5.5 minutes in Chromium alone. A limit is raised when a job takes more than
+# 75 % of it. The longest jobs below are the measured times, rounded up to whole minutes.
 LIMITS = {
     "lint": 10,
     "unit": 15,
@@ -293,7 +294,7 @@ LIMITS = {
     "licenses": 5,
     "check-clean": 10,
 }
-LONGEST_PYTHON_JOB_MIN = 8
+LONGEST_PYTHON_JOB_MIN = 9
 LONGEST_BROWSER_JOB_MIN = 12
 
 
