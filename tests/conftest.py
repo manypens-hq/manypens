@@ -403,6 +403,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_upload_followups.py",
     }),
     frozenset({  # 6
+        "test_arrows_follow_moved_shapes.py",
         "test_contribution_policy.py",
         "test_data_directory_access.py",
         "test_ended_data.py",

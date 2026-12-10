@@ -155,6 +155,11 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   When both shapes of an arrow were moved together and an end was bound to the
   center of its shape, the arrow could end askew, because that end was aligned
   with the old place of the other. It now lands as if it had been drawn anew.
+- **Arrows stay in place when both of their shapes move in one call.** When
+  `draw_update_elements` moved both shapes of an arrow bound to their
+  centers, the start aimed at the old place of the end, so the arrow ran at
+  a slant, for example from the bottom of one shape to the side of the
+  other. It now lies as a newly bound arrow would.
 
 ### Security
 
