@@ -55,6 +55,12 @@
 #   MP_TEST_BROWSERS="chromium firefox"
 #                          browsers of the "e2e" section (default both); the
 #                          continuous integration runs only Chromium on push.
+#   MP_TEST_GROUP=2        run only this group of the "unit" and the "e2e"
+#                          section (counted from 1): the groups in which the
+#                          continuous integration runs them, one job each
+#                          (PYTHON_GROUPS and BROWSER_GROUPS in
+#                          tests/conftest.py). "proxy" and "docs" are not
+#                          divided and refuse it.
 #   MP_TEST_INSTALL_PYTHON=3.12
 #                          Python version of the virtual environment of the
 #                          "install" section; uv installs it if it is missing.
@@ -110,6 +116,12 @@ selected() {
     done
     return 1
 }
+
+# A group of "proxy" or "docs" would leave out tests of the section without anyone asking for it.
+if [ -n "${MP_TEST_GROUP:-}" ] && { selected proxy || selected docs; }; then
+    echo "test.sh: MP_TEST_GROUP divides only the sections unit and e2e; run proxy and docs without it" >&2
+    exit 2
+fi
 
 # Time per step, so the log shows where the time goes.
 START_ALL=$SECONDS
@@ -265,4 +277,4 @@ if selected clean; then
 fi
 
 step ""
-echo "All checks passed. (sections: ${SECTIONS[*]}, database: $MP_TEST_DATABASE, browsers: ${BROWSERS[*]}, total: $((SECONDS - START_ALL)) s, workers: $WORKERS)"
+echo "All checks passed. (sections: ${SECTIONS[*]}, database: $MP_TEST_DATABASE, browsers: ${BROWSERS[*]}, ${MP_TEST_GROUP:+group: $MP_TEST_GROUP, }total: $((SECONDS - START_ALL)) s, workers: $WORKERS)"

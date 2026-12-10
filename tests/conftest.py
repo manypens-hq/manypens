@@ -250,6 +250,343 @@ DOCS_MODULES = {
 }
 
 
+# Groups of the continuous integration: the Python tests and the browser tests are each split into groups of test
+# modules, and every group runs as a job of its own (.github/workflows/ci.yml, matrix key "group"), so that no job
+# takes more than a few minutes. MP_TEST_GROUP=k (counted from 1) runs only group k: the Python tests (everything
+# without the markers "e2e" and "proxy", the section "unit" of scripts/test.sh) take their groups from
+# PYTHON_GROUPS, the browser tests (marker "e2e", the section "e2e") from BROWSER_GROUPS. A module is named by its
+# path relative to tests/; a module with browser tests and other tests is in both tables. The tests of the other
+# groups are deselected, not skipped: they run in the other jobs. Without MP_TEST_GROUP nothing is divided. The
+# tests through nginx (marker "proxy") are not divided either: they run in one job of their own, and a run with
+# MP_TEST_GROUP refuses them.
+#
+# The groups are balanced by hand on measured times, so that the longest job stays short: the time of a module is
+# the sum of the durations of its parallel tests divided by the two workers of the continuous integration, plus
+# the sum of its serial tests (marker "serial"), both from `pytest --durations=0` of full runs on SQLite and on
+# PostgreSQL (the slower of the two counts; for the browser tests, Chromium and Firefox together). The modules were
+# placed from the longest to the shortest, each into the group that was the shortest so far. A new test module goes
+# into the group that is the shortest now; a module that takes minutes calls for a new balance of the whole table,
+# and so does a group that takes clearly longer than the others in the continuous integration.
+#
+# Nothing is lost without notice: tests/test_ci_workflow.py checks that every test module is in exactly one group
+# of its table, and that the matrix of ci.yml has exactly these groups; a run with MP_TEST_GROUP stops with an error
+# when it collects a test whose module is in no group of its table.
+PYTHON_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({  # 1
+        "test_board_quota.py",
+        "test_check_clean.py",
+        "test_check_licenses.py",
+        "test_check_package.py",
+        "test_core_boundary.py",
+        "test_dev_env.py",
+        "test_ended_session.py",
+        "test_events.py",
+        "test_install_instructions.py",
+        "test_language_default.py",
+        "test_mail_tls.py",
+        "test_mcp_request_size.py",
+        "test_migration_checks.py",
+        "test_package_description.py",
+        "test_python_versions.py",
+        "unit/test_mcp_tools.py",
+        "unit/test_password_reset.py",
+        "unit/test_reset_ends_sessions.py",
+        "unit/test_security_basics.py",
+        "unit/test_viewer_channel.py",
+    }),
+    frozenset({  # 2
+        "test_admin_log.py",
+        "test_core_without_draw.py",
+        "test_end_on_shutdown.py",
+        "test_extending_docs.py",
+        "test_forgot_password_later.py",
+        "test_forgot_password_timing.py",
+        "test_hash_outside_the_lock.py",
+        "test_large_imports.py",
+        "test_member_lookup.py",
+        "test_oauth_discovery.py",
+        "test_stand_in_providers.py",
+        "test_stop_while_the_own_name_is_looked_up.py",
+        "test_tool_registry.py",
+        "unit/test_forwarded_headers.py",
+        "unit/test_freehand_port.py",
+        "unit/test_key_revocation.py",
+        "unit/test_mcp_descriptions.py",
+        "unit/test_rough_port.py",
+        "unit/test_startup_time.py",
+        "unit/test_workspaces.py",
+    }),
+    frozenset({  # 3
+        "test_arrow_labels.py",
+        "test_database_pool.py",
+        "test_docker_move_guide.py",
+        "test_docs_match_code.py",
+        "test_draw_mcp_boards.py",
+        "test_end_after_a_broken_pool.py",
+        "test_image_ids_in_paths.py",
+        "test_image_revalidation.py",
+        "test_mcp_read_slots.py",
+        "test_moving_between_instances.py",
+        "test_package_workflows.py",
+        "test_passwords_with_another_authentication.py",
+        "test_public_interface.py",
+        "test_release_notes.py",
+        "test_second_tool.py",
+        "test_tool_interfaces.py",
+        "unit/test_admin_api.py",
+        "unit/test_api_key_revoke_presence.py",
+        "unit/test_channel_attacks.py",
+        "unit/test_channel_attacks_helper.py",
+        "unit/test_invitations.py",
+        "unit/test_limits.py",
+        "unit/test_mcp_access.py",
+        "unit/test_mcp_field_run.py",
+        "unit/test_presence_channel.py",
+        "unit/test_read_links.py",
+        "unit/test_secrets_config.py",
+        "unit/test_serve_forwarded_headers.py",
+    }),
+    frozenset({  # 4
+        "test_body_limit.py",
+        "test_build_version.py",
+        "test_check_docs.py",
+        "test_control_characters_in_fields.py",
+        "test_draw_mcp_board_links.py",
+        "test_mcp_pool_start.py",
+        "test_migration_chains.py",
+        "test_providers.py",
+        "test_role_change_rights.py",
+        "test_signin_per_address.py",
+        "test_stop_during_long_work.py",
+        "test_stop_with_a_name_server_that_hangs.py",
+        "test_valid_key_from_a_throttled_address.py",
+        "test_web_client_answers.py",
+        "unit/test_api_keys.py",
+        "unit/test_channel_checks.py",
+        "unit/test_cli.py",
+        "unit/test_config_order.py",
+        "unit/test_event_loop_stays_free.py",
+        "unit/test_health.py",
+        "unit/test_mail_console.py",
+        "unit/test_mcp_invalid_changes.py",
+        "unit/test_mcp_jobs_queue.py",
+        "unit/test_migrate.py",
+        "unit/test_realtime_rooms.py",
+        "unit/test_viewer_cannot_change.py",
+        "unit/test_web_interface_files.py",
+    }),
+    frozenset({  # 5
+        "test_agent_texts.py",
+        "test_ci_workflow.py",
+        "test_disabled_account_login.py",
+        "test_forgot_password_limits.py",
+        "test_mcp_robust.py",
+        "test_names_stored_before.py",
+        "test_oauth_authorize.py",
+        "test_oauth_revocation.py",
+        "test_oauth_storage.py",
+        "test_oauth_tokens.py",
+        "test_recheck_under_the_lock.py",
+        "test_reset_work_threads.py",
+        "test_sign_in_checks.py",
+        "test_stop_with_a_silent_mail_server.py",
+        "test_sync_requests.py",
+        "test_tool_names.py",
+        "test_web_boundary.py",
+        "test_worker_shutdown.py",
+        "unit/test_account_disable_api.py",
+        "unit/test_database_guarantees.py",
+        "unit/test_docs_example_board.py",
+        "unit/test_package.py",
+        "unit/test_rate_limits.py",
+        "unit/test_realtime_clients.py",
+        "unit/test_upload_followups.py",
+    }),
+    frozenset({  # 6
+        "test_contribution_policy.py",
+        "test_data_directory_access.py",
+        "test_ended_data.py",
+        "test_former_addresses.py",
+        "test_import_recheck.py",
+        "test_install_test.py",
+        "test_mcp_read_queue.py",
+        "test_oauth_registration.py",
+        "test_package_uploads.py",
+        "test_prune_images.py",
+        "test_serve_shutdown.py",
+        "test_stop_with_a_mail_server_that_hangs.py",
+        "test_usable_cpus.py",
+        "test_worker_processes_end.py",
+        "unit/test_account_language.py",
+        "unit/test_app_log.py",
+        "unit/test_board_content.py",
+        "unit/test_board_import_export.py",
+        "unit/test_editors_and_agent_at_once.py",
+        "unit/test_invitation_mail_order.py",
+        "unit/test_leftovers.py",
+        "unit/test_load.py",
+        "unit/test_mail_texts.py",
+        "unit/test_mcp_jobs_orphans.py",
+        "unit/test_optional_postgres_driver.py",
+        "unit/test_presence_colors.py",
+        "unit/test_realtime_stress.py",
+        "unit/test_reset_keys_hint.py",
+        "unit/test_schema.py",
+        "unit/test_schema_v1.py",
+        "unit/test_server_svg_safety.py",
+        "unit/test_setup_and_auth.py",
+    }),
+)
+
+BROWSER_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({  # 1
+        "e2e/test_account_disabled.py",
+        "e2e/test_admin_area.py",
+        "e2e/test_admin_log_page.py",
+        "e2e/test_arrow_binding.py",
+        "e2e/test_board_limit.py",
+        "e2e/test_cli_instance.py",
+        "e2e/test_former_addresses_in_the_browser.py",
+        "e2e/test_keyboard_only.py",
+        "e2e/test_language.py",
+        "e2e/test_leaving_a_board.py",
+        "e2e/test_links_without_mail_server.py",
+        "e2e/test_login_throttle.py",
+        "e2e/test_mcp_board_link.py",
+        "e2e/test_oauth_consent_page.py",
+        "e2e/test_password_reset_flow.py",
+        "e2e/test_provider_sign_in_page.py",
+        "e2e/test_realtime_heartbeat.py",
+        "e2e/test_reset_keys_hint_page.py",
+        "e2e/test_shared_libraries.py",
+        "e2e/test_tool_interface_version.py",
+        "e2e/test_undo_redo.py",
+        "e2e/test_upload_checks.py",
+        "e2e/test_viewer_live.py",
+    }),
+    frozenset({  # 2
+        "e2e/test_api_keys_ui.py",
+        "e2e/test_arrange.py",
+        "e2e/test_arrow_label_background.py",
+        "e2e/test_copy_paste.py",
+        "e2e/test_failed_requests.py",
+        "e2e/test_guest_presence.py",
+        "e2e/test_images.py",
+        "e2e/test_import_sanitizing.py",
+        "e2e/test_invitation_flow.py",
+        "e2e/test_layout.py",
+        "e2e/test_load_errors.py",
+        "e2e/test_mcp_live.py",
+        "e2e/test_offline_resync.py",
+        "e2e/test_policy_messages.py",
+        "e2e/test_presence.py",
+        "e2e/test_sign_in_return.py",
+        "e2e/test_smoke.py",
+        "e2e/test_svg_export_safety.py",
+        "e2e/test_tool_switcher.py",
+        "e2e/test_upload_after_the_session_ended.py",
+        "e2e/test_viewer_read_only.py",
+        "test_core_without_draw.py",
+    }),
+    frozenset({  # 3
+        "e2e/test_brand.py",
+        "e2e/test_canvas_view.py",
+        "e2e/test_channel_attacks_editor.py",
+        "e2e/test_channel_rejected.py",
+        "e2e/test_concurrent_editing.py",
+        "e2e/test_csp.py",
+        "e2e/test_draw_elements.py",
+        "e2e/test_export_png_svg.py",
+        "e2e/test_format_limits.py",
+        "e2e/test_grid.py",
+        "e2e/test_import_export.py",
+        "e2e/test_mcp_png.py",
+        "e2e/test_participant_list.py",
+        "e2e/test_read_link.py",
+        "e2e/test_reference_image.py",
+        "e2e/test_select_transform.py",
+        "e2e/test_setup.py",
+        "e2e/test_shortcuts.py",
+        "e2e/test_styles.py",
+        "e2e/test_theme.py",
+        "e2e/test_undo_multiuser.py",
+        "e2e/test_workspace_flow.py",
+        "test_large_imports.py",
+    }),
+)
+
+TESTS = Path(__file__).resolve().parent
+
+
+def group_of_module(module: str, browser: bool) -> int:
+    """The group (counted from 1) of a test module, given by its path relative to tests/, in the table of the browser
+    tests or of the Python tests. A module in no group stops the run: its tests would run in no job."""
+    name = "BROWSER_GROUPS" if browser else "PYTHON_GROUPS"
+    for number, group in enumerate(BROWSER_GROUPS if browser else PYTHON_GROUPS, start=1):
+        if module in group:
+            return number
+    raise pytest.UsageError(f"MP_TEST_GROUP: the test module {module} is in no group of {name} in tests/conftest.py; "
+                            "add it to the group that is the shortest now")
+
+
+def chosen_group(value: str, browser: bool | None) -> int:
+    """The number in MP_TEST_GROUP, checked against the table of the tests collected: the browser tests (True) or
+    the Python tests (False). If nothing was collected (None), it only has to be a group of one of the tables."""
+    number = int(value) if value.isascii() and value.isdecimal() else 0
+    if browser is None:
+        name, size = "Python tests or the browser tests", max(len(PYTHON_GROUPS), len(BROWSER_GROUPS))
+    else:
+        name, size = ("browser tests", len(BROWSER_GROUPS)) if browser else ("Python tests", len(PYTHON_GROUPS))
+    if not 1 <= number <= size:
+        raise pytest.UsageError(f"MP_TEST_GROUP={value!r} is no group of the {name}: they have the groups 1 to {size}")
+    return number
+
+
+def split_by_group(value: str, items: list) -> tuple[list, list]:
+    """The tests of group MP_TEST_GROUP=value and the others. The tests must be either browser tests or Python tests:
+    the number of a group means something only in one of the two tables."""
+    if any(item.get_closest_marker("proxy") for item in items):
+        raise pytest.UsageError("MP_TEST_GROUP: the tests through nginx (marker proxy) are not divided into groups; "
+                                "select the Python tests (-m 'not e2e and not proxy') or the browser tests (-m e2e)")
+    browser = {item.get_closest_marker("e2e") is not None for item in items}
+    if len(browser) > 1:
+        raise pytest.UsageError("MP_TEST_GROUP divides the Python tests and the browser tests one at a time; select "
+                                "one of them (-m 'not e2e and not proxy', or -m e2e)")
+    number = chosen_group(value, browser.pop() if browser else None)
+    selected, others = [], []
+    for item in items:
+        try:
+            module = item.path.relative_to(TESTS).as_posix()
+        except ValueError:
+            module = str(item.path)
+        in_group = group_of_module(module, item.get_closest_marker("e2e") is not None) == number
+        (selected if in_group else others).append(item)
+    return selected, others
+
+
+def select_group(config, items) -> None:
+    """With MP_TEST_GROUP set: keeps the tests of that group and reports the others as deselected. Runs after the
+    selection by marker (-m) and keyword (-k), so it sees only the tests of the run.
+
+    A mistake (a number out of range, a module in no group, tests of both kinds) stops the run with a usage error.
+    In a worker of pytest-xdist the usage error would end the worker without its message reaching the terminal, so
+    there it is reported as a failed collection instead: the terminal shows the message, and the run stops before the
+    first test, as with an error in a test module."""
+    value = os.environ.get("MP_TEST_GROUP", "")
+    if not value:
+        return
+    try:
+        selected, others = split_by_group(value, items)
+    except pytest.UsageError as error:
+        if not os.environ.get("PYTEST_XDIST_WORKER"):
+            raise
+        config.hook.pytest_collectreport(report=pytest.CollectReport("MP_TEST_GROUP", "failed", str(error), []))
+        selected, others = [], items
+    if others:
+        config.hook.pytest_deselected(items=others)
+        items[:] = selected
+
+
 def pytest_configure(config) -> None:
     config.addinivalue_line("markers", "docs: checks of the documentation, without the development environment")
 
@@ -269,12 +606,17 @@ def pytest_terminal_summary(terminalreporter) -> None:
             terminalreporter.write_line(line)
 
 
-def pytest_collection_modifyitems(config, items) -> None:
+@pytest.hookimpl(wrapper=True)
+def pytest_collection_modifyitems(config, items) -> Iterator[None]:
+    # Before the other implementations of the hook: the markers "serial" and "docs", so that the selection by marker
+    # (-m) sees them. After them: the group of MP_TEST_GROUP, among the tests that the selection by marker kept.
     for item in items:
         if item.path.name in SERIAL_MODULES:
             item.add_marker(pytest.mark.serial)
         if item.path.name in DOCS_MODULES and item.path.parent.name == "tests":
             item.add_marker(pytest.mark.docs)
+    yield
+    select_group(config, items)
 
 
 @pytest.fixture(scope="session")
