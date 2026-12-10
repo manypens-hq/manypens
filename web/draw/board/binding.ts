@@ -98,6 +98,14 @@ export function followArrows(els: BoardElement[], changed: Set<string>): Map<str
     });
     if (!ends.length) continue;
     let abs = worldPoints(el);
+    // First move every following end to its anchor on the shape in its new place: an end with its anchor in the
+    // center points toward the neighboring point, and that point would otherwise still be the old place of the
+    // other end when both shapes moved together (the arrow would land askew).
+    for (const end of ends) {
+      const b = bindingOf(el, end)!;
+      const shape = byId.get(b.elementId)!;
+      abs[end === "start" ? 0 : abs.length - 1] = toWorld(shape, b.anchor[0] * shape.width, b.anchor[1] * shape.height);
+    }
     for (const end of ends) {
       const b = bindingOf(el, end)!;
       abs = snapEnd(byId.get(b.elementId)!, b.anchor, abs, end);
