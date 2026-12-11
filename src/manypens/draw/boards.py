@@ -160,15 +160,17 @@ def get_board(board_id: uuid.UUID, db: Db, me: Me) -> dict:
 
 @router.patch("/boards/{board_id}", dependencies=[Depends(require_csrf)])
 def rename_board(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: Me) -> dict:
-    board, _ = _board(db, me, board_id, Action.EDIT_CONTENT)
+    _board(db, me, board_id, Action.EDIT_CONTENT)
+    # The board is read again under its lock: it may have been renamed or deleted since the check of the rights. A
+    # board deleted meanwhile is not found (404), as it would have been a moment later.
+    board = db.get(Board, board_id, with_for_update=True, populate_existing=True)
+    if board is None:
+        raise error(404, "not_found")
     before = board.name
     # The current name passes as it is stored even if the rule of names became stricter after it was given (the
     # rename form sends it unchanged when only saved); every other name has to follow the rule. Whether it is the
-    # current name is decided under the lock of the board, against the name stored at that moment.
+    # current name is decided under the lock, against the name stored at that moment.
     given = body.name.strip()
-    if given == before:
-        db.refresh(board, with_for_update=True)
-        before = board.name
     board.name = before if given == before else _name(body.name)
     board.updated_at = utcnow()
     db.commit()

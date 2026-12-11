@@ -88,7 +88,8 @@ signed-in account), `require_csrf` (the CSRF token of every changing request), `
 code)`, and `check_workspace(db, account_id, workspace_id, Action.VIEW)`, which raises `NotFound`
 or `Forbidden`. The actions are `VIEW`, `EDIT_CONTENT`, `DELETE_CONTENT`, and `MANAGE`; the roles
 `owner`, `editor`, and `viewer`. Paths under `/oauth`, `/api/oauth`, and `/.well-known` belong to
-the server: a tool adds no routes there.
+the server: a tool whose routers or channels (`Parts`) have a route there, at the path itself or
+below it, does not start, and the message names the route.
 
 The body of every HTTP request is at most 64 KiB (`manypens.core.bodylimit.BODY_BYTES`), counted
 before any route runs; a larger one is refused with 413 `body_too_large` and the limit, unread. A
@@ -124,13 +125,15 @@ way. The workspace in the context (`workspace`, `setWorkspace`) is provisional.
 
 ## Providers
 
-**Authentication** (`AuthProvider`): `name` and `routers()`. Its routes are added after those of the
-session and the setup, so for single sign-on one route can send people to the identity provider and
-another take its answer. It finds or creates the `Account` of a person and signs it in with
-`sign_in(request, response, db, account, method)`, which starts a session (also on a redirect) and
-reports `core.account.signed_in`. Only the routes of the chosen authentication exist: with another
-one, `POST /api/auth/login` answers 404. The session (`GET /api/session`) names the chosen
-authentication as `signIn`; with another one than `password`, the sign-in page of the web interface,
+**Authentication** (`AuthProvider`): `name` and `routers()`. Its routes are added after those of
+OAuth, the session, and the setup, so for single sign-on one route can send people to the identity
+provider and another take its answer. It may serve routes under `/oauth`, but where OAuth has a
+route with the same method and path, the route of OAuth answers. It finds or creates the `Account`
+of a person and signs it in with `sign_in(request, response, db, account, method)`, which starts a
+session (also on a redirect) and reports `core.account.signed_in`. Only the routes of the chosen
+authentication exist: with another one, `POST /api/auth/login` answers 404. The session
+(`GET /api/session`) names the chosen authentication as `signIn`; with another one than
+`password`, the sign-in page of the web interface,
 its page for a forgotten password, and the reset link show a message instead of their forms. Setup
 and invitations stay with the platform. With another authentication than `password` the platform
 keeps no passwords: the setup and the page of an invitation ask for no password, and the account is

@@ -40,6 +40,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, Protocol
 
 from sqlalchemy import Table
+from starlette.routing import WebSocketRoute
 
 from . import models as core_models
 from .config import ConfigError
@@ -74,6 +75,11 @@ VERSION_TABLE = "alembic_version"
 MCP_NAME_MAX = 64
 MCP_NAME = re.compile(r"[a-z0-9_]+")
 PATH = re.compile(r"/[a-z][a-z0-9-]{0,39}")
+# The paths of OAuth for /mcp (manypens.core.oauth): its endpoints, the API of its consent page,
+# and the well-known metadata. A tool that adds a route or a channel at one of them, or below, does
+# not start: such a route could answer where OAuth defines none (another method, another path, the
+# consent page itself) and so change what an OAuth client or the person who approves it sees.
+SERVER_PREFIXES = ("/oauth", "/api/oauth", "/.well-known")
 # "core" names the chain of migrations of the platform. The paths are those of the server itself,
 # the pages of the shell (the web interface of the platform, web/src), and the former addresses of
 # the pages of Draw, which lead to their new ones under /draw (manypens.draw.pages).
@@ -231,12 +237,11 @@ class Parts:
     """What a running tool brings into the application.
 
     - `routers`: API routes, after those of OAuth (manypens.core.oauth) and of the workspaces and
-      before those of the access keys and the catch-all routes of the platform. A route OAuth
-      defines answers before a route of a tool with the same method and path; any other method or
-      path under /oauth, /api/oauth, and /.well-known (also a GET of the consent page, which the
-      web client otherwise answers last) a tool could take. A tool is trusted code and adds no
-      routes there;
-    - `channels`: realtime channels (WebSocket routes), after every API route;
+      before those of the access keys and the catch-all routes of the platform. The paths under
+      /oauth, /api/oauth, and /.well-known belong to the server (SERVER_PREFIXES): a tool with a
+      route there does not start;
+    - `channels`: realtime channels (WebSocket routes), after every API route; the same paths are
+      refused for them;
     - `events`: the receiver of the events of the platform for the realtime channels (`Events`);
     - `content`: its part of the answers of the platform (`Content`);
     - `instructions` and `mcp`: its part of the MCP server. `mcp(server)` adds the MCP tools with
@@ -515,6 +520,39 @@ class _Registrar:
         return add
 
 
+def _route_paths(routes: Sequence[Any], prefix: str = "") -> list[tuple[str, str]]:
+    """(methods, path) of every route, also of the routers included in a router: FastAPI keeps such
+    a router as one route of its own (with the router and the prefix it was included with) or, in
+    older versions, copies its routes with the prefix already in their paths."""
+    found = []
+    for route in routes:
+        included = getattr(route, "original_router", None)
+        if included is not None:
+            context = getattr(route, "include_context", None)
+            found += _route_paths(included.routes, prefix + getattr(context, "prefix", ""))
+        elif isinstance(getattr(route, "path", None), str):
+            methods = getattr(route, "methods", None)
+            if methods:
+                kind = " ".join(sorted(methods))
+            else:
+                kind = "WEBSOCKET" if isinstance(route, WebSocketRoute) else "*"
+            found.append((kind, prefix + route.path))
+    return found
+
+
+def _check_paths(name: str, parts: Parts) -> None:
+    """Refuse a tool whose routes or channels lie at or below a path of the server
+    (SERVER_PREFIXES)."""
+    server = f"{', '.join(SERVER_PREFIXES[:-1])}, and {SERVER_PREFIXES[-1]}"
+    for router in (*parts.routers, *parts.channels):
+        for methods, path in _route_paths(router.routes):
+            if any(path == p or path.startswith(p + "/") for p in SERVER_PREFIXES):
+                raise ExtensionError(
+                    f"The tool {name} did not start: it adds the route {methods} {path}, and "
+                    f"the paths under {server} belong to the server"
+                )
+
+
 def _raise_first(event: str, failures: list[tuple[str, Exception]]) -> None:
     """Log the failures of the receivers of an event after the first one, and raise the first."""
     for name, exc in failures[1:]:
@@ -549,6 +587,7 @@ class Registry:
                 ) from None
             if not isinstance(started, Parts):
                 raise ExtensionError(f"The tool {tool.name} did not start: start returned no Parts")
+            _check_paths(tool.name, started)
             parts.append(started)
         return cls(tools, parts)
 

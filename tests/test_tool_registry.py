@@ -442,6 +442,105 @@ def test_a_tool_whose_start_returns_no_parts_is_refused():
         Registry.start(app, [tool])
 
 
+def started_with(routes: list[tuple[str, str]], channels: tuple[str, ...] = ()) -> Registry:
+    """Starts a tool whose router has these (method, path) routes and whose channels these paths."""
+    from fastapi import APIRouter
+
+    router = APIRouter()
+    for method, path in routes:
+        router.add_api_route(path, lambda: None, methods=[method])
+    channel = APIRouter()
+    for path in channels:
+        channel.add_api_websocket_route(path, lambda websocket: None)
+    tool = Tool(
+        name="paths",
+        tool_interface=1,
+        files=Path(),
+        start=lambda app: Parts(routers=(router,), channels=(channel,)),
+    )
+    return Registry.start(SimpleNamespace(state=SimpleNamespace()), [tool])
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/oauth"),
+        ("GET", "/oauth/consent/handle"),
+        ("POST", "/oauth/token"),
+        ("PUT", "/oauth/extra"),
+        ("GET", "/api/oauth"),
+        ("DELETE", "/api/oauth/connections/{key_id}"),
+        ("GET", "/api/oauth/other"),
+        ("GET", "/.well-known"),
+        ("GET", "/.well-known/oauth-authorization-server"),
+        ("GET", "/.well-known/security.txt"),
+    ],
+)
+def test_a_tool_with_a_route_under_a_path_of_the_server_is_refused(method: str, path: str) -> None:
+    with pytest.raises(ExtensionError) as refused:
+        started_with([("GET", "/api/paths/items"), (method, path)])
+    assert str(refused.value) == (
+        f"The tool paths did not start: it adds the route {method} {path}, and the paths under "
+        "/oauth, /api/oauth, and /.well-known belong to the server"
+    )
+
+
+def test_a_tool_with_a_channel_under_a_path_of_the_server_is_refused() -> None:
+    with pytest.raises(
+        ExtensionError, match=r"adds the route WEBSOCKET /oauth/live, and the paths"
+    ):
+        started_with([("GET", "/api/paths/items")], channels=("/oauth/live",))
+
+
+def test_routes_of_an_included_router_are_checked_with_their_prefix() -> None:
+    from fastapi import APIRouter
+
+    inner = APIRouter(prefix="/oauth")
+    inner.add_api_route("/extra", lambda: None, methods=["GET"])
+    outer = APIRouter()
+    outer.include_router(inner)
+    nested = APIRouter(prefix="/api")
+    nested.include_router(outer, prefix="/oauth")
+    for router, path in ((outer, "/oauth/extra"), (nested, "/api/oauth/oauth/extra")):
+        tool = Tool(
+            name="paths",
+            tool_interface=1,
+            files=Path(),
+            start=lambda app, router=router: Parts(routers=(router,)),
+        )
+        with pytest.raises(ExtensionError, match=f"adds the route GET {path}, and"):
+            Registry.start(SimpleNamespace(state=SimpleNamespace()), [tool])
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/oauthx", "/api/oauthx/items", "/api/paths/oauth", "/well-known", "/api/x/.well-known"],
+)
+def test_paths_that_only_resemble_those_of_the_server_are_allowed(path: str) -> None:
+    running = started_with([("GET", path)], channels=("/ws/paths/{item}",))
+    assert len(running.parts) == 1
+
+
+def test_the_tools_that_come_with_manypens_pass_the_check_of_the_paths(clean_db: str) -> None:
+    """Every installed tool starts with its routes and channels (the application would refuse
+    it otherwise)."""
+    from manypens.app import create_app
+
+    installed = registry.installed()
+    assert "draw" in [tool.name for tool in installed]
+    settings = Settings(
+        database_url=clean_db,
+        base_url="http://testserver",
+        secret_key=os.environ.get("MP_SECRET_KEY", "x" * 32),
+    )
+    with TestClient(create_app(settings, announce_setup_key=False)) as client:
+        assert client.get("/api/health").status_code == 200
+        running = client.app.state.registry
+        assert [tool.name for tool in running.tools] == [tool.name for tool in installed]
+        assert running.routers()
+        assert running.channels()
+
+
 def test_a_tool_whose_start_fails_is_named():
     def start(app: Any) -> Parts:
         raise RuntimeError("broken on purpose")

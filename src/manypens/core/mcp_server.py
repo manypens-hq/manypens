@@ -545,13 +545,14 @@ def _error(message: str) -> CallToolResult:
 
 
 def transport_security(base_url: str) -> TransportSecuritySettings:
-    """Protection against DNS rebinding: Host only the own address (and local ones), Origin only the own, if sent."""
+    """Protection against DNS rebinding: Host only the own address and the loopback addresses with a port; Origin, if
+    sent, only the own address and the same loopback addresses over http with a port."""
     parts = urlsplit(base_url)
     host = parts.netloc
     hosts = {host, f"{parts.hostname}:*", "127.0.0.1:*", "localhost:*", "[::1]:*"}
     if parts.port is None:
         hosts.add(parts.hostname or host)
-    origins = {f"{parts.scheme}://{host}", "http://127.0.0.1:*", "http://localhost:*"}
+    origins = {f"{parts.scheme}://{host}", "http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"}
     return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=sorted(hosts),
                                      allowed_origins=sorted(origins))
 

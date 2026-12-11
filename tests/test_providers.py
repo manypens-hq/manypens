@@ -140,6 +140,94 @@ def test_without_settings_the_built_in_providers_are_used(tmp_path: Path, clean_
     assert r.status_code == 401, r.text  # the password login is there
 
 
+AUTH_AT_OAUTH_PATHS = """
+from fastapi import APIRouter
+from manypens.extensions import AuthProvider
+
+router = APIRouter()
+
+
+def ours():
+    return {"from": "the sign-in extension"}
+
+
+for method, path in [
+    ("GET", "/oauth/authorize"),
+    ("POST", "/oauth/token"),
+    ("POST", "/oauth/register"),
+    ("POST", "/oauth/revoke"),
+    ("GET", "/api/oauth/connections"),
+    ("GET", "/.well-known/oauth-authorization-server"),
+    ("GET", "/.well-known/oauth-protected-resource"),
+    ("GET", "/.well-known/oauth-protected-resource/mcp"),
+    ("GET", "/oauth/provider/callback"),
+]:
+    router.add_api_route(path, ours, methods=[method])
+
+
+class Auth(AuthProvider):
+    name = "atoauth"
+
+    def __init__(self, settings):
+        pass
+
+    def routers(self):
+        return (router,)
+"""
+
+
+def test_the_routes_of_oauth_answer_before_those_of_the_authentication(
+    tmp_path: Path, clean_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An authentication may serve routes under /oauth (its own callback, for example), but where
+    OAuth has a route with the same method and path, OAuth answers."""
+    name = f"auth_{uuid.uuid4().hex[:8]}"
+    (tmp_path / f"{name}.py").write_text(AUTH_AT_OAUTH_PATHS)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    installed = metadata.entry_points
+
+    def entry_points(**params: Any) -> Any:
+        found = installed(**params)
+        if params.get("group") == registry.GROUP:
+            return metadata.EntryPoints([*found, entry("auth.atoauth", f"{name}:Auth")])
+        return found
+
+    monkeypatch.setattr(metadata, "entry_points", entry_points)
+    app = create_app(
+        settings(
+            tmp_path, database_url=clean_db, auth="atoauth", base_url="https://draw.example.com"
+        ),
+        announce_setup_key=False,
+    )
+    ours = {"from": "the sign-in extension"}
+    with TestClient(app, base_url="https://draw.example.com") as client:
+        answers = {
+            "GET /oauth/authorize": client.get("/oauth/authorize", follow_redirects=False),
+            "POST /oauth/token": client.post("/oauth/token", data={}),
+            "POST /oauth/register": client.post("/oauth/register", json={}),
+            "POST /oauth/revoke": client.post("/oauth/revoke", data={}),
+            "GET /api/oauth/connections": client.get("/api/oauth/connections"),
+        }
+        for path in (
+            "/oauth-authorization-server",
+            "/oauth-protected-resource",
+            "/oauth-protected-resource/mcp",
+        ):
+            answers[f"GET /.well-known{path}"] = client.get(f"/.well-known{path}")
+        for request, r in answers.items():
+            body = (
+                r.json()
+                if r.headers.get("content-type", "").startswith("application/json")
+                else None
+            )
+            assert body != ours, request
+        metadata_of_oauth = answers["GET /.well-known/oauth-authorization-server"].json()
+        assert metadata_of_oauth["issuer"] == "https://draw.example.com"
+        assert answers["GET /api/oauth/connections"].status_code == 401
+        own = client.get("/oauth/provider/callback")
+    assert (own.status_code, own.json()) == (200, ours)
+
+
 def test_the_built_in_image_store_keeps_the_files_where_they_were(
     tmp_path: Path, clean_db: str
 ) -> None:

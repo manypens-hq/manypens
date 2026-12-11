@@ -36,8 +36,9 @@ if TYPE_CHECKING:
 
 class AuthProvider(ABC):
     """An authentication: its name (in the event core.account.signed_in) and its routes, which are
-    added after those of the session and the setup (prefix them with /api/auth/<name>, for
-    example)."""
+    added after those of OAuth (manypens.core.oauth), the session, and the setup (prefix them with
+    /api/auth/<name>, for example). Routes under /oauth are allowed, but where OAuth defines the
+    same method and path, OAuth answers."""
 
     name: str = ""
 

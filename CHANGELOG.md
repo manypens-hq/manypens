@@ -80,7 +80,10 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   removes the connected apps; access keys and the action log stay.
 - `/oauth` belongs to the server: a tool can no longer use it as the path of
   its web interface, and the routes of OAuth answer before those of the
-  tools.
+  tools and of the authentication. A tool whose routers or realtime channels
+  have a route under `/oauth`, `/api/oauth`, or `/.well-known` does not
+  start; the message names the route. An authentication may still serve its own routes under
+  `/oauth`.
 - The warnings before an account is disabled, a member is removed, or a role
   is lowered name the connected apps as well; the sign-in page after a
   password reset says how many apps were disconnected.
@@ -224,6 +227,16 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   has arrived, and a browser can then report a network error instead of the
   message that names the limit (Firefox, for example). See
   [Known limits](docs/operations.md#known-limits).
+- **HEAD on the API answers like GET, without the body.** A HEAD request to a
+  path under `/api/` got the page of the web client (200) instead of the
+  answer of the API, also from `/api/health` while the database could not be
+  reached. Now it gets the status and the headers of GET: 503 from the health
+  check then, 404 for a path the API does not know.
+- **Renaming a board that was deleted meanwhile** answers 404 `not_found`
+  instead of 500.
+- **`/mcp` accepts `http://[::1]` with a port as `Origin`**, like
+  `http://localhost` and `http://127.0.0.1`, for local tools that run on the
+  IPv6 loopback address; `[::1]` was accepted as `Host` already.
 
 ### Security
 
@@ -248,6 +261,9 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
 - **The lock after failed sign-ins counts an IPv6 client by its /64
   network**, like the limits per client address, and an IPv4-mapped address
   as its IPv4 address.
+- **The guests of a read link count by their /64 network as well**: at most
+  20 guests of a link per client address appear with a pointer, and an IPv6
+  client can no longer take more places with more addresses of its network.
 
 ## 0.1.0 - 2026-12-07
 
