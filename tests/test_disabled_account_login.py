@@ -106,8 +106,14 @@ def test_correct_password_of_a_disabled_account_answers_like_a_wrong_one(ctx):
 def test_attempts_with_the_correct_password_count_and_end_in_the_same_limit(ctx):
     """With the correct password the counter of a disabled account is not reset: after
     MAX_FAILURES attempts the next one is rejected with 429, exactly as after as many wrong
-    passwords."""
+    passwords.
+
+    The limit counts on a clock that stands still here: the seconds until the end of a lock are
+    rounded up from the time of the first failed attempt, so on the real clock two series of
+    attempts that take a little less and a little more than a second (a busy machine) would be
+    told 900 and 899 seconds, a difference of their timing, not of how they are counted."""
     app, _engine, _ids, _recorder = ctx
+    app.state.limits.login.clock = lambda: 1000.0
     disabled = [attempt(app, "ben@example.test", PASSWORD)[0] for _ in range(MAX_FAILURES + 1)]
     wrong = [attempt(app, "cleo@example.test", WRONG)[0] for _ in range(MAX_FAILURES + 1)]
     assert (
@@ -117,6 +123,10 @@ def test_attempts_with_the_correct_password_count_and_end_in_the_same_limit(ctx)
     )
     assert disabled[-1].json() == wrong[-1].json()
     assert disabled[-1].headers["retry-after"] == wrong[-1].headers["retry-after"]
+    # Both are locked for the whole window, counted from their first failed attempt
+    window = app.state.settings.login_window_seconds
+    assert disabled[-1].json()["detail"]["retryAfter"] == window
+    assert int(disabled[-1].headers["retry-after"]) == window
 
 
 def test_the_password_of_a_disabled_account_is_checked_all_the_same(ctx, monkeypatch):
