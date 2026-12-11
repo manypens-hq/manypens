@@ -249,6 +249,13 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   As the way back after the end of a session, it is kept in the tab for an
   hour, used once, only for pages of the same instance, and forgotten on
   signing out.
+- **A data directory partly owned by another user is named as such.** When
+  SQLite cannot open the database because its directory, the file, or one
+  of the files SQLite keeps next to it belongs to another user (for example
+  after `chown` without `-R`), `manypens init`, `migrate`, and `serve` name
+  these files with their owner, the user of the process, and the `chown`
+  command that gives them to it, instead of only "unable to open database
+  file".
 
 ### Security
 
