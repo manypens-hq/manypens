@@ -39,7 +39,7 @@ server.
 
 ## What is stable
 
-Releases 0.1.x bring fixes. The parts under "Stable" are meant to be built
+Releases 0.2.x bring fixes. The parts under "Stable" are meant to be built
 on; if a later version changes one of them, the
 [changelog](../CHANGELOG.md) names the change. The parts under "Not stable"
 change without notice.
@@ -59,16 +59,17 @@ Stable:
   version number of the tool interface (`TOOL_INTERFACE`, today 1), the names
   of the entry points, and the events with their versions. See
   [Extending ManyPens](extending.md).
+- **Signing in to MCP with OAuth**, since 0.2.0: the addresses of the
+  metadata and of the endpoints, dynamic client registration, the scope
+  `mcp`, the flow with PKCE (S256) and resource indicators, refresh tokens
+  that rotate, and revocation. Access keys stay as they are. See
+  [Connecting apps with OAuth](mcp.md#connecting-apps-with-oauth).
 
 Not stable:
 
 - **The HTTP API** under `/api/` and the realtime channel under `/ws/`. In
-  0.1.0 they are internal: the web interface uses them, and they change
+  0.2.0 they are internal: the web interface uses them, and they change
   together with it, without notice. Agents and scripts use MCP.
 - **The database schema.** Read and write the data through ManyPens, not
   through the database: tables and columns change with migrations.
-- **Signing in to MCP with OAuth**, new in 0.2.0. It becomes stable once
-  it has been tried with the apps that
-  [Connecting apps with OAuth](mcp.md#connecting-apps-with-oauth) names.
-  Access keys are not affected.
 - Everything in the Python package that `manypens.extensions` does not export.

@@ -104,7 +104,7 @@ asyncio.run(main())
 
 ## Connecting apps with OAuth
 
-New in 0.2.0, and not yet stable: see
+New in 0.2.0, and stable: see
 [What is stable](index.md#what-is-stable).
 
 Some MCP clients cannot send an access key: they only connect with OAuth.
