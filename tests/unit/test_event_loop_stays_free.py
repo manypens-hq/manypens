@@ -15,6 +15,7 @@ Part 2 has time limits: tests/conftest.py, SERIAL_MODULES."""
 
 import asyncio
 import base64
+import gc
 import io
 import json
 import random
@@ -531,27 +532,38 @@ def test_the_event_loop_stays_free_while_an_endpoint_waits_for_the_lock(world, e
     caller.start()
     time.sleep(0.2)
     n = 0
-    while not released.is_set():
-        n += 1
-        start = time.monotonic()
-        httpx.get(f"{w.instance.url}/api/health", timeout=30).raise_for_status()
-        worst["health"] = max(worst["health"], time.monotonic() - start)
-        start = time.monotonic()
-        reader.get(f"/api/workspaces/{w.ws}", timeout=30).raise_for_status()
-        worst["read"] = max(worst["read"], time.monotonic() - start)
-        start = time.monotonic()
-        ben.point(n)
-        arrived = anna.pump(lambda n=n: anna.pointer_x(ben.cid) == n, 10)
-        worst["pointer"] = max(worst["pointer"], time.monotonic() - start)
-        assert arrived, "a pointer did not arrive"
-        ben.pump(lambda: False, 0.05)
-        if time.monotonic() - since < HOLD_S - 0.2 and ben.elements()[eid]["x"] == 42.0:
-            seen["update during the lock"] = True
-        if call.closed is not None:  # the endpoint may only close it after its commit, that is after the lock
-            code = call.closed[0].close_code(0.01)
-            if code is not None and not released.is_set():
-                seen["closed during the lock"] = code
-        time.sleep(0.1)
+    # One client for /api/health, made before the measurement: making a client (TLS defaults, certificates) takes
+    # tens of milliseconds of this process, not of the instance
+    health = httpx.Client(timeout=30)
+    # No garbage collection in this process while it measures: after the many tests before it in one process, a
+    # full collection of the test process takes up to about half a second, and in the middle of a request it would
+    # count as a pause of the event loop of the instance
+    gc.disable()
+    try:
+        while not released.is_set():
+            n += 1
+            start = time.monotonic()
+            health.get(f"{w.instance.url}/api/health").raise_for_status()
+            worst["health"] = max(worst["health"], time.monotonic() - start)
+            start = time.monotonic()
+            reader.get(f"/api/workspaces/{w.ws}", timeout=30).raise_for_status()
+            worst["read"] = max(worst["read"], time.monotonic() - start)
+            start = time.monotonic()
+            ben.point(n)
+            arrived = anna.pump(lambda n=n: anna.pointer_x(ben.cid) == n, 10)
+            worst["pointer"] = max(worst["pointer"], time.monotonic() - start)
+            assert arrived, "a pointer did not arrive"
+            ben.pump(lambda: False, 0.05)
+            if time.monotonic() - since < HOLD_S - 0.2 and ben.elements()[eid]["x"] == 42.0:
+                seen["update during the lock"] = True
+            if call.closed is not None:  # the endpoint may only close it after its commit, that is after the lock
+                code = call.closed[0].close_code(0.01)
+                if code is not None and not released.is_set():
+                    seen["closed during the lock"] = code
+            time.sleep(0.1)
+    finally:
+        gc.enable()
+        health.close()
     holder.join(timeout=30)
     caller.join(timeout=30)
     assert max(worst.values()) < FREE_S, f"the event loop stood still while {endpoint} waited: {worst}"
