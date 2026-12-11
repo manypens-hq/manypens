@@ -486,9 +486,14 @@ the images of closed pull requests (`pr-P` and every `pr-P-HASH`), when a pull
 request is closed and once a week; a manual run with `dry_run` only lists
 them. It also deletes the image of a platform that no index lists and that
 was pushed more than 7 days ago: what a run left behind when it failed or
-was cancelled between the push of a platform and the index. Images of
-releases, their candidates, release candidates, `edge`, and earlier images of
-`edge` (an index without a tag) are never deleted.
+was cancelled between the push of a platform and the index. An index is
+deleted before the images of its platforms: when the registry refuses to
+delete an index, it stays with every image it lists, and the run fails and
+names it, to be deleted by hand in the settings of the package; an image of
+a platform that could not be deleted after its index is taken by the rule
+for images without an index. Images of releases, their candidates, release
+candidates, `edge`, and earlier images of `edge` (an index without a tag)
+are never deleted.
 
 ### A release
 

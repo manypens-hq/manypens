@@ -259,6 +259,12 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
 - The troubleshooting of OAuth in `docs/mcp.md` names the loopback address
   as well, and `docs/reverse-proxy.md` leads to the guide for nginx in a
   container.
+- **Image cleanup no longer leaves an index without its platform images.**
+  It deletes an index before the images of its platforms. When the registry
+  refuses to delete an index, the index stays complete, with every image it
+  lists, and the run fails and names it, to be deleted by hand; before, the
+  images of its platforms were already gone, and every later run failed on
+  the same index.
 
 ### Security
 

@@ -25,10 +25,14 @@ release (0.2.0-candidate), a tag it does not know, the image of a pull request t
 that the API does not find, an index without a tag (an earlier image of edge, whose tag moved on),
 a platform manifest that an index lists, and no version whose time of the last push is unknown.
 
-Without --apply the script only says what it would delete (a dry run). With --apply it deletes,
-the platform manifests of an index first and the index only after all of them; an error stops
-nothing else, is reported, and ends the script with exit code 1, so that a run that could not
-delete fails.
+Without --apply the script only says what it would delete (a dry run). With --apply it deletes
+the indexes first and their platform manifests only after them, so that no index is ever left
+pointing to manifests that are gone: an index that cannot be deleted stays complete, with every
+platform manifest it lists (one it shares with another index too), and the run says that it is
+left and has to be deleted by hand (in the settings of the package); a platform manifest that
+cannot be deleted after its index is left without an index, and a later run deletes it once it
+is older than AGE. An error stops nothing else, is reported, and ends the script with exit code
+1, so that a run that could not delete fails.
 
 The token is read from the environment variable GITHUB_TOKEN; it needs the permission to read
 the pull requests of the repository and to delete versions of the package (in a workflow:
@@ -210,6 +214,8 @@ class Plan:
 
     indexes: list[tuple[PackageVersion, list[PackageVersion]]]
     orphans: list[PackageVersion] = field(default_factory=list)
+    # The digests that each of these indexes lists (by the digest of the index), shared ones too
+    lists: dict[str, list[str]] = field(default_factory=dict)
 
 
 def plan(registry: Registry, now: datetime | None = None) -> Plan:
@@ -257,7 +263,7 @@ def plan(registry: Registry, now: datetime | None = None) -> Plan:
         ]
         taken |= {platform.digest for platform in platforms}
         indexes.append((version, platforms))
-    return Plan(indexes, orphans)
+    return Plan(indexes, orphans, children)
 
 
 def describe(version: PackageVersion) -> str:
@@ -272,11 +278,31 @@ def prune(registry: Registry, apply: bool, now: datetime | None = None) -> int:
         return 0
     errors = 0
     verb = "deleting" if apply else "would delete"
-    for index, platforms in planned.indexes:
-        failed = False
-        for version in [*platforms, index]:
-            if version is index and failed:
-                print(f"prune_images: kept {describe(index)}: a platform manifest is left")
+    # Every index goes first, then the platform manifests of the indexes that are gone. A platform
+    # manifest left behind is no longer listed by any index, so the rule for those without an
+    # index deletes it later; an index that could not be deleted keeps every manifest it lists,
+    # those it shares with another index too.
+    failed: set[str] = set()
+    for index, _platforms in planned.indexes:
+        print(f"prune_images: {verb} {describe(index)}")
+        if not apply:
+            continue
+        try:
+            registry.delete(index)
+        except ApiError as exc:
+            print(f"prune_images: error: {exc}", file=sys.stderr)
+            errors += 1
+            failed.add(index.digest)
+            listed = len(planned.lists.get(index.digest, []))
+            print(
+                f"prune_images: kept {describe(index)} and its {listed} platform "
+                "manifest(s): the index could not be deleted; it stays complete, delete it by "
+                "hand in the settings of the package"
+            )
+    still_listed = {digest for index in failed for digest in planned.lists.get(index, [])}
+    for _index, platforms in planned.indexes:
+        for version in platforms:
+            if version.digest in still_listed:
                 continue
             print(f"prune_images: {verb} {describe(version)}")
             if not apply:
@@ -286,7 +312,10 @@ def prune(registry: Registry, apply: bool, now: datetime | None = None) -> int:
             except ApiError as exc:
                 print(f"prune_images: error: {exc}", file=sys.stderr)
                 errors += 1
-                failed = True
+                print(
+                    f"prune_images: left {describe(version)} without an index: a later run "
+                    f"deletes it once it is older than {AGE.days} days"
+                )
     for version in planned.orphans:
         print(f"prune_images: {verb} {describe(version)}: no index lists it")
         if not apply:
