@@ -287,6 +287,110 @@ def test_init_in_a_data_directory_of_another_user_says_who_has_to_own_it(tmp_pat
                    f"as the user {os.getuid()}).\n")
 
 
+def sqlite_refuses(monkeypatch, *refused: Path) -> None:
+    """Makes the database of the next command fail as SQLite fails on a file of another user, and tells this process
+    that it may not access the paths `refused`. Simulated, since the tests may run as root, who may open every file."""
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+
+    from manypens.core import migrate
+
+    def unable(settings):
+        raise OperationalError("PRAGMA journal_mode", {}, sqlite3.OperationalError("unable to open database file"))
+
+    access = os.access
+    monkeypatch.setattr(migrate, "migrate", unable)
+    monkeypatch.setattr(os, "access", lambda path, mode, **kw: Path(path) not in refused and access(path, mode, **kw))
+
+
+@pytest.fixture
+def no_settings_of_the_environment(tmp_path, monkeypatch):
+    """The commands in this process without the MP_* settings of the development environment, with a home of their
+    own (as cli_environment for a command in a process of its own)."""
+    for name in [k for k in os.environ if k.startswith("MP_")] + ["XDG_DATA_HOME", "LOCALAPPDATA"]:
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "home").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+
+@pytest.mark.parametrize(
+    "files", [("manypens.sqlite3",), ("manypens.sqlite3-wal",), ("manypens.sqlite3", "manypens.sqlite3-shm")]
+)
+def test_a_database_file_of_another_user_is_named_with_its_owner(
+    tmp_path, monkeypatch, capsys, no_settings_of_the_environment, files
+):
+    """The data directory was handed to the user of the service, but not everything in it (chown without -R): the
+    database or one of the files SQLite keeps next to it belongs to another user. The message names them with their
+    owner, the user of this process, and the command that gives them to it."""
+    from manypens import cli
+
+    data = tmp_path / "data"
+    assert cli.main(["init", "--data-dir", str(data)]) == 0
+    for name in files:
+        (data / name).touch(mode=0o600)
+    refused = [data / name for name in files]
+    sqlite_refuses(monkeypatch, *refused)
+    capsys.readouterr()
+    for command in ("migrate", "init"):
+        assert cli.main([command, "--data-dir", str(data)]) == 2
+        err = capsys.readouterr().err
+        named = ", ".join(f"{path} (owner: user {os.getuid()}, mode 0600)" for path in refused)
+        database = data / "manypens.sqlite3"
+        assert err == (f"manypens {command}: The database cannot be reached (sqlite, file {database}): "
+                       f"unable to open database file. This process runs as the user {os.getuid()} and cannot read "
+                       f"and write {named}. The data directory and everything in it have to belong to that user: "
+                       f"chown -R {os.getuid()}:{os.getgid()} {data}\n"), err
+
+
+def test_a_data_directory_of_another_user_is_named_with_its_owner(
+    tmp_path, monkeypatch, capsys, no_settings_of_the_environment
+):
+    from manypens import cli
+
+    data = tmp_path / "data"
+    assert cli.main(["init", "--data-dir", str(data)]) == 0
+    sqlite_refuses(monkeypatch, data)
+    capsys.readouterr()
+    assert cli.main(["migrate", "--data-dir", str(data)]) == 2
+    err = capsys.readouterr().err
+    assert f"cannot read and write {data} (owner: user {os.getuid()}, mode 0700). " in err, err
+    assert err.endswith(f"chown -R {os.getuid()}:{os.getgid()} {data}\n"), err
+
+
+def test_a_database_outside_the_data_directory_names_only_its_own_files(
+    tmp_path, monkeypatch, capsys, no_settings_of_the_environment
+):
+    """A database elsewhere (database_url): only its files are to be given to the user, not their whole directory."""
+    from manypens import cli
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    database = elsewhere / "boards.sqlite3"
+    monkeypatch.setenv("MP_DATABASE_URL", f"sqlite:///{database}")
+    data = tmp_path / "data"
+    assert cli.main(["init", "--data-dir", str(data)]) == 0
+    assert database.is_file()
+    sqlite_refuses(monkeypatch, database)
+    capsys.readouterr()
+    assert cli.main(["migrate", "--data-dir", str(data)]) == 2
+    err = capsys.readouterr().err
+    assert err.endswith(f"and write {database} (owner: user {os.getuid()}, mode 0600). They have to belong to that "
+                        f"user: chown {os.getuid()}:{os.getgid()} {database}\n"), err
+
+
+def test_a_database_that_cannot_be_opened_for_another_reason_gets_no_word_on_owners(env, tmp_path):
+    """Everything that exists is in reach (here a directory stands where the database belongs): SQLite's reason
+    alone, as before, without a hint at owners that would mislead."""
+    database = tmp_path / "manypens.sqlite3"
+    database.mkdir(mode=0o700)
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": f"sqlite:///{database}"}
+    r = manypens("migrate", "--data-dir", str(tmp_path / "data"), env=env, cwd=tmp_path)
+    assert r.returncode == 2, r.stderr
+    assert r.stderr == (f"manypens migrate: The database cannot be reached (sqlite, file {database}): unable to open "
+                        "database file\n"), r.stderr
+
+
 def test_init_with_a_bad_configuration_file_names_it(env, tmp_path):
     data = tmp_path / "data"
     data.mkdir(mode=0o700)  # for its owner only, as `manypens init` creates both

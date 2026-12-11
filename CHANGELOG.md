@@ -237,6 +237,28 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
 - **`/mcp` accepts `http://[::1]` with a port as `Origin`**, like
   `http://localhost` and `http://127.0.0.1`, for local tools that run on the
   IPv6 loopback address; `[::1]` was accepted as `Host` already.
+- **Try again in a workspace that fails to load again later.** When a
+  workspace that is already shown cannot be loaded again, for example after
+  a new board, it keeps what it shows and offers "Try again" in its list of
+  boards, as on the first load, instead of a red line without a way to try
+  again.
+- **The page asked for outlasts the sign-in page.** A link to a page of an
+  account, opened without a session, leads there after signing in also when
+  the sign-in page was loaded again in between, or when another
+  authentication than the password signs in and leads to the start page.
+  As the way back after the end of a session, it is kept in the tab for an
+  hour, used once, only for pages of the same instance, and forgotten on
+  signing out.
+- **A data directory partly owned by another user is named as such.** When
+  SQLite cannot open the database because its directory, the file, or one
+  of the files SQLite keeps next to it belongs to another user (for example
+  after `chown` without `-R`), `manypens init`, `migrate`, and `serve` name
+  these files with their owner, the user of the process, and the `chown`
+  command that gives them to it, instead of only "unable to open database
+  file".
+- The troubleshooting of OAuth in `docs/mcp.md` names the loopback address
+  as well, and `docs/reverse-proxy.md` leads to the guide for nginx in a
+  container.
 
 ### Security
 

@@ -283,8 +283,9 @@ other web pages (no CORS).
 
 - **401, and the app never opens a page to sign in.** The 401 of `/mcp` has
   no `resource_metadata` in its `WWW-Authenticate` header, so there is no
-  OAuth: `base_url` does not start with `https://`, or `oauth` is off. The
-  log of the server says which at the start ("OAuth for /mcp is off: …").
+  OAuth: `base_url` neither starts with `https://` nor points to a loopback
+  address, or `oauth` is off. The log of the server says which at the start
+  ("OAuth for /mcp is off: …").
 - **The app reports an error when it registers.** Its redirect URI is not in
   `oauth_redirect_uris`; the answer of the server is 400 with
   `invalid_redirect_uri`. Add the exact address the app registers.

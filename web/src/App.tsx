@@ -211,6 +211,60 @@ export function takeSessionReturn(
   return signInReturn(path);
 }
 
+// --- The way back to the page asked for without a session ----------------------------------------------------------
+//
+// An address of a page with an account, opened without a session, leads to the sign-in page. The page asked for is
+// kept in the memory of the page (returnTo) and, so that it outlasts the sign-in page loaded anew and a sign-in
+// through another authentication that leaves the site, in the session storage of the tab as well: only a path that
+// signInReturn allows, for a limited time, and it is used once. No account is known yet, so whoever signs in next in
+// this tab comes there; the server checks the right to the page as for any address.
+
+const SIGN_IN_RETURN_KEY = "manypens.signInReturn";
+/** How long the page asked for without a session is kept: as long as the way back after the end of a session. */
+export const SIGN_IN_RETURN_LIFETIME_MS = SESSION_RETURN_LIFETIME_MS;
+
+/** Keep `path` as the page to return to after the next sign-in in this tab, if signInReturn allows it. Any other path
+ * forgets the page kept before: the latest address that led to the sign-in page counts, as for returnTo. */
+export function rememberSignInReturn(path: string, now: number = Date.now(), store: Storage | null = tabStorage()): void {
+  const back = signInReturn(path);
+  if (!back) {
+    forgetSignInReturn(store);
+    return;
+  }
+  try {
+    store?.setItem(SIGN_IN_RETURN_KEY, JSON.stringify({ path: back, at: now }));
+  } catch {
+    // a full or blocked storage: the way back then works only within the page
+  }
+}
+
+/** Forget the page kept by rememberSignInReturn (the person signed in or out). */
+export function forgetSignInReturn(store: Storage | null = tabStorage()): void {
+  try {
+    store?.removeItem(SIGN_IN_RETURN_KEY);
+  } catch {
+    // nothing kept
+  }
+}
+
+/** The page kept by rememberSignInReturn, once: it is forgotten here. Null without one, after its lifetime, and for
+ * anything signInReturn does not allow (the storage could hold anything). */
+export function takeSignInReturn(now: number = Date.now(), store: Storage | null = tabStorage()): string | null {
+  if (!store) return null;
+  let kept: unknown = null;
+  try {
+    kept = JSON.parse(store.getItem(SIGN_IN_RETURN_KEY) ?? "null");
+  } catch {
+    kept = null;
+  }
+  forgetSignInReturn(store);
+  if (!kept || typeof kept !== "object") return null;
+  const { path, at } = kept as { path?: unknown; at?: unknown };
+  if (typeof path !== "string") return null;
+  if (typeof at !== "number" || at > now || now - at > SIGN_IN_RETURN_LIFETIME_MS) return null;
+  return signInReturn(path);
+}
+
 /** Whether a page that loads with a session follows the way back kept from the end of a session (takeSessionReturn).
  * It does on the page a sign-in through another authentication than the password arrives on: the start page, or the
  * start page of the first tool, where the start page leads (resolveRoute). It also does on the sign-in page: the
@@ -307,8 +361,12 @@ export function App() {
   const route = session && tools ? resolveRoute(session, path, tools) : null;
   useEffect(() => {
     if (route?.page === "login" && route.redirect) returnTo.current = signInReturn(path);
-    // A consent page also outlasts a sign-in that leaves the site (another authentication, "provider")
-    if ((route?.page === "login" || route?.page === "provider") && route.redirect) rememberConsent(path);
+    // A consent page and the page asked for also outlast the sign-in page loaded anew and a sign-in that leaves the
+    // site (another authentication, "provider")
+    if ((route?.page === "login" || route?.page === "provider") && route.redirect) {
+      rememberConsent(path);
+      rememberSignInReturn(path);
+    }
   }, [route?.page, route?.redirect, path]);
   useEffect(() => {
     if (route?.redirect) nav(route.redirect, true);
@@ -326,11 +384,14 @@ export function App() {
   // page of a session long over. The page is the one of the render in which the account appeared (path, tools, read
   // only then), not the address, which the redirect above has already changed from "/" to the start page of the tool,
   // and from "/login" to the start page. The way back is followed after that redirect and wins over it.
+  // The page asked for without a session (takeSignInReturn) leads on in the same way, before the way back after the end
+  // of a session: it was asked for later.
   useEffect(() => {
     if (!accountId) return;
     const consent = takeConsentReturn();
+    const asked = takeSignInReturn();
     const kept = takeSessionReturn(accountId);
-    const back = consent ?? (tools && followsSessionReturn(path, tools) ? kept : null);
+    const back = consent ?? (tools && followsSessionReturn(path, tools) ? (asked ?? kept) : null);
     if (back && back !== window.location.pathname) nav(back, true);
   }, [accountId, nav]);
   // Load the entry module of the tool of the page
@@ -368,6 +429,7 @@ export function App() {
       // A way back belongs to this person, not to whoever signs in next in this tab
       forgetConsentReturn();
       forgetSessionReturn();
+      forgetSignInReturn();
       sessionAccount.current = null;
       returnTo.current = null;
       setSession(await loadSession());
@@ -384,12 +446,13 @@ export function App() {
     setSession((before) => withSignIn(s, before));
   }
 
-  /** After signing in: the page that led to the sign-in page (a consent page before the page the session ended on),
-   * otherwise the start page of the account. */
+  /** After signing in: the page that led to the sign-in page, also when the sign-in page was loaded anew since (a
+   * consent page before the page the session ended on), otherwise the start page of the account. */
   function afterSignIn(s: SessionState) {
     const kept = takeConsentReturn();
+    const asked = takeSignInReturn();
     const ended = takeSessionReturn(s.account?.id);
-    const back = returnTo.current ?? kept ?? ended;
+    const back = returnTo.current ?? kept ?? asked ?? ended;
     returnTo.current = null;
     signedIn(s);
     nav(back ?? (s.account?.isAdmin ? "/admin" : "/"));

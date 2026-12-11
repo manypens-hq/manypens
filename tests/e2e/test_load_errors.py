@@ -11,6 +11,9 @@
   again, without reloading the page; it fails as often as the request does and shows the content
   once the request succeeds. When an attempt of the button fails, the button has the focus again;
   the first load of the page takes none, also when the button was used on another page before.
+- A workspace that is shown and fails to load again later (after a new board, for example) keeps
+  what it shows and offers to try again as well, in its list of boards; the button takes the focus
+  only when it started the failed attempt.
 - A part of the interface that fails while it renders shows a page that says so, translated, with
   a way to reload, instead of an empty window: in the shell and in a page of Draw, which renders
   into a React root of its own.
@@ -445,4 +448,74 @@ def test_another_board_starts_counting_its_attempts_anew(browser: Browser, fresh
     expect(retry).not_to_be_focused()
     assert asked_for_second == [f"{setup.url}/api/boards/{other}"]
     assert page.evaluate("window.loadedOnce") is True
+    page.context.close()
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_a_workspace_that_fails_to_load_again_later_offers_to_try_again(
+    browser: Browser, fresh_instance, language
+):
+    setup = create_board(fresh_instance, ("Anna",))
+    api_set_language(setup.url, setup.emails["Anna"], language)
+    texts = interface_texts(language)
+    page = signed_in(browser, setup, setup.emails["Anna"])
+    pattern = re.compile(re.escape(f"{setup.url}/api/workspaces/{setup.workspace_id}") + "$")
+    answer = {"mode": "through"}
+
+    def requests(route: Route) -> None:
+        if answer["mode"] == "offline":
+            offline(route)
+        elif answer["mode"] == "unavailable":
+            route.fulfill(status=503, content_type="text/plain", body="Service Unavailable")
+        else:
+            route.continue_()
+
+    page.route(pattern, requests)
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    rows = page.get_by_test_id("board-row")
+    expect(rows).to_have_count(1)
+    page.evaluate("window.loadedOnce = true")
+    url = page.url
+
+    # A new board is created, but loading the workspace again fails: the workspace stays as it was
+    # shown, with the message and the button in the list of its boards
+    answer["mode"] = "offline"
+    form = page.get_by_test_id("create-board")
+    form.locator("#board-name").fill("Second board")
+    with page.expect_event("requestfailed", lambda request: bool(pattern.search(request.url))):
+        form.locator("button[type=submit]").click()
+    message = page.get_by_test_id("load-error")
+    retry = page.get_by_test_id("load-retry")
+    expect(message).to_have_text(texts["error.unknown"])
+    expect(message).to_have_attribute("role", "alert")
+    expect(message).to_have_class(re.compile(r"\berror\b"))
+    expect(retry).to_have_text(texts["state.retry"])
+    boards = page.locator("section.card").filter(has=page.get_by_test_id("board-list"))
+    expect(boards.get_by_test_id("load-retry")).to_have_count(1)
+    expect(page.get_by_test_id("workspace")).to_be_visible()
+    expect(rows).to_have_count(1)
+    # The message is no longer a line of its own without a way to try again
+    expect(page.get_by_test_id("action-error")).to_have_count(0)
+    # The page shows the workspace: the way to the start page is in the navigation, not here
+    expect(page.get_by_role("button", name=texts["state.toHome"])).to_have_count(0)
+    # The failed attempt was not one of the button: it takes no focus
+    expect(retry).not_to_be_focused()
+
+    # Trying again fails once more: the message comes back with the focus on the button
+    answer["mode"] = "unavailable"
+    with page.expect_response(pattern):
+        retry.click()
+    expect(message).to_have_text(texts["error.unknown"])
+    expect(retry).to_be_focused()
+    expect(rows).to_have_count(1)
+
+    # With the connection back, the list shows the new board, and the message is gone
+    answer["mode"] = "through"
+    page.keyboard.press("Enter")
+    expect(rows).to_have_count(2)
+    expect(rows.filter(has_text="Second board")).to_have_count(1)
+    expect(message).to_have_count(0)
+    expect(retry).to_have_count(0)
+    assert page.evaluate("window.loadedOnce") is True
+    assert page.url == url
     page.context.close()

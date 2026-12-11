@@ -349,18 +349,29 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   const [failure, setFailure] = useState("");
   // Trying again after a failed load starts the request once more
   const { attempt, retry } = useLoadAttempts(props.id);
+  // Whether the failed load of the workspace was started with the button of its message, which then takes the focus
+  const [failedOnRetry, setFailedOnRetry] = useState(false);
   const [error, setError] = useState("");
   const [boardName, setBoardName] = useState("");
-  const reload = useCallback(
-    () =>
+  const load = useCallback(
+    (onRetry: boolean) =>
       api<WorkspaceDetail>("GET", `/api/workspaces/${props.id}`)
         .then((w) => {
           setWs(w);
           setFailure("");
         })
-        .catch((e: unknown) => (refused(e) ? setMissing(true) : setFailure(errorMessage(e)))),
+        .catch((e: unknown) => {
+          if (refused(e)) {
+            setMissing(true);
+            return;
+          }
+          setFailure(errorMessage(e));
+          setFailedOnRetry(onRetry);
+        }),
     [props.id],
   );
+  // Loading again after an action (a new board, a new member): a failure keeps what is shown and offers to try again
+  const reload = useCallback(() => load(false), [load]);
   useEffect(() => {
     setWs(null);
     setMissing(false);
@@ -379,6 +390,19 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     return <LoadError text={failure} onRetry={retry} retried={attempt > 0} toHome={() => props.nav("/")} />;
   }
   const onError = (e: unknown) => setError(errorMessage(e));
+  // The workspace is shown, but loading it again failed: what is shown may be out of date. Trying again loads only
+  // the data; the page and what it shows stay until the answer is there.
+  const reloadFailure = failure ? (
+    <LoadError
+      text={failure}
+      inline
+      retried={failedOnRetry}
+      onRetry={() => {
+        setFailure("");
+        load(true);
+      }}
+    />
+  ) : null;
   return (
     <section className="page" data-testid="workspace">
       <header className="page-head with-tile">
@@ -388,7 +412,8 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
       <div className={canEdit(ws.role) ? "split" : undefined}>
       <section className="card">
         <h2>{t("boards.title")}</h2>
-        <ErrorLine error={error || failure} />
+        {reloadFailure}
+        <ErrorLine error={error} />
         {ws.boards.length === 0 ? (
           <EmptyState text={t("boards.none")} hint={canEdit(ws.role) ? t("boards.noneHint") : undefined} />
         ) : (

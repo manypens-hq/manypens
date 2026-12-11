@@ -120,7 +120,29 @@ def unreachable(settings: Settings, exc: OperationalError) -> str:
     for secret in (settings.database_url, url.password):
         if secret:
             reason = reason.replace(str(secret), "***")
-    return f"The database cannot be reached ({where}): {reason}"
+    message = f"The database cannot be reached ({where}): {reason}"
+    if url.get_backend_name() == "sqlite" and url.database and url.database != ":memory:":
+        message += sqlite_owner_hint(settings, Path(url.database))
+    return message
+
+
+def sqlite_owner_hint(settings: Settings, database: Path) -> str:
+    """Why SQLite may not open the database: its directory, the file, or one of the files SQLite keeps next to it (the
+    write-ahead log, its index, the rollback journal) belongs to another user, so that this process cannot read and
+    write it. SQLite itself says only "unable to open database file" or "attempt to write a readonly database". Empty
+    if everything that exists is in reach."""
+    directory = database.parent
+    files = [database.with_name(database.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
+    blocked = private.out_of_reach([directory, *files])
+    if not blocked:
+        return ""
+    uid, gid = os.getuid(), os.getgid()
+    named = ", ".join(f"{path} (owner: user {owner}, mode {mode:04o})" for path, owner, mode in blocked)
+    hint = f". This process runs as the user {uid} and cannot read and write {named}. "
+    if directory.resolve() == settings.data_dir.resolve():
+        return hint + (f"The data directory and everything in it have to belong to that user: "
+                       f"chown -R {uid}:{gid} {directory}")
+    return hint + f"They have to belong to that user: chown {uid}:{gid} {' '.join(str(path) for path, _, _ in blocked)}"
 
 
 def cmd_init(args: argparse.Namespace) -> int:

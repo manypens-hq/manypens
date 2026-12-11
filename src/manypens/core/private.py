@@ -78,3 +78,22 @@ def open_to_others(paths: list[Path]) -> list[str]:
                 f"The {kind} {path} can be accessed by other users of this machine (mode {mode:04o}). It holds "
                 f"password hashes and the content of the boards, or leads to them. Close it: chmod {wanted} {path}")
     return warnings
+
+
+def out_of_reach(paths: list[Path]) -> list[tuple[Path, int, int]]:
+    """Each of the paths that exists and that this process cannot read and write (a directory: nor enter), with the
+    user it belongs to and its mode: mostly a file left behind by another user, such as a database created by root in
+    a data directory that was handed to the user of the service without `chown -R`. A path inside a directory this
+    process cannot enter cannot be looked at; the directory is named instead, if it is among the paths."""
+    if not POSIX:
+        return []
+    found = []
+    for path in paths:
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        wanted = os.R_OK | os.W_OK | (os.X_OK if stat.S_ISDIR(info.st_mode) else 0)
+        if not os.access(path, wanted):
+            found.append((path, info.st_uid, stat.S_IMODE(info.st_mode)))
+    return found
