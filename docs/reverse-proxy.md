@@ -187,7 +187,10 @@ The same settings as environment variables:
 neither, a host name for example, stops the start with a message. If nginx runs
 on another machine or in a container, enter the address ManyPens sees its
 connections come from (for a container network, its subnet, for example
-`172.18.0.0/16`).
+`172.18.0.0/16`). For nginx in a container next to the Docker image of
+ManyPens (a network of their own, a fixed address for nginx, the order in
+which they start, and reloading nginx), see
+[nginx in a container](installation.md#nginx-in-a-container).
 
 With these settings ManyPens:
 

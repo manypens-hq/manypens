@@ -256,6 +256,9 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   these files with their owner, the user of the process, and the `chown`
   command that gives them to it, instead of only "unable to open database
   file".
+- The troubleshooting of OAuth in `docs/mcp.md` names the loopback address
+  as well, and `docs/reverse-proxy.md` leads to the guide for nginx in a
+  container.
 
 ### Security
 
