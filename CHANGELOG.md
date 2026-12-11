@@ -242,6 +242,13 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   a new board, it keeps what it shows and offers "Try again" in its list of
   boards, as on the first load, instead of a red line without a way to try
   again.
+- **The page asked for outlasts the sign-in page.** A link to a page of an
+  account, opened without a session, leads there after signing in also when
+  the sign-in page was loaded again in between, or when another
+  authentication than the password signs in and leads to the start page.
+  As the way back after the end of a session, it is kept in the tab for an
+  hour, used once, only for pages of the same instance, and forgotten on
+  signing out.
 
 ### Security
 
