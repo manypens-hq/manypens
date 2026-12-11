@@ -38,6 +38,9 @@ from typing import Any
 # slots are taken, a job waits in a queue for up to RENDER_WAIT_S; a slot that becomes free goes to the job that has
 # waited longest, not to one that has just finished and asks again at once.
 READ_WORKERS = 2
+# The lock of a key exists while the key has read jobs in progress or waiting; then it is forgotten, so that the table
+# does not grow with every key ever used, and a lock is never kept beyond the event loop its jobs ran in (an
+# asyncio.Lock is bound to the loop in which it was first waited for).
 _read_locks: dict[str, asyncio.Lock] = {}
 # Read jobs per key that are in progress or waiting, as for PNGs; beyond that they are refused at once. A waiting job
 # holds no copy of the board: the caller's snapshot is taken when the job's turn has come (read(snapshot=...)), so a
@@ -363,8 +366,9 @@ async def read(parties: list[str], fn, *args, snapshot=None):
             lock.release()
         for p in parties:
             _read_queued[p] -= 1
-            if not _read_queued[p]:
+            if not _read_queued[p]:  # nobody holds or waits for the lock any more: forget it, as for PNG jobs
                 del _read_queued[p]
+                _read_locks.pop(p, None)
 
     try:
         for lock in locks:

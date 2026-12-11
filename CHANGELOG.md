@@ -269,6 +269,11 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   lists, and the run fails and names it, to be deleted by hand; before, the
   images of its platforms were already gone, and every later run failed on
   the same index.
+- **Read jobs of the MCP tools no longer keep their locks.** The lock that
+  lets the read jobs of an access key (and of its account) run one after
+  another was kept until the server stopped, one for every key that ever
+  read a board. It is now removed once nobody holds or waits for it, as the
+  lock of PNG jobs already was.
 
 ### Security
 

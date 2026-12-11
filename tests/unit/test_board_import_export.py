@@ -254,7 +254,11 @@ def test_export_skips_non_finite_numbers_written_by_a_foreign_client(boards):
             doc, "00000000-0000-4000-8000-00000000abcd", id="00000000-0000-4000-8000-00000000abcd",
             x=float("nan"), angle=0.0, z=1.0, groupIds=[], seed=1.0, style=Map({}))))
         conn.send_bytes(create_update_message(b"\x00\x00"))
-    exported = export(anna, a).json()
+    # Exported through the client of the connection: the server runs in one event loop, but each TestClient here
+    # has a loop of its own. The update can still be in progress after the connection has closed, holding the lock
+    # of the room in Ben's loop; an export from another client's loop would wait for that lock in a different loop,
+    # which asyncio refuses. In Ben's loop the export waits for the update, as it does in the server.
+    exported = export(ben, a).json()
     VALIDATOR.validate(exported)
     assert len(exported["elements"]) == count
 
