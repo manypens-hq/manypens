@@ -5,10 +5,12 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## 0.2.0
+## 0.2.0 - 2026-12-11
 
 MCP clients sign in with OAuth, agents get links to the boards they work on,
 and ManyPens comes as a Docker image, with a channel for pre-releases.
+Signing in to MCP with OAuth is stable from this release on, like the other
+interfaces under [What is stable](docs/index.md#what-is-stable).
 
 ### Added
 
