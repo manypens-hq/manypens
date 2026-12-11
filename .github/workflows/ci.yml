@@ -168,9 +168,12 @@ jobs:
       # zsh as well (the shell of macOS), gets zsh, and the test fails there
       # without it instead of skipping; so do the tests of the commands of a
       # release in that group. Only that group: installing zsh takes several
-      # seconds. The module is in group 3, the shortest of PYTHON_GROUPS
-      # (tests/conftest.py), so that this time is not added to the longest
-      # job, which decides how long a run takes.
+      # seconds, so the module is kept in a short group of PYTHON_GROUPS
+      # (tests/conftest.py), where this time is not added to the longest job,
+      # which decides how long a run takes. The number in the condition here
+      # and in the step "Install zsh" is the group of the module;
+      # tests/test_ci_workflow.py checks both after every new balance of the
+      # groups.
       MP_TEST_ZSH: ${{ matrix.group == 3 && 'required' || '' }}
     services:
       postgres:

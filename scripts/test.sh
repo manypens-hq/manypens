@@ -66,7 +66,10 @@
 #                          "install" section; uv installs it if it is missing.
 #   MP_TEST_ZSH=required   fail instead of skipping the tests that run the
 #                          commands of the documentation in zsh when zsh is
-#                          missing (the workflow Docs installs zsh and sets it).
+#                          missing; the continuous integration sets it in the
+#                          jobs that run them with zsh (on Linux, after it
+#                          installs zsh; macOS has it). Without it they are
+#                          skipped when zsh is missing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/dev-env.sh

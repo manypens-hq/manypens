@@ -237,6 +237,12 @@ hand. Every finding fails it, also one for which no fixed version exists yet.
 Before a release, its last run on `main` has to be green; start it by hand if
 the last one is older than the last change to the dependencies.
 
+In a public repository, GitHub disables a workflow with a schedule after 60
+days without activity in the repository: Audit and Image cleanup then run on
+no event at all, not even by hand, until the workflow is enabled again on
+its page in the Actions tab (Enable workflow). Before a release, a last run
+of Audit that is more than a week old is the sign.
+
 The same checks run locally; `uv audit` is still experimental in uv, and the
 option turns off the warning that says so:
 
