@@ -116,12 +116,21 @@ ACCEPTING = (
 # Up to four words between a subject and what is said of it, none of them a negation
 GAP = r"(?:(?!(?:not|never|no|yet)\b)[\w-]+ ){0,4}?"
 # Contributions said to be open: "open" as what a sentence says of them, after a verb, with no
-# negation between them and no "not" or "yet" in the words after it. A sentence that starts with
-# a condition ("once contributions are open, ...") or a clause without a verb ("once external
-# contributions open") says when, not that they are.
+# negation between them and no "not" or "yet" in the words after it ("not just" and "not only"
+# widen what is open, they do not take it back). A sentence that starts with a condition ("once
+# contributions are open, ...") or a clause without a verb ("once external contributions open")
+# says when, not that they are. The project or its people said to be open to contributions count
+# the same way, with the same exceptions; a contraction may have a straight or a typographic
+# apostrophe (U+2019).
+NOT_AFTER = r"(?![^.!?]{0,30}\b(?:not(?! just\b| only\b)|yet)\b)"
 OPEN = (
     r"(?:^|[.!?:#*>|-] )(?:(?!(?:once|when|until|before|after|if|unless|while)\b)[\w-]+ ){0,2}?"
-    rf"contributions? (?:are|is|will be|remain|stay) {GAP}open\b(?![^.!?]{{0,30}}\b(?:not|yet)\b)"
+    rf"contributions? (?:are|is|will be|remain|stay) {GAP}open\b{NOT_AFTER}"
+    r"|(?:^|[.!?:#*>|-] )"
+    r"(?:(?!(?:once|when|until|before|after|if|unless|while|whether)\b)[\w-]+ ){0,2}?"
+    r"(?:we|I|it|project|repository|repo|team|ManyPens)(?: (?:are|am|is)|['\u2019](?:re|m|s))"
+    rf" {GAP}open (?:to|for) (?:[\w'\u2019-]+ ){{0,2}}"
+    rf"(?:contributions?|pull requests?|patch(?:es)?|PRs?)\b{NOT_AFTER}"
 )
 # Statements that invite code, documentation, a signature, or acceptance. They are looked for in
 # the text without the interim wording, whose refusals ("do not submit patches or accept the CLA")
@@ -245,6 +254,18 @@ def test_the_patterns_find_invitations_and_leave_the_interim_wording() -> None:
         "Contributions will be open from version 1.0.",
         "## Contributing\n\nContributions are open.",
         "- Contributions are open to everyone.",
+        "Contributions are open, and not just for code.",
+        "Contributions are open, not only for code.",
+        "We are open to contributions.",
+        "We're open to pull requests.",
+        "We're open to contributions.",
+        "We\u2019re open to contributions.",
+        "I'm open to contributions.",
+        "This repo is open to contributions.",
+        "The team is open to contributions.",
+        "The repository is open to everyone's contributions.",
+        "The project is open to external contributions.",
+        "ManyPens is open for contributions of all kinds.",
     ):
         assert invitations(sentence), sentence
     for sentence in (
@@ -272,6 +293,15 @@ def test_the_patterns_find_invitations_and_leave_the_interim_wording() -> None:
         "External contributions are not yet open.",
         "Contributions are no longer open.",
         "Contributions are open, but not yet.",
+        "Contributions are open, but not to code.",
+        "We are not open to contributions yet.",
+        "We are no longer open to contributions.",
+        "We are open to contributions, but not yet.",
+        "The project is not yet open to external contributions.",
+        "The issue tracker is open for bug reports.",
+        "Once the project is open to contributions, the template changes.",
+        "When we are open to contributions, the template changes.",
+        "Whether ManyPens is open to contributions is decided later.",
         "Once external contributions open, the request on a pull request changes.",
         "Once contributions are open, the template is used.",
         "The process is published before contributions are open.",

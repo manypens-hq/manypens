@@ -7,8 +7,9 @@ what stays: edge, latest, a version, a release candidate, the candidate of a rel
 tag, the image of an open pull request, a manifest that another image still lists (with or
 without a tag of its own), an index without a tag, and versions without a tag that belong to no
 deleted index and are younger than AGE or of an unknown age are never deleted; a platform
-manifest that no index lists goes once it is older than AGE. A deletion that fails fails the run;
-only the answer 204 is a deletion.
+manifest that no index lists goes once it is older than AGE. An index goes before its platform
+manifests, so that an index that cannot be deleted stays with every manifest it lists. A deletion
+that fails fails the run; only the answer 204 is a deletion.
 """
 
 from __future__ import annotations
@@ -83,10 +84,10 @@ def registry(
     return FakeRegistry(versions + (others or []), states, indexes, refuse)
 
 
-def test_the_image_of_a_closed_pull_request_goes_with_its_platforms_first() -> None:
+def test_the_image_of_a_closed_pull_request_goes_before_its_platforms() -> None:
     fake = registry([image(10, ("pr-5",), (11, 12))], {5: "closed"})
     assert prune(fake, apply=True) == 0
-    assert fake.deleted == [11, 12, 10]
+    assert fake.deleted == [10, 11, 12]
 
 
 def test_a_dry_run_deletes_nothing_and_says_what_it_would_delete(
@@ -150,13 +151,13 @@ def test_every_push_of_a_closed_pull_request_goes() -> None:
         {5: "closed", 6: "open"},
     )
     assert prune(fake, apply=True) == 0
-    assert fake.deleted == [11, 12, 10, 21, 22, 20]
+    assert fake.deleted == [10, 20, 11, 12, 21, 22]
 
 
 def test_an_image_of_several_closed_pull_requests_goes() -> None:
     fake = registry([image(10, ("pr-5", "pr-6"), (11,))], {5: "closed", 6: "closed"})
     assert prune(fake, apply=True) == 0
-    assert fake.deleted == [11, 10]
+    assert fake.deleted == [10, 11]
 
 
 def test_a_platform_manifest_that_another_image_lists_stays() -> None:
@@ -166,7 +167,7 @@ def test_a_platform_manifest_that_another_image_lists_stays() -> None:
         [(old, old_children, old_index), (edge, [], {edge.digest: [digest(12)]})], {5: "closed"}
     )
     assert prune(fake, apply=True) == 0
-    assert fake.deleted == [11, 10]
+    assert fake.deleted == [10, 11]
 
 
 def test_a_platform_manifest_that_an_index_without_a_tag_lists_stays() -> None:
@@ -179,7 +180,7 @@ def test_a_platform_manifest_that_an_index_without_a_tag_lists_stays() -> None:
         {5: "closed"},
     )
     assert prune(fake, apply=True) == 0
-    assert fake.deleted == [11, 10]
+    assert fake.deleted == [10, 11]
 
 
 def test_a_platform_manifest_that_two_closed_images_list_is_deleted_once() -> None:
@@ -190,14 +191,14 @@ def test_a_platform_manifest_that_two_closed_images_list_is_deleted_once() -> No
         {5: "closed", 6: "closed"},
     )
     assert prune(fake, apply=True) == 0
-    assert fake.deleted == [11, 10, 20]
+    assert fake.deleted == [10, 20, 11]
 
 
 def test_versions_without_a_tag_that_no_deleted_image_lists_stay() -> None:
     strangers = [PackageVersion(30, digest(30), ()), PackageVersion(31, digest(31), ())]
     fake = registry([image(10, ("pr-5",), (11,))], {5: "closed"}, strangers)
     assert prune(fake, apply=True) == 0
-    assert fake.deleted == [11, 10]
+    assert fake.deleted == [10, 11]
     # A platform manifest that is tagged itself is not one of them either
     tagged = PackageVersion(12, digest(12), ("pr-9",))
     fake = registry(
@@ -206,7 +207,7 @@ def test_versions_without_a_tag_that_no_deleted_image_lists_stay() -> None:
     )
     fake.indexes[digest(10)].append(digest(12))
     assert prune(fake, apply=True) == 0
-    assert fake.deleted == [11, 10]
+    assert fake.deleted == [10, 11]
 
 
 def test_an_old_platform_manifest_that_no_index_lists_goes(
@@ -272,7 +273,7 @@ def test_platform_manifests_without_an_index_go_after_the_images_of_pull_request
     left = PackageVersion(40, digest(40), (), OLD)
     fake = registry([image(10, ("pr-5",), (11,))], {5: "closed"}, [left], refuse={40})
     assert prune(fake, apply=True, now=NOW) == 1
-    assert fake.deleted == [11, 10]  # 40 refused, after the images of the pull request
+    assert fake.deleted == [10, 11]  # 40 refused, after the images of the pull request
     assert [version.id for version in plan(fake, NOW).orphans] == [40]
 
 
@@ -285,26 +286,93 @@ def test_the_state_of_each_pull_request_is_asked_once() -> None:
     assert sorted(fake.asked) == [5, 6]
 
 
-def test_a_failed_deletion_fails_the_run_and_keeps_the_index_of_a_platform_left(
+def test_a_platform_manifest_that_fails_after_its_index_is_left_to_the_rule_without_an_index(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """The run fails and goes on; the manifest left behind is no longer listed by any index, so a
+    later run deletes it once it is older than AGE."""
     fake = registry(
         [image(10, ("pr-5",), (11, 12)), image(20, ("pr-6",), (21,))],
         {5: "closed", 6: "closed"},
         refuse={11},
     )
     assert prune(fake, apply=True) == 1
-    assert fake.deleted == [12, 21, 20]
+    assert fake.deleted == [10, 20, 12, 21]
     captured = capsys.readouterr()
     assert "403 Forbidden" in captured.err
     assert "1 deletion(s) failed" in captured.err
-    assert f"kept version 10 ({digest(10)}, pr-5): a platform manifest is left" in captured.out
+    assert f"left version 11 ({digest(11)}, no tag) without an index" in captured.out
+    later = FakeRegistry(
+        [PackageVersion(11, digest(11), (), OLD)], {}, {}
+    )  # what the registry holds afterwards, once the manifest is older than AGE
+    assert plan(later, NOW).indexes == []
+    assert [version.id for version in plan(later, NOW).orphans] == [11]
 
 
-def test_a_failed_deletion_of_an_index_fails_the_run() -> None:
-    fake = registry([image(10, ("pr-5",), (11,))], {5: "closed"}, refuse={10})
+def test_an_index_that_cannot_be_deleted_stays_with_every_manifest_it_lists(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The answer of the registry when it refused the index of a pull request: the index and its
+    platform manifests stay as they were, the run fails and names what is left, and the other
+    images go on."""
+    refusal = (
+        "deleting the version 10: 400 Publicly visible package versions with more than 5000 "
+        "downloads cannot be deleted"
+    )
+
+    class Refusing(FakeRegistry):
+        def delete(self, version: PackageVersion) -> None:
+            if version.id == 10:
+                raise ApiError(refusal)
+            super().delete(version)
+
+    first, children, listed = image(10, ("pr-5",), (11, 12))
+    second, other_children, other_listed = image(20, ("pr-6",), (21,))
+    fake = Refusing(
+        [first, *children, second, *other_children],
+        {5: "closed", 6: "closed"},
+        listed | other_listed,
+    )
     assert prune(fake, apply=True) == 1
-    assert fake.deleted == [11]
+    assert fake.deleted == [20, 21]
+    captured = capsys.readouterr()
+    assert refusal in captured.err
+    assert "1 deletion(s) failed" in captured.err
+    assert (
+        f"kept version 10 ({digest(10)}, pr-5) and its 2 platform manifest(s): the index could "
+        "not be deleted" in captured.out
+    )
+    # Every manifest that an index left in the registry lists is still there
+    remaining = {v.digest for v in fake.versions() if v.id not in fake.deleted}
+    for version in fake.versions():
+        if version.digest in remaining:
+            assert set(fake.platform_manifests(version.digest)) <= remaining
+    # The next run tries the same index again, and only the index
+    again = Refusing(
+        [v for v in fake.versions() if v.digest in remaining],
+        {5: "closed", 6: "closed"},
+        listed,
+    )
+    assert prune(again, apply=True) == 1
+    assert again.deleted == []
+
+
+def test_a_platform_manifest_shared_with_an_index_that_cannot_be_deleted_stays(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first, children, listed = image(10, ("pr-5",), (11, 12))
+    second = PackageVersion(20, digest(20), ("pr-6",))
+    fake = registry(
+        [(first, children, listed), (second, [], {second.digest: [digest(11)]})],
+        {5: "closed", 6: "closed"},
+        refuse={20},
+    )
+    assert prune(fake, apply=True) == 1
+    assert fake.deleted == [10, 12]
+    assert (
+        f"kept version 20 ({digest(20)}, pr-6) and its 1 platform manifest(s)"
+        in capsys.readouterr().out
+    )
 
 
 def test_without_a_token_nothing_runs(

@@ -237,6 +237,12 @@ hand. Every finding fails it, also one for which no fixed version exists yet.
 Before a release, its last run on `main` has to be green; start it by hand if
 the last one is older than the last change to the dependencies.
 
+In a public repository, GitHub disables a workflow with a schedule after 60
+days without activity in the repository: Audit and Image cleanup then run on
+no event at all, not even by hand, until the workflow is enabled again on
+its page in the Actions tab (Enable workflow). Before a release, a last run
+of Audit that is more than a week old is the sign.
+
 The same checks run locally; `uv audit` is still experimental in uv, and the
 option turns off the warning that says so:
 
@@ -472,7 +478,9 @@ with such an image and the `manypens` of the development environment: a pip
 installation with an account and a board with an image moves into a volume
 and back, and a copy without the owner of the image is refused with a
 message. It needs Docker and takes about 40 seconds once the image is built;
-run it after a change to the guide, the image, or `docker/entrypoint.sh`:
+run it after a change to the guide, the image, or `docker/entrypoint.sh`. A
+manual run of the workflow CI runs it as well, with an image built from the
+same commit (job "Move to Docker (image)"):
 
 ```bash
 uv run python scripts/check_docker_move.py manypens:local
@@ -486,9 +494,14 @@ the images of closed pull requests (`pr-P` and every `pr-P-HASH`), when a pull
 request is closed and once a week; a manual run with `dry_run` only lists
 them. It also deletes the image of a platform that no index lists and that
 was pushed more than 7 days ago: what a run left behind when it failed or
-was cancelled between the push of a platform and the index. Images of
-releases, their candidates, release candidates, `edge`, and earlier images of
-`edge` (an index without a tag) are never deleted.
+was cancelled between the push of a platform and the index. An index is
+deleted before the images of its platforms: when the registry refuses to
+delete an index, it stays with every image it lists, and the run fails and
+names it, to be deleted by hand in the settings of the package; an image of
+a platform that could not be deleted after its index is taken by the rule
+for images without an index. Images of releases, their candidates, release
+candidates, `edge`, and earlier images of `edge` (an index without a tag)
+are never deleted.
 
 ### A release
 
