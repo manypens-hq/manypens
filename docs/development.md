@@ -472,7 +472,9 @@ with such an image and the `manypens` of the development environment: a pip
 installation with an account and a board with an image moves into a volume
 and back, and a copy without the owner of the image is refused with a
 message. It needs Docker and takes about 40 seconds once the image is built;
-run it after a change to the guide, the image, or `docker/entrypoint.sh`:
+run it after a change to the guide, the image, or `docker/entrypoint.sh`. A
+manual run of the workflow CI runs it as well, with an image built from the
+same commit (job "Move to Docker (image)"):
 
 ```bash
 uv run python scripts/check_docker_move.py manypens:local

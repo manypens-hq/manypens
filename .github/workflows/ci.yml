@@ -2,9 +2,11 @@ name: CI
 
 # Every job runs one section of scripts/test.sh, so the continuous integration
 # checks exactly what the script checks locally. (The macOS job runs the script
-# of its section, scripts/install_test.py, directly.) The section "docs" runs
-# in the workflow Docs (.github/workflows/docs.yml); its tests are also part of
-# the Python tests here.
+# of its section, scripts/install_test.py, directly; the job that checks the
+# move to Docker runs scripts/check_docker_move.py, which needs Docker and is
+# no section of scripts/test.sh.) The section "docs" runs in the workflow Docs
+# (.github/workflows/docs.yml); its tests are also part of the Python tests
+# here.
 #
 # Two sizes, to keep the Actions minutes low:
 #   push to main, pull requests  a slim run: Python 3.12 with SQLite, browser
@@ -28,7 +30,8 @@ name: CI
 # tests/conftest.py (PYTHON_GROUPS, BROWSER_GROUPS), and
 # tests/test_ci_workflow.py checks that the matrix has exactly those groups.
 # The browser tests through nginx as the reverse proxy run only in a manual
-# run, undivided.
+# run, undivided, and so does the check of the move of a pip installation into
+# the Docker image (scripts/check_docker_move.py).
 # The installation test runs on Linux in both sizes. On macOS it runs only in
 # a manual run with the input "macos" checked, once before the release: a
 # macOS runner costs several times the minutes of a Linux runner.
@@ -331,6 +334,30 @@ jobs:
       - run: uv run --no-sync playwright install --with-deps chromium
       - run: docker pull "$MP_NGINX_IMAGE"
       - run: scripts/test.sh proxy
+
+  docker-move:
+    # Only in a manual run, to keep the Actions minutes low: it builds the
+    # image from the work tree and runs scripts/check_docker_move.py with it,
+    # the commands of "Moving a pip installation to Docker"
+    # (docs/installation.md) with the manypens of the development environment:
+    # the move into a volume and back, a copy without the owner of the image,
+    # and a port that is still taken. So a change of the image,
+    # docker/entrypoint.sh, or the guide that breaks the move fails the full
+    # run before a release. The runner has Docker and Docker Compose.
+    if: github.event_name == 'workflow_dispatch'
+    name: Move to Docker (image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - run: docker build --tag manypens:local .
+      - run: uv run --no-sync python scripts/check_docker_move.py manypens:local
 
   install:
     name: Installation test (Linux, Python ${{ matrix.python-version }})

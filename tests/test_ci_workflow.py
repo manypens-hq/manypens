@@ -319,6 +319,7 @@ LIMITS = {
     "proxy": 20,
     "install": 15,
     "install-macos": 20,
+    "docker-move": 20,
     "licenses": 5,
     "check-clean": 10,
 }
@@ -945,6 +946,24 @@ def test_the_license_check_runs_in_every_size_and_fails_with_its_findings() -> N
     assert [step["run"] for step in job["steps"] if "run" in step] == ["scripts/test.sh licenses"]
     # The other jobs are not all without a condition: the rule is one of this job
     assert any("if" in other for other in ci()["jobs"].values())
+
+
+def test_a_manual_run_checks_the_move_to_docker_with_the_image_of_its_work_tree() -> None:
+    """scripts/check_docker_move.py runs in the full run with an image built from the checked-out
+    tree, so a change of the image, its entry point or the guide that breaks the move fails it;
+    nothing skips the check or lets it fail quietly."""
+    job = ci()["jobs"]["docker-move"]
+    assert job["if"] == "github.event_name == 'workflow_dispatch'"
+    assert not {"needs", "continue-on-error", "strategy"} & set(job), sorted(job)
+    for step in job["steps"]:
+        assert not {"if", "continue-on-error"} & set(step), step
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    assert runs == [
+        "uv sync --locked",
+        "docker build --tag manypens:local .",
+        "uv run --no-sync python scripts/check_docker_move.py manypens:local",
+    ]
+    assert (ROOT / "scripts" / "check_docker_move.py").is_file()
 
 
 def test_every_job_has_its_time_limit() -> None:

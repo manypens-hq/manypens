@@ -66,6 +66,10 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
   dependencies change, once a week, and by hand. Every finding fails it, and
   its last run on `main` has to be green before a release. See
   [Known vulnerabilities](docs/development.md#known-vulnerabilities).
+- A manual run of the workflow CI also checks the move of a pip
+  installation into the Docker image (`scripts/check_docker_move.py`), with
+  an image built from the same commit. See
+  [docs/development.md](docs/development.md#pre-releases-and-releases-on-github).
 
 ### Changed
 
