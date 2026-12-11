@@ -237,6 +237,11 @@ and ManyPens comes as a Docker image, with a channel for pre-releases.
 - **`/mcp` accepts `http://[::1]` with a port as `Origin`**, like
   `http://localhost` and `http://127.0.0.1`, for local tools that run on the
   IPv6 loopback address; `[::1]` was accepted as `Host` already.
+- **Try again in a workspace that fails to load again later.** When a
+  workspace that is already shown cannot be loaded again, for example after
+  a new board, it keeps what it shows and offers "Try again" in its list of
+  boards, as on the first load, instead of a red line without a way to try
+  again.
 
 ### Security
 
