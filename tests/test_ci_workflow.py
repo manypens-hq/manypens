@@ -336,19 +336,28 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return workflow["on"] if "on" in workflow else workflow[True]
 
 
-def values(value: Any, event: str) -> list[str]:
-    """The values of a matrix key for an event."""
+def values(value: Any, event: str) -> list[Any]:
+    """The values of a matrix key for an event, as YAML or JSON reads them (a number stays a
+    number, a quoted value a string)."""
     if isinstance(value, list):
-        return [str(v) for v in value]
+        return list(value)
     found = SIZES.fullmatch(value)
     assert found, value
-    return [str(v) for v in yaml.safe_load(found.group(1 if event == "workflow_dispatch" else 2))]
+    return list(yaml.safe_load(found.group(1 if event == "workflow_dispatch" else 2)))
 
 
-def started(job: str, event: str) -> set[tuple[tuple[str, str], ...]]:
-    """The jobs GitHub starts from the matrix of `job` for `event`: every combination of the values
-    of its keys, less the combinations that match an entry of `exclude` (in all of its keys)."""
-    matrix = dict(ci()["jobs"][job]["strategy"]["matrix"])
+def same_value(left: Any, right: Any) -> bool:
+    """Whether two values of a matrix are equal in type and value: "3.15" and 3.15 are not, and
+    neither are 1 and True. Whether GitHub matches an entry of `exclude` whose type differs from
+    the values of the matrix is not documented, so such an entry counts as matching nothing."""
+    return type(left) is type(right) and left == right
+
+
+def matrix_jobs(matrix: dict[str, Any], event: str) -> set[tuple[tuple[str, str], ...]]:
+    """The jobs GitHub starts from `matrix` for `event`: every combination of the values of its
+    keys, less the combinations that match an entry of `exclude` (in all of its keys, with
+    `same_value`). The values of a job are given as text, as the name of a job shows them."""
+    matrix = dict(matrix)
     exclude = matrix.pop("exclude", [])
     assert "include" not in matrix, "include is not modelled here"
     keys = sorted(matrix)
@@ -357,9 +366,16 @@ def started(job: str, event: str) -> set[tuple[tuple[str, str], ...]]:
     jobs = set()
     for combination in itertools.product(*(values(matrix[key], event) for key in keys)):
         job_values = dict(zip(keys, combination, strict=True))
-        if not any(all(job_values[k] == str(v) for k, v in entry.items()) for entry in exclude):
-            jobs.add(tuple(sorted(job_values.items())))
+        if not any(
+            all(same_value(job_values[k], v) for k, v in entry.items()) for entry in exclude
+        ):
+            jobs.add(tuple(sorted((key, str(value)) for key, value in job_values.items())))
     return jobs
+
+
+def started(job: str, event: str) -> set[tuple[tuple[str, str], ...]]:
+    """The jobs GitHub starts from the matrix of `job` in ci.yml for `event`."""
+    return matrix_jobs(ci()["jobs"][job]["strategy"]["matrix"], event)
 
 
 def without_group(jobs: set[tuple[tuple[str, str], ...]]) -> set[tuple[tuple[str, str], ...]]:
@@ -393,6 +409,34 @@ def test_the_full_run_tests_python_3_12_on_both_databases_and_3_15_on_sqlite() -
         (("database", "postgresql"),),
         (("database", "sqlite"),),
     }
+
+
+@pytest.mark.parametrize(
+    ("version", "excluded"),
+    [
+        ('"3.15"', True),
+        # Read as numbers, not as the strings of the matrix: 3.10 even becomes 3.1
+        ("3.15", False),
+        ("3.10", False),
+    ],
+)
+def test_an_entry_of_exclude_matches_only_values_of_the_same_type(
+    version: str, excluded: bool
+) -> None:
+    matrix = yaml.safe_load(
+        'python-version: ["3.10", "3.15"]\n'
+        "database: [postgresql, sqlite]\n"
+        "group: [1, 2]\n"
+        f"exclude:\n  - python-version: {version}\n    database: postgresql\n"
+    )
+    jobs = {
+        (dict(job)["python-version"], dict(job)["database"]) for job in matrix_jobs(matrix, "push")
+    }
+    assert len(jobs) == 4 - excluded
+    assert (("3.15", "postgresql") not in jobs) is excluded
+    # A group given as a number matches the numbers of the matrix, as text it matches nothing
+    assert len(matrix_jobs({**matrix, "exclude": [{"group": 1}]}, "push")) == 4
+    assert len(matrix_jobs({**matrix, "exclude": [{"group": "1"}]}, "push")) == 8
 
 
 @pytest.mark.parametrize("event", EVENTS)
