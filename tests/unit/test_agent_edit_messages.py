@@ -59,15 +59,16 @@ def board_with_a_rectangle() -> tuple[Doc, str]:
      f'must be one of "solid", "dashed", "dotted" (got a string of {len(SECRET)} characters)'),
     (rectangle(style={"strokeColor": SECRET}), "$.elements[0].style.strokeColor",
      f"does not have the form the format expects (got a string of {len(SECRET)} characters)"),
-    (rectangle(label={"text": "A", SECRET: 1}), "$.elements[0].label", "has a field that is not allowed"),
+    (rectangle(label={"text": "A", SECRET: 1}), "$.elements[0].label", "has a field that is not allowed (the fields "),
+    (rectangle(fontSize=20, **{SECRET: 1}), "$.elements[0]", "unknown field (the fields are "),
     (rectangle(style={"fill": {SECRET: 1}}), "$.elements[0].style.fill", "has a field that is not allowed"),
     (rectangle(style={"fill": {SECRET: float("nan")}}), "$.elements[0].style.fill[…]", "numbers must be finite"),
     (rectangle(**{SECRET: 1}), "$.elements[0]", "unknown field (the fields are angle, endArrowhead, "),
     (rectangle(style={SECRET: 1}), "$.elements[0].style", "unknown style property (the properties are "),
     ({"type": "arrow", "x": 0, "y": 0, "points": [[0, 0], [10, 0]], "startBinding": {"elementId": "a", SECRET: 1}},
      "$.elements[0].startBinding", "unknown field (the fields are elementId, anchor)"),
-], ids=["point", "type", "enum", "pattern", "label field", "fill field", "non-finite number in a fill field",
-        "element field", "style property", "binding field"])
+], ids=["point", "type", "enum", "pattern", "label field", "unknown key beside a field of the format", "fill field",
+        "non-finite number in a fill field", "element field", "style property", "binding field"])
 def test_a_refused_element_is_described_without_its_values(element, path, message):
     """The place names only fields of the format, and the message the rule and the kind of the value given: never the
     value, nor a key of the call that is not a field of the format."""
@@ -100,3 +101,13 @@ def test_an_unknown_element_of_an_update_or_a_delete_is_not_quoted():
             agent_edits.delete(doc, ids)
         assert (caught.value.path, caught.value.message) == ("$.ids[1]", message)
         assert_without_secret(caught.value)
+
+
+@pytest.mark.parametrize(("element", "field"), [
+    (rectangle(fontSize=20), "fontSize"),
+    ({"type": "line", "x": 0, "y": 0, "points": [[0, 0], [10, 0]], "endArrowhead": "arrow"}, "endArrowhead"),
+], ids=["fontSize on a rectangle", "arrowhead on a line"])
+def test_a_field_of_the_format_that_does_not_belong_to_the_type_is_named(element, field):
+    """A field of the format that the type does not take is named: it is a name of the format, not a value."""
+    error = refusal([element])
+    assert (error.path, error.message) == ("$.elements[0]", f"{field} is not allowed here")

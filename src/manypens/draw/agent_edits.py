@@ -363,6 +363,12 @@ def _schema_rule(err: jsonschema.ValidationError) -> tuple[list, str]:
         case "uniqueItems":
             return where, "must not contain the same item twice"
         case "additionalProperties" | "unevaluatedProperties":
+            # A field of the format that does not belong here (for example fontSize on a rectangle) is named: it is
+            # a name of the format, not a value of the call. Any other key is not.
+            named = sorted(k for k in err.instance if isinstance(k, str) and k in _field_names()
+                           and repr(k) in err.message) if isinstance(err.instance, dict) else []
+            if named:
+                return where, f"{named[0]} is not allowed here"
             fields = sorted(err.schema.get("properties") or ())
             return where, "has a field that is not allowed" + (f" (the fields are {', '.join(fields)})" if fields
                                                                   else "")
