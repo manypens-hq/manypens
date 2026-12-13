@@ -52,6 +52,7 @@ from starlette.responses import JSONResponse
 from . import apikeys, bodylimit, events, oauth, ratelimit, security
 from .models import ACTOR_KEY, CORE_TOOL, AgentAction
 from .permissions import Action, Role, allowed
+from .values import kind_of
 
 log = logging.getLogger("manypens.mcp")
 
@@ -546,7 +547,7 @@ def _field_error(error: dict, arguments, names: frozenset[str] | None) -> str:
         rule = f"is invalid: {message}" if message else "is invalid"
     if "input" not in error:
         return f"{path} {rule}"
-    return f"{path} {rule} (got {_kind(error['input'])})"
+    return f"{path} {rule} (got {kind_of(error['input'])})"
 
 
 def schema_names(schema) -> frozenset[str]:
@@ -568,28 +569,6 @@ def schema_names(schema) -> frozenset[str]:
 def _number(value):
     """A limit as the schema has it: 4 rather than 4.0."""
     return int(value) if isinstance(value, float) and value.is_integer() else value
-
-
-def _kind(value) -> str:
-    """What kind of value a call gave, without the value: its type, and the length of a text, list, or object."""
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "true or false"
-    if isinstance(value, (int, float)):
-        return "a number"
-    if isinstance(value, str):
-        return f"a string of {_count(len(value), 'character')}"
-    if isinstance(value, (list, tuple)):
-        return f"a list of {_count(len(value), 'item')}"
-    if isinstance(value, dict):
-        return f"an object with {_count(len(value), 'key')}"
-    return "a value of another type"
-
-
-def _count(n: int, word: str) -> str:
-    """`n` and the word, in the plural unless n is 1."""
-    return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
 # The value in a text of the argument check of Pydantic (`[type=…, input_value=…, input_type=…]`): everything from
