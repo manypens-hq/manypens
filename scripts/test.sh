@@ -191,6 +191,7 @@ if selected lint; then
     run uv run --no-sync ruff check "${STRICT_SRC_PATHS[@]}"
     run uv run --no-sync ruff format --check "${STRICT_SRC_PATHS[@]}"
     run uv run --no-sync ruff check --config ruff-baseline.toml "${BASELINE_LINT_PATHS[@]}"
+    run uv run --no-sync ruff format --check --config ruff-baseline.toml "${BASELINE_FORMAT_PATHS[@]}"
     run uv run --no-sync mypy
 fi
 
