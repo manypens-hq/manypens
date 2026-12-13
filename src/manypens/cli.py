@@ -13,6 +13,7 @@ import os
 import secrets
 import shlex
 import signal
+import sqlite3
 import sys
 import time
 from importlib.metadata import version
@@ -22,7 +23,7 @@ from typing import Any
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
-from .core import images, private
+from .core import images, private, registry
 from .core.config import (
     CONFIG_FILE,
     EMPTY_DATA_DIR,
@@ -33,6 +34,7 @@ from .core.config import (
     default_data_dir,
     listens_everywhere,
     load_settings,
+    read_config_file,
 )
 
 log = logging.getLogger("manypens")
@@ -100,10 +102,42 @@ def migrate_database(settings: Settings, say) -> None:
     say(f"Database: {database_text(settings)}")
     try:
         result = migrate(settings)
+        check_writable(settings)
     except OperationalError as exc:
         raise ConfigError(unreachable(settings, exc)) from None
     for line in result.lines():  # the platform, then every tool
         say(line)
+
+
+def check_writable(settings: Settings) -> None:
+    """Raises an OperationalError if the SQLite database can be read but not written: a file of another user with the
+    mode 0644, for example. Migrations that have nothing to do only read, so such a database would pass them and
+    fail at the first write of the server instead. The probe updates the version row of the platform in a transaction
+    that is rolled back: it changes nothing. It does not wait: a database another process is writing to at the moment
+    is writable, and passes. A database given as a URI (sqlite:///file:...?uri=true, which may open it read-only on
+    purpose) is left as it is. PostgreSQL refuses a connection without the rights up front."""
+    url = make_url(settings.database_url)
+    if (url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:"
+            or url.database.startswith("file:")):
+        return
+    connection = sqlite3.connect(url.database, timeout=0, isolation_level=None)
+    try:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                return
+            raise OperationalError("BEGIN IMMEDIATE", None, exc) from None
+        try:
+            connection.execute("UPDATE alembic_version SET version_num = version_num")
+        except sqlite3.OperationalError as exc:
+            raise OperationalError("UPDATE alembic_version", None, exc) from None
+        finally:
+            # SQLite may have ended the transaction itself on the error (a full disk, an I/O error)
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+    finally:
+        connection.close()
 
 
 def unreachable(settings: Settings, exc: OperationalError) -> str:
@@ -147,6 +181,9 @@ def sqlite_owner_hint(settings: Settings, database: Path) -> str:
 
 def cmd_init(args: argparse.Namespace) -> int:
     data_dir = data_dir_of(args.data_dir)
+    # An installed tool that cannot be used stops init before it creates anything, so that its message is not
+    # preceded by the lines of a setup that seems to have worked.
+    registry.installed()
     if data_dir.exists() and not data_dir.is_dir():
         raise ConfigError(f"The data directory {data_dir} cannot be created: a file is in the way")
     try:
@@ -170,6 +207,8 @@ def cmd_init(args: argparse.Namespace) -> int:
     settings = load_settings(data_dir=data_dir)
     print(f"Data directory: {settings.data_dir}")
     warn_about_access(settings, lambda text: print(f"WARNING: {text}", file=sys.stderr))
+    if note := database_url_note(path):
+        print(f"NOTE: {note}", file=sys.stderr)
     migrate_database(settings, print)
     serve = "manypens serve" + (f" --data-dir {shlex.quote(str(data_dir))}" if args.data_dir else "")
     if setup_done(settings):
@@ -182,6 +221,22 @@ def cmd_init(args: argparse.Namespace) -> int:
           f"  2. Open {settings.base_url.rstrip('/')}/setup\n"
           "  3. Enter the setup key that the server prints at startup.")
     return 0
+
+
+def database_url_note(path: Path) -> str | None:
+    """The note for a database that comes from the environment (MP_DATABASE_URL or MP_DATABASE_URL_FILE) while
+    manypens.toml names none, or None. init does not write the URL into the file (it may hold a password); a later
+    command without the variable would use a new SQLite database in the data directory without a word."""
+    # The settings read MP_DATABASE_URL without regard to case (mp_database_url counts as well), and
+    # MP_DATABASE_URL_FILE only as it is written (manypens.core.config)
+    direct = any(name.upper() == "MP_DATABASE_URL" and value for name, value in os.environ.items())
+    variable = ("MP_DATABASE_URL" if direct else
+                "MP_DATABASE_URL_FILE" if os.environ.get("MP_DATABASE_URL_FILE") else None)
+    if variable is None or "database_url" in read_config_file(path):
+        return None
+    return (f"The database comes from {variable}, and {path} names none: every later command (manypens migrate, "
+            f"manypens serve) needs {variable} as well, or set database_url in {path}. Without it, they use a new "
+            "SQLite database in the data directory.")
 
 
 def setup_done(settings: Settings) -> bool:
@@ -301,6 +356,27 @@ def _server(config):
     class Server(uvicorn.Server):
         stop_began: float | None = None  # time.monotonic() of the first signal
         ended = False  # the stop of the server (and so of the application) is over
+        failed = False  # the work of on_started failed: the server stops at once and the start counts as failed
+
+        async def startup(self, sockets=None) -> None:
+            """As uvicorn's; once the server listens, the work of the application that is only for a server that
+            runs (on_started: the setup key) is done. A port that is in use ends the start before that. If that work
+            fails (the database went away since the migration), the reason is logged in one line and the server
+            stops in order, the application with it, as after a start that failed."""
+            await super().startup(sockets)
+            if not self.started:
+                return
+            state = getattr(self.config.app, "state", None)
+            try:
+                for started in getattr(state, "on_started", ()):
+                    started()
+            except Exception as exc:
+                settings = getattr(state, "settings", None)
+                reason = (unreachable(settings, exc) if isinstance(exc, OperationalError) and settings is not None
+                          else f"{type(exc).__name__}: {exc}")
+                log.error("The server did not start: %s", reason)
+                self.failed = True
+                self.should_exit = True
 
         def handle_exit(self, sig, frame) -> None:
             if self.stop_began is None:
@@ -448,11 +524,20 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from uvicorn.main import STARTUP_FAILURE
 
     from .app import create_app
+    from .core import auth
 
     settings = load_settings(data_dir=data_dir_option(args.data_dir), host=args.host, port=args.port)
     log_config = configure_logging()
     log.info("Data directory: %s", settings.data_dir)
     warn_about_access(settings, lambda text: log.warning("%s", text))
+    # The application is built before the database is migrated: the installed tools, the providers the settings
+    # choose, and the answers of the quota policy are checked on the way, so that a wrong name or a broken extension
+    # stops serve with the database as it was. Building it migrates nothing (the engine of an SQLite database only
+    # creates the file, empty, if it is missing).
+    # The setup key is created and printed once the server listens, not in the startup of the application, which
+    # runs before the port is bound: a port in use would otherwise replace the valid key with one no server accepts.
+    app = create_app(settings, announce_setup_key=False)
+    app.state.on_started = [lambda: auth.ensure_setup_key(app.state.engine)]
     migrate_database(settings, log.info)
     if listens_everywhere(settings.host) and not settings.base_url.startswith("https://"):
         log.warning("The server listens on every address of this machine (host %r), and the base URL is not https "
@@ -466,7 +551,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
         log.warning("%s", warning)
     if warning := pool_warning(settings):
         log.warning("%s", warning)
-    app = create_app(settings)
     # The application reads the forwarding headers itself, only from trusted_proxies (manypens.core.proxy). uvicorn's
     # own handling stays off: it would believe them from this machine, or from the addresses in FORWARDED_ALLOW_IPS.
     config = uvicorn.Config(app, host=settings.host, port=settings.port, log_config=log_config, proxy_headers=False,
@@ -478,7 +562,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         server.run()
     except KeyboardInterrupt:
         pass
-    if not server.started:
+    if not server.started or server.failed:
         sys.exit(STARTUP_FAILURE)
     # After SIGTERM uvicorn ends the process itself, with the signal (unless it runs as PID 1 in a container, where
     # it gets here as after SIGINT)

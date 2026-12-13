@@ -408,6 +408,7 @@ def test_serve_waits_a_fixed_time_for_running_requests(
 
     class Started:
         started = True
+        failed = False  # the setup key and the rest of on_started were done
         stop_began = None  # no stop signal: the process is not ended (cli._end_threads)
 
         def run(self) -> None:

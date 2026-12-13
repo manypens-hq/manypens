@@ -17,6 +17,7 @@ policy, and receivers of events.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import subprocess
 import sys
 import uuid
@@ -477,6 +478,12 @@ def test_serve_and_the_application_stop_with_the_message(
     assert "manypens serve: " in served.stderr
     assert message in served.stderr
     assert "Traceback" not in served.stdout + served.stderr
+    # The providers are checked before the database is migrated: it has no tables
+    database = tmp_path / "manypens.sqlite3"
+    if database.exists():
+        with sqlite3.connect(database) as conn:
+            assert conn.execute("SELECT name FROM sqlite_master").fetchall() == []
+    assert "Database: " not in served.stdout + served.stderr
     started = run([sys.executable, "-c", "import manypens.main"], env, tmp_path)
     assert started.returncode == 2, started.stderr
     assert started.stderr.startswith("ManyPens cannot start. ")
