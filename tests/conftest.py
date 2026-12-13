@@ -197,6 +197,7 @@ SERIAL_MODULES = {
     "test_reset_ends_sessions.py",  # open boards are closed in < 5 s; quiet connections for 1 s
     "test_event_loop_stays_free.py",  # answers < 0.5 s while another party holds the lock for 2.5 s
     "test_sync_requests.py",      # answers to requests for the state within 1.5 to 5 s
+    "test_guest_sync_answers.py",  # answers of guests per address within 0.3 to 5 s
     "test_stop_during_long_work.py",  # starts `manypens serve`; a stop ends in < 9 s during an export
     "test_signin_per_address.py",  # times of answers; cost of an event < 1 ms
     "test_mcp_read_queue.py",     # read jobs of 0.3 to 0.6 s wait in turn; a refusal comes at once
@@ -402,6 +403,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_ci_workflow.py",
         "test_disabled_account_login.py",
         "test_forgot_password_limits.py",
+        "test_guest_sync_answers.py",
         "test_mcp_robust.py",
         "test_names_stored_before.py",
         "test_oauth_authorize.py",
