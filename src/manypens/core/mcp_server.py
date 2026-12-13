@@ -27,6 +27,7 @@ Stateless (`stateless_http`) and with JSON responses: every request stands on it
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextvars
 import json
 import logging
@@ -48,7 +49,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
-from . import apikeys, bodylimit, events, oauth, ratelimit
+from . import apikeys, bodylimit, events, oauth, ratelimit, security
 from .models import ACTOR_KEY, CORE_TOOL, AgentAction
 from .permissions import Action, Role, allowed
 
@@ -684,6 +685,48 @@ def transport_security(base_url: str) -> TransportSecuritySettings:
 _UNREACHABLE = (OperationalError, InterfaceError, PoolTimeoutError)
 
 
+class RecentlyValid:
+    """The SHA-256 of the keys (access keys and OAuth tokens) that were valid at their last lookup, at most `size` of
+    them, each for `lifetime` seconds after that lookup; the least recently valid one goes first when it is full.
+
+    A request from a throttled address whose key is in here is looked up at once, without waiting for one of the
+    `invalid_key_lookups` places: an agent that keeps using its key from a shared address is not held up by a flood of
+    wrong keys from other throttled addresses. It is looked up all the same, so a key revoked or expired meanwhile is
+    refused (and leaves this memory). Only a hash that was valid gets in, and only the holder of the key can send it:
+    whoever sends wrong keys does not get past the queue. Each process has its own memory; it holds no key itself."""
+
+    SIZE = 10_000
+    LIFETIME_S = 600.0
+
+    def __init__(self, size: int = SIZE, lifetime: float = LIFETIME_S, clock=time.monotonic) -> None:
+        self.size = size
+        self.lifetime = lifetime
+        self.clock = clock
+        self.valid_until: collections.OrderedDict[str, float] = collections.OrderedDict()
+
+    def __contains__(self, key_hash: str) -> bool:
+        until = self.valid_until.get(key_hash)
+        if until is None:
+            return False
+        if until <= self.clock():
+            del self.valid_until[key_hash]
+            return False
+        return True
+
+    def __len__(self) -> int:
+        return len(self.valid_until)
+
+    def found(self, key_hash: str, valid: bool) -> None:
+        """The result of a lookup: a valid key is kept (as the most recent one), an invalid one forgotten."""
+        if not valid:
+            self.valid_until.pop(key_hash, None)
+            return
+        self.valid_until[key_hash] = self.clock() + self.lifetime
+        self.valid_until.move_to_end(key_hash)
+        while len(self.valid_until) > self.size:
+            self.valid_until.popitem(last=False)
+
+
 class Endpoint:
     """ASGI application for /mcp: check the key (401 without a valid one), then hand the request to the SDK.
 
@@ -707,7 +750,9 @@ class Endpoint:
     The keys of requests from throttled addresses are looked up at most `invalid_key_lookups` at a time (a semaphore
     of the event loop: the requests above it wait without taking a thread), so that a flood of wrong keys from many
     throttled addresses cannot take the threads and the database from everyone else. The requests of addresses that
-    are not throttled never wait for it; a valid key from a throttled address works as well, after its turn.
+    are not throttled never wait for it; a valid key from a throttled address works as well, after its turn, and
+    without a turn once it was valid lately (RecentlyValid). Such a key from a throttled address does not wait for
+    the lock of its address either: nothing is counted for a throttled address, so there is nothing to keep in order.
 
     If the database cannot be reached for the lookup (no connection, a connection that broke, or no free connection
     of the pool in time; other database errors are faults of the program and stay errors of the server), the
@@ -735,6 +780,7 @@ class Endpoint:
         # Per address the number of requests that hold its lock or wait for it; at 0 the lock is removed.
         self.users: dict[str, int] = {}
         self.throttled_lookups = asyncio.Semaphore(app.state.settings.invalid_key_lookups)
+        self.recently_valid = RecentlyValid(clock=clock)
         # Requests answered 503 since the last line in the log about it, and when that line was written.
         self.unavailable = 0
         self.unavailable_logged: float | None = None
@@ -775,6 +821,7 @@ class Endpoint:
         # like a request with an invalid key; no key of it is looked up.
         several = sum(1 for k, _ in scope.get("headers", []) if k.lower() == b"authorization") > 1
         token = None if several else bearer(headers)
+        token_hash = security.sha256_hex(token) if token else None
 
         def lookup():
             return key_for(self.app.state.sessionmaker, token, oauth.resource_of(self.app))
@@ -785,34 +832,49 @@ class Endpoint:
         ip = ratelimit.client_key(ratelimit.client_ip(scope))
         refusal: JSONResponse | None = None
         key: dict | None = None
-        # Per address, checking the limit, looking up the key, and counting happen one after another, so that
-        # concurrent requests cannot slip past the limit. The answer is only decided here; it is sent once the lock
-        # is free again (a client that does not read would hold the lock otherwise). The lock stays in the table
-        # while anyone holds it or waits for it (counted before the first await), so that all requests of an address
-        # wait for one and the same lock.
-        lock = self.locks.setdefault(ip, asyncio.Lock())
-        self.users[ip] = self.users.get(ip, 0) + 1
-        try:
-            async with lock:
-                throttled = limiter.retry_after(ip)
-                # The key is looked up also for a throttled address: a valid key always works, the limit is on
-                # failures. The lookup is one query by the SHA-256 of the key over a unique index, the same below and
-                # at the limit; for throttled addresses only invalid_key_lookups at a time.
-                try:
-                    if token and throttled:
-                        async with self.throttled_lookups:
-                            key = await run_in_threadpool(lookup)
-                    elif token:
+        async def checked(throttled: int, queued: bool) -> None:
+            """Look the key up (in the queue of throttled lookups if `queued`), and decide the answer."""
+            nonlocal key, refusal
+            try:
+                if queued:
+                    async with self.throttled_lookups:
                         key = await run_in_threadpool(lookup)
-                except _UNREACHABLE as exc:
-                    refusal = self._unavailable(exc)  # not counted: nothing is known about the key
-                else:
-                    refusal = self._refusal(limiter, ip, key, token, throttled, several)
-        finally:
-            self.users[ip] -= 1
-            if not self.users[ip]:
-                del self.users[ip]
-                del self.locks[ip]
+                elif token:
+                    key = await run_in_threadpool(lookup)
+            except _UNREACHABLE as exc:
+                refusal = self._unavailable(exc)  # not counted: nothing is known about the key
+            else:
+                if token_hash:
+                    self.recently_valid.found(token_hash, key is not None)
+                refusal = self._refusal(limiter, ip, key, token, throttled, several)
+
+        # A key valid lately from an address that is throttled already goes neither through the lock of the address
+        # nor through the queue: at a throttled address nothing is counted (_refusal records a failure only below
+        # the limit), so there is nothing the lock has to keep in order, and it would make the key wait for the
+        # wrong keys of the same address. Only its holder can send such a key; it is looked up all the same.
+        if token_hash in self.recently_valid and (throttled := limiter.retry_after(ip)):
+            await checked(throttled, queued=False)
+        else:
+            # Per address, checking the limit, looking up the key, and counting happen one after another, so that
+            # concurrent requests cannot slip past the limit. The answer is only decided here; it is sent once the
+            # lock is free again (a client that does not read would hold the lock otherwise). The lock stays in the
+            # table while anyone holds it or waits for it (counted before the first await), so that all requests of
+            # an address wait for one and the same lock.
+            lock = self.locks.setdefault(ip, asyncio.Lock())
+            self.users[ip] = self.users.get(ip, 0) + 1
+            try:
+                async with lock:
+                    throttled = limiter.retry_after(ip)
+                    # The key is looked up also for a throttled address: a valid key always works, the limit is on
+                    # failures. The lookup is one query by the SHA-256 of the key over a unique index, the same below
+                    # and at the limit; for throttled addresses only invalid_key_lookups at a time, unless the key was
+                    # valid lately.
+                    await checked(throttled, queued=bool(token and throttled and token_hash not in self.recently_valid))
+            finally:
+                self.users[ip] -= 1
+                if not self.users[ip]:
+                    del self.users[ip]
+                    del self.locks[ip]
         if refusal is not None:
             await refusal(scope, receive, send)
             return

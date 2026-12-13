@@ -48,6 +48,12 @@ release may change.
   replaces only the links of requests, and only those created before it: the
   work of a request runs a few seconds later and no longer replaces a link
   created in between, by an administrator or by a later request.
+- **A key valid lately no longer waits in the queue of a throttled
+  address.** When an address that many agents share was throttled during a
+  flood of wrong keys from many addresses, its valid keys waited for the few
+  lookups that run at a time (`invalid_key_lookups`), and for the wrong keys
+  of the address itself. A key that was valid within the last 10 minutes is
+  now looked up at once; it is still looked up, so a revoked key is refused.
 
 ### Security
 

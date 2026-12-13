@@ -52,7 +52,7 @@ from sqlalchemy.exc import (
 )
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-from manypens.core import mcp_server
+from manypens.core import mcp_server, security
 from manypens.core.permissions import Action
 from manypens.core.ratelimit import Rule
 
@@ -940,6 +940,149 @@ def test_a_valid_key_from_a_throttled_address_works_with_one_lookup_at_a_time(
     assert site.mcp("mp_wrong", address="203.0.113.9").status_code == 401
     assert site.mcp("mp_wrong", address="203.0.113.9").status_code == 429
     assert not result_of(site.mcp(token, address="203.0.113.9")).get("isError")
+
+
+def test_a_key_valid_lately_is_looked_up_without_waiting_for_a_turn(
+    open_site: Callable[..., Site], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the lookups of throttled addresses take every place, a key that was valid lately is
+    looked up at once from a throttled address; another key from that address waits for a turn."""
+    site = open_site(invalid_key_max=1, invalid_key_lookups=1)
+    endpoint = site.app.state.mcp_endpoint
+    held = HeldLookups()
+    monkeypatch.setattr(mcp_server, "run_in_threadpool", held)
+    flooding = [f"203.0.113.{n}" for n in range(1, 4)]
+    shared = "192.0.2.50"
+    known, unknown = "mp_known", "mp_unknown"
+    endpoint.recently_valid.found(security.sha256_hex(known), True)
+
+    async def scenario() -> list[int]:
+        held.release_all = True
+        for address in [*flooding, shared]:
+            await request(site, "mp_wrong", address)
+        held.release_all = False
+        flood = [request(site, "mp_wrong", address) for address in flooding]
+        await turns()
+        assert held.running_total(flooding) == 1
+        first = request(site, known, shared)
+        await turns()
+        assert held.running[shared] == 1, "a key valid lately waits for a turn"
+        held.release(shared)
+        statuses = [await first]
+        second = request(site, unknown, shared)
+        await turns()
+        assert held.running[shared] == 0, "an unknown key skips the turns"
+        held.release_all = True
+        for address in [*flooding, shared]:
+            held.release(address)
+        statuses.append(await second)
+        await asyncio.gather(*flood)
+        return statuses
+
+    # The stand-in of the lookup finds no key: both are refused, and the known one is forgotten
+    assert asyncio.run(scenario()) == [429, 429]
+    assert security.sha256_hex(known) not in endpoint.recently_valid
+
+
+def test_a_key_valid_lately_does_not_wait_for_the_wrong_keys_of_its_own_address(
+    open_site: Callable[..., Site], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A throttled address that sends wrong keys itself: while one of them waits for a turn, holding
+    the lock of the address, a key valid lately from the same address is looked up at once. Nothing
+    is counted for the address, also when that key turns out to be invalid."""
+    site = open_site(invalid_key_max=1, invalid_key_lookups=1)
+    endpoint = site.app.state.mcp_endpoint
+    limiter = site.app.state.limits.invalid_key
+    held = HeldLookups()
+    monkeypatch.setattr(mcp_server, "run_in_threadpool", held)
+    other, shared = "203.0.113.1", "192.0.2.50"
+    known = "mp_known"
+    endpoint.recently_valid.found(security.sha256_hex(known), True)
+
+    async def scenario() -> list[int]:
+        held.release_all = True
+        for address in (other, shared):
+            await request(site, "mp_wrong", address)
+        counted = list(limiter.events[shared])
+        held.release_all = False
+        flood = request(site, "mp_wrong", other)
+        await turns()
+        wrong = request(site, "mp_wrong", shared)  # holds the lock of the address, waits for a turn
+        await turns()
+        assert (held.running.get(other), held.running.get(shared, 0)) == (1, 0)
+        valid_lately = request(site, known, shared)
+        await turns()
+        assert held.running[shared] == 1, "a key valid lately waits for the lock of its address"
+        held.release(shared)
+        statuses = [await valid_lately]
+        assert list(limiter.events[shared]) == counted
+        held.release_all = True
+        held.release(other)
+        held.release(shared)
+        statuses += [await wrong, await flood]
+        assert list(limiter.events[shared]) == counted
+        return statuses
+
+    # The stand-in of the lookup finds no key: refused as at the limit, and forgotten
+    assert asyncio.run(scenario()) == [429, 429, 429]
+    assert security.sha256_hex(known) not in endpoint.recently_valid
+    assert endpoint.locks == {}
+    assert endpoint.users == {}
+
+
+def test_a_key_revoked_is_refused_although_it_was_valid_lately(
+    open_site: Callable[..., Site],
+) -> None:
+    """The memory of keys valid lately only skips the turn: every key is looked up, so one revoked
+    meanwhile is refused, and forgotten."""
+    site = open_site(invalid_key_max=1, invalid_key_lookups=1)
+    endpoint = site.app.state.mcp_endpoint
+    address = "203.0.113.9"
+    anna = site.browsers["Anna"]
+    r = anna.post(
+        f"/api/workspaces/{site.team}/keys",
+        json={"name": "Agent", "role": "editor", "expiresInDays": 30},
+        headers=site.csrf(anna),
+    )
+    r.raise_for_status()
+    token, key_id = r.json()["key"], r.json()["id"]
+    assert not result_of(site.mcp(token, address=address)).get("isError")
+    assert security.sha256_hex(token) in endpoint.recently_valid
+    assert site.mcp("mp_wrong", address=address).status_code == 401
+    assert site.mcp("mp_wrong", address=address).status_code == 429
+    assert not result_of(site.mcp(token, address=address)).get("isError")
+    revoked = anna.delete(f"/api/workspaces/{site.team}/keys/{key_id}", headers=site.csrf(anna))
+    revoked.raise_for_status()
+    assert site.mcp(token, address=address).status_code == 429
+    assert security.sha256_hex(token) not in endpoint.recently_valid
+    assert site.mcp(token).status_code == 401  # from an address that is not throttled
+
+
+def test_the_memory_of_keys_valid_lately_is_bounded() -> None:
+    """At most `size` hashes, the least recently valid one goes first; each for `lifetime` seconds
+    after its last valid lookup; an invalid lookup forgets it."""
+    now = [0.0]
+    memory = mcp_server.RecentlyValid(size=3, lifetime=600.0, clock=lambda: now[0])
+    assert (mcp_server.RecentlyValid.SIZE, mcp_server.RecentlyValid.LIFETIME_S) == (10_000, 600.0)
+    for name in ("a", "b", "c"):
+        memory.found(name, True)
+    memory.found("a", True)  # valid again: now the most recent one
+    memory.found("d", True)
+    assert len(memory) == 3
+    assert ("a" in memory, "b" in memory, "c" in memory, "d" in memory) == (True, False, True, True)
+    memory.found("c", False)
+    assert "c" not in memory
+    memory.found("x", False)  # an invalid key never gets in
+    assert "x" not in memory
+    now[0] = 599.0
+    memory.found("d", True)
+    now[0] = 600.0
+    assert "a" not in memory  # its lifetime is over
+    assert "d" in memory
+    assert len(memory) == 1
+    for n in range(20_000):
+        memory.found(str(n), True)
+    assert len(memory) == 3
 
 
 # --- A database that cannot be reached ----------------------------------------------------------
