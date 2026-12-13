@@ -318,6 +318,25 @@ def test_no_password_signs_such_an_account_in_after_a_switch_back(
     assert r.status_code == 401
 
 
+@pytest.mark.parametrize("own_name", ["", "password", "other"])
+def test_the_web_client_learns_the_authentication_the_setting_chose(
+    clean_db: str, monkeypatch: pytest.MonkeyPatch, own_name: str
+) -> None:
+    """The web client and the server decide by the same name whether a password signs in: the
+    setting auth, whatever name the authentication gives itself (none, or even that of the
+    password). The sign-in page then never shows a form the server refuses."""
+    standin_in_process(monkeypatch)
+    from standin.auth import TokenAuth
+
+    monkeypatch.setattr(TokenAuth, "name", own_name)
+    instance = make(clean_db, "token")
+    guest = instance.client()
+    assert guest.get("/api/session").json()["signIn"] == "token"
+    r = guest.post("/api/auth/password-reset/request", json={"email": ADMIN})
+    assert (r.status_code, r.json()) == (409, REFUSED)
+    assert make(clean_db, "password").client().get("/api/session").json()["signIn"] == "password"
+
+
 def test_the_built_in_authentication_keeps_the_password_required(clean_db: str) -> None:
     built_in = make(clean_db, "password")
     r = set_up(built_in)  # without a password

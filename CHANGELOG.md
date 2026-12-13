@@ -27,6 +27,10 @@ release may change.
   with a tab after the first slash, which the browser's URL parser would have
   read as the address of another host; the browser itself refused to go
   there.
+- **The sign-in page and the server agree on how people sign in.** Both go
+  by the setting `auth`; the page used the name the authentication gave
+  itself, so an extension with an empty or another name could get a
+  password form that the server refused with 409.
 
 ### Security
 
