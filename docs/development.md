@@ -209,8 +209,9 @@ license compatible with AGPL-3.0-or-later.
 `scripts/test.sh licenses` runs `scripts/check_licenses.py`. It checks the
 license of every package in `uv.lock` and `web/package-lock.json` against its
 list of allowed licenses, asks for an assessment of every Python package with
-a platform-specific wheel, and compares the two generated documents with what
-would be written now. Where the metadata of a package does not settle its
+a platform-specific wheel or with no wheel at all (only a source distribution,
+whose build can compile code), and compares the two generated documents with
+what would be written now. Where the metadata of a package does not settle its
 license, declare it with a reason in `scripts/license_exceptions.json`; the
 assessments are in `scripts/binary_packages.toml`.
 
@@ -289,8 +290,9 @@ put there, so the script unpacks each of them and checks the content:
   its metadata. An untracked or ignored file, or a change that is not
   committed, is a finding: build from a clean work tree, into an empty
   `dist/`.
-- The built web interface holds only what its build writes: the bundles, and
-  copies of the files of the commit under `web/public/`. The build copies
+- The built web interface holds only what its build writes: the bundles,
+  exactly the files the manifest of the build (`.vite/manifest.json`) lists,
+  and copies of the files of the commit under `web/public/`. The build copies
   that directory as it is, so a file there that Git ignores would be packed;
   the script finds it.
 - Neither holds a file that never belongs into a package: a database, a

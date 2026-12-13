@@ -19,9 +19,12 @@ relative; the hook puts the text into the metadata with every relative link as a
 the repository (`absolute_links`): pages as REPOSITORY/blob/TAG/..., images as files from
 RAW_FILES. TAG is the tag of the version that is built ("v" and the version of pyproject.toml), so
 that the description of a version leads to the files of that version, whatever the main branch
-holds later. The attributes src and href are found in upper and lower case. The hook changes
-nothing else. It does not rewrite the attributes srcset (a list of addresses) and poster, and
-refuses a README in which one of them has a relative address: the build stops with a message.
+holds later. A target may stand on the line after `](` or after the colon of a link definition,
+or in angle brackets with spaces in it (`[a](<docs/a file.md>)`, written with %20 then). The
+attributes src and href are found in upper and lower case, quoted or not. The hook changes nothing
+else. It refuses a README in which a link leaves the repository (`../`), and one in which the
+attributes srcset (a list of addresses) or poster, which it does not rewrite, have a relative
+address: the build stops with a message.
 tests/test_package_description.py checks the README and what the hook makes of it.
 """
 
@@ -59,11 +62,25 @@ PAGES = f"{REPOSITORY}/blob/{TAG}/"  # a file of the repository as a page
 RAW_FILES = f"https://raw.githubusercontent.com/manypens-hq/manypens/{TAG}/"  # the file itself
 # Fenced code blocks and code spans: their text is not Markdown and stays as it is
 _CODE = re.compile(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[^\n]*$|`+[^`\n]+`+", re.MULTILINE | re.DOTALL)
-_IMAGE = re.compile(r"(!\[[^\]]*\]\()([^)\s]+)")  # ![text](target
-_LINK = re.compile(r"(\]\()([^)\s]+)")  # ](target
-_DEFINITION = re.compile(r"^( {0,3}\[[^\]]+\]:[ \t]*)(\S+)", re.MULTILINE)  # [name]: target
-# src="target, href="target, also as SRC= or HREF=
-_ATTRIBUTE = re.compile(r"""(\b(src|href)=["'])([^"']+)""", re.IGNORECASE)
+# A link destination: <target> (which may hold spaces) or a target without spaces. White space
+# before it may hold a line break: the target may stand on the next line.
+_TARGET = r"(<[^<>\n]*>|[^)\s<][^)\s]*)"
+_IMAGE = re.compile(r"(!\[[^\]]*\]\(\s*)" + _TARGET)  # ![text](target
+_LINK = re.compile(r"(\]\(\s*)" + _TARGET)  # ](target
+# [name]: target, the target on the same line or the next one. On the next line it is a target only
+# if nothing but an optional title ("title", 'title', or (title)) follows it; a heading (# and a
+# space) or another definition ([) is none, an anchor (#part) is one.
+_TITLE = r"""(?:[ \t]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\((?:[^()\\\n]|\\.)*\)))?[ \t]*$"""
+_DEFINITION = re.compile(
+    r"^( {0,3}\[[^\]]+\]:[ \t]*)"
+    r"(?:(<[^<>\n]*>|\S+)|\n[ \t]*(<[^<>\n]*>|(?!#(?:[ \t]|$))[^\s\[]\S*)(?=" + _TITLE + "))",
+    re.MULTILINE,
+)
+# src="target", href='target', or src=target without quotes, also as SRC= or HREF=, with white
+# space around = as HTML allows it
+_ATTRIBUTE = re.compile(
+    r"""(\b(src|href)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE
+)
 # srcset="target 2x, target 3x" and poster="target", quoted or not: refused if relative
 _REFUSED = re.compile(
     r"""\b(srcset|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE
@@ -73,15 +90,24 @@ _ABSOLUTE = re.compile(r"[a-zA-Z][a-zA-Z\d+.-]*:|//")  # a scheme, or //host
 
 def absolute_target(target: str, base: str) -> str:
     """`target` of a link in README.md as an absolute address under `base`. An address that is
-    absolute already stays; so does a path that leaves the repository."""
+    absolute already stays. A target in angle brackets (`<docs/a file.md>`) stays in them, with
+    its spaces encoded as %20. Raises ValueError for a path that leaves the repository (`../`):
+    there is nothing to link to on the package index."""
+    if not target.strip("<> "):
+        return target  # no address at all: nothing to make absolute
+    if target.startswith("<") and target.endswith(">"):
+        return f"<{absolute_target(target[1:-1].strip().replace(' ', '%20'), base)}>"
     if _ABSOLUTE.match(target):
         return target
     if target.startswith("#"):
         return f"{PAGES}{README}{target}"
     path, mark, fragment = target.partition("#")
     path = posixpath.normpath(path.lstrip("/"))
-    if path.startswith(".."):
-        return target
+    if path == ".." or path.startswith("../"):
+        raise ValueError(
+            f"{README}: the link {target} leaves the repository, so it has no address on the "
+            "package index: link to an absolute address instead."
+        )
     return f"{base}{path}{mark}{fragment}"
 
 
@@ -109,11 +135,22 @@ def absolute_links(text: str) -> str:
         refuse_relative_lists(part)
         part = _IMAGE.sub(lambda m: m[1] + absolute_target(m[2], RAW_FILES), part)
         part = _LINK.sub(lambda m: m[1] + absolute_target(m[2], PAGES), part)
-        part = _DEFINITION.sub(lambda m: m[1] + absolute_target(m[2], PAGES), part)
-        return _ATTRIBUTE.sub(
-            lambda m: m[1] + absolute_target(m[3], RAW_FILES if m[2].lower() == "src" else PAGES),
-            part,
-        )
+        part = _DEFINITION.sub(definition, part)
+        return _ATTRIBUTE.sub(attribute, part)
+
+    def definition(found: re.Match[str]) -> str:
+        if found[2] is not None:
+            return found[1] + absolute_target(found[2], PAGES)
+        between = found[0][len(found[1]) : found.start(3) - found.start()]
+        return found[1] + between + absolute_target(found[3], PAGES)
+
+    def attribute(found: re.Match[str]) -> str:
+        base = RAW_FILES if found[2].lower() == "src" else PAGES
+        if found[3] is not None:
+            return f'{found[1]}"{absolute_target(found[3].strip(), base)}"'
+        if found[4] is not None:
+            return f"{found[1]}'{absolute_target(found[4].strip(), base)}'"
+        return found[1] + absolute_target(found[5], base)
 
     out, end = [], 0
     for code in _CODE.finditer(text):

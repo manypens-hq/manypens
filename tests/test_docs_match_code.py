@@ -451,6 +451,10 @@ def test_no_page_and_no_workflow_installs_dependencies_from_the_test_index() -> 
     # The file goes into the directory of the trial, not into the working directory, which may be
     # the checkout
     assert 'pip install ~/manypens-trial/"manypens-$version-py3-none-any.whl"\n' in page
+    # The version is a placeholder to replace, not a version that may not be on the index
+    assert "Replace X.Y.Z with the version you uploaded" in page
+    assert "\nversion=X.Y.Z\npython3 -m venv ~/manypens-trial\n" in page
+    assert not re.search(r"^\s*version=\d", page, re.MULTILINE)
 
 
 # An upload command with what follows it (not the name of the tool alone, in backticks)

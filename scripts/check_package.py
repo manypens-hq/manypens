@@ -49,12 +49,14 @@ The checks
    with a fresh build, which are ignored in the work tree) holds only what the
    build writes, in the wheel and in the source distribution:
 
-   - the files with fixed names (index.html; draw.js and draw.css);
+   - the files with fixed names (index.html; draw.js and draw.css) and the
+     manifest the build writes (MANIFEST, build.manifest of Vite);
    - in assets/ and chunks/ only files with a hashed name, of a kind the build
-     writes (ASSET_SUFFIXES; no source maps), each named by a file of the
-     bundle that is reached from the files with fixed names; one that is not
-     a script or a style sheet (a font, an image) is a copy of a file of the
-     commit;
+     writes (ASSET_SUFFIXES; no source maps), each listed in the manifest and
+     named, by its whole name, by a file of the bundle that is reached from
+     the files with fixed names; one that is not a script or a style sheet (a
+     font, an image) is a copy of the file of the commit that the manifest
+     names as its source;
    - copies of the public files of the commit (web/public/), byte for byte.
      Vite copies that directory as it is, with whatever lies in it: a file
      there that is untracked or ignored is found here.
@@ -89,12 +91,13 @@ The checks
      the same files; the metadata are checked under their own names, except
      RECORD, which lists the names of the files and their hashes.
 
-   The files the build of the web interface generates (the files with fixed
-   names and those with hashed names, see point 2) are checked in both with
-   the rules that are not about the language: they bundle the German
-   translation and the code of other projects in minified form, where the
-   rules for German text and German path names report translations and
-   chance matches. Everything else applies to them too: embedded provenance
+   The scripts and style sheets the build of the web interface generates
+   (draw.js, draw.css, and those with hashed names, see point 2) are checked
+   in both with the rules that are not about the language: they bundle the
+   German translation and the code of other projects in minified form, where
+   the rules for German text and German path names report translations and
+   chance matches. The HTML page (index.html) bundles neither and is checked
+   with all rules. Everything else applies to them too: embedded provenance
    data, files that are not valid UTF-8, and every additional rule. Every
    other file in the directories of the built interface is checked with all
    rules.
@@ -116,7 +119,9 @@ import contextlib
 import email.parser
 import fnmatch
 import hashlib
+import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -192,6 +197,11 @@ HASHED_DIRECTORIES = ("assets/", "chunks/")  # nothing else is in them
 HASHED = re.compile(r"(?:assets|chunks)/[\w.@-]+-[\w-]{8}\.[a-z\d]+")
 ASSET_SUFFIXES = (".js", ".css", ".ttf", ".woff", ".woff2", ".svg", ".png")
 BUNDLE_SUFFIXES = (".js", ".css", ".html")  # text the build generates
+GENERATED_SUFFIXES = (".js", ".css")  # the minified bundle, see point 5 above
+# The manifest every build of a part writes (build.manifest of Vite, web/scripts/build.mjs): the
+# files with hashed names, and for a copied file its source, relative to the root of the build
+MANIFEST = ".vite/manifest.json"
+VITE_ROOT = "web"
 # The kinds of files web/public holds; without a commit to compare with, nothing else is accepted
 PUBLIC_SUFFIXES = (".png", ".ico", ".svg", ".webmanifest", ".js")
 # Variables that point Git at another repository than the directory it is asked about
@@ -362,10 +372,6 @@ class Tree:
 
     def same(self, path: str, data: bytes) -> bool:
         return self._id(data) == self.blobs[path]
-
-    def holds(self, data: bytes) -> bool:
-        """Whether some file of the commit has this content."""
-        return self._id(data) in self.blobs.values()
 
     def replaced(self, path: str, data: bytes) -> Tree:
         """The same tree with `data` as the content of `path`."""
@@ -594,6 +600,48 @@ def check_tree(package: Package, config: Config, tree: Tree) -> None:
         package.report(member, "is missing")
 
 
+def read_manifest(package: Package, member: str) -> tuple[dict[str, str | None], list[str]]:
+    """The files a manifest of the build names (MANIFEST): file -> the source it was copied from
+    (the path in the repository, for a file that is no script or style sheet), and what is wrong
+    with the manifest."""
+    try:
+        data = json.loads(package.read(member).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {}, [f"not a manifest of the build: {exc}"]
+    if not isinstance(data, dict):
+        return {}, ["not a manifest of the build: an object of entries is expected"]
+    listed: dict[str, str | None] = {}
+    problems: list[str] = []
+    for key, entry in sorted(data.items()):
+        if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
+            problems.append(f"the entry {key!r} names no file")
+            continue
+        names = [entry["file"]]
+        for field_name in ("css", "assets"):
+            values = entry.get(field_name, [])
+            if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+                problems.append(f"the entry {key!r}: {field_name} is not a list of files")
+                continue
+            names += values
+        source = entry.get("src")
+        copied = None
+        if isinstance(source, str) and not entry["file"].endswith(BUNDLE_SUFFIXES):
+            copied = posixpath.normpath(posixpath.join(VITE_ROOT, source))
+        for name in names:
+            if copied is not None and name == entry["file"]:
+                listed[name] = copied
+            else:
+                listed.setdefault(name, None)
+    return listed, problems
+
+
+def _named_in(text: str, rel: str) -> bool:
+    """Whether `text` names the file `rel` by its whole name: a name that is only the end of a
+    longer one (x-hash.js in index-hash.js) does not count."""
+    name = re.escape(PurePosixPath(rel).name)
+    return re.search(rf"(?<![\w.@-]){name}(?![\w.@-])", text) is not None
+
+
 def check_built(package: Package, config: Config, tree: Tree | None) -> int:
     """Point 2: the directories of the built web interface hold what the build writes and
     nothing else. Fills package.generated; returns the number of files that could not be compared
@@ -607,11 +655,31 @@ def check_built(package: Package, config: Config, tree: Tree | None) -> int:
     for part in PARTS:
         prefix = part.directory + "/"
         files = {path[len(prefix) :]: m for m, path in origin.items() if path.startswith(prefix)}
-        for entry in part.entries:
+        for entry in (*part.entries, MANIFEST):
             if entry not in files:
                 package.report(f"{part.directory}/{entry}", "the built web interface is missing")
+        # The manifest of the build names every file with a hashed name that it wrote
+        listed: dict[str, str | None] = {}
+        if MANIFEST in files:
+            listed, problems = read_manifest(package, files[MANIFEST])
+            for problem in problems:
+                package.report(files[MANIFEST], problem)
+            for rel in sorted(listed):
+                if rel in part.entries:
+                    continue
+                if not (HASHED.fullmatch(rel) and rel.endswith(ASSET_SUFFIXES)):
+                    package.report(
+                        files[MANIFEST],
+                        f"names {rel}, which the build of the interface never writes",
+                    )
+                elif rel not in files:
+                    package.report(f"{part.directory}/{rel}", "named by the manifest, but missing")
         # The bundle: the files with fixed names, and what they name, and what that names
-        hashed = {rel for rel in files if HASHED.fullmatch(rel) and rel.endswith(ASSET_SUFFIXES)}
+        hashed = {
+            rel
+            for rel in files
+            if HASHED.fullmatch(rel) and rel.endswith(ASSET_SUFFIXES) and rel in listed
+        }
         reached = {entry for entry in part.entries if entry in files}
         unread = sorted(reached)
         while unread:
@@ -619,26 +687,35 @@ def check_built(package: Package, config: Config, tree: Tree | None) -> int:
             if not rel.endswith(BUNDLE_SUFFIXES):
                 continue
             text = package.read(files[rel]).decode("utf-8", errors="replace")
-            named = {other for other in hashed - reached if PurePosixPath(other).name in text}
+            named = {other for other in hashed - reached if _named_in(text, other)}
             reached |= named
             unread += sorted(named)
-        package.generated |= {prefix + rel for rel in reached}
+        # The scripts and style sheets the build generated; the HTML page is checked as a whole
+        package.generated |= {prefix + rel for rel in reached if rel.endswith(GENERATED_SUFFIXES)}
         for rel, member in sorted(files.items()):
-            if rel in part.entries:
+            if rel in part.entries or rel == MANIFEST:
                 continue
             if rel.startswith(HASHED_DIRECTORIES):
-                if rel not in hashed:
+                if not (HASHED.fullmatch(rel) and rel.endswith(ASSET_SUFFIXES)):
                     package.report(
                         member, "not a kind of file the build of the web interface writes"
                     )
+                elif rel not in listed:
+                    package.report(member, "not a file the manifest of the build names")
                 elif rel not in reached:
                     package.report(member, "not named by any file of the built web interface")
-                elif (
-                    tree is not None
-                    and not rel.endswith(BUNDLE_SUFFIXES)
-                    and not tree.holds(package.read(member))
-                ):
-                    package.report(member, f"not a copy of a file of the commit {commit}")
+                elif tree is not None and not rel.endswith(BUNDLE_SUFFIXES):
+                    source = listed[rel]
+                    if source is None:
+                        package.report(member, "the manifest of the build names no source for it")
+                    elif source not in tree.blobs:
+                        package.report(
+                            member, f"its source {source} is not a file of the commit {commit}"
+                        )
+                    elif not tree.same(source, package.read(member)):
+                        package.report(
+                            member, f"differs from its source {source} of the commit {commit}"
+                        )
                 continue
             source = f"{part.public}/{rel}" if part.public is not None else None
             if source is None:

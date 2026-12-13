@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import shlex
 import subprocess
@@ -68,7 +69,33 @@ TRACKED = {
 # (the entry names the script, the script the font, which is a copy of a file of the commit), and
 # copies of the public files
 INDEX = '<title>ManyPens</title>\n<script src="/assets/index-AbCd1234.js"></script>\n'
+# The manifests the build writes (build.manifest of Vite): every file with a hashed name, and for a
+# copied file its source, relative to web/
+MANIFEST = {
+    "../assets/fonts/Mini.ttf": {
+        "file": "assets/Mini-EfGh5678.ttf",
+        "src": "../assets/fonts/Mini.ttf",
+    },
+    "index.html": {
+        "file": "assets/index-AbCd1234.js",
+        "src": "index.html",
+        "isEntry": True,
+        "assets": ["assets/Mini-EfGh5678.ttf"],
+    },
+}
+DRAW_MANIFEST = {
+    "draw/index.tsx": {
+        "file": "draw.js",
+        "src": "draw/index.tsx",
+        "isEntry": True,
+        "css": ["draw.css"],
+        "imports": ["_board.js"],
+    },
+    "_board.js": {"file": "chunks/board-IjKl9012.js", "name": "board"},
+}
 BUILT = {
+    "src/manypens/static/.vite/manifest.json": json.dumps(MANIFEST, indent=2),
+    "src/manypens/draw/static/.vite/manifest.json": json.dumps(DRAW_MANIFEST, indent=2),
     "src/manypens/static/index.html": INDEX,
     "src/manypens/static/assets/index-AbCd1234.js": 'const font = "Mini-EfGh5678.ttf";\n',
     "src/manypens/static/assets/Mini-EfGh5678.ttf": TRACKED["assets/fonts/Mini.ttf"],
@@ -513,8 +540,8 @@ def test_a_file_that_git_ignores_in_the_public_directory_is_found(
         ),
         (
             "static/assets/other-MnOp3456.js",
-            "not named by any file of the built web interface",
-            "not named by any file of the built web interface",
+            "not a file the manifest of the build names",
+            "not a file the manifest of the build names",
         ),
         (
             "static/assets/notes.txt",
@@ -572,7 +599,8 @@ def test_a_public_file_with_another_content_and_a_font_that_is_no_file_of_the_co
     assert run(repo, write_wheel(tmp_path, wheel)) == 1
     commit = [line.split(" of the commit")[0] for line in findings(capsys)]
     assert commit == [
-        f"{WHEEL}: manypens/static/assets/Mini-EfGh5678.ttf: not a copy of a file",
+        f"{WHEEL}: manypens/static/assets/Mini-EfGh5678.ttf: differs from its source "
+        "assets/fonts/Mini.ttf",
         f"{WHEEL}: manypens/static/favicon.svg: differs from web/public/favicon.svg",
     ]
 
@@ -704,6 +732,152 @@ def test_a_hashed_file_of_another_kind_is_found_even_if_the_bundle_names_it(
         ]
 
 
+def with_manifest(
+    wheel: dict[str, str | bytes], sdist: dict[str, str | bytes], manifest: object
+) -> tuple[dict[str, str | bytes], dict[str, str | bytes]]:
+    """The packages with another manifest of the build of the shell."""
+    text = manifest if isinstance(manifest, str) else json.dumps(manifest)
+    return (
+        wheel | {"manypens/static/.vite/manifest.json": text},
+        sdist | {"src/manypens/static/.vite/manifest.json": text},
+    )
+
+
+def test_a_file_whose_name_is_the_end_of_a_bundled_one_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """x-AbCd1234.js is the end of index-AbCd1234.js, which index.html names: only the whole name
+    counts, and only a file of the manifest is accepted."""
+    member = "static/assets/x-AbCd1234.js"
+    for how in ((), ("--no-tree",)):
+        assert run(repo, *how, dist(tmp_path / str(len(how)), *in_both(member, "// x\n"))) == 1
+        found = findings(capsys)
+        for where in (f"{WHEEL}: manypens/{member}", f"{SDIST}: src/manypens/{member}"):
+            assert f"{where}: not a file the manifest of the build names" in found, found
+    # Listed in the manifest as well: the whole name is not named by any file of the bundle
+    manifest = json.loads(json.dumps(MANIFEST))
+    manifest["index.html"]["assets"].append("assets/x-AbCd1234.js")
+    wheel, sdist = with_manifest(*in_both(member, "// x\n"), manifest)
+    assert run(repo, dist(tmp_path / "listed", wheel, sdist)) == 1
+    found = findings(capsys)
+    for where in (f"{WHEEL}: manypens/{member}", f"{SDIST}: src/manypens/{member}"):
+        assert f"{where}: not named by any file of the built web interface" in found, found
+
+
+def test_german_text_in_a_file_that_is_not_part_of_the_bundle_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A file with a hashed name that the manifest does not list is no generated file: all rules
+    apply to it, also where its name is the end of a bundled one."""
+    member = "static/assets/x-AbCd1234.js"
+    assert run(repo, "--no-tree", dist(tmp_path, *in_both(member, f"// {GERMAN}\n"))) == 1
+    found = findings(capsys)
+    for where in (f"{WHEEL}: manypens/{member}:1:", f"{SDIST}: src/manypens/{member}:1:"):
+        assert any(line.startswith(where) and ": german-" in line for line in found), found
+
+
+def test_a_source_map_is_never_accepted_even_if_the_manifest_and_the_bundle_name_it(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    member = "static/assets/index-QrSt7890.map"
+    script = BUILT["src/manypens/static/assets/index-AbCd1234.js"] + (
+        "//# sourceMappingURL=index-QrSt7890.map\n"
+    )
+    wheel, sdist = in_both(member, '{"version": 3}\n')
+    wheel["manypens/static/assets/index-AbCd1234.js"] = script
+    sdist["src/manypens/static/assets/index-AbCd1234.js"] = script
+    manifest = json.loads(json.dumps(MANIFEST))
+    manifest["index.html"]["assets"].append("assets/index-QrSt7890.map")
+    wheel, sdist = with_manifest(wheel, sdist, manifest)
+    assert run(repo, dist(tmp_path, wheel, sdist)) == 1
+    assert set(findings(capsys)) == {
+        f"{WHEEL}: manypens/static/.vite/manifest.json: names assets/index-QrSt7890.map, which "
+        "the build of the interface never writes",
+        f"{WHEEL}: manypens/{member}: not a kind of file the build of the web interface writes",
+        f"{WHEEL}: manypens/{member}: a source map: not part of a wheel",
+        f"{SDIST}: src/manypens/static/.vite/manifest.json: names assets/index-QrSt7890.map, "
+        "which the build of the interface never writes",
+        f"{SDIST}: src/manypens/{member}: not a kind of file the build of the web interface writes",
+    }
+    assert ".map" not in check_package.ASSET_SUFFIXES
+
+
+def test_a_public_file_is_compared_with_the_file_of_its_own_path(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """favicon.svg with the content of theme.js is a file of the commit, but not that one."""
+    wheel, sdist = in_both("static/favicon.svg", TRACKED["web/public/theme.js"])
+    assert run(repo, dist(tmp_path, wheel, sdist)) == 1
+    found = [line.split(" of the commit")[0] for line in findings(capsys)]
+    assert found == [
+        f"{WHEEL}: manypens/static/favicon.svg: differs from web/public/favicon.svg",
+        f"{SDIST}: src/manypens/static/favicon.svg: differs from web/public/favicon.svg",
+    ]
+
+
+def test_a_copied_file_is_compared_with_its_source_in_the_manifest(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The font has the content of another file of the commit: not the one it was copied from."""
+    wheel, sdist = in_both("static/assets/Mini-EfGh5678.ttf", TRACKED["assets/fonts/OFL.txt"])
+    assert run(repo, dist(tmp_path, wheel, sdist)) == 1
+    found = [line.split(" of the commit")[0] for line in findings(capsys)]
+    assert found == [
+        f"{prefix}: {top}/static/assets/Mini-EfGh5678.ttf: differs from its source "
+        "assets/fonts/Mini.ttf"
+        for prefix, top in ((WHEEL, "manypens"), (SDIST, "src/manypens"))
+    ]
+    # A source that is no file of the commit, and no source at all
+    for source, message in (
+        ("../assets/fonts/Other.ttf", "its source assets/fonts/Other.ttf is not a file"),
+        (None, "the manifest of the build names no source for it"),
+    ):
+        manifest = json.loads(json.dumps(MANIFEST))
+        if source is None:
+            del manifest["../assets/fonts/Mini.ttf"]["src"]
+        else:
+            manifest["../assets/fonts/Mini.ttf"]["src"] = source
+        directory = dist(
+            tmp_path / str(source), *with_manifest(wheel_files(), sdist_files(), manifest)
+        )
+        assert run(repo, directory) == 1
+        found = findings(capsys)
+        assert len(found) == 2, found
+        assert all(f"static/assets/Mini-EfGh5678.ttf: {message}" in line for line in found), found
+
+
+@pytest.mark.parametrize(
+    ("manifest", "message"),
+    [
+        (None, "the built web interface is missing"),
+        ("{", "not a manifest of the build"),
+        ("[]", "not a manifest of the build: an object of entries is expected"),
+        ({"index.html": {"src": "index.html"}}, "the entry 'index.html' names no file"),
+        ({"index.html": {"file": "assets/index-AbCd1234.js", "css": "a.css"}}, "css is not a list"),
+        (
+            {**MANIFEST, "gone.js": {"file": "assets/gone-ZzZz9999.js"}},
+            "named by the manifest, but missing",
+        ),
+        (
+            {**MANIFEST, "tool.py": {"file": "tool.py"}},
+            "names tool.py, which the build of the interface never writes",
+        ),
+    ],
+)
+def test_a_missing_or_broken_manifest_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], manifest: object, message: str
+) -> None:
+    wheel, sdist = wheel_files(), sdist_files()
+    if manifest is None:
+        del wheel["manypens/static/.vite/manifest.json"]
+        del sdist["src/manypens/static/.vite/manifest.json"]
+    else:
+        wheel, sdist = with_manifest(wheel, sdist, manifest)
+    assert run(repo, "--no-tree", dist(tmp_path, wheel, sdist)) == 1
+    found = findings(capsys)
+    assert sum(message in line for line in found) == 2, found
+
+
 def test_other_excluded_directories_than_the_parts_of_the_interface_are_wrong_usage(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -770,11 +944,20 @@ def test_the_metadata_are_checked_too(
 def test_the_built_web_interface_may_hold_the_german_translation_but_nothing_else_may(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    bundle = f"{INDEX}<script>const text = {GERMAN!r}</script>\n"
-    sdist = sdist_files() | {"src/manypens/static/index.html": bundle}
-    wheel = wheel_files() | {"manypens/static/index.html": bundle}
+    script = BUILT["src/manypens/static/assets/index-AbCd1234.js"] + f"const text = {GERMAN!r};\n"
+    wheel, sdist = in_both("static/assets/index-AbCd1234.js", script)
     assert run(repo, dist(tmp_path, wheel, sdist)) == 0
     capsys.readouterr()
+    # The HTML page the build writes bundles no translation: it is checked with all rules
+    page = f"{INDEX}<!-- {GERMAN} -->\n"
+    wheel, sdist = in_both("static/index.html", page)
+    assert run(repo, dist(tmp_path / "page", wheel, sdist)) == 1
+    found = findings(capsys)
+    for where in (
+        f"{WHEEL}: manypens/static/index.html:3:",
+        f"{SDIST}: src/manypens/static/index.html:3:",
+    ):
+        assert any(line.startswith(where) and ": german-" in line for line in found), found
     # The same text in the package itself, next to the built interface
     wheel = wheel_files() | {"manypens/statics.py": f"TEXT = {GERMAN!r}\n"}
     assert run(repo, "--no-tree", write_wheel(tmp_path / "b", wheel)) == 1
@@ -1147,7 +1330,8 @@ def test_the_script_reads_the_build_configuration_of_this_repository() -> None:
 def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations() -> None:
     """What the script takes for generated is what the build writes: the names of the bundle of a
     tool, no public directory for a tool, the public directory of the shell with the kinds of
-    files it holds today, and no manifest or other directory in between."""
+    files it holds today, and the manifest that every build of a part writes, in the place where
+    the script reads it."""
     web = ROOT / "web"
     tools = (web / "vite.tools.mjs").read_text(encoding="utf-8")
     assert "    publicDir: false,\n" in tools
@@ -1160,6 +1344,19 @@ def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations()
     build = (web / "scripts" / "build.mjs").read_text(encoding="utf-8")
     assert '["vite.config.mjs", "static"]' in build
     assert '["vite.draw.config.mjs", join("draw", "static")]' in build
+    # Every part writes its manifest (Vite's default place, .vite/manifest.json in the output
+    # directory), and the build runs with web/ as its root, the base of the sources it names
+    assert (
+        "build: { outDir: join(target, place), emptyOutDir: true, sourcemap, manifest: true }"
+        in build
+    )
+    assert "manifest" not in tools
+    assert check_package.MANIFEST == ".vite/manifest.json"
+    assert check_package.VITE_ROOT == "web"
+    assert (web / "index.html").is_file()
+    assert "root:" not in shell
+    assert 'root: fileURLToPath(new URL(".", import.meta.url)),' in tools  # web/
+    assert "configFile: join(web, config),\n    root: web,\n" in build
     by_directory = {part.directory: part for part in check_package.PARTS}
     assert by_directory["src/manypens/static"].public == "web/public"
     assert by_directory["src/manypens/static"].entries == ("index.html",)
