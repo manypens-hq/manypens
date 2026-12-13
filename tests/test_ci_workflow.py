@@ -834,6 +834,22 @@ def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:
     assert "dev.sh" not in section
 
 
+def test_a_run_without_sections_runs_the_documentation_and_hygiene_checks() -> None:
+    """scripts/test.sh without a section runs all of ALL_SECTIONS, the local full run before a
+    commit: "docs" and "clean" have to be among them, or that run leaves out what docs.yml checks.
+    The list is read by bash itself, from its line in the script."""
+    script = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
+    (line,) = [line for line in script.splitlines() if line.startswith("ALL_SECTIONS=(")]
+    listed = subprocess.run(
+        ["bash", "-c", line + '\nprintf "%s\\n" "${ALL_SECTIONS[@]}"'],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert {"docs", "clean"} <= set(listed)
+    assert '[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=("${ALL_SECTIONS[@]}")' in script.splitlines()
+
+
 def test_the_checks_of_the_documentation_exist_and_carry_their_marker() -> None:
     """Every module in DOCS_MODULES is a file directly under tests/ (tests/conftest.py gives those
     the marker "docs"), and this module is one of them: a new Markdown file read by a test, or a
