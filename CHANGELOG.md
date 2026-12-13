@@ -5,6 +5,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
+## Unreleased
+
+### Fixed
+
+- **Adding a member twice at the same time** answers 409 `already_member` to
+  the request that comes second, instead of 500. The membership of the first
+  request stands, with its role.
+
 ## 0.2.0 - 2026-12-11
 
 MCP clients sign in with OAuth, agents get links to the boards they work on,
