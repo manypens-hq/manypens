@@ -9,10 +9,12 @@ and no event.
 
 import logging
 import os
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import delete, event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from manypens.core import security
@@ -180,3 +182,63 @@ def test_a_refused_address_reports_no_event_and_the_same_queries_and_log(ctx, ca
     assert [(e.name, e.data["account"]["name"]) for e in recorder.events] == [
         ("core.member.added", "Ben")
     ]
+
+
+def test_an_account_added_at_the_same_time_is_already_a_member(ctx):
+    """Two requests that add the same account both pass the check for an existing membership; the
+    one that commits second gets 409 already_member, not 500, and reports no event. The test lets
+    the other request commit exactly between the check and the commit."""
+    app, anna, _ada, team, _admins, recorder = ctx
+    engine = app.state.sessionmaker.kw["bind"]
+    with DbSession(engine) as db:
+        ben = db.scalar(select(Account.id).where(Account.email == email("Ben")))
+    raced: list[bool] = []
+
+    def other_request_first(session, _context, _instances) -> None:
+        if raced or not any(isinstance(item, Membership) for item in session.new):
+            return
+        raced.append(True)
+        with DbSession(engine) as other, other.begin():
+            other.add(Membership(workspace_id=uuid.UUID(team), account_id=ben, role=Role.VIEWER))
+
+    event.listen(app.state.sessionmaker, "before_flush", other_request_first)
+    try:
+        before = len(recorder.events)
+        r = add(anna, team, email("Ben"), "editor")
+    finally:
+        event.remove(app.state.sessionmaker, "before_flush", other_request_first)
+    assert raced == [True]
+    assert r.status_code == 409, r.text
+    assert r.json() == {"detail": {"code": "already_member"}}
+    assert len(recorder.events) == before
+    # The membership of the request that came first stands, once and with its role
+    assert members(anna.get(f"/api/workspaces/{team}")) == {"Anna": "owner", "Ben": "viewer"}
+
+
+def test_another_conflict_at_the_same_time_is_not_answered_as_already_a_member(ctx):
+    """When the commit fails for another reason (the account was deleted between the check and
+    the commit), the answer is not already_member, and nothing is added or reported."""
+    app, anna, _ada, team, _admins, recorder = ctx
+    engine = app.state.sessionmaker.kw["bind"]
+    with DbSession(engine) as db:
+        ben = db.scalar(select(Account.id).where(Account.email == email("Ben")))
+    raced: list[bool] = []
+
+    def account_deleted_first(session, _context, _instances) -> None:
+        if raced or not any(isinstance(item, Membership) for item in session.new):
+            return
+        raced.append(True)
+        with DbSession(engine) as other, other.begin():
+            other.execute(delete(Account).where(Account.id == ben))
+
+    event.listen(app.state.sessionmaker, "before_flush", account_deleted_first)
+    try:
+        before = len(recorder.events)
+        # The test client raises the error of the server instead of answering 500
+        with pytest.raises(IntegrityError):
+            add(anna, team, email("Ben"), "editor")
+    finally:
+        event.remove(app.state.sessionmaker, "before_flush", account_deleted_first)
+    assert raced == [True]
+    assert len(recorder.events) == before
+    assert members(anna.get(f"/api/workspaces/{team}")) == {"Anna": "owner"}
