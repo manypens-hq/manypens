@@ -458,6 +458,18 @@ def test_the_check_for_writing_does_not_wait_for_a_database_another_process_writ
     assert took < 5, took
 
 
+def test_a_database_given_as_a_uri_is_not_probed(env, tmp_path):
+    """sqlite:///file:...?uri=true is opened by SQLite as a URI; the check for writing leaves it alone and creates no
+    file of the name of the URI."""
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": "sqlite:///file:boards.sqlite3?uri=true"}
+    for _ in range(2):  # a new and a migrated database
+        r = manypens("migrate", "--data-dir", str(tmp_path / "data"), env=env, cwd=work)
+        assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in work.iterdir() if not p.name.startswith("boards.sqlite3-")) == ["boards.sqlite3"]
+
+
 def test_a_database_that_cannot_be_opened_for_another_reason_gets_no_word_on_owners(env, tmp_path):
     """Everything that exists is in reach (here a directory stands where the database belongs): SQLite's reason
     alone, as before, without a hint at owners that would mislead."""

@@ -114,9 +114,11 @@ def check_writable(settings: Settings) -> None:
     mode 0644, for example. Migrations that have nothing to do only read, so such a database would pass them and
     fail at the first write of the server instead. The probe updates the version row of the platform in a transaction
     that is rolled back: it changes nothing. It does not wait: a database another process is writing to at the moment
-    is writable, and passes. PostgreSQL refuses a connection without the rights up front."""
+    is writable, and passes. A database given as a URI (sqlite:///file:...?uri=true, which may open it read-only on
+    purpose) is left as it is. PostgreSQL refuses a connection without the rights up front."""
     url = make_url(settings.database_url)
-    if url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:":
+    if (url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:"
+            or url.database.startswith("file:")):
         return
     connection = sqlite3.connect(url.database, timeout=0, isolation_level=None)
     try:
@@ -131,7 +133,9 @@ def check_writable(settings: Settings) -> None:
         except sqlite3.OperationalError as exc:
             raise OperationalError("UPDATE alembic_version", None, exc) from None
         finally:
-            connection.execute("ROLLBACK")
+            # SQLite may have ended the transaction itself on the error (a full disk, an I/O error)
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
     finally:
         connection.close()
 
