@@ -235,7 +235,7 @@ def test_the_password_endpoints_answer_without_doing_anything(
     monkeypatch.setattr(limiter, "hit", lambda *a: work.append("counted"))
     monkeypatch.setattr(passwords._later, "add", lambda *a: work.append("later"))
     monkeypatch.setattr(passwords, "send_mail", lambda *a: work.append("mail"))
-    monkeypatch.setattr(passwords, "new_reset", lambda *a: work.append("link") or "x")
+    monkeypatch.setattr(passwords, "new_reset", lambda *a, **k: work.append("link") or "x")
     monkeypatch.setattr(security, "hash_password", lambda *a: work.append("hash") or "x")
     ended: list[object] = []
 

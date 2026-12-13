@@ -366,7 +366,7 @@ def test_an_existing_database_keeps_its_data_when_oauth_comes(database: str) -> 
         made = fill_as_before(engine)
         alembic(database, "core", "upgrade", "head")
         with engine.connect() as conn:
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "core_0002"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "core_0003"
         assert "No new upgrade operations detected" in alembic(database, "core", "check")
         assert "No new upgrade operations detected" in alembic(database, "draw", "check")
         with DbSession(engine) as db:

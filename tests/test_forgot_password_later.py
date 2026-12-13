@@ -122,10 +122,10 @@ def test_an_exception_of_the_delayed_work_is_logged_and_the_other_work_is_done(
     else:
         new_reset = passwords.new_reset
 
-        def failing_new_reset(db: Any, account: Account) -> str:
+        def failing_new_reset(db: Any, account: Account, **options: Any) -> str:
             if account.email == ANNA:
                 raise RuntimeError("the database failed")
-            return new_reset(db, account)
+            return new_reset(db, account, **options)
 
         monkeypatch.setattr(passwords, "new_reset", failing_new_reset)
         expected = "Password reset link not created"

@@ -21,7 +21,7 @@ import random
 import threading
 import time
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -259,19 +259,19 @@ def request_reset(body: RequestIn, request: Request) -> dict:
     limiter = request.app.state.limits.reset
     if retry := limiter.hit(email):
         raise ratelimit.too_many(retry, limiter.rule.message)
-    _later.add(_RANDOM.uniform(*WORK_DELAY_S), _reset_for, request.app, email)
+    _later.add(_RANDOM.uniform(*WORK_DELAY_S), _reset_for, request.app, email, utcnow())
     return {"ok": True}
 
 
-def _reset_for(app: Any, email: str) -> None:
-    """Some seconds after the request: a new link for the account of the address, if it has one and is not
-    disabled, and its mail (or the line in the log)."""
+def _reset_for(app: Any, email: str, requested_at: datetime) -> None:
+    """Some seconds after the request (at `requested_at`): a new link for the account of the address, if it has one
+    and is not disabled, and its mail (or the line in the log)."""
     try:
         with app.state.sessionmaker() as db:
             account = db.scalar(select(Account).where(Account.email == email))
             if account is None or account.disabled:
                 return
-            token = new_reset(db, account)
+            token = new_reset(db, account, requested_at=requested_at)
             db.commit()
             to, language = account.email, account.language
     except Exception:
@@ -283,13 +283,25 @@ def _reset_for(app: Any, email: str) -> None:
     _send(settings, to, subject, text, link)
 
 
-def new_reset(db: Db, account: Account) -> str:
+def new_reset(db: Db, account: Account, *, by_admin: bool = False, requested_at: datetime | None = None) -> str:
     """Store a new reset link for the account and return its token; the caller commits. A new link replaces older
-    open ones, which become invalid."""
-    db.execute(delete(PasswordReset).where(PasswordReset.account_id == account.id, PasswordReset.used_at.is_(None)))
+    open ones, which become invalid, with two exceptions for the link of a request "forgot password":
+
+    - it replaces only links created before the request (`requested_at`, default now). Its work runs seconds after
+      the request (WORK_DELAY_S); a link created meanwhile is newer than the request and stays valid.
+    - it never replaces a link an administrator created (`by_admin`, only without an SMTP server). Anyone who knows
+      the address can request a link, and without an SMTP server that link only reaches the log of the server: the
+      request would otherwise take the link the administrator passed on from the person.
+
+    A link of an administrator replaces every older open link. Setting a password through any link makes all other
+    links of the account invalid (reset_password)."""
+    replaced = [PasswordReset.account_id == account.id, PasswordReset.used_at.is_(None)]
+    if not by_admin:
+        replaced += [PasswordReset.by_admin.is_(False), PasswordReset.created_at < (requested_at or utcnow())]
+    db.execute(delete(PasswordReset).where(*replaced))
     token = security.new_token()
     db.add(PasswordReset(account_id=account.id, token_hash=security.sha256_hex(token),
-                         expires_at=utcnow() + RESET_LIFETIME))
+                         expires_at=utcnow() + RESET_LIFETIME, by_admin=by_admin))
     return token
 
 
