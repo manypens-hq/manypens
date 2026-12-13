@@ -540,7 +540,8 @@ class Hub(foundation.Hub):
         into the room one at a time with the event loop free in between, then to the participants. New elements are
         new keys of the map `elements`: changes of others since the copy do not touch them. If anything raises
         before the parts are stored, the board stays unchanged. `store(db)` (optional) writes what belongs to the
-        parts in their transaction (the images of an import): it is written only if they are. `allowed(db)` (thread
+        parts in their transaction (the images of an import): its rows are written only if the parts are (files it
+        saves may stay without a row; they are removed later, manypens.draw.unused). `allowed(db)` (thread
         pool, optional) raises if the change may no longer be made (the permissions of whoever makes it); it runs in
         the transaction of the parts, right before its commit (_append_parts). `stored()` (thread pool, optional) runs
         right after that commit, before the parts reach the room."""

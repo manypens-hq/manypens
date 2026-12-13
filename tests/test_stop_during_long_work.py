@@ -296,8 +296,10 @@ def test_a_stop_in_the_write_phase_of_an_import_stores_no_image(
 
 # `manypens serve` with an import held until the server has cancelled its request (uvicorn logs
 # that it cancels the running tasks): "before storing" right before the transaction that stores
-# the import, "while storing" in that transaction after its last check and the file of its image,
-# where it is committing (boardio.Commitment.enter), right before the commit.
+# the import, "saving its image" in that transaction while it saves the file of its image, which
+# then takes a second longer than the server waits for answers of cancelled requests, "while
+# storing" after its last check and that file, where it is committing (boardio.Commitment.enter),
+# right before the commit.
 HELD_UNTIL_CANCELLED = """
 import logging, pathlib, sys, threading
 from manypens.draw import boardio, realtime
@@ -315,6 +317,15 @@ def held(original):
     return run
 if sys.argv[1] == "before storing":
     realtime.Hub._append_parts = held(realtime.Hub._append_parts)
+elif sys.argv[1] == "saving its image":
+    import time
+    from manypens.core import images
+    save = images.FileImages.save
+    def slow(self, name, content):
+        held(lambda: None)()
+        time.sleep(1)
+        return save(self, name, content)
+    images.FileImages.save = slow
 else:
     enter = boardio.Commitment.enter
     def entered(self):
@@ -327,7 +338,7 @@ sys.exit(main(sys.argv[3:]))
 
 
 @pytest.mark.parametrize("how", STOPS)
-@pytest.mark.parametrize("held", ["before storing", "while storing"])
+@pytest.mark.parametrize("held", ["before storing", "saving its image", "while storing"])
 @pytest.mark.parametrize("into", ["the board", "a new board"])
 def test_a_stop_during_an_import_answers_as_it_ends(
     site: tuple[Site, subprocess.Popen],  # noqa: F811
@@ -339,7 +350,8 @@ def test_a_stop_during_an_import_answers_as_it_ends(
     requests is over. An import not yet committing then is given up: 503, and nothing is stored
     (a client that tries again gets no element twice). One whose transaction is committing already
     is stored: the request waits for the commit and answers 200 (201 for a new board) with the new
-    ids, not 503."""
+    ids, not 503. A file of its image still being saved when it is given up does not hold back
+    the 503."""
     site_, first = site
     first.send_signal(signal.SIGTERM)  # the server of the fixture, for one with the import held
     first.wait(timeout=30)
@@ -393,11 +405,11 @@ def test_a_stop_during_an_import_answers_as_it_ends(
             assert bad not in text, text[-3000:]
         [answer] = answers
         after = snapshot(site_)
-        if held == "before storing":
+        if held != "while storing":
             assert answer.startswith(b"HTTP/1.1 503 "), answer[:500]
             assert b'{"detail":{"code":"server_stopping"}}' in answer, answer[:500]
-            # No row: the file of its image, saved right before it was given up, has no image and
-            # is removed later (manypens.draw.unused)
+            # No row: the file of its image, saved before it was given up, has no image and is
+            # removed later (manypens.draw.unused)
             assert {k: v for k, v in after.items() if k != "files"} == {
                 k: v for k, v in before.items() if k != "files"
             }

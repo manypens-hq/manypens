@@ -871,7 +871,8 @@ async def import_into(request: Request, board_id: uuid.UUID, doc: dict, embedded
     create one in its workspace) (may_still_import: before the work, and again in the transaction that writes it,
     right before its commit). Its images, and the new board, are stored only then, with its elements (Hub.add): an
     import that ends before (its permission gone, an error, a stop of the server, its request given up, see
-    Commitment) leaves neither a board nor an image row nor a file."""
+    Commitment) leaves neither a board nor an image row; a file of its image saved by then is removed later
+    (manypens.draw.unused)."""
     elements = doc["elements"]
     target = {"workspace_id": new.board.workspace_id} if new is not None else {"board_id": board_id}
     if new is None:
