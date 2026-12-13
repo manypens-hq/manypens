@@ -13,7 +13,8 @@ a queue of the connection and goes out after the last frame, in its order; sendi
 once, so that whoever sends an update to every participant of a board is not held up by one
 connection. Control frames (ping, pong) may come between the frames, as the protocol allows. Before
 each frame it waits until the connection may be written to again, as uvicorn does before each
-message.
+message. A client that stops reading meanwhile would let the queue grow with every update of the
+board: above WAITING_BYTES the connection is ended at once.
 
 The class builds on the internals of uvicorn's protocol on top of the websockets library (the
 attributes in INTERNALS and the methods of websockets' protocol in WEBSOCKETS_METHODS). `manypens
@@ -31,6 +32,10 @@ from typing import Any
 
 log = logging.getLogger("manypens")
 
+# The messages that wait behind a large one, at most this many bytes per connection: a client that
+# stops reading while a large message goes out is disconnected instead of collecting every update of
+# the board in the memory of the server.
+WAITING_BYTES = 16 * 1024 * 1024
 FRAGMENT_BYTES = 256 * 1024  # about 3 ms of compression in the event loop
 # What the protocol of uvicorn holds and FragmentingProtocol uses
 INTERNALS = (
@@ -70,8 +75,10 @@ def protocol_class() -> type[asyncio.Protocol] | None:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             self.busy = False  # a message is going out in fragments
-            # Messages that came meanwhile, sent after it in their order
+            # Messages that came meanwhile, sent after it in their order, and their bytes
             self.waiting: deque[Any] = deque()
+            self.waiting_bytes = 0
+            self.dropped = False  # disconnected for a full queue
 
         def fragments(self) -> bool:
             """Whether this connection can send a message in fragments now: the handshake is
@@ -93,17 +100,25 @@ def protocol_class() -> type[asyncio.Protocol] | None:
         async def send(self, message: Any) -> None:
             if message["type"] not in ("websocket.send", "websocket.close"):
                 await super().send(message)
+            elif self.dropped:
+                raise ClientDisconnected()
             elif self.busy:
                 # Not between the frames, and without waiting: whoever sends to several connections
-                # (an update to
-                # every participant of a board) is not held up by this one.
+                # (an update to every participant of a board) is not held up by this one.
                 self.waiting.append(message)
+                self.waiting_bytes += len(message.get("bytes") or message.get("text") or "") + 64
+                if self.waiting_bytes > WAITING_BYTES:
+                    self.drop()
+                    raise ClientDisconnected()
             elif self.large(message):
                 self.busy = True
                 try:
                     await self.send_fragments(message["bytes"])
                     while self.waiting:
                         following = self.waiting.popleft()
+                        self.waiting_bytes -= (
+                            len(following.get("bytes") or following.get("text") or "") + 64
+                        )
                         if self.large(following):
                             await self.send_fragments(following["bytes"])
                         else:
@@ -111,8 +126,18 @@ def protocol_class() -> type[asyncio.Protocol] | None:
                 finally:
                     self.busy = False
                     self.waiting.clear()  # the connection is gone if anything is left
+                    self.waiting_bytes = 0
             else:
                 await super().send(message)
+
+        def drop(self) -> None:
+            """Ends the connection at once, without the frames still to send: its client does not
+            read them."""
+            if not self.dropped:
+                self.dropped = True
+                log.info("A realtime connection that stopped reading was disconnected")
+                self.waiting.clear()
+                self.transport.abort()
 
         def large(self, message: Any) -> bool:
             data = message.get("bytes") if message["type"] == "websocket.send" else None
@@ -140,6 +165,5 @@ def protocol_class() -> type[asyncio.Protocol] | None:
     return FragmentingProtocol
 
 
-_noted: list[
-    bool
-] = []  # the warning about a connection without the expected attributes, once per process
+# The warning about a connection without the expected attributes, once per process
+_noted: list[bool] = []

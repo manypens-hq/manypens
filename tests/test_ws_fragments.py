@@ -69,9 +69,15 @@ class FrameClient:
     """A WebSocket client over a plain socket that keeps every frame it receives (with
     permessage-deflate, as browsers offer it)."""
 
-    def __init__(self, url: str, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, url: str, headers: dict[str, str] | None = None, *, receive_buffer: int = 0
+    ) -> None:
         uri = parse_uri(url)
-        self.sock = socket.create_connection((uri.host, uri.port), timeout=30)
+        self.sock = socket.socket()
+        if receive_buffer:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, receive_buffer)
+        self.sock.settimeout(30)
+        self.sock.connect((uri.host, uri.port))
         self.proto = ClientProtocol(
             uri, extensions=[ClientPerMessageDeflateFactory()], max_size=None
         )
@@ -261,13 +267,41 @@ async def large_then_small(ws: WebSocket) -> None:
     await ws.receive_bytes()
 
 
+STALLED: dict[str, Any] = {}
+
+
+async def stalled(ws: WebSocket) -> None:
+    """Sends a message larger than the buffers of the connection, which its client does not read,
+    and meanwhile small messages, as the updates of a board come: STALLED notes how the sending of
+    them ended."""
+    await ws.accept()
+    await ws.receive_bytes()
+    large = asyncio.create_task(ws.send_bytes(os.urandom(64 * 1024 * 1024)))
+    await asyncio.sleep(0.5)
+    started = time.monotonic()
+    try:
+        for _ in range(10_000):
+            await ws.send_bytes(os.urandom(4096))
+            await asyncio.sleep(0.001)
+        STALLED["small"] = "all sent"
+    except Exception as exc:  # how it ended is the result
+        STALLED["small"] = type(exc).__name__
+    STALLED["after_s"] = time.monotonic() - started
+    try:
+        await asyncio.wait_for(large, 5)
+        STALLED["large"] = "sent"
+    except Exception as exc:
+        STALLED["large"] = type(exc).__name__
+
+
 class InThread:
     """uvicorn with the protocol of `manypens serve`, on a port of its own, in a thread."""
 
     def __init__(self, protocol: Any) -> None:
         self.port = free_port()
+        routes = [WebSocketRoute("/ws", large_then_small), WebSocketRoute("/stalled", stalled)]
         config = uvicorn.Config(
-            Starlette(routes=[WebSocketRoute("/ws", large_then_small)]),
+            Starlette(routes=routes),
             host="127.0.0.1",
             port=self.port,
             ws=protocol,
@@ -306,6 +340,25 @@ def test_messages_sent_meanwhile_come_after_the_large_one_in_their_order():
     assert [m for _, m in messages] == [LARGE, *SMALL]
     assert len(messages[0][0]) == 4
     assert all(len(frames) == 1 for frames, _ in messages[1:])
+
+
+def test_a_client_that_stops_reading_is_disconnected_when_its_queue_is_full(monkeypatch):
+    monkeypatch.setattr(wsframes, "WAITING_BYTES", 1024 * 1024)
+    STALLED.clear()
+    with InThread(wsframes.protocol_class()) as url:
+        client = FrameClient(url.replace("/ws", "/stalled"), receive_buffer=64 * 1024)
+        try:
+            client.send(b"go")
+            deadline = time.monotonic() + 20
+            while "large" not in STALLED:
+                assert time.monotonic() < deadline, STALLED
+                time.sleep(0.05)
+        finally:
+            client.close()
+    # About 260 small messages fill the queue; the connection ends instead of holding more
+    assert STALLED["small"] == "WebSocketDisconnect", STALLED
+    assert STALLED["after_s"] < 5, STALLED
+    assert STALLED["large"] == "WebSocketDisconnect", STALLED
 
 
 def test_without_the_expected_internals_messages_go_out_in_one_piece(monkeypatch, caplog):
@@ -351,3 +404,21 @@ def test_the_answer_with_the_whole_board_is_built_once_per_state(monkeypatch):
     doc = Doc()
     doc.apply_update(Decoder(again[2:]).read_message())
     assert len(doc.get("elements", type=Map)) == 4
+
+
+def test_a_room_loaded_anew_builds_the_answer_anew():
+    """After the room is loaded again (as after an update that could not be applied), the answer
+    is that of the state loaded, not the one built before."""
+    room = realtime.Room(uuid.uuid4())
+    with room.doc.transaction():
+        write_elements(room.doc, [element(i) for i in range(3)])
+    before = room.whole_state()
+    stored = Doc()
+    with stored.transaction():
+        write_elements(stored, [element(i) for i in range(5)])
+    realtime.Hub._install(room, (stored.get_update(), 1, 1))
+    again = room.whole_state()
+    assert again is not before
+    doc = Doc()
+    doc.apply_update(Decoder(again[2:]).read_message())
+    assert len(doc.get("elements", type=Map)) == 5
