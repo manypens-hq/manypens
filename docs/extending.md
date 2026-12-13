@@ -220,12 +220,14 @@ time; `account` and `workspace` are `{id, name}`.
 | `core.account.signed_in` | 1 | actor, method |
 | `core.member.added` | 1 | actor, workspace, account, role |
 | `core.member.role_changed` | 1 | actor, workspace, account, role_before, role |
+| `core.member.removed` | 1 | actor, workspace, account, role_before |
 | `core.mcp.called` | 1 | actor, workspace_id, tool, action, target, result |
 | `core.account.reset_link_created` | 1 | actor, account |
 | `core.account.disabled` | 1 | actor, account, revoked_keys; optional: revoked_connections |
 | `core.account.enabled` | 1 | actor, account |
 | `draw.board.created` | 1 | actor, workspace_id, board; optional: copied_from |
 | `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
+| `draw.board.deleted` | 1 | actor, workspace_id, board |
 | `draw.image.uploaded` | 1 | actor, workspace_id, board_id, image |
 
 - `method`: the name of the authentication (`password`, or that of a provider).
@@ -241,10 +243,13 @@ time; `account` and `workspace` are `{id, name}`.
   `draw.board.created` is reported for an empty board, an imported file, and a copy of a board;
   only for a copy it has `copied_from`, the ID of the board it was copied from (other boards do not
   have the field, it is not null); `draw.board.renamed` names the board with its new name and
-  `name_before`, and is reported only when the name changed.
+  `name_before`, and is reported only when the name changed; `draw.board.deleted` names the board
+  with the name it had.
+- `core.member.removed` is reported when an owner removes a member and when a member leaves the
+  workspace; `role_before` is the role the member had.
 
 The admin log keeps `core.account.reset_link_created`, `core.account.disabled`,
-`core.account.enabled`, and `core.member.role_changed`.
+`core.account.enabled`, `core.member.role_changed`, and `core.member.removed`.
 
 ## Names
 

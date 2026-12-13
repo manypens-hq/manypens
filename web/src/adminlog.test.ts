@@ -10,6 +10,11 @@ const roleChange = {
   details: { workspace: { id: "w", name: "Team" }, role_before: "editor", role: "viewer" },
 };
 
+const removal = {
+  action: "core.member.removed",
+  details: { workspace: { id: "w", name: "Team" }, role_before: "owner" },
+};
+
 describe("Admin log", () => {
   it("names every action of the platform in English and in German", () => {
     for (const action of ADMIN_ACTIONS) {
@@ -23,9 +28,10 @@ describe("Admin log", () => {
     expect(adminActionText({ action: "core.account.renamed" })).toBe("core.account.renamed");
   });
 
-  it("shows the workspace and the roles of a change of roles, and the revoked keys and disconnected apps", () => {
+  it("shows the workspace and the roles of a change of roles or a removal, and the revoked keys and disconnected apps", () => {
     setLanguage("en");
     expect(adminDetailsText(roleChange)).toBe("Team: Editor → Viewer");
+    expect(adminDetailsText(removal)).toBe("Team: was Owner");
     expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 2 } })).toBe("2 access keys revoked");
     expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 0 } })).toBe("");
     expect(adminDetailsText({ action: "core.account.enabled", details: {} })).toBe("");
@@ -36,6 +42,7 @@ describe("Admin log", () => {
     expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 1, revoked_connections: 0 } })).toBe("1 access key revoked");
     setLanguage("de");
     expect(adminDetailsText(roleChange)).toBe(`Team: ${dictionaries.de["role.editor"]} → ${dictionaries.de["role.viewer"]}`);
+    expect(adminDetailsText(removal)).toBe(`Team: war ${dictionaries.de["role.owner"]}`);
     expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_connections: 1 } })).toBe(dictionaries.de["admin.log.revokedConnectionsOne"]);
     expect(dictionaries.de["admin.log.revokedConnections"]).not.toBe(dictionaries.en["admin.log.revokedConnections"]);
   });

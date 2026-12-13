@@ -1,5 +1,5 @@
-"""The events of ManyPens Draw (manypens.core.events): a board was created or renamed, an image was
-uploaded."""
+"""The events of ManyPens Draw (manypens.core.events): a board was created, renamed, or deleted,
+an image was uploaded."""
 
 from manypens.core.events import EventType
 
@@ -19,6 +19,13 @@ BOARD_RENAMED = EventType(
     ("actor", "workspace_id", "board", "name_before"),
     "A board got another name; board is {id, name} with the new name, name_before the name it had.",
 )
+BOARD_DELETED = EventType(
+    "draw.board.deleted",
+    1,
+    ("actor", "workspace_id", "board"),
+    "A board was deleted, with its content, images, and read links; board is {id, name} with the "
+    "name it had.",
+)
 IMAGE_UPLOADED = EventType(
     "draw.image.uploaded",
     1,
@@ -27,4 +34,4 @@ IMAGE_UPLOADED = EventType(
     "the size of the stored content in bytes.",
 )
 
-EVENT_TYPES = (BOARD_CREATED, BOARD_RENAMED, IMAGE_UPLOADED)
+EVENT_TYPES = (BOARD_CREATED, BOARD_RENAMED, BOARD_DELETED, IMAGE_UPLOADED)

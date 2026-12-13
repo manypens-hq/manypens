@@ -19,7 +19,7 @@ from manypens.core.permissions import Action, Forbidden, NotFound, Role, check_w
 from manypens.core.quotas import Limit, exceeded
 from manypens.core.workspaces import Me, NameIn, _name, _ws
 
-from .events import BOARD_CREATED, BOARD_RENAMED
+from .events import BOARD_CREATED, BOARD_DELETED, BOARD_RENAMED
 from .models import Board
 
 router = APIRouter(prefix="/api")
@@ -180,8 +180,11 @@ def rename_board(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me
 
 
 @router.delete("/boards/{board_id}", dependencies=[Depends(require_csrf)])
-def delete_board(board_id: uuid.UUID, db: Db, me: Me) -> dict:
+def delete_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
     board, _ = _board(db, me, board_id, Action.DELETE_CONTENT)
+    workspace_id, ref = board.workspace_id, events.ref(board.id, board.name)
     db.delete(board)
     db.commit()
+    request.app.state.events.emitter("draw").emit(BOARD_DELETED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
+                                                  workspace_id=str(workspace_id), board=ref)
     return {"ok": True}

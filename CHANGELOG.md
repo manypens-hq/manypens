@@ -7,6 +7,14 @@ release may change.
 
 ## Unreleased
 
+### Added
+
+- **Events for a removed member and a deleted board.** `core.member.removed`
+  (actor, workspace, account, role_before) is reported when an owner
+  removes a member or a member leaves a workspace, and the admin log keeps
+  it. `draw.board.deleted` (actor, workspace_id, board) is reported when a
+  board is deleted. See [docs/extending.md](docs/extending.md).
+
 ### Changed
 
 - **Migration `core_0003`** adds the column `by_admin` to `password_resets`,

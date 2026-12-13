@@ -1,4 +1,5 @@
-"""The admin log: what administrators did to accounts, and every change of a role in a workspace.
+"""The admin log: what administrators did to accounts, and every change of a role in a workspace
+(the removal of a member included).
 
 It is the built-in receiver of the events of the platform (manypens.core.events) and keeps those of
 `ADMIN_EVENTS` in the table admin_actions: the time, who acted, the event as the code of the action,

@@ -138,6 +138,9 @@ def every_event(app: FastAPI) -> dict[str, Any]:
     for disabled in (True, False):
         r = ada.patch(f"/api/admin/accounts/{ben_id}", json={"disabled": disabled})
         assert r.status_code == 200
+    assert ada.delete(f"/api/workspaces/{ws}/members/{ben_id}").status_code == 200
+    gone = ada.post(f"/api/workspaces/{ws}/boards", json={"name": "Old"}).json()["id"]
+    assert ada.delete(f"/api/boards/{gone}").status_code == 200
     secrets = [PASSWORD, link.json()["link"], link.json()["link"].split("#")[-1], key["key"]]
     secrets += [*ada.cookies.values(), *ben.cookies.values()]
     return {"ws": ws, "board": board, "ben": ben_id, "key": key["id"], "secrets": secrets}
@@ -193,7 +196,7 @@ def test_a_failing_receiver_keeps_neither_the_request_nor_the_others(
     assert all("The receiver Failing failed on the event" in r.getMessage() for r in failures)
     # The admin log, the first receiver, kept its entries as well.
     ada = login(app, "Ada")
-    assert len(ada.get("/api/admin/actions").json()["actions"]) == 4
+    assert len(ada.get("/api/admin/actions").json()["actions"]) == 5
 
 
 # --- Checks of the events themselves -------------------------------------------------------------
@@ -388,6 +391,11 @@ class Committed(EventSink):
                 stored = found is not None and found.disabled == (event.name.endswith("disabled"))
             elif event.name == "draw.board.created":
                 stored = db.get(Board, uuid.UUID(data["board"]["id"])) is not None
+            elif event.name == "core.member.removed":
+                key = (uuid.UUID(data["workspace"]["id"]), account)
+                stored = db.get(Membership, key) is None
+            elif event.name == "draw.board.deleted":
+                stored = db.get(Board, uuid.UUID(data["board"]["id"])) is None
             elif event.name == "draw.board.renamed":
                 board = db.get(Board, uuid.UUID(data["board"]["id"]))
                 stored = board is not None and board.name == data["board"]["name"]
@@ -406,11 +414,13 @@ def test_an_event_goes_out_after_the_change_is_committed(app: FastAPI) -> None:
     assert {name for name, _ in committed.seen} == {
         "core.member.added",
         "core.member.role_changed",
+        "core.member.removed",
         "core.account.reset_link_created",
         "core.account.disabled",
         "core.account.enabled",
         "draw.board.created",
         "draw.board.renamed",
+        "draw.board.deleted",
         "draw.image.uploaded",
     }
     assert [name for name, stored in committed.seen if not stored] == []
@@ -441,8 +451,10 @@ def test_a_refused_request_reports_no_event(app: FastAPI) -> None:
         ),
         ada.post(f"/api/workspaces/{ws}/boards", json={"name": " "}),  # 422 name
         ada.patch(f"/api/boards/{board}", json={"name": " "}),  # 422 name
+        ada.delete(f"/api/workspaces/{ws}/members/{ada_id}"),  # 409 last owner
+        ada.delete(f"/api/boards/{uuid.uuid4()}"),  # 404 no such board
     ]
-    assert [r.status_code for r in refused] == [409, 409, 409, 422, 422, 422, 422]
+    assert [r.status_code for r in refused] == [409, 409, 409, 422, 422, 422, 422, 409, 404]
     # A rename to the name the board has changes nothing and reports nothing
     assert ada.patch(f"/api/boards/{board}", json={"name": " Plan "}).status_code == 200
     assert [e.name for e in recorder.events] == []
