@@ -1,9 +1,10 @@
 # Assessments of the Python packages whose wheels carry compiled parts.
 #
 # scripts/check_licenses.py demands an entry for every package of uv.lock that
-# has a platform-specific wheel; scripts/dependencies.py writes the entries
-# into docs/dependencies.md. An entry says what the wheels carry besides the
-# package's own code and under which licenses.
+# has a platform-specific wheel, or no wheel at all (only a source
+# distribution, whose build can compile code); scripts/dependencies.py writes
+# the entries into docs/dependencies.md. An entry says what the wheels carry
+# besides the package's own code and under which licenses.
 #
 #   name        the package, as in uv.lock
 #   examined    the version whose wheels were examined; for packages that are

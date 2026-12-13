@@ -208,6 +208,39 @@ def test_the_sdist_carries_the_web_sources_and_the_built_interface(packages):
     assert not [n for n in names if unwanted.search(n)]
 
 
+# The source distribution is the complete source of the version: every file of the repository that Git tracks (also
+# the workflows, the tests, the scripts, and uv.lock, so that the tests and the checks run from it), PKG-INFO, and the
+# built web interface. The top-level entries are pinned here, so that a new one is a decision to look at.
+SDIST_TOP_LEVEL = {
+    ".dockerignore", ".editorconfig", ".github", ".gitignore", "CHANGELOG.md", "CLA.md", "CONTRIBUTING.md",
+    "Dockerfile", "LICENSE", "PKG-INFO", "README.md", "ROADMAP.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md",
+    "TRADEMARKS.md", "alembic.ini", "assets", "brand", "docker", "docs", "hatch_build.py", "pyproject.toml",
+    "ruff-baseline.toml", "schema", "scripts", "src", "tests", "uv.lock", "web",
+}
+BUILT = ("src/manypens/static/", "src/manypens/draw/static/")
+
+
+def test_the_sdist_selects_no_files_and_excludes_only_the_development_build():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    sdist = project["tool"]["hatch"]["build"]["targets"]["sdist"]
+    assert set(sdist) == {"exclude", "hooks"}, "no include or only-include: every tracked file goes in"
+    assert sdist["exclude"] == ["/" + path.rstrip("/") for path in BUILT]
+
+
+def test_the_sdist_holds_every_tracked_file_and_the_built_interface(packages):
+    with tarfile.open(packages["sdist"]) as archive:
+        names = {m.name.removeprefix(f"{NAME}/") for m in archive.getmembers() if m.isfile()}
+    # What the build packs: the files Git tracks and the ones it would add (untracked, not ignored)
+    listed = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT).stdout
+    files = {path for path in listed.split("\0") if path and (ROOT / path).is_file()}
+    assert names - {"PKG-INFO"} - {n for n in names if n.startswith(BUILT)} == files - {
+        f for f in files if f.startswith(BUILT)}
+    assert {n for n in names if n.startswith(BUILT)}, "the built web interface"
+    assert {name.split("/")[0] for name in names} == SDIST_TOP_LEVEL
+    # Also what only the repository needs: the workflows, the tests, the scripts, the lock file
+    assert {".github/workflows/ci.yml", "uv.lock", "scripts/test.sh", "tests/conftest.py", "CLA.md"} <= names
+
+
 def test_a_wheel_from_the_sdist_needs_no_node_and_has_the_same_content(packages):
     # The fixture built it with a PATH without node and npm.
     assert wheel_files(packages["wheel_from_sdist"]).keys() == wheel_files(packages["wheel"]).keys()

@@ -72,6 +72,11 @@ release may change.
   lookups that run at a time (`invalid_key_lookups`), and for the wrong keys
   of the address itself. A key that was valid within the last 10 minutes is
   now looked up at once; it is still looked up, so a revoked key is refused.
+- **The package carries the manifest of the build of its web interface**
+  (`.vite/manifest.json`), and the check before an upload accepts exactly the
+  files it lists, by their whole names. The description on the package index
+  also gets absolute links where the README writes the target on the next
+  line, in angle brackets, or in an attribute without quotes.
 - **One cookie for read links instead of one per board.** Every link a
   guest opened set a cookie of its own, so the cookie header grew with every
   link until a server or proxy refused the requests. One cookie now holds the

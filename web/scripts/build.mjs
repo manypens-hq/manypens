@@ -27,7 +27,9 @@ const { values } = parseArgs({
 const target = values.outDir ?? join(web, "..", "src", "manypens");
 const sourcemap = values.sourcemap !== "false";
 
-// The parts of the interface: the Vite configuration and the place in the package
+// The parts of the interface: the Vite configuration and the place in the package. Every part writes the manifest of
+// Vite (.vite/manifest.json in its directory): the files with hashed names, and for a copied file its source relative
+// to web/, the root of the build. scripts/check_package.py accepts in a package exactly the files it names.
 const PARTS = [
   ["vite.config.mjs", "static"],
   ["vite.draw.config.mjs", join("draw", "static")],
@@ -35,8 +37,9 @@ const PARTS = [
 for (const [config, place] of PARTS) {
   await build({
     configFile: join(web, config),
+    root: web,
     mode: values.mode,
     logLevel: "warn",
-    build: { outDir: join(target, place), emptyOutDir: true, sourcemap },
+    build: { outDir: join(target, place), emptyOutDir: true, sourcemap, manifest: true },
   });
 }
