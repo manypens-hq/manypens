@@ -319,9 +319,6 @@ This is deliberate:
   again by reconnecting; the limit on that is per connection. Revoke the link
   if it is abused.
 - **Limits are per process and in memory.** A restart clears them.
-- **A reset link survives a change of the sign-in provider**: if you switch
-  `auth` to another provider and back within the hour a reset link is valid,
-  the link works again.
 - **No two-factor authentication** in the built-in sign-in. A sign-in
   provider from an extension can bring its own
   ([Extending ManyPens](extending.md#providers)).

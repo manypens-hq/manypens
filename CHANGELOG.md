@@ -31,6 +31,10 @@ release may change.
   by the setting `auth`; the page used the name the authentication gave
   itself, so an extension with an empty or another name could get a
   password form that the server refused with 409.
+- **A reset link no longer outlives a switch of the authentication.** With
+  another authentication than the password every open reset link is removed
+  at the start and then regularly, so that a link from before the switch is
+  not valid again after a switch back to the password.
 
 ### Security
 

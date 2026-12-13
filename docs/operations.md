@@ -179,7 +179,9 @@ The server removes data that has ended by itself, at its start and then once
 an hour:
 
 - sessions, once they have ended,
-- reset links, once they are used or expired,
+- reset links, once they are used or expired, and all of them while
+  another sign-in provider than `password` is chosen (`auth`), so that no
+  link from before a switch works again after a switch back,
 - invitations, 30 days after they were used or expired (until then the
   administration area still shows what became of them),
 - of OAuth: pending requests of the consent page, codes, and tokens once

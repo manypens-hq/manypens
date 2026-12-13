@@ -2,6 +2,11 @@
 are used or expired, invitations some time after they were used or expired, and what OAuth no
 longer needs.
 
+With another authentication than the password (the setting auth, manypens.core.auth) every reset
+link counts as ended: none can be used then (the endpoints of the reset answer 409), and a link
+that outlived the time of that authentication would be valid again after a switch back to the
+built-in one. Since the removal runs at the start, no link from before such a switch survives it.
+
 Every row checks its own end when it is used (a session, a reset link, or an invitation past its
 end is refused), so the removal is not what makes them invalid. It keeps the tables from growing
 without end and removes the hashes of tokens nobody can use any more.
@@ -29,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta
@@ -65,9 +71,17 @@ IDLE_CLIENTS_KEPT = timedelta(days=90)
 BATCH = 500
 
 
-def _ended(now: datetime) -> list[tuple[str, InstrumentedAttribute, Select]]:
-    """Per table its name, its key, and the query of the keys of its rows ended at `now`."""
+def _ended(
+    now: datetime, password_sign_in: bool
+) -> list[tuple[str, InstrumentedAttribute, Select]]:
+    """Per table its name, its key, and the query of the keys of its rows ended at `now`; without
+    the password sign-in every reset link."""
     kept = now - ENDED_INVITATIONS_KEPT
+    resets = select(PasswordReset.id)
+    if password_sign_in:
+        resets = resets.where(
+            or_(PasswordReset.used_at.is_not(None), PasswordReset.expires_at <= now)
+        )
     return [
         (
             "sessions",
@@ -77,9 +91,7 @@ def _ended(now: datetime) -> list[tuple[str, InstrumentedAttribute, Select]]:
         (
             "password_resets",
             PasswordReset.id,
-            select(PasswordReset.id).where(
-                or_(PasswordReset.used_at.is_not(None), PasswordReset.expires_at <= now)
-            ),
+            resets,
         ),
         (
             "invitations",
@@ -95,13 +107,17 @@ def _ended(now: datetime) -> list[tuple[str, InstrumentedAttribute, Select]]:
 
 
 def remove_ended(
-    sessionmaker: Callable[[], DbSession], now: datetime | None = None
+    sessionmaker: Callable[[], DbSession],
+    now: datetime | None = None,
+    *,
+    password_sign_in: bool = True,
 ) -> dict[str, int]:
     """Delete what has ended at `now` (default: the current time); the number of deleted rows per
-    table. Runs in a thread (it waits for the write lock on SQLite)."""
+    table. `password_sign_in`: whether the application signs in with a password (without it every
+    reset link has ended). Runs in a thread (it waits for the write lock on SQLite)."""
     now = now or utcnow()
     removed = {}
-    for table, key, query in _ended(now):
+    for table, key, query in _ended(now, password_sign_in):
         removed[table] = 0
         while True:
             with sessionmaker() as db, db.begin():
@@ -191,10 +207,12 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-async def _every_interval(sessionmaker: Callable[[], DbSession]) -> None:
+async def _every_interval(sessionmaker: Callable[[], DbSession], password_sign_in: bool) -> None:
     while True:
         try:
-            await run_in_threadpool(remove_ended, sessionmaker)
+            await run_in_threadpool(
+                functools.partial(remove_ended, sessionmaker, password_sign_in=password_sign_in)
+            )
             await run_in_threadpool(remove_unused_oauth, sessionmaker)
         except Exception:
             # A failed run (for example a database that is briefly unreachable) is tried again at
@@ -204,9 +222,14 @@ async def _every_interval(sessionmaker: Callable[[], DbSession]) -> None:
 
 
 @contextlib.asynccontextmanager
-async def running(sessionmaker: Callable[[], DbSession]) -> AsyncIterator[None]:
-    """The removal at the start and then every INTERVAL_S seconds, while the application runs."""
-    task = asyncio.create_task(_every_interval(sessionmaker), name="remove-ended-data")
+async def running(
+    sessionmaker: Callable[[], DbSession], *, password_sign_in: bool = True
+) -> AsyncIterator[None]:
+    """The removal at the start and then every INTERVAL_S seconds, while the application runs;
+    `password_sign_in` as in remove_ended."""
+    task = asyncio.create_task(
+        _every_interval(sessionmaker, password_sign_in), name="remove-ended-data"
+    )
     try:
         yield
     finally:

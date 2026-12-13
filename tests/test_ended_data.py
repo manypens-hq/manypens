@@ -1,4 +1,5 @@
-"""Ended data is removed: sessions after their end, password reset links once used or expired, and
+"""Ended data is removed: sessions after their end, password reset links once used or expired (with
+another authentication than the password all of them), and
 invitations some time after they were used or expired (the administration area still lists them for
 a while). The application removes it at its start and then regularly, in the thread pool. How long a
 session lasts is a setting (session_lifetime_days, 30 days by default)."""
@@ -18,8 +19,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session as DbSession
+from tool_site import standin_in_process
 
-from manypens.core import cleanup, security
+from manypens.core import cleanup, passwords, security
 from manypens.core.config import Settings, load_settings
 from manypens.core.db import make_engine
 from manypens.core.models import Account, Invitation, PasswordReset, Session, utcnow
@@ -240,6 +242,45 @@ def test_the_application_removes_ended_data_at_its_start_and_then_regularly(
         }
     assert len(threads) >= 2
     assert not any(in_loop for in_loop, _ in threads), threads
+
+
+def test_without_the_password_sign_in_every_reset_link_has_ended(db):
+    """With another authentication than the password no reset link can be used; the open ones go
+    with the ended ones, the other rows as with the password."""
+    every_kind(db, new_account(db))
+    removed = cleanup.remove_ended(db, password_sign_in=False)
+    assert removed == {"sessions": 1, "password_resets": 3, "invitations": 3}
+    assert left(db) == {**REMAINING, "resets": set()}
+
+
+def test_a_reset_link_is_not_valid_again_after_a_switch_back_to_the_password(
+    clean_db, db, monkeypatch
+):
+    """A link from before a start with another authentication is removed at that start, and so is
+    not valid again once the password signs in again. A start with the password keeps it."""
+    standin_in_process(monkeypatch)
+    with db() as session_db:
+        account = session_db.get(Account, new_account(db))
+        link = passwords.new_reset(session_db, account)
+        session_db.commit()
+
+    def open_resets() -> int:
+        with db() as session_db:
+            return session_db.scalar(select(func.count()).select_from(PasswordReset)) or 0
+
+    def check(settings: Settings) -> Any:
+        with TestClient(create_app(settings, announce_setup_key=False)) as c:
+            h = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
+            return c.post("/api/auth/password-reset/check", json={"token": link}, headers=h)
+
+    assert check(app_settings(clean_db)).json() == {"email": "anna@example.test"}
+    with TestClient(create_app(app_settings(clean_db, auth="token"), announce_setup_key=False)):
+        deadline = time.monotonic() + 10
+        while open_resets() and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert open_resets() == 0
+    r = check(app_settings(clean_db))
+    assert (r.status_code, r.json()) == (403, {"detail": {"code": "reset_invalid"}})
 
 
 def test_a_session_lasts_as_long_as_the_setting_says(clean_db, db):

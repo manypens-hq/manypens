@@ -66,9 +66,11 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
         anyio.to_thread.current_default_thread_limiter().total_tokens = REQUEST_THREADS
         if announce_setup_key:
             auth.ensure_setup_key(engine)
-        # Ended sessions, reset links, and invitations are removed at the start and then regularly
+        # Ended sessions, reset links, and invitations are removed at the start and then regularly; with another
+        # authentication than the password every reset link has ended (manypens.core.cleanup)
+        ended = cleanup.running(app.state.sessionmaker, password_sign_in=settings.auth == auth.BUILT_IN_SIGN_IN)
         # The pending work of password reset requests is done before the application stops
-        async with mcp_server.running(app), cleanup.running(app.state.sessionmaker), passwords.running():
+        async with mcp_server.running(app), ended, passwords.running():
             yield
         # The time of the stop is over: a mail still on its way (an invitation whose request was cancelled, a
         # stopped reset) is stopped, so that a mail server that does not answer does not hold the end up
