@@ -68,10 +68,12 @@ _TARGET = r"(<[^<>\n]*>|[^)\s<][^)\s]*)"
 _IMAGE = re.compile(r"(!\[[^\]]*\]\(\s*)" + _TARGET)  # ![text](target
 _LINK = re.compile(r"(\]\(\s*)" + _TARGET)  # ](target
 # [name]: target, the target on the same line or the next one. On the next line it is a target only
-# if nothing but an optional title follows it; a heading (#) or another definition ([) is none.
+# if nothing but an optional title ("title", 'title', or (title)) follows it; a heading (# and a
+# space) or another definition ([) is none, an anchor (#part) is one.
+_TITLE = r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$"""
 _DEFINITION = re.compile(
     r"^( {0,3}\[[^\]]+\]:[ \t]*)"
-    r"(?:(<[^<>\n]*>|\S+)|\n[ \t]*(<[^<>\n]*>|[^\s#\[]\S*)(?=[ \t]*(?:[\"'(][^\n]*)?$))",
+    r"(?:(<[^<>\n]*>|\S+)|\n[ \t]*(<[^<>\n]*>|(?!#(?:[ \t]|$))[^\s\[]\S*)(?=" + _TITLE + "))",
     re.MULTILINE,
 )
 # src="target", href='target', or src=target without quotes, also as SRC= or HREF=, with white

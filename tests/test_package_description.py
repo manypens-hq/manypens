@@ -170,6 +170,10 @@ def file_of(target: str) -> Path | None:
         ("[x]:\n# Title\n", None),
         ("[x]:\n[y]: docs/a.md\n", f"[x]:\n[y]: {PAGES}docs/a.md\n"),
         ("[note]:\nsome words follow\n", None),
+        ('[x]:\n  docs/a.md "Title" and more\n', None),
+        ('[note]:\nsee "quoted" words\n', None),
+        ("[x]:\n  docs/a.md (Title)\n", f"[x]:\n  {PAGES}docs/a.md (Title)\n"),
+        ("[x]:\n#part\n", f"[x]:\n{PAGES}README.md#part\n"),
         # Attributes without quotes, with white space around =
         ("<a href=docs/a.md>a</a>", f"<a href={PAGES}docs/a.md>a</a>"),
         ("<IMG SRC=docs/b.png ALT=b>", f"<IMG SRC={RAW_FILES}docs/b.png ALT=b>"),
