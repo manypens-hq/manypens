@@ -10,7 +10,7 @@ board computed and sent each time. Here:
 - a flood of new connections from one address is answered in turn at the average rate, while
   the guests of another address and the members of the same address are answered at once;
 - connections that would wait too long, or too many at a time, are closed with "try again
-  later";
+  later"; one that closes while it waits gives up its place;
 - behind a trusted proxy the forwarded address counts, from an untrusted address only the
   address of the connection;
 - the table of addresses stays bounded.
@@ -258,6 +258,47 @@ def test_connections_that_would_wait_too_long_are_closed(site, connections, monk
         time.sleep(0.05)
     assert [c.closed for c in [*waiting, beyond]] == [realtime.CLOSE_TRY_AGAIN] * 3
     assert all(c.answered_within(0.0) is None for c in [*waiting, beyond])
+
+
+def test_beyond_the_waiting_limit_a_connection_is_closed_at_once(site, connections, monkeypatch):
+    """Even when its turn would come in time: no more than GUEST_SYNC_WAITING wait per address."""
+    allow(monkeypatch, site, at_once=1, answers_per_s=0.1, waiting=2, max_wait_s=60.0)
+    first = Connection(guest(site, A), site.board)
+    connections.append(first)
+    assert first.answered_within(1.0) is not None
+    waiting = [Connection(guest(site, A), site.board) for _ in range(2)]
+    connections.extend(waiting)
+    time.sleep(0.2)
+    beyond = Connection(guest(site, A), site.board)
+    connections.append(beyond)
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and beyond.closed is None:
+        time.sleep(0.05)
+    assert beyond.closed == realtime.CLOSE_TRY_AGAIN
+    assert [c.closed for c in waiting] == [None, None]
+
+
+def test_a_waiting_connection_that_closes_gives_up_its_place(site, connections, monkeypatch):
+    allow(monkeypatch, site, at_once=1, answers_per_s=0.1, waiting=1, max_wait_s=60.0)
+    first = Connection(guest(site, A), site.board)
+    connections.append(first)
+    assert first.answered_within(1.0) is not None
+    (shared,) = site.app.state.hub.guest_allowances.by_address.values()
+    for _ in range(2):
+        waiting = Connection(guest(site, A), site.board)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and shared.waiting == 0:
+            time.sleep(0.05)
+        assert shared.waiting == 1
+        assert waiting.closed is None
+        # The guest leaves while it waits: its place and the turn of the address are free again,
+        # so the next guest waits instead of being turned away
+        waiting.close()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and (shared.waiting or shared.turn.locked()):
+            time.sleep(0.05)
+        assert shared.waiting == 0
+        assert not shared.turn.locked()
 
 
 def test_the_address_forwarded_by_a_trusted_proxy_counts_and_a_forged_one_does_not(
