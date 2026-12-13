@@ -8,7 +8,7 @@ import jsonschema
 import pytest
 from pycrdt import Doc, Map, YMessageType, YSyncMessageType, handle_sync_message
 from test_board_content import ORIGIN, sync
-from test_workspaces import add, app, team  # noqa: F401  (fixtures)
+from test_workspaces import add, app, one_event_loop, team  # noqa: F401  (fixtures)
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = json.loads((ROOT / "schema" / "manypens-board-v1.json").read_text(encoding="utf-8"))
@@ -214,7 +214,8 @@ def test_import_as_new_board(boards):
 def test_open_board_receives_import_live(boards):
     _, new, anna, ben, *_ = boards
     a = new()
-    with ben.c.websocket_connect(f"/ws/boards/{a}", headers=ORIGIN) as conn:
+    # Anna imports in the event loop of Ben's connection, which the import is distributed to
+    with one_event_loop(ben, anna), ben.c.websocket_connect(f"/ws/boards/{a}", headers=ORIGIN) as conn:
         doc = Doc()
         sync(conn, doc)
         r = do_import(anna, a, example())

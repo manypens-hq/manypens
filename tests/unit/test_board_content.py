@@ -20,7 +20,7 @@ from pycrdt import (
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 from starlette.websockets import WebSocketDisconnect
-from test_workspaces import add, app, team  # noqa: F401  (fixtures)
+from test_workspaces import add, app, one_event_loop, team  # noqa: F401  (fixtures)
 
 from manypens.core.db import make_engine
 from manypens.draw import realtime
@@ -81,30 +81,32 @@ def rows(engine_url: str, board_id: str) -> int:
 
 def test_editor_writes_member_reads_after_reconnect(board, clean_db):
     board_id, anna, _, carla, _ = board
-    with anna.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as conn:
-        doc = Doc()
-        sync(conn, doc)
-        conn.send_bytes(create_update_message(element_update(doc, FIRST, seed=7)))
-        # A second tab connected at the same time (the same TestClient, so that both run in the same event loop
-        # as in the server): it gets the state and afterwards every update
-        with anna.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as conn2:
-            doc2 = Doc()
-            sync(conn2, doc2)
-            assert doc2.get("elements", type=Map)[FIRST]["seed"] == 7
-            conn.send_bytes(create_update_message(element_update(doc, SECOND, x=-150000.0)))
-            pushed = conn2.receive_bytes()
-            assert pushed[:2] == bytes([YMessageType.SYNC, YSyncMessageType.SYNC_UPDATE])
-            handle_sync_message(pushed[1:], doc2)
-            assert doc2.get("elements", type=Map)[SECOND]["x"] == -150000.0
-    # After the last participant left, the updates are compacted: one snapshot
-    assert rows(clean_db, board_id) == 1
-    # Connected again (as after a reload), also as a viewer: the content is there
-    with carla.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as conn:
-        doc = Doc()
-        sync(conn, doc)
-        elements = doc.get("elements", type=Map)
-        assert set(elements.keys()) == {FIRST, SECOND}
-        assert elements[FIRST]["width"] == 100.0
+    # Carla connects in the event loop of Anna's connections, as in the server, where all of them share one loop
+    with one_event_loop(anna, carla):
+        with anna.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as conn:
+            doc = Doc()
+            sync(conn, doc)
+            conn.send_bytes(create_update_message(element_update(doc, FIRST, seed=7)))
+            # A second tab connected at the same time (the same TestClient, so that both run in the same event loop
+            # as in the server): it gets the state and afterwards every update
+            with anna.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as conn2:
+                doc2 = Doc()
+                sync(conn2, doc2)
+                assert doc2.get("elements", type=Map)[FIRST]["seed"] == 7
+                conn.send_bytes(create_update_message(element_update(doc, SECOND, x=-150000.0)))
+                pushed = conn2.receive_bytes()
+                assert pushed[:2] == bytes([YMessageType.SYNC, YSyncMessageType.SYNC_UPDATE])
+                handle_sync_message(pushed[1:], doc2)
+                assert doc2.get("elements", type=Map)[SECOND]["x"] == -150000.0
+        # After the last participant left, the updates are compacted: one snapshot
+        assert rows(clean_db, board_id) == 1
+        # Connected again (as after a reload), also as a viewer: the content is there
+        with carla.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as conn:
+            doc = Doc()
+            sync(conn, doc)
+            elements = doc.get("elements", type=Map)
+            assert set(elements.keys()) == {FIRST, SECOND}
+            assert elements[FIRST]["width"] == 100.0
 
 
 def test_viewer_update_is_dropped_and_connection_closed(board, clean_db):
