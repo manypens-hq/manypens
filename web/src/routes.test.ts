@@ -154,6 +154,12 @@ describe("leavesForSignIn", () => {
   });
 });
 
+// Paths with a control character or white space (raw, not encoded as the browser shows them)
+const CONTROL_OR_SPACE_PATHS = [
+  "/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/settings\t", "/settings ", "/draw/a b", "/draw/\u0000",
+  "/draw/\u001f", "/draw/\u007f", "/draw/\u0085", "/\u00a0/evil.example", "/\u2028/evil.example", "/\ufeff/settings",
+];
+
 describe("signInReturn", () => {
   it("returns to the page of the site that led to the sign-in page", () => {
     expect(signInReturn("/draw/w/0b6f2f9e-8f3c-4b0e-9c55-0d4c5b7c6a11")).toBe("/draw/w/0b6f2f9e-8f3c-4b0e-9c55-0d4c5b7c6a11");
@@ -166,6 +172,13 @@ describe("signInReturn", () => {
   it("never leads to another host", () => {
     for (const path of ["//evil.example/x", "/\\evil.example/x", "https://evil.example/x", "evil.example", "", "///x"])
       expect(signInReturn(path), path).toBeNull();
+  });
+  it("refuses a path with a control character or white space", () => {
+    // The URL parser drops tabs and line breaks: "/\t/evil.example" would become "//evil.example"
+    for (const path of CONTROL_OR_SPACE_PATHS) expect(signInReturn(path), JSON.stringify(path)).toBeNull();
+    // Encoded, as the browser shows them, they are ordinary paths
+    expect(signInReturn("/draw/%09/x")).toBe("/draw/%09/x");
+    expect(signInReturn("/draw/a%20b")).toBe("/draw/a%20b");
   });
 });
 

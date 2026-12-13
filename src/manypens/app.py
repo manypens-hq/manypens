@@ -150,8 +150,11 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
             return JSONResponse({"status": "error", "database": "unreachable"}, status_code=503)
         return JSONResponse({"status": "ok", "database": "ok", "version": __version__})
 
+    # Also /api itself (and /api/, which StripApiSlash makes /api): a path of the API, never a page of the web
+    # client
+    @app.api_route("/api", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
-    def api_not_found(path: str) -> None:
+    def api_not_found(path: str = "") -> None:
         raise auth.error(404, "not_found")
 
     @app.api_route("/ws", methods=CHANNEL_METHODS, include_in_schema=False)
@@ -237,18 +240,20 @@ def first_line(exc: BaseException) -> str:
 
 
 class HeadLikeGet:
-    """Answer HEAD on an API path like GET, without the body.
+    """Answer HEAD on a path of the server like GET, without the body: the API (/api and below), OAuth (/oauth/...),
+    and the well-known paths (/.well-known/...).
 
-    The routes of the API are defined for GET only; without this, a HEAD request would pass them by and reach the
-    pages of the web client, which answer every path with index.html (200), also where the API answers 404 or 503.
-    So a monitor or a link checker that asks with HEAD gets the status and the headers GET would get, and everything
-    on the way (the rate limit and its exemptions for GET) treats it as the GET it stands for."""
+    The routes there are defined for GET only; without this, a HEAD request would pass them by and reach the pages
+    of the web client, which answer every path with index.html (200), also where GET gets 404, 405, 503, or the
+    metadata of OAuth. So a monitor or a link checker that asks with HEAD gets the status and the headers GET would
+    get, and everything on the way (the rate limit and its exemptions for GET) treats it as the GET it stands for.
+    Where GET gets a page of the web client (the consent page under /oauth/consent/), so does HEAD."""
 
     def __init__(self, app) -> None:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or scope["method"] != "HEAD" or not scope.get("path", "").startswith("/api/"):
+        if scope["type"] != "http" or scope["method"] != "HEAD" or not like_get(scope.get("path", "")):
             await self.app(scope, receive, send)
             return
 
@@ -260,6 +265,14 @@ class HeadLikeGet:
             await send(message)
 
         await self.app(dict(scope, method="GET"), receive, headers_only)
+
+
+# The paths below which HEAD answers like GET (HeadLikeGet), and /api itself
+HEAD_LIKE_GET = ("/api/", "/oauth/", "/.well-known/")
+
+
+def like_get(path: str) -> bool:
+    return path == "/api" or path.startswith(HEAD_LIKE_GET)
 
 
 class StripApiSlash:

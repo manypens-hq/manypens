@@ -1,10 +1,12 @@
-"""HEAD on the API answers like GET, without the body.
+"""HEAD on the API, on OAuth, and on the well-known paths answers like GET, without the body.
 
-A HEAD request to a path under /api/ gets the status and the headers a GET request to the same path
-gets: the health check its status, a route of the API its JSON headers, a path the API does not know
-404. It never gets the page of the web client (index.html), which answers HEAD only outside /api/.
-For the rate limit of the API a HEAD request counts as the GET it stands for, also where GET is
-exempt (the images of a board).
+A HEAD request to /api or a path under /api/ gets the status and the headers a GET request to the
+same path gets: the health check its status, a route of the API its JSON headers, a path the API
+does not know 404. It never gets the page of the web client (index.html), which answers HEAD only
+outside the API; neither does GET on /api itself. Under /oauth/ and /.well-known/ HEAD gets what GET
+gets as well, with OAuth on and off: the metadata, the error of the authorization endpoint, 404 or
+405, and the consent page of the web client where GET gets it. For the rate limit of the API a HEAD
+request counts as the GET it stands for, also where GET is exempt (the images of a board).
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from oauth_site import open_site
 from sqlalchemy.orm import Session as DbSession
 
 from manypens.core import security
@@ -83,19 +86,67 @@ def paths(board: str) -> list[str]:
         "/api/nothing-here",  # a path the API does not know
         "/api/auth/logout",  # a path the API knows only for POST
         "/api/workspaces/",  # with a trailing slash
+        "/api",  # the API itself
+        "/api/",
+        "/api//",
     ]
+
+
+def assert_head_like_get(client: TestClient, path: str) -> None:
+    get, head = client.get(path), client.head(path)
+    assert head.status_code == get.status_code, path
+    assert {name: head.headers.get(name) for name in SAME_HEADERS} == {
+        name: get.headers.get(name) for name in SAME_HEADERS
+    }, path
+    assert head.content == b"", path
 
 
 def test_head_on_the_api_answers_like_get_without_the_body(site: tuple[TestClient, str]) -> None:
     client, board = site
     for path in paths(board):
-        get, head = client.get(path), client.head(path)
-        assert head.status_code == get.status_code, path
-        assert {name: head.headers.get(name) for name in SAME_HEADERS} == {
-            name: get.headers.get(name) for name in SAME_HEADERS
-        }, path
-        assert head.content == b"", path
-        assert not head.headers.get("content-type", "").startswith("text/html"), path
+        assert_head_like_get(client, path)
+        assert not client.head(path).headers.get("content-type", "").startswith("text/html"), path
+
+
+def test_the_api_itself_is_not_a_page_of_the_web_client(site: tuple[TestClient, str]) -> None:
+    client, _ = site
+    for path in ("/api", "/api/", "/api//"):
+        for method in ("GET", "HEAD"):
+            r = client.request(method, path)
+            assert r.status_code == 404, (method, path)
+            assert r.headers["content-type"] == "application/json", (method, path)
+        assert client.get(path).json() == {"detail": {"code": "not_found"}}, path
+
+
+OAUTH_PATHS = (
+    "/oauth/authorize",  # 400 without its parameters while OAuth is on, 404 while it is off
+    "/oauth/token",  # POST only: 405 for GET while OAuth is on
+    "/oauth/register",
+    "/oauth/revoke",
+    "/oauth/consent/a-handle",  # the consent page of the web client
+    "/oauth/nothing-here",
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/nothing-here",
+)
+
+
+@pytest.mark.parametrize("oauth", [True, False], ids=["oauth-on", "oauth-off"])
+def test_head_on_oauth_and_the_well_known_paths_answers_like_get(
+    clean_db: str, oauth: bool
+) -> None:
+    with open_site(clean_db, oauth=oauth) as site:
+        client = site.anonymous()
+        for path in OAUTH_PATHS:
+            assert_head_like_get(client, path)
+        # GET itself is unchanged: the metadata as JSON while OAuth is on, never the web client
+        # except on the consent page
+        for path in OAUTH_PATHS:
+            html = client.get(path).headers.get("content-type", "").startswith("text/html")
+            page = path.startswith("/oauth/consent/") or path == "/oauth/nothing-here"
+            authorize_error = oauth and path == "/oauth/authorize"
+            assert html == (page or authorize_error), path
 
 
 def test_head_on_a_page_of_the_web_client_is_unchanged(site: tuple[TestClient, str]) -> None:

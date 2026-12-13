@@ -133,12 +133,17 @@ export function leavesForSignIn(path: string): boolean {
   return !WITHOUT_ACCOUNT.has(path.length > 1 ? path.replace(/\/+$/, "") : path);
 }
 
+/** A control character (C0, DEL, C1) or white space of any kind (also no-break and line separators). */
+const CONTROL_OR_SPACE = /[\u0000-\u001f\u007f-\u009f]|\s/u;
+
 /** The page to return to after signing in, for an address that led to the sign-in page: a page of this site that
  * needs an account. Not the start page (the sign-in leads to the start page of the account anyway), not a page
  * without an account, and nothing that would leave the site: only a path that starts with a single slash ("//host"
- * and "/\host" name another host). */
+ * and "/\host" name another host), and no path with a control character or white space. The browser encodes those
+ * in an address it shows, so no page of the site has one; and the URL parser drops tabs and line breaks, so that
+ * "/\t/host" would name another host as well. */
 export function signInReturn(path: string): string | null {
-  if (!path.startsWith("/") || /^\/[/\\]/.test(path) || path === "/") return null;
+  if (!path.startsWith("/") || /^\/[/\\]/.test(path) || path === "/" || CONTROL_OR_SPACE.test(path)) return null;
   return leavesForSignIn(path) ? path : null;
 }
 

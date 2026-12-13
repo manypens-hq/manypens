@@ -22,7 +22,9 @@ command needs, `database_url` above all, belong in `manypens.toml`, or the
 variable has to be set for every command. `manypens serve` without the
 database URL that `manypens init` got uses the SQLite database in the data
 directory, without a warning
-([Installation](installation.md#postgresql)).
+([Installation](installation.md#postgresql)). `manypens init` notes on stderr
+when the database URL comes from `MP_DATABASE_URL` or `MP_DATABASE_URL_FILE`
+and `manypens.toml` sets no `database_url`.
 
 `manypens.toml` is a [TOML](https://toml.io/) file with one setting per line:
 
@@ -263,8 +265,9 @@ need no setting. See [Extending ManyPens](extending.md#choosing-providers).
 A name is made of lower case letters, digits, underscores, and hyphens and
 starts with a letter; any other name stops every command. Whether a provider
 of that name is installed is checked only by `manypens serve`, which stops
-with a message and the exit code 2 if it is not; `manypens init` and
-`manypens migrate` do not load the providers and run all the same.
+with a message and the exit code 2 if it is not, before it migrates the
+database; `manypens init` and `manypens migrate` do not load the providers and
+run all the same.
 
 ## Development
 

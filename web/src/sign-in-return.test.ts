@@ -37,6 +37,12 @@ function blockedStorage(): Storage {
   return { length: 0, clear: refuse, getItem: refuse, key: refuse, removeItem: refuse, setItem: refuse };
 }
 
+// Paths with a control character or white space (raw, not encoded as the browser shows them)
+const CONTROL_OR_SPACE_PATHS = [
+  "/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/settings\t", "/settings ", "/draw/a b", "/draw/\u0000",
+  "/draw/\u001f", "/draw/\u007f", "/draw/\u0085", "/\u00a0/evil.example", "/\u2028/evil.example", "/\ufeff/settings",
+];
+
 const keep = (store: Storage, kept: unknown) => store.setItem(KEY, typeof kept === "string" ? kept : JSON.stringify(kept));
 
 describe("The page asked for without a session", () => {
@@ -73,6 +79,18 @@ describe("The page asked for without a session", () => {
     ]) {
       rememberSignInReturn(path, 1000, store);
       expect(store.data.size, path).toBe(0);
+    }
+  });
+
+  it("keeps no path with a control character or white space, and refuses one from the storage", () => {
+    // The URL parser drops tabs and line breaks: "/\t/evil.example" would become "//evil.example"
+    const store = memoryStorage();
+    for (const path of CONTROL_OR_SPACE_PATHS) {
+      rememberSignInReturn(path, 1000, store);
+      expect(store.data.size, JSON.stringify(path)).toBe(0);
+      keep(store, { path, at: 1000 });
+      expect(takeSignInReturn(2000, store), JSON.stringify(path)).toBeNull();
+      expect(store.data.size).toBe(0);
     }
   });
 

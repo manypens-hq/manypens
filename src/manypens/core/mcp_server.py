@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, TransportSecuritySettings
+from mcp.shared.exceptions import MCPError
 from mcp_types import CallToolResult, TextContent
 from pydantic import ValidationError
 from sqlalchemy.exc import InterfaceError, OperationalError
@@ -262,7 +263,8 @@ class Audit:
     The key of the call is the one the endpoint found for the request (`SCOPE_KEY`); only a call that did not come
     through the endpoint has its key looked up here. A tool is unknown if the MCP server has no tool of its name (its
     list of tools, not the wording of the error of the SDK). A call of a known tool whose arguments do not fit its
-    schema gets a message of its own instead of the text of the argument check of the SDK (`_invalid_arguments`).
+    schema gets a message of its own instead of the text of the argument check of the SDK (`_invalid_arguments`),
+    which names the field and the rule but not the value (it may be a secret given in the wrong field).
 
     Calls above the limit of their key (`rate_limited`) are recorded at most once per time window of the limit and
     key, so that a flood of refused calls does not write a row for each: the first refusal is recorded, further ones
@@ -360,17 +362,19 @@ class Audit:
     def _invalid_arguments(self, name: str, arguments: dict) -> str | None:
         """The message for a call of the known tool `name` whose arguments do not fit its schema: the arguments are
         checked again with the model the SDK checked them with, and each error is put in words (`invalid_arguments`).
-        None if they pass this check, or if the model cannot be reached: the text of the SDK stays then.
+        None if they pass this check, or if the model cannot be reached: the text of the SDK stays then, without the
+        values it names (`_without_values`).
 
         The model of a tool is only reachable through the tool manager of the SDK (`MCPServer._tool_manager`, not a
         public interface; the SDK is held to mcp>=2.3,<3). Anything unexpected on that way, an attribute that is not
-        there or any other error, leaves the text of the SDK as it was, so that the call still gets its error."""
+        there or any other error, leaves the text of the SDK, so that the call still gets its error."""
         try:
             tool = self.server._tool_manager.get_tool(name)  # type: ignore[union-attr]
             tool.fn_metadata.validate_arguments(arguments)
         except ValidationError as exc:
             try:
-                return invalid_arguments(name, exc.errors(include_url=False))
+                return invalid_arguments(name, exc.errors(include_url=False), arguments,
+                                         schema_names(tool.parameters))
             except Exception:
                 log.exception("The invalid arguments of a call of %s could not be put in words", name)
                 return None
@@ -400,8 +404,18 @@ class Audit:
         try:
             result = await call_next(ctx)
         except Exception as exc:
-            if not mark["logged"]:
-                await self._log(ctx, key, "invalid" if await self._known(name) else "not_found", str(exc))
+            if mark["logged"]:
+                raise
+            known = await self._known(name)
+            message = _without_values(str(exc), params.get("arguments")) or "invalid arguments"
+            await self._log(ctx, key, "invalid" if known else "not_found", message)
+            if known and isinstance(exc, MCPError):
+                # An error of the protocol goes back to the agent as it is, so without the values of the call too.
+                text = _without_values(exc.error.message, params.get("arguments"))
+                if text != exc.error.message:
+                    # The data of the error is kept: the SDK puts no arguments of a tool call there.
+                    raise MCPError(exc.error.code, text or f"The call of {name} was refused",
+                                   exc.error.data) from exc
             raise
         finally:
             _logged.reset(token)
@@ -420,8 +434,11 @@ class Audit:
                 outcome = "invalid"
                 arguments = params.get("arguments")
                 message = self._invalid_arguments(name, arguments if isinstance(arguments, dict) else {})
-                if message is not None:
-                    result, text = _error(message), message
+                if message is None:
+                    # The text of the SDK names the values it refused: the agent and the log get it without them.
+                    message = (_without_values(text, arguments)
+                               or f"Invalid arguments for {name}, nothing changed.")
+                result, text = _error(message), message
             else:
                 outcome = "ok"
             await self._log(ctx, key, outcome, text or None)
@@ -485,26 +502,36 @@ _RULES = {
 }
 # At most this many errors are named in one message; the others are counted.
 _ERRORS_SHOWN = 5
-# A value the call gave is quoted in the message up to this many characters.
-_VALUE_SHOWN = 60
 
 
-def invalid_arguments(tool: str, errors: list) -> str:
+def invalid_arguments(tool: str, errors: list, arguments=None, names: frozenset[str] | None = None) -> str:
     """The message for arguments of `tool` that do not fit its schema, from the errors of the argument check
     (Pydantic, `ValidationError.errors()`): per error the field (its path, e.g. `area.width` or `ids[2]`), what its
-    value must be, and the value the call gave (shortened), e.g. `Invalid arguments for draw_render_png, nothing
-    changed: scale must be at most 4 (got 9).`"""
-    parts = [_field_error(error) for error in errors[:_ERRORS_SHOWN]]
+    value must be, and what kind of value the call gave, e.g. `Invalid arguments for draw_render_png, nothing
+    changed: scale must be at most 4 (got a number).`
+
+    The value itself is never named: the message is returned to the agent and stored in the action log, which the
+    owners of the workspace read, and a value given in the wrong field may be a secret (a token, a key). For the same
+    reason a path names only the fields of the schema (`names`, the names of the properties of the schema of the
+    tool at any depth): a key of an object the call gave in a free form (`dict[str, …]`) is shown as `[…]`. Without
+    `names` only the first part of a path, the name of the argument, is shown. `arguments` are those of the call,
+    taken out of the text of a check of its own (`_without_values`)."""
+    parts = [_field_error(error, arguments, names) for error in errors[:_ERRORS_SHOWN]]
     if len(errors) > _ERRORS_SHOWN:
         more = len(errors) - _ERRORS_SHOWN
         parts.append(f"{more} more {'error' if more == 1 else 'errors'}")
     return f"Invalid arguments for {tool}, nothing changed: {'; '.join(parts)}."
 
 
-def _field_error(error: dict) -> str:
+def _field_error(error: dict, arguments, names: frozenset[str] | None) -> str:
     path = ""
     for part in error.get("loc", ()):
-        path += f"[{part}]" if isinstance(part, int) else (f".{part}" if path else str(part))
+        if isinstance(part, int):
+            path += f"[{part}]"
+        elif (names is None and not path) or (names is not None and part in names):
+            path += f".{part}" if path else str(part)
+        else:
+            path += "[…]" if path else "an argument"
     path = path or "an argument"
     kind = error.get("type", "")
     if kind == "missing":
@@ -513,9 +540,28 @@ def _field_error(error: dict) -> str:
     try:
         rule = _RULES[kind].format(**context)
     except (KeyError, IndexError, ValueError):
-        message = error.get("msg")
+        # The text of a check of its own (a validator) may quote the value it refused, or another value of the call.
+        message = _without_values(str(error.get("msg") or ""), arguments, error.get("input"))
         rule = f"is invalid: {message}" if message else "is invalid"
-    return f"{path} {rule} (got {_shown(error.get('input'))})"
+    if "input" not in error:
+        return f"{path} {rule}"
+    return f"{path} {rule} (got {_kind(error['input'])})"
+
+
+def schema_names(schema) -> frozenset[str]:
+    """The names of the properties of a JSON schema, at any depth: the fields a message may name."""
+    names: set[str] = set()
+    todo = [schema]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            properties = node.get("properties")
+            if isinstance(properties, dict):
+                names.update(k for k in properties if isinstance(k, str))
+            todo.extend(node.values())
+        elif isinstance(node, list):
+            todo.extend(node)
+    return frozenset(names)
 
 
 def _number(value):
@@ -523,13 +569,88 @@ def _number(value):
     return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
-def _shown(value) -> str:
-    """The value a call gave, as JSON (a text in quotes), shortened to _VALUE_SHOWN characters."""
-    try:
-        text = json.dumps(value, ensure_ascii=False, default=str)
-    except (TypeError, ValueError):
-        text = repr(value)
-    return text if len(text) <= _VALUE_SHOWN else text[: _VALUE_SHOWN - 1] + "…"
+def _kind(value) -> str:
+    """What kind of value a call gave, without the value: its type, and the length of a text, list, or object."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true or false"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return f"a string of {_count(len(value), 'character')}"
+    if isinstance(value, (list, tuple)):
+        return f"a list of {_count(len(value), 'item')}"
+    if isinstance(value, dict):
+        return f"an object with {_count(len(value), 'key')}"
+    return "a value of another type"
+
+
+def _count(n: int, word: str) -> str:
+    """`n` and the word, in the plural unless n is 1."""
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+# The value in a text of the argument check of Pydantic (`[type=…, input_value=…, input_type=…]`): everything from
+# `input_value=` to the last `input_type=` of the line, so that a value that contains the words itself goes too.
+_INPUT_VALUE = re.compile(r"input_value=.*, input_type=")
+# Values of a call whose text is shorter than this are not taken out of a message: a text or number that short is
+# no secret, and taking out every short word or number would break the message (`must be at most 4`).
+_TEXT_HIDDEN = 4
+# The most parts of the arguments of a call that are looked at; the endpoint limits the size of a request, so this
+# is only reached by arguments of a very large number of small parts.
+_PARTS_LOOKED_AT = 100_000
+# The most work for taking the values out of a text, as its length times the number of forms looked for (each form is
+# a pass over the text): beyond it the caller says less, so that a call with many values does not hold the server.
+_REPLACING_WORK = 50_000_000
+
+
+def _without_values(text: str, arguments, *more) -> str | None:
+    """`text` without the values of a call, each put as `…`: the values Pydantic names in it (`input_value=`), and
+    every text and number of `arguments` and `more` that occurs in it, also in the forms of JSON and Python (with
+    their escapes), and those of a JSON text among them. The keys of objects count as values, except those of
+    `arguments` itself: they are the names of the arguments, which a message needs to say which one is wrong. None if
+    the arguments are too large to look at them all, or the text and the values too large to take them out with
+    little work: the caller then says less instead of risking a value."""
+    text = _INPUT_VALUE.sub("input_type=", text)
+    found: set[str] = set()
+    todo = list(arguments.values()) if isinstance(arguments, dict) else [arguments]
+    todo.extend(more)
+    seen = 0
+    while todo:
+        seen += 1
+        if seen > _PARTS_LOOKED_AT:
+            return None
+        value = todo.pop()
+        if isinstance(value, str):
+            found.add(value)
+            found.add(json.dumps(value, ensure_ascii=False)[1:-1])
+            found.add(json.dumps(value)[1:-1])
+            found.add(repr(value)[1:-1])
+            if value.lstrip()[:1] in ("{", "["):
+                # The SDK reads an argument given as a JSON text as the list or object in it before it checks it:
+                # its keys and values may then appear in the text on their own.
+                try:
+                    todo.append(json.loads(value))
+                except (ValueError, RecursionError):  # no JSON, or nested too deeply to read (the SDK leaves it so)
+                    pass
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            try:
+                found.update((str(value), repr(value), json.dumps(value)))
+            except ValueError:  # an integer too long for Python to write as text: no text can quote it either
+                pass
+        elif isinstance(value, dict):
+            todo.extend(value.keys())
+            todo.extend(value.values())
+        elif isinstance(value, (list, tuple)):
+            todo.extend(value)
+    forms = [f for f in found if len(f) >= _TEXT_HIDDEN]
+    if len(text) * len(forms) > _REPLACING_WORK:
+        return None
+    # The longest first, so that a text inside a longer one does not leave a part of the longer one behind.
+    for form in sorted(forms, key=len, reverse=True):
+        text = text.replace(form, "…")
+    return text
 
 
 # A line of an error of Pydantic that points to its documentation ("For further information visit https://...")
