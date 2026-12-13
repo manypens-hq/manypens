@@ -31,8 +31,10 @@ import jsonschema
 from PIL import ImageFont
 from pycrdt import Doc, Map
 
-from .boardio import DEFAULT_STYLE, STYLE_KEYS, _clean, _deepest, element_validator, json_path
-from .limits import id_pattern, limits, violations
+from manypens.core.values import kind_of
+
+from .boardio import DEFAULT_STYLE, STYLE_KEYS, _clean, _deepest, element_validator
+from .limits import id_pattern, limits, schema, violations
 from .resources import FONT_FILE, fonts_dir
 
 SHAPES = ("rectangle", "ellipse", "diamond")
@@ -81,8 +83,8 @@ def _points(pts, kind: str, path: str) -> list:
         ok = isinstance(p, list) and all(_number(v) for v in p) and (
             len(p) == 2 or (kind == "freehand" and len(p) == 3 and 0 <= p[2] <= 1))
         if not ok:
-            raise EditError(f"{path}.points[{j}]", f"{json.dumps(p)}: expected {POINT_FORMAT[kind]} "
-                            "(coordinates relative to x, y)")
+            raise EditError(f"{path}.points[{j}]", f"expected {POINT_FORMAT[kind]} (coordinates relative to x, y), "
+                            f"got {kind_of(p)}")
         out.append([*p, DEFAULT_PRESSURE] if kind == "freehand" and len(p) == 2 else list(p))
     return out
 
@@ -282,15 +284,91 @@ def check(el: dict, path: str) -> None:
     """Check an element against schema and limits; raises EditError with the place otherwise."""
     for where, what in violations(el):
         if what == "not_finite":  # NaN, infinity, or an integer too large for a float, wherever it is
-            raise EditError(path + json_path(where)[1:], "numbers must be finite")
-        raise EditError(path + json_path(where)[1:], f"outside the limits of the format ({what})")
+            raise EditError(path + _place(where), "numbers must be finite")
+        raise EditError(path + _place(where), f"outside the limits of the format ({what})")
     errors = list(element_validator().iter_errors(el))
     if errors:
         # As in the import: "unevaluated" only follows from the actual error of a part.
         primary = [e for e in errors if e.validator != "unevaluatedProperties"
                    and not any(c.validator == "unevaluatedProperties" for c in (e.context or []))] or errors
         err = _deepest(jsonschema.exceptions.best_match(primary))
-        raise EditError(path + json_path(list(err.absolute_path))[1:], err.message)
+        where, rule = _schema_rule(err)
+        raise EditError(path + _place(where), rule)
+
+
+# The messages of an EditError are returned to the agent and stored in the action log, which the owners of the
+# workspace read: they name the place and the rule, and what kind of value was given (manypens.core.values), never a
+# value of the call, which may be a secret given in the wrong place. A place names only the fields of the board
+# format; any other key of an object is shown as […].
+
+
+@cache
+def _field_names() -> frozenset[str]:
+    """The names of the properties of the board format, at any depth: the keys a place in a message may name."""
+    names: set[str] = set()
+    todo: list = [schema()]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            if isinstance(node.get("properties"), dict):
+                names.update(node["properties"])
+            todo.extend(node.values())
+        elif isinstance(node, list):
+            todo.extend(node)
+    return frozenset(names)
+
+
+def _place(parts) -> str:
+    """The place of a part of an element, after the place of the element: e.g. `.points[3][0]` or `.style.fill`."""
+    out = ""
+    for p in parts:
+        if isinstance(p, int):
+            out += f"[{p}]"
+        elif p in _field_names():
+            out += f".{p}"
+        else:
+            out += "[…]"
+    return out
+
+
+_TYPES = {"string": "a string", "number": "a number", "integer": "an integer", "object": "an object",
+          "array": "a list", "boolean": "true or false", "null": "null"}
+# Rules of the schema with a limit, by keyword of the schema
+_LIMITS = {"minimum": "must be at least {}", "maximum": "must be at most {}",
+           "exclusiveMinimum": "must be greater than {}", "exclusiveMaximum": "must be less than {}",
+           "minLength": "must have at least {} characters", "maxLength": "must have at most {} characters",
+           "minItems": "must have at least {} items", "maxItems": "must have at most {} items"}
+
+
+def _schema_rule(err: jsonschema.ValidationError) -> tuple[list, str]:
+    """The place and the rule of an error of the schema validator, in the words of the schema and the kind of the value
+    given. The text of the validator is not used: it quotes the value ("'abc' is not of type 'number'") or the key
+    that is not allowed."""
+    where = list(err.absolute_path)
+    expected = err.validator_value
+    got = f" (got {kind_of(err.instance)})"
+    match err.validator:
+        case "required":
+            missing = [n for n in expected if isinstance(err.instance, dict) and n not in err.instance]
+            return (where + missing[:1], "is required") if missing else (where, "a field is missing")
+        case "type":
+            kinds = expected if isinstance(expected, list) else [expected]
+            return where, "must be " + " or ".join(_TYPES.get(k, str(k)) for k in kinds) + got
+        case "enum":
+            return where, "must be one of " + ", ".join(json.dumps(v) for v in expected) + got
+        case "const":
+            return where, f"must be {json.dumps(expected)}" + got
+        case "pattern":
+            return where, "does not have the form the format expects" + got
+        case "uniqueItems":
+            return where, "must not contain the same item twice"
+        case "additionalProperties" | "unevaluatedProperties":
+            fields = sorted(err.schema.get("properties") or ())
+            return where, "has a field that is not allowed" + (f" (the fields are {', '.join(fields)})" if fields
+                                                                  else "")
+        case kind if kind in _LIMITS:
+            return where, _LIMITS[kind].format(expected) + got
+    return where, "is invalid" + got
 
 
 def _style(raw, base: dict, path: str) -> dict:
@@ -300,7 +378,7 @@ def _style(raw, base: dict, path: str) -> dict:
         raise EditError(path, "style must be an object")
     unknown = set(raw) - set(STYLE_KEYS)
     if unknown:
-        raise EditError(f"{path}.{sorted(unknown)[0]}", "unknown style property")
+        raise EditError(path, f"unknown style property (the properties are {', '.join(STYLE_KEYS)})")
     style = {**json.loads(json.dumps(base)), **{k: v for k, v in raw.items() if k != "fill"}}
     if "fill" in raw:
         fill = raw["fill"]
@@ -344,7 +422,7 @@ def _resolve(binding, refs: dict[str, str], path: str):
         raise EditError(path, "a binding needs elementId")
     unknown = set(binding) - {"elementId", "anchor"}
     if unknown:
-        raise EditError(f"{path}.{sorted(unknown)[0]}", "unknown field")
+        raise EditError(path, "unknown field (the fields are elementId, anchor)")
     target = refs.get(binding["elementId"], binding["elementId"])
     anchor = binding.get("anchor", [0.5, 0.5])
     return {"elementId": target, "anchor": anchor}
@@ -387,7 +465,7 @@ def _complete(spec: dict, els: dict[str, dict], refs: dict[str, str], z: float, 
         raise EditError(path, "element must be an object")
     unknown = set(spec) - CREATE_FIELDS
     if unknown:
-        raise EditError(f"{path}.{sorted(unknown)[0]}", "unknown field")
+        raise EditError(path, f"unknown field (the fields are {', '.join(sorted(CREATE_FIELDS))})")
     kind = spec.get("type")
     if kind not in TYPES:
         raise EditError(f"{path}.type", f"type must be one of {', '.join(TYPES)}")
@@ -507,13 +585,13 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
             raise EditError(f"{path}.id", "id is missing")
         eid = patch["id"]
         if eid not in els:
-            raise EditError(f"{path}.id", f"element {eid} does not exist in the board")
+            raise EditError(f"{path}.id", "unknown element (no element with this id in the board)")
         if eid in seen:
             raise EditError(f"{path}.id", "duplicate element")
         seen.add(eid)
         unknown = set(patch) - UPDATE_FIELDS - {"type"}
         if unknown:
-            raise EditError(f"{path}.{sorted(unknown)[0]}", "unknown field")
+            raise EditError(path, f"unknown field (the fields are {', '.join(sorted(UPDATE_FIELDS | {'type'}))})")
         old = els[eid]
         old_xy[eid] = (old.get("x", 0), old.get("y", 0))
         if "type" in patch and patch["type"] != old["type"]:
@@ -648,8 +726,10 @@ def delete(doc: Doc, ids: list) -> Result:
         raise EditError("$.ids", "give at least one ID")
     els = current(doc)
     for i, eid in enumerate(ids):
-        if not isinstance(eid, str) or eid not in els:
-            raise EditError(f"$.ids[{i}]", f"element {eid} does not exist in the board")
+        if not isinstance(eid, str):
+            raise EditError(f"$.ids[{i}]", f"must be a string (got {kind_of(eid)})")
+        if eid not in els:
+            raise EditError(f"$.ids[{i}]", "unknown element (no element with this id in the board)")
     gone = set(ids)
     result = Result(ids=list(dict.fromkeys(ids)), focus=center(els[ids[-1]]))
     _delete(_ensure(doc), els, gone)

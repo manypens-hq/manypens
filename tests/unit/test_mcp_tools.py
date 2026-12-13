@@ -142,7 +142,7 @@ def test_create_bound_arrow_and_defaults(team):
     ({"type": "rectangle", "x": 0, "y": 0, "width": 10, "height": 10, "style": {"strokeColor": "red"}}, "strokeColor"),
     ({"type": "rectangle", "x": 0, "y": 0, "width": -5, "height": 10}, "width"),
     ({"type": "hexagon", "x": 0, "y": 0}, "type"),
-    ({"type": "rectangle", "x": 0, "y": 0, "width": 10, "height": 10, "onclick": "x"}, "onclick"),
+    ({"type": "rectangle", "x": 0, "y": 0, "width": 10, "height": 10, "onclick": "x"}, "$.elements[1]: unknown field"),
     ({"type": "text", "x": 0, "y": 0, "text": ""}, "text"),
     ({"type": "arrow", "startBinding": {"elementId": "missing"}, "endBinding": {"elementId": "missing2"}}, "elementId"),
     ({"type": "line", "x": 0, "y": 0, "points": [[0, 0], [2e9, 0]]}, "limits"),
@@ -177,7 +177,7 @@ def test_update_moves_bound_arrow_and_changes_text_and_style(team):
     assert moved["y"] == 400 and moved["label"]["text"] == "New"
     res = agent.call("draw_update_elements", {"board_id": board, "elements": [
         {"id": "00000000-0000-4000-8000-0000000000ff", "x": 1}]})
-    assert res.is_error and "does not exist in the board" in text_of(res)
+    assert res.is_error and "$.elements[0].id: unknown element" in text_of(res)
 
 
 def test_the_texts_count_in_the_singular_and_the_plural(team):

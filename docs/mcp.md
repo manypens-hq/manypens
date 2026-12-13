@@ -541,6 +541,12 @@ log: a value given in the wrong field may be a secret. (A text of a check
 that quotes the call keeps only values shorter than four characters.) For the same reason a
 key the agent chose in an object with free keys is shown as `[…]`, for
 example "area[…] must be a number (got a string of 1 character)".
+The checks of the board tools after that follow the same rule: invalid
+elements are named by their place and the rule they break, for example
+"$.elements[0].x: must be a number (got a string of 3 characters)"; an
+unknown field is named by the object it is in, together with the fields that
+object takes, and an element id that is not in the board by its place, for
+example "$.ids[2]: unknown element (no element with this id in the board)".
 
 The endpoint itself answers with these HTTP status codes before any tool
 runs:

@@ -52,6 +52,11 @@ release may change.
   texts and numbers of the call; only values shorter than four characters
   may stay, as they are no secrets and taking them out would break the
   text.
+- **The checks of the board tools** no longer quote the values of a call
+  either: a point, a value that does not fit the board format, an unknown
+  field, an element id that is not in the board, or the type of an image is
+  named by its place, the rule, and the kind of value given, in the message
+  to the agent and in the action log.
 
 ## 0.2.0 - 2026-12-11
 
