@@ -4,6 +4,7 @@ export a file."""
 import io
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,25 +23,152 @@ SCHEMA = json.loads((ROOT / "schema" / "manypens-board-v1.json").read_text(encod
 EXAMPLE = ROOT / "schema" / "examples" / "example-board.json"
 
 
+def eventually[T](
+    read: Callable[[], T], check: Callable[[T], bool], timeout: float = 10.0, page: Page | None = None
+) -> T:
+    """Calls read() until check() holds for its value and returns that value; after the timeout the last value fails.
+    For a state that follows an action a moment later, such as a change that reaches the server or another tab. With
+    a page, the pause between two reads is one of Playwright, so that the events of the page are handled meanwhile:
+    Playwright calls the handlers of a test (a route, the realtime channel held by multi_helpers.Channel) only while
+    one of its calls runs."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = read()
+        if check(value):
+            return value
+        assert time.monotonic() < deadline, f"state not reached within {timeout} s, last: {value!r:.2000}"
+        if page is None:
+            time.sleep(0.05)
+        else:
+            page.wait_for_timeout(50)  # the pause between two reads, see above
+
+
 def wait_count(setup, board_id: str, n: int, timeout: float = 10.0) -> dict:
     """Waits until the board has n elements (read over the realtime channel like a second client)."""
-    deadline = time.monotonic() + timeout
     c = setup.client()
     try:
-        while True:
-            elements = read_elements(c, board_id)
-            if len(elements) == n or time.monotonic() > deadline:
-                assert len(elements) == n
-                return elements
-            time.sleep(0.2)
+        return eventually(lambda: read_elements(c, board_id), lambda elements: len(elements) == n, timeout)
     finally:
         c.close()
 
 
+def wait_elements(setup, until: Callable[[dict], bool], timeout: float = 10.0, page: Page | None = None) -> dict:
+    """Reads the elements of the board over the realtime channel like a second client until until(elements) holds;
+    returns them."""
+    c = setup.client()
+    try:
+        return eventually(lambda: read_elements(c, setup.board_id), until, timeout, page)
+    finally:
+        c.close()
+
+
+# Only the test build of the web interface has the interfaces for the tests (web/draw/board/testHooks.ts).
+NO_TEST_BUILD = "the web interface is not the test build (npm run build:test, which scripts/dev.sh runs)"
+
+
+def local(page: Page) -> dict[str, dict]:
+    """The elements as this tab has them right now (id -> element)."""
+    elements = page.evaluate("window.__manypensElements ? window.__manypensElements() : null")
+    assert elements is not None, NO_TEST_BUILD
+    return {e["id"]: e for e in elements}
+
+
+# Fields the editor fills in when an element it reads does not have them (readElement in web/draw/board/model.ts)
+FILLED_IN = {"id", "angle", "groupIds"}
+
+
+def shows_stored(shown: dict[str, dict], stored: dict[str, dict]) -> bool:
+    """Whether a tab shows the elements stored on the server: the same elements with the same fields. A field the
+    editor fills in by itself (FILLED_IN, the parts of a style) counts only where it is stored."""
+    if shown.keys() != stored.keys():
+        return False
+    for key, element in stored.items():
+        mine = shown[key]
+        for field in mine.keys() | element.keys():
+            if field == "style":
+                if any(mine.get("style", {}).get(k) != v for k, v in (element.get("style") or {}).items()):
+                    return False
+            elif field in element:
+                if mine.get(field) != element[field]:
+                    return False
+            elif field not in FILLED_IN:
+                return False
+    return True
+
+
+def wait_saved(page: Page, setup, timeout: float = 10.0) -> dict:
+    """Waits until the server stores what the page shows and returns the stored elements. The editor changes its own
+    state in the handler of an input and sends the change from there; once both agree, every change of the page
+    has arrived. An input that changes nothing leaves the state of the page as it was, so there is nothing to wait
+    for then either. Not for a change that the editor makes only after an answer of the server (an upload, pasting
+    images from another board): before it, the page and the server agree as well."""
+    c = setup.client()
+    try:
+        _, stored = eventually(
+            lambda: (local(page), read_elements(c, setup.board_id)), lambda s: shows_stored(*s), timeout, page
+        )
+        return stored
+    finally:
+        c.close()
+
+
+def wait_drawn(page: Page) -> None:
+    """Waits until the canvas shows the current state: the fonts of the page are loaded and two animation frames have
+    passed. The editor draws a change in the next animation frame (schedule in web/draw/board/Editor.tsx); the
+    second one makes sure that frame is over."""
+    page.evaluate(
+        """() => document.fonts.ready.then(() => new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))"""
+    )
+
+
+def wait_images(page: Page, board_id: str) -> None:
+    """Waits until the canvas shows the images in the view: the editor loads an image once it draws it and draws
+    again when it has loaded (web/draw/board/renderer.ts). Every image that lies in the view, at least in part, has to
+    be loaded and decoded; then two more frames (wait_drawn)."""
+    ids = page.evaluate(
+        """() => {
+            const measure = window.__manypensMeasure, elements = window.__manypensElements;
+            if (!measure || !elements) return null;
+            const view = measure.view(), size = measure.size();
+            const right = view.x + size.width / view.zoom, bottom = view.y + size.height / view.zoom;
+            const inView = (e) => {
+                const cx = e.x + e.width / 2, cy = e.y + e.height / 2, a = e.angle || 0;
+                const rx = (Math.abs(e.width * Math.cos(a)) + Math.abs(e.height * Math.sin(a))) / 2;
+                const ry = (Math.abs(e.width * Math.sin(a)) + Math.abs(e.height * Math.cos(a))) / 2;
+                return cx + rx > view.x && cx - rx < right && cy + ry > view.y && cy - ry < bottom;
+            };
+            return [...new Set(elements().filter((e) => e.type === "image" && inView(e)).map((e) => e.imageId))];
+        }"""
+    )
+    assert ids is not None, NO_TEST_BUILD
+    page.wait_for_function(
+        """ids => ids.every((id) => performance.getEntriesByType("resource")
+            .some((e) => new URL(e.name).pathname.endsWith(`/images/${id}`)))""",
+        arg=ids,
+    )
+    page.evaluate(
+        """([board, ids]) => Promise.all(ids.map((id) => {
+            const img = new Image();
+            img.src = `/api/boards/${board}/images/${id}`;
+            return img.decode().catch(() => null);
+        }))""",
+        [board_id, ids],
+    )
+    wait_drawn(page)
+
+
+def wait_animations(page: Page, selector: str) -> None:
+    """Waits until the animations of the elements that match selector (and of their children) have finished, such as
+    a menu that slides into place when it opens."""
+    page.locator(selector).evaluate_all(
+        "els => Promise.all(els.flatMap((e) => e.getAnimations({ subtree: true }).map((a) => a.finished)))"
+    )
+
+
 def import_file(page: Page, path: Path) -> None:
     """Through File → Import. Under load (Firefox, full parallel run) the file dialog once did not come because the
-    click fell into the menu while it was opening; then the menu is opened once more and clicked again, after that
-    the file is put into the file input directly."""
+    click fell into the menu while it was opening; then the menu is opened once more and clicked again."""
 
     # The browser hands a file dialog over to the test only while the page has a "filechooser" listener, and
     # switching that on takes a moment. `expect_file_chooser` alone switches it on in the same instant as the click
@@ -57,16 +185,13 @@ def import_file(page: Page, path: Path) -> None:
             try:
                 with page.expect_file_chooser(timeout=15_000) as fc:
                     item.click()
-                fc.value.set_files(str(path))
-                return
             except PlaywrightTimeout:
-                page.keyboard.press("Escape")
                 if attempt:
-                    # Under load Playwright now and then does not report the file dialog in Firefox although the
-                    # menu entry opens the file input of the editor. Then the file is put into that input directly;
-                    # the way through the dialog is checked in the other import tests.
-                    page.get_by_test_id("json-input").set_input_files(str(path))
-                    return
+                    raise
+                page.keyboard.press("Escape")
+                continue
+            fc.value.set_files(str(path))
+            return
     finally:
         page.remove_listener("filechooser", file_dialogs_reach_the_test)
 
@@ -158,9 +283,9 @@ def open_board(
 
 
 def wait_synced(page: Page) -> None:
+    """Waits until the board has its first synchronization and the canvas shows it."""
     expect(page.get_by_test_id("board-sync")).to_have_attribute("data-synced", "true", timeout=10000)
-    page.evaluate("document.fonts.ready.then(() => true)")
-    page.wait_for_timeout(150)
+    wait_drawn(page)
 
 
 def canvas_box(page: Page) -> dict:

@@ -11,6 +11,7 @@ from collections.abc import Iterator
 
 import pytest
 from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from conftest import (
     Instance,
@@ -70,12 +71,11 @@ def outline(page: Page) -> dict:
 def notes_counts(page: Page, unmounted: int) -> dict:
     """How often the notes were mounted and unmounted (tests/tools/notes/web/index.js), once they were unmounted
     `unmounted` times or after 5 s. The shell unmounts a tool right after it leaves its page (a microtask)."""
-    for _ in range(50):
-        counts = page.evaluate("window.__notes")
-        if counts["unmounted"] >= unmounted:
-            break
-        page.wait_for_timeout(100)
-    return counts
+    try:
+        page.wait_for_function("n => window.__notes.unmounted >= n", arg=unmounted, timeout=5000)
+    except PlaywrightTimeout:
+        pass  # the counts as they are, for the assertion of the test
+    return page.evaluate("window.__notes")
 
 
 def tab_to(page: Page, testid: str) -> dict:

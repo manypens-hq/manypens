@@ -9,7 +9,17 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from editor_helpers import canvas_pixels, create_board, drag, open_board, to_screen, tool, wait_synced
+from editor_helpers import (
+    canvas_pixels,
+    create_board,
+    drag,
+    open_board,
+    to_screen,
+    tool,
+    wait_drawn,
+    wait_images,
+    wait_synced,
+)
 from PIL import Image as PilImage
 from playwright.sync_api import Browser
 
@@ -39,7 +49,7 @@ def test_canvas_matches_reference_image_and_is_stable(browser: Browser, fresh_in
     ox, oy, w, h = board_origin(board["elements"])
     view = {"x": ox, "y": oy, "zoom": 1}
     page = open_board(browser, setup, view=view, viewport=VIEWPORT, grid=True)  # as a new user sees it: the grid is on
-    page.wait_for_timeout(500)  # the image is loaded
+    wait_images(page, setup.board_id)
     shot = canvas_pixels(page)
     assert shot.shape[0] >= h and shot.shape[1] >= w
     got = shot[:h, :w]
@@ -53,10 +63,11 @@ def test_canvas_matches_reference_image_and_is_stable(browser: Browser, fresh_in
     page.mouse.move(box["x"] + 700, box["y"] + 500)
     page.mouse.wheel(250, 170)
     page.mouse.wheel(-250, -170)
+    wait_drawn(page)
     assert np.array_equal(canvas_pixels(page)[:h, :w], got), "zooming and panning changed the rendering"
     page.reload()
     wait_synced(page)
-    page.wait_for_timeout(500)
+    wait_images(page, setup.board_id)
     assert np.array_equal(canvas_pixels(page)[:h, :w], got), "reloading changed the rendering"
 
     results = [compare_element(gray(ref), gray(got), el, (ox, oy)) for el in board["elements"]]
@@ -102,7 +113,7 @@ def test_moving_an_element_keeps_its_hand_drawn_shape(browser: Browser, fresh_in
     tool(page, "select")
     drag(page, to_screen(page, setup.board_id, 150, 130), to_screen(page, setup.board_id, 150 + 237, 130 + 113))
     page.keyboard.press("Escape")
-    page.wait_for_timeout(100)
+    wait_drawn(page)
     after = canvas_pixels(page)
     region = (slice(90, 90 + 120), slice(90, 90 + 170))
     shifted = (slice(90 + 113, 90 + 113 + 120), slice(90 + 237, 90 + 237 + 170))

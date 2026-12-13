@@ -10,7 +10,7 @@ from pathlib import Path
 
 import jsonschema
 import pytest
-from editor_helpers import create_board, drag, export_file, open_board, to_screen, wait_count
+from editor_helpers import create_board, drag, export_file, open_board, to_screen, wait_count, wait_saved
 from playwright.sync_api import Browser, expect
 
 from board_tools import read_elements, write_elements
@@ -108,14 +108,12 @@ def test_duplicate_and_drag_at_the_coordinate_limit_stay_inside(browser: Browser
     start = to_screen(page, setup.board_id, one["x"] + 50, one["y"] + 8)  # above the copy (shifted by +20)
     page.keyboard.press("Escape")
     drag(page, start, (start[0] + 400, start[1]))
-    page.wait_for_timeout(300)
-    assert sorted(el["x"] for el in board_elements(setup).values()) == [MAX_COORD, MAX_COORD]  # up to the limit
+    assert sorted(el["x"] for el in wait_saved(page, setup).values()) == [MAX_COORD, MAX_COORD]  # up to the limit
     # the same with the arrow keys
     page.keyboard.press(f"{mod}+a")
     for _ in range(3):
         page.keyboard.press("Shift+ArrowRight")
-    page.wait_for_timeout(300)
-    assert all(el["x"] <= MAX_COORD for el in board_elements(setup).values())
+    assert all(el["x"] <= MAX_COORD for el in wait_saved(page, setup).values())
 
     exported = export_file(page, tmp_path)
     jsonschema.Draft202012Validator(SCHEMA).validate(exported)

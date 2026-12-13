@@ -1,7 +1,18 @@
 """Grouping and ungrouping, layer order and aligning through the "Arrange" menu. One test per flow."""
 
 import pytest
-from editor_helpers import canvas_box, canvas_pixels, create_board, drag, open_board, to_screen, tool, wait_synced
+from editor_helpers import (
+    canvas_box,
+    canvas_pixels,
+    create_board,
+    drag,
+    open_board,
+    to_screen,
+    tool,
+    wait_drawn,
+    wait_saved,
+    wait_synced,
+)
 from playwright.sync_api import Browser, Page
 
 from board_tools import write_elements
@@ -51,7 +62,7 @@ def selection(page: Page) -> set[str]:
 def menu(page: Page, item: str) -> None:
     page.get_by_test_id("menu-arrange").click()
     page.get_by_test_id(f"menu-{item}").click()
-    page.wait_for_timeout(150)
+    wait_drawn(page)
 
 
 def at(page, setup, x, y):
@@ -68,7 +79,7 @@ def test_group_select_move_and_ungroup(browser: Browser, fresh_instance):
     select_box(page, setup, (80, 80), (640, 200))
     assert selection(page) == {A["id"], B["id"], C["id"]}
     menu(page, "group")
-    els = setup.elements()
+    els = wait_saved(page, setup)
     gid = els[A["id"]]["groupIds"]
     assert len(gid) == 1 and els[B["id"]]["groupIds"] == gid == els[C["id"]]["groupIds"]
     assert els[D["id"]]["groupIds"] == []
@@ -77,12 +88,13 @@ def test_group_select_move_and_ungroup(browser: Browser, fresh_instance):
     page.mouse.click(*at(page, setup, 360, 140))  # one click on B selects the whole group
     assert selection(page) == {A["id"], B["id"], C["id"]}
     drag(page, at(page, setup, 360, 140), at(page, setup, 360 + 40, 140 + 30))
-    els = setup.elements()
+    els = wait_saved(page, setup)
     positions = [(els[x["id"]]["x"], els[x["id"]]["y"]) for x in (A, B, C, D)]
     assert positions == [(140, 130), (340, 130), (540, 130), (100, 300)]
 
     menu(page, "ungroup")
-    assert all(setup.elements()[x["id"]]["groupIds"] == [] for x in (A, B, C))
+    els = wait_saved(page, setup)
+    assert all(els[x["id"]]["groupIds"] == [] for x in (A, B, C))
     page.mouse.click(*at(page, setup, 800, 500))
     page.mouse.click(*at(page, setup, 400, 170))
     assert selection(page) == {B["id"]}
@@ -110,6 +122,7 @@ def test_layer_order_changes_overlap_and_survives_reload(browser: Browser, fresh
     menu(page, "layer-back")
     assert top_color() == "blue"
     menu(page, "layer-front")
+    wait_saved(page, setup)
     page.reload()
     wait_synced(page)
     assert top_color() == "red"
@@ -134,6 +147,6 @@ def test_align_puts_edges_or_centers_on_one_line(browser: Browser, fresh_instanc
     select_box(page, setup, (80, 80), (420, 380))
     assert selection(page) == {A["id"], B["id"], C["id"]}
     menu(page, f"align-{how}")
-    els = setup.elements()
+    els = wait_saved(page, setup)
     values = {round(key(els[x["id"]]), 2) for x in (A, B, C)}
     assert len(values) == 1, (how, values)

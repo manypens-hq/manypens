@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from editor_helpers import canvas_pixels, create_board, drag, open_board, to_screen
+from editor_helpers import canvas_pixels, create_board, drag, local, open_board, to_screen
 from playwright.sync_api import Browser, expect
 
 from board_tools import write_elements
@@ -24,7 +24,7 @@ def test_viewer_sees_content_without_changing_tools_and_changes_nothing(browser:
         c.close()
     before = setup.elements()
     page = open_board(browser, setup, name="Carla", view={"x": 0, "y": 0, "zoom": 1})
-    page.wait_for_timeout(300)
+    shown = local(page)
 
     # The content is shown; the board says that it can only be viewed (the role itself is not named)
     expect(page.get_by_test_id("board-role")).to_have_text("View only")
@@ -61,7 +61,9 @@ def test_viewer_sees_content_without_changing_tools_and_changes_nothing(browser:
         "ArrowRight",
     ):
         page.keyboard.press(key)
-    page.wait_for_timeout(500)
+    # The editor changes its own state in the handler of an input and sends the change from there: the state of the
+    # page is unchanged right after the inputs, so nothing was sent
+    assert local(page) == shown, "an input of the viewer changed the board"
     assert setup.elements() == before, "an input of the viewer changed the board"
     page.reload()
     page.get_by_test_id("board-sync").wait_for()

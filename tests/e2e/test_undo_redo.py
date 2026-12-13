@@ -2,7 +2,7 @@
 through the menu and with shortcuts, per user."""
 
 import pytest
-from editor_helpers import by_type, create_board, drag, open_board, to_screen, tool
+from editor_helpers import by_type, create_board, drag, open_board, to_screen, tool, wait_saved
 from playwright.sync_api import Browser, Page, expect
 
 from board_tools import write_elements
@@ -38,10 +38,6 @@ def menu(page: Page, item: str) -> None:
     page.get_by_test_id(f"menu-{item}").click()
 
 
-def settle(page: Page) -> None:
-    page.wait_for_timeout(250)
-
-
 def test_five_changes_undo_five_redo_five_restores_exactly(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
     c = setup.client()
@@ -58,30 +54,25 @@ def test_five_changes_undo_five_redo_five_restores_exactly(browser: Browser, fre
     # 1 create
     tool(page, "rectangle")
     drag(page, at(100, 100), at(260, 200))
-    settle(page)
-    states.append(setup.elements())
+    states.append(wait_saved(page, setup))
     rect = by_type(states[-1], "rectangle")[0]["id"]
     # 2 move
     drag(page, at(180, 150), at(240, 190))
-    settle(page)
-    states.append(setup.elements())
+    states.append(wait_saved(page, setup))
     # 3 change the style
     page.get_by_test_id("style-stroke-e03131").click()
-    settle(page)
-    states.append(setup.elements())
+    states.append(wait_saved(page, setup))
     # 4 change the text
     page.mouse.click(*at(700, 600))
     page.mouse.dblclick(*at(130, 412))
     expect(page.get_by_test_id("text-editor")).to_be_focused()
     page.keyboard.type(" changed")
     page.keyboard.press("Escape")
-    settle(page)
-    states.append(setup.elements())
+    states.append(wait_saved(page, setup))
     # 5 delete
     page.mouse.click(*at(200, 160))
     page.keyboard.press("Delete")
-    settle(page)
-    states.append(setup.elements())
+    states.append(wait_saved(page, setup))
 
     assert states[1][rect]["x"] == 100 and states[2][rect]["x"] == 160
     assert states[3][rect]["style"]["strokeColor"] == "#e03131"
@@ -95,8 +86,7 @@ def test_five_changes_undo_five_redo_five_restores_exactly(browser: Browser, fre
             menu(page, "undo")
         else:
             page.keyboard.press("Control+z")
-        settle(page)
-        assert setup.elements() == states[4 - i], f"after undo {i + 1}"
+        assert wait_saved(page, setup) == states[4 - i], f"after undo {i + 1}"
     expect(page.get_by_test_id("menu-edit")).to_be_visible()
     page.get_by_test_id("menu-edit").click()
     expect(page.get_by_test_id("menu-undo")).to_be_disabled()
@@ -110,21 +100,16 @@ def test_five_changes_undo_five_redo_five_restores_exactly(browser: Browser, fre
             page.keyboard.press("Control+Shift+z")
         else:
             page.keyboard.press("Control+y")
-        settle(page)
-        assert setup.elements() == states[i + 1], f"after redo {i + 1}"
-    assert setup.elements() == states[5]
+        assert wait_saved(page, setup) == states[i + 1], f"after redo {i + 1}"
 
     # After an undo and a new change, redo is no longer possible
     page.keyboard.press("Control+z")
-    settle(page)
-    assert rect in setup.elements()
+    assert rect in wait_saved(page, setup)
     tool(page, "ellipse")
     drag(page, at(400, 100), at(500, 180))
-    settle(page)
-    after = setup.elements()
+    after = wait_saved(page, setup)
     page.keyboard.press("Control+y")
-    settle(page)
-    assert setup.elements() == after
+    assert wait_saved(page, setup) == after
     page.get_by_test_id("menu-edit").click()
     expect(page.get_by_test_id("menu-redo")).to_be_disabled()
 
@@ -139,14 +124,12 @@ def test_undo_only_takes_back_own_changes(browser: Browser, fresh_instance):
 
     tool(anna, "rectangle")
     drag(anna, at(anna, 100, 100), at(anna, 200, 180))
-    settle(anna)
+    wait_saved(anna, setup)
     tool(ben, "ellipse")
     drag(ben, at(ben, 300, 100), at(ben, 400, 180))
-    settle(ben)
-    assert {e["type"] for e in setup.elements().values()} == {"rectangle", "ellipse"}
+    assert {e["type"] for e in wait_saved(ben, setup).values()} == {"rectangle", "ellipse"}
     anna.keyboard.press("Control+z")  # takes back Anna's rectangle, not Ben's ellipse
-    settle(anna)
-    assert {e["type"] for e in setup.elements().values()} == {"ellipse"}
+    assert {e["type"] for e in wait_saved(anna, setup).values()} == {"ellipse"}
     ben.get_by_test_id("menu-edit").click()
     expect(ben.get_by_test_id("menu-redo")).to_be_disabled()
 
@@ -166,8 +149,6 @@ def test_undo_moves_shape_and_bound_arrow_back_together(browser: Browser, fresh_
     before = setup.elements()
     tool(page, "select")
     move(page, setup, (680, 170), (0, 120))
-    settle(page)
-    assert setup.elements() != before
+    assert wait_saved(page, setup) != before
     page.keyboard.press("Control+z")
-    settle(page)
-    assert setup.elements() == before
+    assert wait_saved(page, setup) == before

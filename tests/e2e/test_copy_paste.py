@@ -5,7 +5,18 @@ import base64
 import io
 
 import pytest
-from editor_helpers import by_type, create_board, drag, open_board, to_screen, tool, wait_synced
+from editor_helpers import (
+    by_type,
+    create_board,
+    drag,
+    eventually,
+    open_board,
+    to_screen,
+    tool,
+    wait_elements,
+    wait_saved,
+    wait_synced,
+)
 from PIL import Image as PilImage
 from playwright.sync_api import Browser, Page
 
@@ -95,7 +106,6 @@ def selection(page: Page) -> list[str]:
 def edit_menu(page: Page, item: str) -> None:
     page.get_by_test_id("menu-edit").click()
     page.get_by_test_id(f"menu-{item}").click()
-    page.wait_for_timeout(300)
 
 
 @pytest.fixture
@@ -136,8 +146,8 @@ def test_copy_paste_with_shortcuts_is_independent_and_keeps_binding(board):
     select_all_three(page, setup)
     page.keyboard.press("ControlOrMeta+c")
     page.keyboard.press("ControlOrMeta+v")
-    page.wait_for_timeout(300)
-    els = setup.elements()
+    # Pasting is done once the copied image is stored for the board; then the copies come
+    els = wait_elements(setup, lambda e: len(e) == 6)
     new = copies(els)
     assert set(new) == {"rectangle", "arrow", "image"}
     for orig in (RECT, ARROW, IMAGE):
@@ -157,8 +167,7 @@ def test_copy_paste_with_shortcuts_is_independent_and_keeps_binding(board):
     page.keyboard.press("ControlOrMeta+a")
     page.keyboard.type("Copy")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
-    els = setup.elements()
+    els = wait_saved(page, setup)
     assert els[RECT["id"]]["style"] == STYLE and els[RECT["id"]]["label"]["text"] == "Start"
     assert (els[RECT["id"]]["x"], els[RECT["id"]]["y"]) == (100, 100)
     copy_rect = els[new["rectangle"]["id"]]
@@ -166,7 +175,7 @@ def test_copy_paste_with_shortcuts_is_independent_and_keeps_binding(board):
     # Move the original: the copied arrow follows the copy, not the original
     page.mouse.click(*at(page, setup, 700, 500))
     drag(page, at(page, setup, 110, 110), at(page, setup, 110, 60))
-    els = setup.elements()
+    els = wait_saved(page, setup)
     assert els[new["arrow"]["id"]]["startBinding"]["elementId"] == new["rectangle"]["id"]
     assert els[new["rectangle"]["id"]]["style"]["strokeColor"] == "#1971c2"
     assert els[RECT["id"]]["y"] == 50
@@ -177,9 +186,9 @@ def test_copy_paste_via_menu(board):
     select_all_three(page, setup)
     edit_menu(page, "copy")
     edit_menu(page, "paste")
+    wait_elements(setup, lambda e: len(e) == 6)
     edit_menu(page, "paste")  # the second paste lies shifted further
-    els = setup.elements()
-    assert len(els) == 9
+    els = wait_elements(setup, lambda e: len(e) == 9)
     rects = sorted(by_type(els, "rectangle"), key=lambda e: e["x"])
     assert [(r["x"], r["y"]) for r in rects] == [(100, 100), (120, 120), (140, 140)]
     assert all(r["style"] == STYLE for r in rects)
@@ -202,13 +211,18 @@ def test_paste_into_other_board_in_other_workspace_survives_reload(board):
     page.keyboard.press("ControlOrMeta+c")
     page.goto(f"{setup.url}/draw/b/{other}")
     wait_synced(page)
-    page.keyboard.press("ControlOrMeta+v")  # shortcut
-    page.wait_for_timeout(500)
-    edit_menu(page, "paste")  # menu
-    page.reload()
-    wait_synced(page)
     c = setup.client()
     try:
+
+        def pasted(n: int) -> dict:
+            return eventually(lambda: read_elements(c, other), lambda e: len(e) == n)
+
+        page.keyboard.press("ControlOrMeta+v")  # shortcut
+        pasted(3)
+        edit_menu(page, "paste")  # menu
+        pasted(6)
+        page.reload()
+        wait_synced(page)
         els = read_elements(c, other)
         assert len(els) == 6
         for kind, orig in (("rectangle", RECT), ("arrow", ARROW), ("image", IMAGE)):
@@ -231,12 +245,9 @@ def test_cut_removes_and_paste_brings_back(board):
     select_all_three(page, setup)
     before = setup.elements()
     page.keyboard.press("ControlOrMeta+x")
-    page.wait_for_timeout(300)
-    assert setup.elements() == {}
+    assert wait_saved(page, setup) == {}
     page.keyboard.press("ControlOrMeta+v")
-    page.wait_for_timeout(300)
-    els = setup.elements()
-    assert len(els) == 3
+    els = wait_elements(setup, lambda e: len(e) == 3)
     for orig in before.values():
         got = by_type(els, orig["type"])[0]
         check_copy(orig, got, 0, 0)

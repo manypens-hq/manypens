@@ -4,7 +4,7 @@ state of a tab."""
 import re
 import time
 
-from editor_helpers import BoardSetup, wait_synced
+from editor_helpers import BoardSetup, eventually, local, wait_synced
 from playwright.sync_api import Browser, Page, WebSocketRoute
 
 from conftest import browser_login
@@ -54,23 +54,8 @@ def open_routed(browser: Browser, setup: BoardSetup, name: str) -> tuple[Page, C
     return page, channel
 
 
-# Only the test build of the web interface has the interfaces for the tests (web/draw/board/testHooks.ts).
-NO_TEST_BUILD = "the web interface is not the test build (npm run build:test, which scripts/dev.sh runs)"
-
-
-def local(page: Page) -> dict[str, dict]:
-    """The elements as this tab has them right now (id -> element)."""
-    elements = page.evaluate("window.__manypensElements ? window.__manypensElements() : null")
-    assert elements is not None, NO_TEST_BUILD
-    return {e["id"]: e for e in elements}
-
-
 def wait_local(page: Page, until, timeout: float = 5.0) -> float:
     """Waits until until(local(page)) holds; returns the waiting time in seconds."""
     start = time.monotonic()
-    while True:
-        state = local(page)
-        if until(state):
-            return time.monotonic() - start
-        assert time.monotonic() - start < timeout, f"state not reached: {len(state)} elements"
-        page.wait_for_timeout(20)
+    eventually(lambda: local(page), until, timeout, page)
+    return time.monotonic() - start

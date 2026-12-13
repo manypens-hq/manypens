@@ -56,7 +56,9 @@ def test_viewer_live_without_tools_and_role_change_in_session(browser: Browser, 
     carla.get_by_test_id("board-canvas").click(position={"x": 5, "y": 400})
     carla.keyboard.press("Control+a")
     carla.keyboard.press("Delete")
-    carla.wait_for_timeout(500)
+    # The editor changes its own state in the handler of an input and sends the change from there: Carla's state is
+    # unchanged right after the inputs, so nothing went to Anna or the server
+    assert len(local(carla)) == 2
     assert len(local(anna)) == 2 and len(setup.elements()) == 2
     for p in (anna, carla):
         p.context.close()
