@@ -6,6 +6,7 @@ link as well, and reset links are only mailed to the person (an administrator ca
 import logging
 import os
 import smtplib
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -238,6 +239,103 @@ def test_without_smtp_an_admin_creates_a_reset_link_that_replaces_older_ones(no_
                       headers=csrf(guest)).status_code == 401
     assert smtp_attempts == []
     assert NEW_PASSWORD not in caplog.text and PASSWORD not in caplog.text
+
+
+class LaterThanTheTest:
+    """The random source of the delay of the work of a request "forgot password": an hour, so that the work runs only
+    when the test lets it (passwords._later.run_pending)."""
+
+    def uniform(self, low: float, high: float) -> float:
+        return 3600.0
+
+
+def logged_reset_link(caplog, email: str) -> str:
+    """The token of the newest reset link written to the log for `email`."""
+    lines = [m for m in logged(caplog, "manypens.mail") if f"to={email} " in m and "/reset#" in m]
+    return token_of(lines[-1].rsplit("link=", 1)[1])
+
+
+def valid(client: TestClient, token: str) -> bool:
+    r = client.post("/api/auth/password-reset/check", json={"token": token}, headers=csrf(client))
+    assert r.status_code in (200, 403), r.text
+    return r.status_code == 200
+
+
+@pytest.mark.parametrize("admin_link", ["before the request", "between the request and its work"])
+def test_a_request_for_a_link_leaves_the_link_of_an_admin_valid(no_mail, caplog, monkeypatch, admin_link):
+    """Without an SMTP server the link of a request "forgot password" reaches only the log of the server; whoever knows
+    the address can request one. Such a request, also one made before the link of the administrator but done later
+    (its work runs seconds after it), does not take the link of the administrator from the person: both stay valid,
+    and the link of the request replaces only the older links of requests."""
+    admin, guest, engine = no_mail
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(passwords, "_RANDOM", LaterThanTheTest())
+    email = unique_email("rosa")
+    register(guest, invite(admin, email).json()["link"], "Rosa")
+    guest.post("/api/auth/logout", headers=csrf(guest))
+    rosa = account_id(admin, email)
+
+    def request_link() -> None:
+        r = guest.post("/api/auth/password-reset/request", json={"email": email}, headers=csrf(guest))
+        assert r.status_code == 200
+
+    request_link()
+    passwords._later.run_pending()
+    older = logged_reset_link(caplog, email)
+    if admin_link == "before the request":
+        link = token_of(reset_link(admin, rosa).json()["link"])
+        assert not valid(guest, older)  # the link of the administrator replaced it
+        request_link()
+    else:
+        request_link()
+        link = token_of(reset_link(admin, rosa).json()["link"])
+        assert not valid(guest, older)
+    passwords._later.run_pending()
+    requested = logged_reset_link(caplog, email)
+    assert requested != older
+    assert valid(guest, link)
+    assert valid(guest, requested)
+    assert open_resets(engine) == 2
+    # A further request replaces the link of the earlier request, not the one of the administrator
+    request_link()
+    passwords._later.run_pending()
+    newest = logged_reset_link(caplog, email)
+    assert (valid(guest, link), valid(guest, requested), valid(guest, newest)) == (True, False, True)
+    # Setting the password through one of them makes the others invalid
+    r = guest.post("/api/auth/password-reset", json={"token": link, "password": NEW_PASSWORD}, headers=csrf(guest))
+    assert r.status_code == 200, r.text
+    assert open_resets(engine) == 0
+    assert not valid(guest, newest)
+
+
+def test_a_request_replaces_the_links_of_requests_made_before_it(no_mail, caplog, monkeypatch):
+    """The work of a request replaces the links created before the request, not one of a later request whose work ran
+    first: the link of the request made last stays valid, whatever order the work runs in."""
+    admin, guest, engine = no_mail
+    caplog.set_level(logging.INFO)
+    email = unique_email("ruth")
+    register(guest, invite(admin, email).json()["link"], "Ruth")
+    guest.post("/api/auth/logout", headers=csrf(guest))
+    delays = iter([3600.0, 0.0])
+
+    class Delays:
+        def uniform(self, low: float, high: float) -> float:
+            return next(delays)
+
+    monkeypatch.setattr(passwords, "_RANDOM", Delays())
+    for _ in range(2):
+        r = guest.post("/api/auth/password-reset/request", json={"email": email}, headers=csrf(guest))
+        assert r.status_code == 200
+    # The work of the second request (no delay) runs first, that of the first one afterwards
+    deadline = utcnow() + timedelta(seconds=30)
+    while not [m for m in logged(caplog, "manypens.mail") if "/reset#" in m] and utcnow() < deadline:
+        time.sleep(0.05)
+    second = logged_reset_link(caplog, email)
+    passwords._later.run_pending()
+    first = logged_reset_link(caplog, email)
+    assert first != second
+    assert valid(guest, second)
+    assert open_resets(engine) == 2
 
 
 def test_the_reset_link_of_an_admin_needs_admin_rights(no_mail):

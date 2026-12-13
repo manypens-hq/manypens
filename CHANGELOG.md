@@ -7,6 +7,13 @@ release may change.
 
 ## Unreleased
 
+### Changed
+
+- **Migration `core_0003`** adds the column `by_admin` to `password_resets`,
+  which marks the reset links an administrator created. Existing links
+  count as links of a request. An older version does not open the database
+  afterward.
+
 ### Fixed
 
 - **Adding a member twice at the same time** answers 409 `already_member` to
@@ -37,6 +44,26 @@ release may change.
   an integer too large for a float) is refused with the place of the number
   and the same message, "numbers must be finite"; NaN and infinity were
   named only by the place of the element before.
+- **The sign-in page and the server agree on how people sign in.** Both go
+  by the setting `auth`; the page used the name the authentication gave
+  itself, so an extension with an empty or another name could get a
+  password form that the server refused with 409.
+- **A reset link no longer outlives a switch of the authentication.** With
+  another authentication than the password every open reset link is removed
+  at the start and then regularly, so that a link from before the switch is
+  not valid again after a switch back to the password.
+- **A request for a reset link no longer takes the link of an
+  administrator.** Without an SMTP server, a request "Forgot your password?"
+  replaced the link an administrator had created and passed on. Now it
+  replaces only the links of requests, and only those created before it: the
+  work of a request runs a few seconds later and no longer replaces a link
+  created in between, by an administrator or by a later request.
+- **A key valid lately no longer waits in the queue of a throttled
+  address.** When an address that many agents share was throttled during a
+  flood of wrong keys from many addresses, its valid keys waited for the few
+  lookups that run at a time (`invalid_key_lookups`), and for the wrong keys
+  of the address itself. A key that was valid within the last 10 minutes is
+  now looked up at once; it is still looked up, so a revoked key is refused.
 - **The package carries the manifest of the build of its web interface**
   (`.vite/manifest.json`), and the check before an upload accepts exactly the
   files it lists, by their whole names. The description on the package index

@@ -123,8 +123,9 @@ async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Reque
 def create_reset_link(account_id: uuid.UUID, request: Request, db: Db, admin: Admin) -> dict:
     """Without an SMTP server: a password reset link for the account, for the administrator to pass on. It is the
     same link as the one of the reset mail: valid for the same time, usable once, and it replaces older open links of
-    the account. The link is also written to the log, with the id of the administrator who created it; the admin log
-    keeps who created a link for whom, without the link.
+    the account. A later request "forgot password" does not replace it (passwords.new_reset). The link is also
+    written to the log, with the id of the administrator who created it; the admin log keeps who created a link for
+    whom, without the link.
 
     With an SMTP server this is refused (409 mail_configured): the person requests the link by mail themselves. A
     disabled account gets no link (409 account_disabled), as in the reset by mail. With another authentication than
@@ -137,7 +138,7 @@ def create_reset_link(account_id: uuid.UUID, request: Request, db: Db, admin: Ad
         raise error(404, "not_found")
     if account.disabled:
         raise error(409, "account_disabled")
-    token = passwords.new_reset(db, account)
+    token = passwords.new_reset(db, account, by_admin=True)
     db.commit()
     link = passwords.reset_link(request, token)
     log.warning("RESET LINK (created by an administrator, no SMTP server configured) by=%s account=%s link=%s",

@@ -133,7 +133,8 @@ route with the same method and path, the route of OAuth answers. It finds or cre
 of a person and signs it in with `sign_in(request, response, db, account, method)`, which starts a
 session (also on a redirect) and reports `core.account.signed_in`. Only the routes of the chosen
 authentication exist: with another one, `POST /api/auth/login` answers 404. The session
-(`GET /api/session`) names the chosen authentication as `signIn`; with another one than
+(`GET /api/session`) names the chosen authentication as `signIn`, by the setting `auth` (not by
+`name`, which may differ), and the server decides by the same name; with another one than
 `password`, the sign-in page of the web interface,
 its page for a forgotten password, and the reset link show a message instead of their forms. Setup
 and invitations stay with the platform. With another authentication than `password` the platform

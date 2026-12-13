@@ -162,9 +162,10 @@ be deleted in 0.1.0.
 ### Password resets
 
 - A reset link is valid for 1 hour and works once. A newer link for the same
-  account replaces every older one, whoever created it: if a person asks for
-  a link while a link from an administrator is still open, the
-  administrator's link stops working.
+  account replaces the older ones, with one exception: a link the person
+  asks for ("Forgot your password?") does not replace a link from an
+  administrator, since anyone who knows the address can ask for one. Setting
+  a new password through any of them makes the others stop working.
 - Setting a new password ends all sessions of the account. Its access keys
   stay valid; the page says so. If an account may have been taken over,
   disable it instead ([Security](security.md#if-an-account-is-taken-over)).
@@ -179,7 +180,9 @@ The server removes data that has ended by itself, at its start and then once
 an hour:
 
 - sessions, once they have ended,
-- reset links, once they are used or expired,
+- reset links, once they are used or expired, and all of them while
+  another sign-in provider than `password` is chosen (`auth`), so that no
+  link from before a switch works again after a switch back,
 - invitations, 30 days after they were used or expired (until then the
   administration area still shows what became of them),
 - of OAuth: pending requests of the consent page, codes, and tokens once
