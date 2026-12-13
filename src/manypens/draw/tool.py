@@ -49,7 +49,7 @@ def start(app: FastAPI) -> Parts:
     addresses of its pages, which lead to those under its path."""
     from fastapi import APIRouter
 
-    from . import boardio, boards, images, mcp_jobs, mcp_tools, pages, readlinks, realtime
+    from . import boardio, boards, images, mcp_jobs, mcp_tools, pages, readlinks, realtime, unused
 
     hub = realtime.Hub(app.state.sessionmaker)
     hub.agent_idle_s = app.state.settings.agent_idle_seconds
@@ -65,6 +65,8 @@ def start(app: FastAPI) -> Parts:
             # runs the lifespan of an included router within that of the application, so the
             # workers end when the application stops.
             APIRouter(lifespan=mcp_jobs.running),
+            # The removal of images no board shows, at the start and then every hour
+            APIRouter(lifespan=unused.running),
         ),
         channels=(realtime.router,),
         events=hub,
