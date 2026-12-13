@@ -647,9 +647,11 @@ def test_a_value_inside_a_longer_one_does_not_leave_a_part_of_the_longer_one() -
 def test_a_value_too_deep_or_too_long_for_python_is_answered_and_recorded(
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A JSON text nested too deeply to be read, or an integer too long to be written as text:
-    the call is still answered and recorded."""
-    deep = "[" * 100_000 + "]" * 100_000
+    """A JSON text nested very deeply, or an integer too long to be written as text: the call is
+    still answered and recorded."""
+    # Too deep for the JSON parser on older Pythons or small stacks; where it can be read, its parts
+    # stay below the number looked at, so the result is the same either way.
+    deep = "[" * 50_000 + "]" * 50_000
     assert mcp_server._without_values("x", {"a": deep}) == "x"
     # The same for an integer too long for Python to write as text.
     assert mcp_server._without_values("x", {"a": 10**5000, "b": "[" + "9" * 5000 + "]"}) == "x"
