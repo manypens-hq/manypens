@@ -7,11 +7,13 @@ import hashlib
 import os
 import re
 import secrets
+import shutil
 import socket
 import sqlite3
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from importlib.metadata import version
@@ -37,6 +39,7 @@ from conftest import (
 from leftovers import database_name
 from manypens.core.db import make_engine
 from manypens.core.migrate import alembic_config
+from manypens.core.security import setup_key_hash
 
 ROOT = Path(__file__).resolve().parents[2]
 HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
@@ -379,6 +382,96 @@ def test_a_database_outside_the_data_directory_names_only_its_own_files(
                         f"user: chown {os.getuid()}:{os.getgid()} {database}\n"), err
 
 
+def test_a_database_that_can_be_read_but_not_written_stops_every_command_with_its_owner(env, tmp_path):
+    """A migrated database that this process can read but not write: as root's file with the mode 0644 for the user
+    of the service, or, where the tests do not run as root, a file of this user with the mode 0400. Migrations with
+    nothing to do only read; the commands still stop with the owner and the mode of the file instead of a traceback
+    at the first write of the server, and the database stays as it is."""
+    as_root = os.geteuid() == 0
+    if as_root:
+        # A directory of its own under /tmp, which the other user can reach; the user of the service in the image
+        work = Path(tempfile.mkdtemp(prefix="manypens-readonly-", dir="/tmp"))
+        uid = gid = 10001
+    else:
+        work = tmp_path / "work"
+        work.mkdir()
+        uid, gid = os.getuid(), os.getgid()
+    try:
+        data = work / "data"
+        home = work / "home"
+        assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+        database = data / "manypens.sqlite3"
+        before = hashlib.sha256(database.read_bytes()).hexdigest()
+        env = {**cli_environment(home), "MP_SECRET_KEY": SECRET_KEY}
+        if as_root:
+            for path in (work, data, home, data / "manypens.toml"):
+                os.chown(path, uid, gid)
+        mode = 0o644 if as_root else 0o400
+        database.chmod(mode)
+        for command in ("migrate", "init", "serve"):
+            extra = ["--port", str(_free_port())] if command == "serve" else []
+            r = subprocess.run([str(MANYPENS_COMMAND), command, "--data-dir", str(data), *extra], cwd=work, env=env,
+                               capture_output=True, text=True, timeout=120,
+                               **({"user": uid, "group": gid, "extra_groups": []} if as_root else {}))
+            assert r.returncode == 2, (command, r.stdout, r.stderr)
+            output = r.stdout + r.stderr
+            assert "Traceback" not in output, output
+            # The files SQLite keeps next to the database get its mode when they are created: as a file of this
+            # user they cannot be written either and are named after it
+            assert (f"manypens {command}: The database cannot be reached (sqlite, file {database}): attempt to write "
+                    f"a readonly database. This process runs as the user {uid} and cannot read and write {database} "
+                    f"(owner: user {os.getuid()}, mode {mode:04o})") in r.stderr, r.stderr
+            assert r.stderr.endswith(f"The data directory and everything in it have to belong to that user: "
+                                     f"chown -R {uid}:{gid} {data}\n"), r.stderr
+            assert "Setup key" not in output
+        assert hashlib.sha256(database.read_bytes()).hexdigest() == before
+    finally:
+        if as_root:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def test_the_check_for_writing_changes_nothing_in_a_database_that_can_be_written(env, tmp_path):
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    database = data / "manypens.sqlite3"
+    before = hashlib.sha256(database.read_bytes()).hexdigest()
+    r = manypens("migrate", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert hashlib.sha256(database.read_bytes()).hexdigest() == before
+    assert sqlite_revision(database) == [(HEAD,)]
+
+
+def test_the_check_for_writing_does_not_wait_for_a_database_another_process_writes_to(env, tmp_path):
+    """Another process holds the write lock of the database (a second command, a backup): the database is writable,
+    and migrate goes on at once instead of waiting for the lock."""
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    writer = sqlite3.connect(data / "manypens.sqlite3", isolation_level=None)
+    try:
+        writer.execute("BEGIN IMMEDIATE")
+        began = time.monotonic()
+        r = manypens("migrate", "--data-dir", str(data), env=env, cwd=tmp_path)
+        took = time.monotonic() - began
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+    assert r.returncode == 0, r.stderr
+    assert f"The database is up to date (revision {HEAD})." in r.stdout
+    assert took < 5, took
+
+
+def test_a_database_given_as_a_uri_is_not_probed(env, tmp_path):
+    """sqlite:///file:...?uri=true is opened by SQLite as a URI; the check for writing leaves it alone and creates no
+    file of the name of the URI."""
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": "sqlite:///file:boards.sqlite3?uri=true"}
+    for _ in range(2):  # a new and a migrated database
+        r = manypens("migrate", "--data-dir", str(tmp_path / "data"), env=env, cwd=work)
+        assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in work.iterdir() if not p.name.startswith("boards.sqlite3-")) == ["boards.sqlite3"]
+
+
 def test_a_database_that_cannot_be_opened_for_another_reason_gets_no_word_on_owners(env, tmp_path):
     """Everything that exists is in reach (here a directory stands where the database belongs): SQLite's reason
     alone, as before, without a hint at owners that would mislead."""
@@ -389,6 +482,50 @@ def test_a_database_that_cannot_be_opened_for_another_reason_gets_no_word_on_own
     assert r.returncode == 2, r.stderr
     assert r.stderr == (f"manypens migrate: The database cannot be reached (sqlite, file {database}): unable to open "
                         "database file\n"), r.stderr
+
+
+NOTE = "NOTE: The database comes from "
+
+
+@pytest.mark.parametrize("given", ["MP_DATABASE_URL", "mp_database_url", "MP_DATABASE_URL_FILE"])
+def test_init_with_a_database_from_the_environment_notes_that_manypens_toml_does_not_name_it(
+        env, tmp_path, given):
+    """init does not write the URL into manypens.toml (it may hold a password). Since a later command without the
+    variable would use a new SQLite database in the data directory, init says so: once per run, on stderr, without
+    the URL. The settings take the variable in lower case as well."""
+    database = tmp_path / "elsewhere.sqlite3"
+    url = f"sqlite:///{database}"
+    variable = given.upper()
+    if variable == "MP_DATABASE_URL_FILE":
+        (tmp_path / "url").write_text(url)
+        env = {**env, given: str(tmp_path / "url")}
+    else:
+        env = {**env, given: url}
+    data = tmp_path / "data"
+    for _ in range(2):  # a new and an existing manypens.toml
+        r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+        assert r.returncode == 0, r.stderr
+        config = data / "manypens.toml"
+        assert r.stderr == (f"{NOTE}{variable}, and {config} names none: every later command (manypens migrate, "
+                            f"manypens serve) needs {variable} as well, or set database_url in {config}. Without "
+                            "it, they use a new SQLite database in the data directory.\n"), r.stderr
+        assert str(database) not in r.stderr
+        assert "database_url" not in tomllib.loads(config.read_text())
+    assert sqlite_revision(database) == [(HEAD,)]
+    assert not (data / "manypens.sqlite3").exists()
+
+
+def test_init_names_no_database_variable_when_manypens_toml_names_the_database_or_none_is_set(env, tmp_path):
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0 and NOTE not in r.stdout + r.stderr, r.stderr
+    config = data / "manypens.toml"
+    config.write_text(config.read_text() + f'database_url = "sqlite:///{tmp_path / "named.sqlite3"}"\n')
+    env = {**env, "MP_DATABASE_URL": f"sqlite:///{tmp_path / 'elsewhere.sqlite3'}"}
+    r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert NOTE not in r.stdout + r.stderr, r.stderr
 
 
 def test_init_with_a_bad_configuration_file_names_it(env, tmp_path):
@@ -477,6 +614,64 @@ def test_serve_an_initialized_data_directory(env, tmp_path):
         assert "Traceback" not in log
     finally:
         stop_serve(proc)
+
+
+def test_serve_on_a_port_in_use_keeps_the_setup_key(env, tmp_path):
+    """The setup key is created once the server listens. A start that fails because the port is in use prints none
+    and keeps the key of the last start valid."""
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    port = _free_port()
+    log = tmp_path / "serve.log"
+    proc, _ = start_serve(["--data-dir", str(data), "--port", str(port)], env, log, port)
+    try:
+        assert proc.poll() is None, log.read_text()[-3000:]
+        text = log.read_text()
+        key = re.search(r"Setup key[^:]*: (\S+)", text).group(1)
+        # Printed after the server listens
+        assert text.index("Uvicorn running on") < text.index("Setup key")
+    finally:
+        stop_serve(proc)
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        busy = taken.getsockname()[1]
+        r = manypens("serve", "--data-dir", str(data), "--port", str(busy), env=env, cwd=tmp_path)
+    output = r.stdout + r.stderr
+    assert r.returncode == 3, output
+    assert "address already in use" in output, output
+    assert "Setup key" not in output, output
+    with sqlite3.connect(data / "manypens.sqlite3") as conn:
+        stored = conn.execute("SELECT key_hash FROM setup_state WHERE id = 1").fetchone()[0]
+    assert stored == setup_key_hash(key)
+
+
+FAILING_SETUP_KEY = """
+import sys
+from manypens import cli
+from manypens.core import auth
+
+def fail(engine):
+    raise RuntimeError("the database went away")
+
+auth.ensure_setup_key = fail
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+
+def test_serve_that_cannot_create_the_setup_key_stops_in_order(env, tmp_path):
+    """The setup key is created after the server listens. If that fails, the server says why in one line, stops the
+    application in order, and ends with the exit code of a start that failed, without a traceback."""
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    port = _free_port()
+    r = subprocess.run([sys.executable, "-c", FAILING_SETUP_KEY, "serve", "--data-dir", str(data), "--port",
+                        str(port)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    output = r.stdout + r.stderr
+    assert r.returncode == 3, output
+    assert "manypens: The server did not start: RuntimeError: the database went away" in output, output
+    assert "Application shutdown complete." in output, output
+    assert "Traceback" not in output, output
 
 
 def test_serve_migrates_a_new_database_and_says_so(env, tmp_path, empty_database):

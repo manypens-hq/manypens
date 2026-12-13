@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from sqlalchemy import exists, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 from starlette.concurrency import run_in_threadpool
 
@@ -128,7 +129,8 @@ def add_member(workspace_id: uuid.UUID, body: MemberIn, request: Request, db: Db
     """Add an account by its email address. Whether an account exists for an address is not revealed: an address
     without an account, a disabled account, and one that `me` may not add (addable_account) all get the same answer,
     404 no_addable_account. An address with a control character (NUL, ...) is invalid, 422 email_invalid, as
-    everywhere else an address is entered; no account can have one."""
+    everywhere else an address is entered; no account can have one. An account that is a member already gets 409
+    already_member, also when a request at the same time added it between the check and the commit."""
     _ws(db, me, workspace_id, Action.MANAGE)
     email = body.email.strip().lower()
     if security.has_control_characters(email):
@@ -136,10 +138,20 @@ def add_member(workspace_id: uuid.UUID, body: MemberIn, request: Request, db: Db
     account = addable_account(db, me, email)
     if account is None:
         raise error(404, "no_addable_account")
-    if db.get(Membership, (workspace_id, account.id)):
+    account_id = account.id
+    if db.get(Membership, (workspace_id, account_id)):
         raise error(409, "already_member")
-    db.add(Membership(workspace_id=workspace_id, account_id=account.id, role=body.role))
-    db.commit()
+    db.add(Membership(workspace_id=workspace_id, account_id=account_id, role=body.role))
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two requests passed the check above at the same time and the other one committed first: its membership
+        # stands (with its role), this one adds nothing. Any other conflict (the workspace or the account was
+        # deleted meanwhile) is not answered as already_member.
+        db.rollback()  # expires `account`, which may be gone now: look up by the ID taken before
+        if db.get(Membership, (workspace_id, account_id)):
+            raise error(409, "already_member") from None
+        raise
     request.app.state.events.emitter("core").emit(
         events.MEMBER_ADDED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
         workspace=_workspace_ref(db, workspace_id), account=events.ref(account.id, account.name),

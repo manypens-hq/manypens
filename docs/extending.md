@@ -48,8 +48,9 @@ version does not know is left out with a warning in the log.
 The settings come from the same places as every other setting: an environment variable before
 `manypens.toml` in the data directory before the default. A name that is not installed, an entry
 point that cannot be loaded, a provider of the wrong kind, a provider that fails when it is made,
-and an entry point that takes a built-in name stop `manypens serve` with a message (exit code 2).
-[Configuration](configuration.md) lists every setting.
+and an entry point that takes a built-in name stop `manypens serve` with a message (exit code 2),
+before it migrates the database. A tool that cannot be loaded stops every command the same way;
+`manypens init` then creates nothing. [Configuration](configuration.md) lists every setting.
 
 ## Tools
 

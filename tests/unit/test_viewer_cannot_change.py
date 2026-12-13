@@ -48,8 +48,8 @@ NOT_ABOUT_BOARDS = {
                                                "(tests/test_oauth_authorize.py)",
     ("DELETE", "/api/oauth/connections/{id}"): "disconnecting an OAuth connection of one's own; another one answers "
                                                "404 (tests/test_oauth_revocation.py)",
-    **{(m, "/api/{id}"): "catch-all route: unknown API paths answer 404"
-       for m in ("POST", "PUT", "PATCH", "DELETE")},
+    **{(m, path): "catch-all route: /api itself and unknown API paths answer 404"
+       for m in ("POST", "PUT", "PATCH", "DELETE") for path in ("/api", "/api/{id}")},
     **{(m, path): "a realtime path without a WebSocket upgrade: answers 426, changes nothing"
        for m in ("POST", "PUT", "PATCH", "DELETE") for path in ("/ws", "/ws/{id}")},
 }

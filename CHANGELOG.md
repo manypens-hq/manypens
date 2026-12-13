@@ -7,6 +7,27 @@ release may change.
 
 ## Unreleased
 
+### Fixed
+
+- **Adding a member twice at the same time** answers 409 `already_member` to
+  the request that comes second, instead of 500. The membership of the first
+  request stands, with its role.
+- **`/api` itself is a path of the API.** `GET`, `HEAD`, `POST`, `PUT`,
+  `PATCH`, and `DELETE` on `/api` and `/api/` answer 404 `not_found` as JSON,
+  like any other path the API does not know: `GET` and `HEAD` got the page of
+  the web client before, the others 405.
+- **HEAD on OAuth and the well-known paths answers like GET, without the
+  body.** A HEAD request to a path under `/oauth/` or `/.well-known/` got the
+  page of the web client (200), also where GET gets the metadata of OAuth, an
+  error of the authorization endpoint, 404, or 405. Now it gets the status and
+  the headers of GET, and does what GET does there: a HEAD request with the
+  parameters of an authorization starts one, like GET.
+- **The page to return to after signing in** is never a path with a control
+  character or white space. The web client kept such a path, for example one
+  with a tab after the first slash, which the browser's URL parser would have
+  read as the address of another host; the browser itself refused to go
+  there.
+
 ### Security
 
 - **Invalid arguments of an MCP tool** are no longer quoted in the message to

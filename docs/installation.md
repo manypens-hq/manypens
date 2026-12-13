@@ -76,7 +76,9 @@ Setup key (one-time, for the first admin account): ABCD-EFGH-IJKL-MNOP-QRST-UVWX
 Open `http://127.0.0.1:8100/setup`, enter the key, your email address, your
 name, and a password of at least 10 characters. This account is an
 administrator. The key works once; every start before the setup prints a new
-one and makes the previous one invalid.
+one and makes the previous one invalid. The server prints it once it listens:
+a start that fails, for example because the port is in use, prints none, and
+the previous key stays valid.
 
 All further accounts are created through invitations, which an administrator
 sends in the administration area (see
@@ -181,7 +183,10 @@ unit of the service, for example). A `manypens serve` that does not get the
 URL uses the SQLite database in the data directory, and creates an empty one
 if there is none, without a warning. Each command says which database it uses
 (`Database: postgresql+psycopg://manypens:***@127.0.0.1:5432/manypens`);
-check that line after the first start.
+check that line after the first start. `manypens init` reminds you of this:
+when it gets the URL from `MP_DATABASE_URL` or `MP_DATABASE_URL_FILE` and
+`manypens.toml` sets no `database_url`, it prints a note that names the
+variable (never the URL) on stderr.
 
 There is no tool that copies an existing SQLite database into PostgreSQL. To
 change the database of an installation that is in use, see
@@ -367,7 +372,11 @@ docker compose up -d
 - **The data** is in the volume, `/data` in the container. The server runs as
   the user 10001 (group 10001), not as root. A directory of the host mounted
   there instead of a volume has to belong to that user:
-  `sudo install -d -m 0700 -o 10001 -g 10001 /srv/manypens`.
+  `sudo install -d -m 0700 -o 10001 -g 10001 /srv/manypens`. If the database
+  in it belongs to another user (copied in as root, for example), the commands
+  stop with a message that names the file, its owner and mode, and the
+  `chown` that gives it to the user 10001, also when the file can be read but
+  not written.
 - **Commands:** the arguments of `docker run` (or `docker compose run`)
   after the image are a command of `manypens` when they start with `serve`,
   `migrate`, `init`, or an option; `serve` and `migrate` run `manypens init`
