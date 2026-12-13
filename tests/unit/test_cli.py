@@ -384,7 +384,7 @@ def test_a_database_outside_the_data_directory_names_only_its_own_files(
 
 def test_a_database_that_can_be_read_but_not_written_stops_every_command_with_its_owner(env, tmp_path):
     """A migrated database that this process can read but not write: as root's file with the mode 0644 for the user
-    of the service, or, where the tests do not run as root, a file of this user with the mode 0444. Migrations with
+    of the service, or, where the tests do not run as root, a file of this user with the mode 0400. Migrations with
     nothing to do only read; the commands still stop with the owner and the mode of the file instead of a traceback
     at the first write of the server, and the database stays as it is."""
     as_root = os.geteuid() == 0
@@ -406,8 +406,8 @@ def test_a_database_that_can_be_read_but_not_written_stops_every_command_with_it
         if as_root:
             for path in (work, data, home, data / "manypens.toml"):
                 os.chown(path, uid, gid)
-        database.chmod(0o644 if as_root else 0o444)
-        mode = 0o644 if as_root else 0o444
+        mode = 0o644 if as_root else 0o400
+        database.chmod(mode)
         for command in ("migrate", "init", "serve"):
             extra = ["--port", str(_free_port())] if command == "serve" else []
             r = subprocess.run([str(MANYPENS_COMMAND), command, "--data-dir", str(data), *extra], cwd=work, env=env,
@@ -416,11 +416,13 @@ def test_a_database_that_can_be_read_but_not_written_stops_every_command_with_it
             assert r.returncode == 2, (command, r.stdout, r.stderr)
             output = r.stdout + r.stderr
             assert "Traceback" not in output, output
-            assert r.stderr.endswith(
-                f"manypens {command}: The database cannot be reached (sqlite, file {database}): attempt to write a "
-                f"readonly database. This process runs as the user {uid} and cannot read and write {database} "
-                f"(owner: user {os.getuid()}, mode {mode:04o}). The data directory and everything in it have to "
-                f"belong to that user: chown -R {uid}:{gid} {data}\n"), r.stderr
+            # The files SQLite keeps next to the database get its mode when they are created: as a file of this
+            # user they cannot be written either and are named after it
+            assert (f"manypens {command}: The database cannot be reached (sqlite, file {database}): attempt to write "
+                    f"a readonly database. This process runs as the user {uid} and cannot read and write {database} "
+                    f"(owner: user {os.getuid()}, mode {mode:04o})") in r.stderr, r.stderr
+            assert r.stderr.endswith(f"The data directory and everything in it have to belong to that user: "
+                                     f"chown -R {uid}:{gid} {data}\n"), r.stderr
             assert "Setup key" not in output
         assert hashlib.sha256(database.read_bytes()).hexdigest() == before
     finally:
