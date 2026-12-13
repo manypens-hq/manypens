@@ -134,8 +134,9 @@ def test_reset_mail_in_the_language_of_the_account_and_pages_in_english(browser:
     expect(page.locator("button[type=submit]")).to_have_text("Request link")
     page.locator("button[type=submit]").click()
     # The answer comes after the mail is sent; under load that took more than 5 s
-    expect(page.get_by_test_id("forgot-sent")).to_contain_text("If there is an account for this address",
-                                                                timeout=15_000)
+    expect(page.get_by_test_id("forgot-sent")).to_contain_text(
+        "If there is an account for this address", timeout=15_000
+    )
     message = wait_for_message(admin)
     mail = message["Text"]
     link = reset_link(mail)

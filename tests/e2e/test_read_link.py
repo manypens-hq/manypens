@@ -72,7 +72,8 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     # board"); the guest is named in it as well
     expect(guest.get_by_test_id("participants")).to_be_visible()
     expect(guest.get_by_test_id("participants-toggle")).to_have_accessible_name(
-        "On this board: Guest (you), Anna. Open the list of names")
+        "On this board: Guest (you), Anna. Open the list of names"
+    )
 
     # Editors and viewers do not get the read link dialog
     for name in ("Ben", "Carla"):
@@ -89,7 +90,8 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     start = time.monotonic()
     dialog.locator(f'[data-testid="share-link"][data-id="{first_id}"]').get_by_test_id("share-revoke").click()
     expect(guest.get_by_test_id("readlink-message")).to_have_text(
-        "The read link has been revoked. The board can no longer be viewed through it.", timeout=2000)
+        "The read link has been revoked. The board can no longer be viewed through it.", timeout=2000
+    )
     assert time.monotonic() - start < 2.5
     expect(guest.get_by_test_id("board-canvas")).to_have_count(0)  # the board is no longer shown
     expect(dialog.get_by_test_id("share-link")).to_have_count(1)

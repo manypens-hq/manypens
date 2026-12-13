@@ -8,7 +8,7 @@ import jsonschema
 import pytest
 from pycrdt import Doc, Map, YMessageType, YSyncMessageType, handle_sync_message
 from test_board_content import ORIGIN, sync
-from test_workspaces import add, app, team  # noqa: F401  (fixtures)
+from test_workspaces import add, app, one_event_loop, team  # noqa: F401  (fixtures)
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = json.loads((ROOT / "schema" / "manypens-board-v1.json").read_text(encoding="utf-8"))
@@ -214,7 +214,8 @@ def test_import_as_new_board(boards):
 def test_open_board_receives_import_live(boards):
     _, new, anna, ben, *_ = boards
     a = new()
-    with ben.c.websocket_connect(f"/ws/boards/{a}", headers=ORIGIN) as conn:
+    # Anna imports in the event loop of Ben's connection, which the import is distributed to
+    with one_event_loop(ben, anna), ben.c.websocket_connect(f"/ws/boards/{a}", headers=ORIGIN) as conn:
         doc = Doc()
         sync(conn, doc)
         r = do_import(anna, a, example())
@@ -240,27 +241,26 @@ def test_nan_and_infinity_are_refused(boards, constant):
     assert export(anna, a).json()["elements"] == []
 
 
-def test_export_skips_non_finite_numbers_written_by_a_foreign_client(boards):
-    _, new, anna, ben, *_ = boards
+def test_export_skips_non_finite_numbers_written_by_a_foreign_client(boards, clean_db):
+    """A client with its own access to the database can store NaN, which the realtime channel refuses: the export
+    leaves the element out instead of failing on a number that JSON cannot carry. The NaN is in z, the one number
+    without a range that would refuse it anyway, so only the check for non-finite numbers can leave it out."""
+    from test_limits import stored_element
+
+    _, new, anna, *_ = boards
     a = new()
     do_import(anna, a, example("reference-board"))
     count = len(export(anna, a).json()["elements"])
-    from pycrdt import create_update_message
-    from test_board_content import element_update
-    with ben.c.websocket_connect(f"/ws/boards/{a}", headers=ORIGIN) as conn:
-        doc = Doc()
-        sync(conn, doc)
-        conn.send_bytes(create_update_message(element_update(
-            doc, "00000000-0000-4000-8000-00000000abcd", id="00000000-0000-4000-8000-00000000abcd",
-            x=float("nan"), angle=0.0, z=1.0, groupIds=[], seed=1.0, style=Map({}))))
-        conn.send_bytes(create_update_message(b"\x00\x00"))
-    # Exported through the client of the connection: the server runs in one event loop, but each TestClient here
-    # has a loop of its own. The update can still be in progress after the connection has closed, holding the lock
-    # of the room in Ben's loop; an export from another client's loop would wait for that lock in a different loop,
-    # which asyncio refuses. In Ben's loop the export waits for the update, as it does in the server.
-    exported = export(ben, a).json()
+    rect = next(el for el in example("reference-board")["elements"] if el["type"] == "rectangle")
+    foreign = {**rect, "id": "00000000-0000-4000-8000-00000000abcd", "z": float("nan")}
+    stored_element(clean_db, a, foreign)
+    r = export(anna, a)
+    assert r.status_code == 200, r.text[:200]
+    exported = r.json()
     VALIDATOR.validate(exported)
     assert len(exported["elements"]) == count
+    assert foreign["id"] not in {el["id"] for el in exported["elements"]}
+    assert r.headers["X-Manypens-Skipped"] == "1"
 
 
 @pytest.mark.parametrize("depth", [17, 2_000, 200_000])

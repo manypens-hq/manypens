@@ -28,9 +28,13 @@ def test_shapes_lines_arrows_persist_and_are_shared(browser: Browser, fresh_inst
         return to_screen(page, bid, x, y)
 
     # One element each by dragging
-    for name, (x0, y0, x1, y1) in {"rectangle": (60, 80, 220, 180), "ellipse": (280, 80, 420, 190),
-                                   "diamond": (480, 70, 620, 200), "line": (60, 260, 240, 320),
-                                   "arrow": (300, 260, 460, 330)}.items():
+    for name, (x0, y0, x1, y1) in {
+        "rectangle": (60, 80, 220, 180),
+        "ellipse": (280, 80, 420, 190),
+        "diamond": (480, 70, 620, 200),
+        "line": (60, 260, 240, 320),
+        "arrow": (300, 260, 460, 330),
+    }.items():
         tool(page, name)
         drag(page, at(x0, y0), at(x1, y1))
     # Line with several points: one click per point, finished with a double click
@@ -46,8 +50,9 @@ def test_shapes_lines_arrows_persist_and_are_shared(browser: Browser, fresh_inst
 
     els = setup.elements()
     counts = {k: len(by_type(els, k)) for k in ("rectangle", "ellipse", "diamond", "line", "arrow")}
-    assert counts == {"rectangle": 1, "ellipse": 1, "diamond": 1, "line": 2, "arrow": 2}, \
-        [(e["type"], e["x"], e["y"], e.get("points")) for e in els.values() if e["type"] in ("line", "arrow")]
+    assert counts == {"rectangle": 1, "ellipse": 1, "diamond": 1, "line": 2, "arrow": 2}, [
+        (e["type"], e["x"], e["y"], e.get("points")) for e in els.values() if e["type"] in ("line", "arrow")
+    ]
     rect = by_type(els, "rectangle")[0]
     assert (rect["x"], rect["y"], rect["width"], rect["height"]) == (60, 80, 160, 100)
     poly = max(by_type(els, "line"), key=lambda e: len(e["points"]))
@@ -85,6 +90,7 @@ def test_freehand_text_labels_persist(browser: Browser, fresh_instance):
     # Freehand: a loop
     tool(page, "freehand")
     import math
+
     pts = [(200 + 80 * math.cos(t / 10) + t * 2, 200 + 60 * math.sin(t / 10)) for t in range(0, 75)]
     page.mouse.move(*at(*pts[0]))
     page.mouse.down()
@@ -111,8 +117,12 @@ def test_freehand_text_labels_persist(browser: Browser, fresh_instance):
     assert by_type(setup.elements(), "text")[0]["text"] == "Zoë and Señor Núñez\nCrème brûlée, déjà vu!"
 
     # Label the shapes and the arrow: double click, text, Escape
-    shapes = {"rectangle": (100, 360, 260, 460), "ellipse": (320, 360, 480, 470), "diamond": (540, 350, 700, 480),
-              "arrow": (100, 560, 400, 560)}
+    shapes = {
+        "rectangle": (100, 360, 260, 460),
+        "ellipse": (320, 360, 480, 470),
+        "diamond": (540, 350, 700, 480),
+        "arrow": (100, 560, 400, 560),
+    }
     for name, (x0, y0, x1, y1) in shapes.items():
         tool(page, name)
         drag(page, at(x0, y0), at(x1, y1))
@@ -134,8 +144,10 @@ def test_freehand_text_labels_persist(browser: Browser, fresh_instance):
     assert labels == {k: f"Label {k}" for k in shapes}
     assert len(by_type(els, "freehand")) == 1 and len(by_type(els, "freehand")[0]["points"]) > 50
     assert all(len(p) == 3 for p in by_type(els, "freehand")[0]["points"])  # points with pressure
-    assert {e["text"] for e in by_type(els, "text")} == {"Zoë and Señor Núñez\nCrème brûlée, déjà vu!",
-                                                        "<script>alert(1)</script><img src=x onerror=alert(2)>"}
+    assert {e["text"] for e in by_type(els, "text")} == {
+        "Zoë and Señor Núñez\nCrème brûlée, déjà vu!",
+        "<script>alert(1)</script><img src=x onerror=alert(2)>",
+    }
     page.keyboard.press("Escape")
     page.wait_for_timeout(100)
     before = canvas_pixels(page)

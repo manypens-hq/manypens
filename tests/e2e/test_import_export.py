@@ -57,8 +57,25 @@ def test_export_import_round_trip_in_the_editor(browser: Browser, fresh_instance
     wait_count(setup, empty, len(source["elements"]))
     again = export_file(page, tmp_path)
     by_z = lambda d: sorted(d["elements"], key=lambda el: (el["z"], el["type"], el["x"], el["y"]))  # noqa: E731
-    keys = ("type", "x", "y", "width", "height", "angle", "z", "style", "label", "points", "text", "fontSize",
-            "textAlign", "startArrowhead", "endArrowhead", "imageId", "seed")
+    keys = (
+        "type",
+        "x",
+        "y",
+        "width",
+        "height",
+        "angle",
+        "z",
+        "style",
+        "label",
+        "points",
+        "text",
+        "fontSize",
+        "textAlign",
+        "startArrowhead",
+        "endArrowhead",
+        "imageId",
+        "seed",
+    )
     for a, b in zip(by_z(exported), by_z(again), strict=True):
         assert {k: a.get(k) for k in keys} == {k: b.get(k) for k in keys}
         assert len(a["groupIds"]) == len(b["groupIds"])
@@ -80,13 +97,15 @@ def test_invalid_file_is_refused_with_message(browser: Browser, fresh_instance, 
     import_file(page, file)
     expect(page.get_by_test_id("editor-message")).to_have_text(
         "The file was not imported. Location $.format: This format version is not supported "
-        "(expected: manypens-board/v1).×")
+        "(expected: manypens-board/v1).×"
+    )
     del bad["elements"][2]["style"]
     bad["format"] = "manypens-board/v1"
     file.write_text(json.dumps(bad), encoding="utf-8")
     import_file(page, file)
     expect(page.get_by_test_id("editor-message")).to_contain_text(
-        "Location $.elements[2].style: Required field “style” is missing.")
+        "Location $.elements[2].style: Required field “style” is missing."
+    )
     assert setup.elements() == {}
 
 
@@ -144,9 +163,13 @@ def all_import_slots_taken(setup):
         for _ in range(boardio.IMPORT_SLOTS):
             csrf = c.get("/api/session").json()["csrfToken"]
             sock = socket.create_connection((host, int(port)), timeout=30)
-            sock.sendall((f"POST /api/boards/{setup.board_id}/import HTTP/1.1\r\nHost: {host}:{port}\r\n"
-                          f"Cookie: {cookie}\r\nX-CSRF-Token: {csrf}\r\nContent-Type: application/json\r\n"
-                          "Content-Length: 1000\r\n\r\n{").encode())
+            sock.sendall(
+                (
+                    f"POST /api/boards/{setup.board_id}/import HTTP/1.1\r\nHost: {host}:{port}\r\n"
+                    f"Cookie: {cookie}\r\nX-CSRF-Token: {csrf}\r\nContent-Type: application/json\r\n"
+                    "Content-Length: 1000\r\n\r\n{"
+                ).encode()
+            )
             socks.append(sock)
         time.sleep(0.5)  # the server has taken the slots
         yield
@@ -161,8 +184,9 @@ def test_a_busy_server_says_so_and_imports_afterwards(browser: Browser, fresh_in
     are refused with a message that says why; afterwards the same file is imported."""
     setup = create_board(fresh_instance)
     page = open_board(browser, setup)
-    busy = ("Too many imports are running on the server right now. The file was not imported. Please try again in "
-            "a moment.")
+    busy = (
+        "Too many imports are running on the server right now. The file was not imported. Please try again in a moment."
+    )
     with all_import_slots_taken(setup):
         import_file(page, EXAMPLE)
         expect(page.get_by_test_id("editor-message")).to_have_text(busy + "×")
@@ -188,12 +212,30 @@ def test_a_busy_server_says_so_on_export(browser: Browser, fresh_instance, tmp_p
     from manypens.draw.models import BoardUpdate
 
     setup = create_board(fresh_instance)
-    style = {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-             "strokeStyle": "solid", "opacity": 1}
+    style = {
+        "strokeColor": "#1e1e1e",
+        "fill": {"color": None, "pattern": "hachure"},
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1,
+    }
     full = Doc()
-    elements = [{"id": str(uuid.uuid4()), "type": "rectangle", "x": i % 100 * 150, "y": i // 100 * 150,
-                 "width": 120, "height": 80, "angle": 0, "z": i + 1, "groupIds": [], "seed": i + 1, "style": style}
-                for i in range(10_000)]
+    elements = [
+        {
+            "id": str(uuid.uuid4()),
+            "type": "rectangle",
+            "x": i % 100 * 150,
+            "y": i // 100 * 150,
+            "width": 120,
+            "height": 80,
+            "angle": 0,
+            "z": i + 1,
+            "groupIds": [],
+            "seed": i + 1,
+            "style": style,
+        }
+        for i in range(10_000)
+    ]
     with full.transaction():
         boardio.write_elements(full, elements)
     engine = make_engine(fresh_instance.database_url)
@@ -205,8 +247,12 @@ def test_a_busy_server_says_so_on_export(browser: Browser, fresh_instance, tmp_p
     page = open_board(browser, setup)
     clients = [setup.client() for _ in range(boardio.EXPORT_SLOTS)]
     answers: list[int] = []
-    exporters = [threading.Thread(target=lambda c=c: answers.append(
-        c.get(f"/api/boards/{setup.board_id}/export", timeout=300).status_code)) for c in clients]
+    exporters = [
+        threading.Thread(
+            target=lambda c=c: answers.append(c.get(f"/api/boards/{setup.board_id}/export", timeout=300).status_code)
+        )
+        for c in clients
+    ]
     for t in exporters:
         t.start()
     try:
@@ -214,7 +260,8 @@ def test_a_busy_server_says_so_on_export(browser: Browser, fresh_instance, tmp_p
         page.get_by_test_id("menu-file").click()
         page.get_by_test_id("menu-exportJson").click()
         expect(page.get_by_test_id("editor-message")).to_have_text(
-            "Too many exports are running on the server right now. Please try again in a moment.×")
+            "Too many exports are running on the server right now. Please try again in a moment.×"
+        )
         assert any(t.is_alive() for t in exporters), "the exports were done before the editor asked"
     finally:
         for t in exporters:

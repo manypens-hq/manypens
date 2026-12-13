@@ -71,6 +71,18 @@ def watch_every_browser_context() -> Iterator[None]:
         Browser.new_context = original
 
 
+@pytest.fixture(scope="session")
+def base_url(pytestconfig: pytest.Config) -> str | None:
+    """The base URL of the browser pages: --base-url or the ini value base_url, otherwise none (the tests open full
+    URLs of their instance).
+
+    It replaces the fixture of the same name that pytest-playwright registers when pytest-base-url is not installed:
+    there it is a method of a plugin object, and pytest deprecates session fixtures defined as methods (removed in
+    pytest 10). A fixture of a conftest takes precedence over that of a plugin. Once pytest-playwright defines it
+    as a function, this one can go (tests/test_pytest_plugins.py shows the warning without it)."""
+    return pytestconfig.getoption("--base-url", None) or pytestconfig.getini("base_url") or None
+
+
 # The form history of Firefox (the suggestions of earlier entries below a form field) stays off in the test browser.
 FIREFOX_TEST_PREFS = {"browser.formfill.enable": False}
 
@@ -283,10 +295,12 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_events.py",
         "test_install_instructions.py",
         "test_language_default.py",
+        "test_lint_areas.py",
         "test_mail_tls.py",
         "test_mcp_request_size.py",
         "test_migration_checks.py",
         "test_package_description.py",
+        "test_pytest_plugins.py",
         "test_python_versions.py",
         "unit/test_mcp_tools.py",
         "unit/test_password_reset.py",

@@ -28,7 +28,8 @@ def tab_to(page: Page, testid: str, back: bool = False, limit: int = 40) -> None
 
 def outline(page: Page, testid: str) -> tuple[str, float]:
     return page.get_by_test_id(testid).evaluate(
-        "e => { const s = getComputedStyle(e); return [s.outlineStyle, parseFloat(s.outlineWidth)] }")
+        "e => { const s = getComputedStyle(e); return [s.outlineStyle, parseFloat(s.outlineWidth)] }"
+    )
 
 
 def settle(page: Page) -> None:
@@ -123,10 +124,25 @@ def test_tab_selection_is_not_hidden_under_the_style_panel(browser: Browser, fre
     from board_tools import write_elements
 
     setup = create_board(fresh_instance, ("Anna",))
-    rect = {"id": "00000000-0000-4000-8000-000000000001", "type": "rectangle", "x": 40, "y": 120, "width": 120,
-            "height": 80, "angle": 0, "z": 1, "groupIds": [], "seed": 1,
-            "style": {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-                      "strokeStyle": "solid", "opacity": 1}}
+    rect = {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "type": "rectangle",
+        "x": 40,
+        "y": 120,
+        "width": 120,
+        "height": 80,
+        "angle": 0,
+        "z": 1,
+        "groupIds": [],
+        "seed": 1,
+        "style": {
+            "strokeColor": "#1e1e1e",
+            "fill": {"color": None, "pattern": "hachure"},
+            "strokeWidth": 2,
+            "strokeStyle": "solid",
+            "opacity": 1,
+        },
+    }
     c = setup.client()
     try:
         write_elements(c, setup.board_id, [rect])

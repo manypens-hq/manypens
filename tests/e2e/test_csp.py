@@ -19,8 +19,9 @@ def test_injected_inline_script_is_blocked(browser: Browser, fresh_instance):
 
     def inject(route: Route):
         response = route.fetch()
-        body = response.text().replace("<head>", "<head><script>window.__injected = 1;</script>"
-                                                 "<style>body{background:red}</style>", 1)
+        body = response.text().replace(
+            "<head>", "<head><script>window.__injected = 1;</script><style>body{background:red}</style>", 1
+        )
         route.fulfill(response=response, body=body)
 
     page.route(f"{fresh_instance.url}/login", inject)

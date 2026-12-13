@@ -23,6 +23,11 @@ BASELINE_LINT_PATHS=(
     src tests/unit tests/e2e "${TEST_HELPER_MODULES[@]}" scripts/load_test.py
 )
 
+# Carried-over Python code that is formatted as ruff-baseline.toml says
+# (line length 120) and checked with `ruff format --check` against it. The rest
+# of the carried-over code in BASELINE_LINT_PATHS is not formatted yet.
+BASELINE_FORMAT_PATHS=(tests/e2e)
+
 # New modules under src/ (excluded as a whole in pyproject.toml) that are held to
 # the strict lint rules as well: test.sh passes them to ruff explicitly.
 STRICT_SRC_PATHS=(

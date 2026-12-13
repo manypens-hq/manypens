@@ -21,10 +21,26 @@ from conftest import (
 
 pytestmark = pytest.mark.e2e
 ADMIN = "admin@example.test"
-RECT = {"id": "00000000-0000-4000-8000-000000000001", "type": "rectangle", "x": 100, "y": 100, "width": 160,
-        "height": 100, "angle": 0, "z": 1, "groupIds": [], "seed": 3, "label": {"text": "Sketch"},
-        "style": {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-                  "strokeStyle": "solid", "opacity": 1}}
+RECT = {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "type": "rectangle",
+    "x": 100,
+    "y": 100,
+    "width": 160,
+    "height": 100,
+    "angle": 0,
+    "z": 1,
+    "groupIds": [],
+    "seed": 3,
+    "label": {"text": "Sketch"},
+    "style": {
+        "strokeColor": "#1e1e1e",
+        "fill": {"color": None, "pattern": "hachure"},
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1,
+    },
+}
 
 
 def dictionaries() -> dict[str, dict[str, str]]:
@@ -75,8 +91,15 @@ def instance(fresh_instance):
     rectangle."""
     c = api_client(fresh_instance.url)
     try:
-        r = c.post("/api/setup", json={"setupKey": fresh_instance.setup_key, "email": ADMIN, "name": "Ada Admin",
-                                       "password": ADMIN_PASSWORD})
+        r = c.post(
+            "/api/setup",
+            json={
+                "setupKey": fresh_instance.setup_key,
+                "email": ADMIN,
+                "name": "Ada Admin",
+                "password": ADMIN_PASSWORD,
+            },
+        )
         r.raise_for_status()
         assert r.json()["account"]["language"] == "en"
         emails = api_create_accounts(fresh_instance, ["Ben"])

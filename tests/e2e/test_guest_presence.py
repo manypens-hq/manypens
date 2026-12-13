@@ -14,7 +14,8 @@ pytestmark = pytest.mark.e2e
 
 def guest_colors(page) -> list[str]:
     return page.locator('[data-testid="participant"][data-guest="true"]').evaluate_all(
-        "els => els.map(e => getComputedStyle(e.querySelector('.dot')).backgroundColor)")
+        "els => els.map(e => getComputedStyle(e.querySelector('.dot')).backgroundColor)"
+    )
 
 
 def test_one_guest_in_two_tabs_is_one_participant(browser: Browser, fresh_instance):

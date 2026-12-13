@@ -28,7 +28,7 @@ def test_dark_scheme_from_the_settings_applies_to_pages_and_canvas_in_this_brows
     logo = page.locator("header img").first
     assert "reversed" in (logo.get_attribute("src") or "")
     bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
-    r, g, b = (int(v) for v in bg[bg.index("(") + 1:bg.index(")")].split(",")[:3])
+    r, g, b = (int(v) for v in bg[bg.index("(") + 1 : bg.index(")")].split(",")[:3])
     assert max(r, g, b) < 80, bg
 
     page.goto(f"{setup.url}/draw/b/{setup.board_id}")

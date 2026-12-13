@@ -59,7 +59,8 @@ def test_rejected_update_reloads_board_without_local_changes(fresh_instance, bro
     state["server"].send(create_update_message(foreign.get_update()))
 
     expect(page.get_by_test_id("editor-message")).to_contain_text(
-        "The server rejected a change because it does not fit the board format.", timeout=10000)
+        "The server rejected a change because it does not fit the board format.", timeout=10000
+    )
     assert page.evaluate("window.__beforeReload === undefined"), "the page was not reloaded"
     wait_synced(page)
     assert state["connections"] == 2

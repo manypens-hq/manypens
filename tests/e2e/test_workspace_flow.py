@@ -74,13 +74,15 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     # The form says whom Anna can add
     expect(form.locator(".info-tip")).to_have_accessible_name(
         "You can add people with an account who already share a workspace with you. For anyone else, an "
-        "administrator can help.")
+        "administrator can help."
+    )
     # Dora shares no workspace with Anna: the message does not tell whether an account has her address
     form.locator("#member-email").fill(emails["Dora"])
     form.locator("button[type=submit]").click()
     expect(form.get_by_test_id("form-error")).to_have_text(
         "No account you can add has this address. You can add people who already share a workspace with you; an "
-        "administrator can help with others.")
+        "administrator can help with others."
+    )
     expect(member_row(anna, emails["Dora"])).to_have_count(0)
     for name, role in (("Ben", "editor"), ("Carla", "viewer")):
         form.locator("#member-email").fill(emails[name])

@@ -111,8 +111,9 @@ def test_export_of_the_selection_contains_exactly_the_selected_elements(browser:
     board, setup = reference_setup(fresh_instance, roles={"Ben": "viewer"})
     # Ben is a viewer: the export is open to everyone who sees the board; selecting works without the right to edit
     ox, oy, _, _ = board_origin(board["elements"])
-    page = open_board(browser, setup, name="Ben", view={"x": ox, "y": oy, "zoom": 1},
-                      viewport={"width": 1500, "height": 1000})
+    page = open_board(
+        browser, setup, name="Ben", view={"x": ox, "y": oy, "zoom": 1}, viewport={"width": 1500, "height": 1000}
+    )
     page.get_by_test_id("menu-file").click()
     assert page.get_by_test_id("menu-exportSelectionPng").is_disabled()
     page.keyboard.press("Escape")

@@ -46,7 +46,8 @@ def upload(page: Page, name: str, data: bytes, mime: str = "image/png") -> None:
 def paste_file(page: Page, name: str, data: bytes, mime: str) -> None:
     """Pastes a file from the clipboard (like Ctrl+V with an image in the clipboard)."""
     page.get_by_test_id("board-canvas").focus()
-    page.evaluate("""([name, b64, mime]) => {
+    page.evaluate(
+        """([name, b64, mime]) => {
         const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
         const dt = new DataTransfer();
         dt.items.add(new File([bytes], name, { type: mime }));
@@ -54,7 +55,9 @@ def paste_file(page: Page, name: str, data: bytes, mime: str) -> None:
         const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
         Object.defineProperty(ev, 'clipboardData', { value: dt });
         document.dispatchEvent(ev);
-    }""", [name, base64.b64encode(data).decode(), mime])
+    }""",
+        [name, base64.b64encode(data).decode(), mime],
+    )
 
 
 def message(page: Page):
@@ -75,8 +78,11 @@ def test_upload_checks_by_content(browser: Browser, fresh_instance):
     upload(page, "real.jpg", image("PNG"), "image/jpeg")  # a PNG with the wrong extension
     wait_local(page, lambda els: len(els) == 1)
     expect(page.get_by_test_id("editor-message")).to_have_count(0)  # the message of the rejected files is gone
-    for fmt, mime, name in (("PNG", "image/png", "a.png"), ("JPEG", "image/jpeg", "b.jpg"),
-                            ("WEBP", "image/webp", "c.webp")):
+    for fmt, mime, name in (
+        ("PNG", "image/png", "a.png"),
+        ("JPEG", "image/jpeg", "b.jpg"),
+        ("WEBP", "image/webp", "c.webp"),
+    ):
         upload(page, name, image(fmt), mime)
     wait_local(page, lambda els: len(els) == 4)
     assert count_images(setup) == 4
@@ -106,8 +112,13 @@ def test_same_checks_for_clipboard_and_json_import(browser: Browser, fresh_insta
     assert count_images(setup) == 1
 
     # A JSON import with an SVG disguised as a PNG: rejected, the board is unchanged
-    doc = json.loads(Path(__file__).resolve().parents[2].joinpath("schema", "examples", "example-board.json")
-                     .read_text(encoding="utf-8"))
+    doc = json.loads(
+        Path(__file__)
+        .resolve()
+        .parents[2]
+        .joinpath("schema", "examples", "example-board.json")
+        .read_text(encoding="utf-8")
+    )
     image_id = next(iter(doc["images"]))
     doc["images"][image_id]["data"] = base64.b64encode(SVG).decode()
     bad = tmp_path / "disguised.manypens.json"

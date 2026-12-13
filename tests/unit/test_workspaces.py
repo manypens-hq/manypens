@@ -1,9 +1,11 @@
 """Workspaces with roles, boards only for members, and at least one owner."""
 
+import contextlib
 import os
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -54,6 +56,22 @@ class User:
 
     def delete(self, path):
         return self.c.delete(path, headers=self.csrf())
+
+
+@contextlib.contextmanager
+def one_event_loop(owner: User, *others: User) -> Iterator[None]:
+    """While inside, the requests and connections of `others` run in the event loop of `owner`, as everything runs in
+    the one event loop of the server. Each TestClient has a loop of its own: a lock of a room that connections from
+    two loops wait for is bound to one of them and refused in the other (RuntimeError: ... is bound to a different
+    event loop), and a message for a connection would be sent from a loop that is not its own."""
+    own = [u.c.portal for u in others]
+    for u in others:
+        u.c.portal = owner.c.portal
+    try:
+        yield
+    finally:
+        for u, portal in zip(others, own, strict=True):
+            u.c.portal = portal
 
 
 @pytest.fixture

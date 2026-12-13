@@ -73,9 +73,7 @@ def kept(page: Page) -> dict | None:
     return json.loads(value) if value is not None else None
 
 
-def test_the_same_account_returns_to_the_board_after_the_session_ended(
-    browser: Browser, fresh_instance
-):
+def test_the_same_account_returns_to_the_board_after_the_session_ended(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
     board = f"{setup.url}/draw/b/{setup.board_id}"
     page = board_after_the_session_ended(browser, setup)
@@ -124,9 +122,7 @@ def test_another_account_comes_to_its_own_start_page(browser: Browser, fresh_ins
         "/setup",
     ],
 )
-def test_a_kept_address_that_is_no_way_back_leads_to_the_start_page(
-    browser: Browser, fresh_instance, path
-):
+def test_a_kept_address_that_is_no_way_back_leads_to_the_start_page(browser: Browser, fresh_instance, path):
     """Neither another host nor a page of this instance that is no way back (a page without an
     account): the start page, without an error on the page."""
     setup = create_board(fresh_instance, ("Anna",))
@@ -170,9 +166,7 @@ def test_signing_out_forgets_the_way_back(browser: Browser, fresh_instance):
     page.context.close()
 
 
-def test_signing_out_keeps_no_way_back_when_the_server_answers_it_as_ended(
-    browser: Browser, fresh_instance
-):
+def test_signing_out_keeps_no_way_back_when_the_server_answers_it_as_ended(browser: Browser, fresh_instance):
     """The session ended on the server just before the person signs out, and the sign-out itself is
     answered with 401 not_authenticated, which leads to the sign-in page as any such answer. It keeps
     no way back: the person chose to leave the page."""
@@ -223,9 +217,7 @@ def test_a_page_opened_after_signing_in_in_another_tab_stays(browser: Browser, f
     page.context.close()
 
 
-def test_the_sign_in_page_loaded_anew_after_signing_in_in_another_tab_leads_back(
-    browser: Browser, fresh_instance
-):
+def test_the_sign_in_page_loaded_anew_after_signing_in_in_another_tab_leads_back(browser: Browser, fresh_instance):
     """The session ends in one tab, which stays on the sign-in page; the person signs in in another
     tab and then loads the sign-in page of the first one anew. With the session it leads on, and the
     way back wins over the start page: back to the board, once."""
@@ -252,9 +244,7 @@ def test_the_sign_in_page_loaded_anew_after_signing_in_in_another_tab_leads_back
     page.context.close()
 
 
-def test_the_sign_in_page_loaded_anew_for_another_account_leads_to_its_start_page(
-    browser: Browser, fresh_instance
-):
+def test_the_sign_in_page_loaded_anew_for_another_account_leads_to_its_start_page(browser: Browser, fresh_instance):
     """As above, but another account signs in in the other tab: the way back belongs to the account
     whose session ended, so the sign-in page loaded anew leads to the start page."""
     setup = create_board(fresh_instance, ("Anna", "Ben"))

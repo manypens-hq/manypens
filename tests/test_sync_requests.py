@@ -17,6 +17,7 @@ Has time limits: tests/conftest.py, SERIAL_MODULES.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import queue
 import threading
@@ -26,7 +27,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
+import anyio.from_thread
 import pytest
+from anyio.from_thread import BlockingPortal
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pycrdt import (
@@ -81,8 +84,10 @@ def element(i: int) -> dict:
     }
 
 
-def client(app: FastAPI) -> TestClient:
+def client(app: FastAPI, portal: BlockingPortal) -> TestClient:
+    """A client whose requests and connections run in the event loop of `portal`."""
     c = TestClient(app)
+    c.portal = portal
 
     def add_csrf(request: Any) -> None:
         if request.method != "GET":
@@ -101,9 +106,10 @@ class Site:
     guest: TestClient
 
 
-def make_site(db_url: str, elements: int) -> Site:
+def make_site(db_url: str, elements: int, portal: BlockingPortal) -> Site:
     """An application with an admin, a board of `elements` rectangles (stored as one update, as
-    the editor's layout), and a guest who opened a read link of the board."""
+    the editor's layout), and a guest who opened a read link of the board. All clients run in
+    the event loop of `portal`."""
     settings = Settings(
         database_url=db_url,
         secret_key=os.environ.get("MP_SECRET_KEY", "x" * 32),
@@ -114,12 +120,12 @@ def make_site(db_url: str, elements: int) -> Site:
     engine = make_engine(db_url)
     try:
         key = auth.ensure_setup_key(engine)
-        r = client(app).post(
+        r = client(app, portal).post(
             "/api/setup",
             json={"setupKey": key, "email": ADMIN, "name": "Ada", "password": PASSWORD},
         )
         assert r.status_code == 200, r.text
-        admin = client(app)
+        admin = client(app, portal)
         r = admin.post("/api/auth/login", json={"email": ADMIN, "password": PASSWORD})
         assert r.status_code == 200, r.text
         ws = admin.post("/api/workspaces", json={"name": "Team"}).json()["id"]
@@ -135,7 +141,7 @@ def make_site(db_url: str, elements: int) -> Site:
                     insert(BoardUpdate).values(board_id=uuid.UUID(board), data=doc.get_update())
                 )
         link = admin.post(f"/api/boards/{board}/read-links", json={}).json()
-        guest = client(app)
+        guest = client(app, portal)
         r = guest.post("/api/read-links/open", json={"token": link["token"]})
         assert r.status_code == 200, r.text
     finally:
@@ -144,13 +150,23 @@ def make_site(db_url: str, elements: int) -> Site:
 
 
 @pytest.fixture
-def site(clean_db: str) -> Site:
-    return make_site(clean_db, ELEMENTS)
+def portal() -> Iterator[BlockingPortal]:
+    """One event loop for every client of a test, as the server runs in one. A TestClient that
+    is not entered starts a loop of its own for each request and connection; a lock of a room
+    that connections from two loops wait for would be bound to one of them and refused in the
+    other."""
+    with anyio.from_thread.start_blocking_portal() as running:
+        yield running
 
 
 @pytest.fixture
-def small_site(clean_db: str) -> Site:
-    return make_site(clean_db, 3)
+def site(clean_db: str, portal: BlockingPortal) -> Site:
+    return make_site(clean_db, ELEMENTS, portal)
+
+
+@pytest.fixture
+def small_site(clean_db: str, portal: BlockingPortal) -> Site:
+    return make_site(clean_db, 3, portal)
 
 
 @dataclass
@@ -216,11 +232,14 @@ class Connection:
 
 
 @pytest.fixture
-def connections() -> Iterator[list[Connection]]:
+def connections(portal: BlockingPortal) -> Iterator[list[Connection]]:
+    """The connections opened by the test, closed before the event loop of `portal` ends."""
     opened: list[Connection] = []
     yield opened
-    for c in opened:
-        c.close()
+    # Every connection is closed even if closing another one fails; the error is raised afterwards.
+    with contextlib.ExitStack() as stack:
+        for c in opened:
+            stack.callback(c.close)
 
 
 def elements_in(answer: bytes) -> int:

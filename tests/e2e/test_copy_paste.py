@@ -13,20 +13,73 @@ from board_tools import read_elements, write_elements
 
 pytestmark = pytest.mark.e2e
 VIEW = {"x": -300, "y": -50, "zoom": 1}
-STYLE = {"strokeColor": "#e03131", "fill": {"color": "#ffc9c9", "pattern": "cross-hatch"}, "strokeWidth": 4,
-         "strokeStyle": "dashed", "opacity": 0.6}
-RECT = {"id": "00000000-0000-4000-8000-000000000001", "type": "rectangle", "x": 100, "y": 100, "width": 160,
-        "height": 100, "angle": 0, "z": 1, "groupIds": [], "seed": 11, "style": STYLE, "label": {"text": "Start"}}
+STYLE = {
+    "strokeColor": "#e03131",
+    "fill": {"color": "#ffc9c9", "pattern": "cross-hatch"},
+    "strokeWidth": 4,
+    "strokeStyle": "dashed",
+    "opacity": 0.6,
+}
+RECT = {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "type": "rectangle",
+    "x": 100,
+    "y": 100,
+    "width": 160,
+    "height": 100,
+    "angle": 0,
+    "z": 1,
+    "groupIds": [],
+    "seed": 11,
+    "style": STYLE,
+    "label": {"text": "Start"},
+}
 # Arrow from the right edge of the rectangle (bound) to the right into empty space
-ARROW = {"id": "00000000-0000-4000-8000-000000000002", "type": "arrow", "x": 264, "y": 150, "width": 120, "height": 0,
-         "angle": 0, "z": 2, "groupIds": [], "seed": 12, "points": [[0, 0], [120, 0]], "startArrowhead": "none",
-         "endArrowhead": "arrow", "startBinding": {"elementId": RECT["id"], "anchor": [1, 0.5]}, "endBinding": None,
-         "style": {**STYLE, "fill": {"color": None, "pattern": "hachure"}}}
-IMAGE = {"id": "00000000-0000-4000-8000-000000000003", "type": "image", "x": 420, "y": 100, "width": 80,
-         "height": 60, "angle": 0, "z": 3, "groupIds": [], "seed": 13, "imageId": "picture",
-         "style": {**STYLE, "fill": {"color": None, "pattern": "hachure"}}}
-CORE = ("type", "width", "height", "angle", "seed", "style", "label", "points", "startArrowhead", "endArrowhead",
-        "imageId")
+ARROW = {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "type": "arrow",
+    "x": 264,
+    "y": 150,
+    "width": 120,
+    "height": 0,
+    "angle": 0,
+    "z": 2,
+    "groupIds": [],
+    "seed": 12,
+    "points": [[0, 0], [120, 0]],
+    "startArrowhead": "none",
+    "endArrowhead": "arrow",
+    "startBinding": {"elementId": RECT["id"], "anchor": [1, 0.5]},
+    "endBinding": None,
+    "style": {**STYLE, "fill": {"color": None, "pattern": "hachure"}},
+}
+IMAGE = {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "type": "image",
+    "x": 420,
+    "y": 100,
+    "width": 80,
+    "height": 60,
+    "angle": 0,
+    "z": 3,
+    "groupIds": [],
+    "seed": 13,
+    "imageId": "picture",
+    "style": {**STYLE, "fill": {"color": None, "pattern": "hachure"}},
+}
+CORE = (
+    "type",
+    "width",
+    "height",
+    "angle",
+    "seed",
+    "style",
+    "label",
+    "points",
+    "startArrowhead",
+    "endArrowhead",
+    "imageId",
+)
 
 
 def png() -> dict:

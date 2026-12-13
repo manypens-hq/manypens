@@ -32,9 +32,12 @@ def grip_center(page: Page, panel: str = "viewbar") -> tuple[float, float]:
 def gaps(page: Page, panel: str = "viewbar") -> dict:
     """Distance of a panel from the four edges of the canvas."""
     box, b = canvas_box(page), bar(page, panel)
-    return {"left": b["x"] - box["x"], "top": b["y"] - box["y"],
-            "right": box["x"] + box["width"] - (b["x"] + b["width"]),
-            "bottom": box["y"] + box["height"] - (b["y"] + b["height"])}
+    return {
+        "left": b["x"] - box["x"],
+        "top": b["y"] - box["y"],
+        "right": box["x"] + box["width"] - (b["x"] + b["width"]),
+        "bottom": box["y"] + box["height"] - (b["y"] + b["height"]),
+    }
 
 
 def test_view_controls_can_be_dragged_and_stay_where_dropped(browser: Browser, fresh_instance):
@@ -114,7 +117,9 @@ def test_bar_lands_at_the_pointer_when_the_release_follows_the_last_move_at_once
             const at = { bubbles: true, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true };
             grip.dispatchEvent(new PointerEvent("pointermove", { ...at, button: -1, buttons: 1 }));
             grip.dispatchEvent(new PointerEvent("pointerup", { ...at, button: 0, buttons: 0 }));
-        }""", [start[0] + 900, start[1] - 380])
+        }""",
+        [start[0] + 900, start[1] - 380],
+    )
     page.mouse.up()
     expect(page.locator(".viewbar.dragging")).to_have_count(0)
     moved = bar(page)
@@ -251,10 +256,18 @@ def test_layout_menu_marks_the_active_layout_and_fits_the_window_with_many_saved
     name field once stayed invisible)."""
     setup = create_board(fresh_instance, ("Anna",))
     page = open_board(browser, setup, viewport={"width": 1366, "height": 768})
-    saved = [{"name": f"Layout {i}", "layout": {"menubar": {"h": "start", "x": 12, "v": "start", "y": 12},
-              "toolbar": {"h": "center", "x": 0, "v": "start", "y": 12},
-              "viewbar": {"h": "start", "x": 12, "v": "end", "y": 12},
-              "participants": {"h": "end", "x": 12, "v": "start", "y": 12}}} for i in range(12)]
+    saved = [
+        {
+            "name": f"Layout {i}",
+            "layout": {
+                "menubar": {"h": "start", "x": 12, "v": "start", "y": 12},
+                "toolbar": {"h": "center", "x": 0, "v": "start", "y": 12},
+                "viewbar": {"h": "start", "x": 12, "v": "end", "y": 12},
+                "participants": {"h": "end", "x": 12, "v": "start", "y": 12},
+            },
+        }
+        for i in range(12)
+    ]
     page.evaluate("v => localStorage.setItem('manypens.layouts', JSON.stringify(v))", saved)
     page.reload()
     wait_synced(page)
@@ -319,8 +332,11 @@ def test_a_long_hint_wraps_instead_of_being_cut(browser: Browser, fresh_instance
     if language != "en":
         c = setup.client()
         try:
-            c.patch("/api/account", json={"language": language},
-                    headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}).raise_for_status()
+            c.patch(
+                "/api/account",
+                json={"language": language},
+                headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]},
+            ).raise_for_status()
         finally:
             c.close()
     page = open_board(browser, setup)
@@ -331,8 +347,9 @@ def test_a_long_hint_wraps_instead_of_being_cut(browser: Browser, fresh_instance
     if language == "en":
         assert hint == "Drag to move, double-click to reset"
     expect(tip).to_have_text(hint)
-    cut = tip.evaluate("e => [...e.children].some(c => c.scrollWidth > c.clientWidth + 1)"
-                       " || e.scrollWidth > e.clientWidth + 1")
+    cut = tip.evaluate(
+        "e => [...e.children].some(c => c.scrollWidth > c.clientWidth + 1) || e.scrollWidth > e.clientWidth + 1"
+    )
     assert not cut
     box = tip.bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= 1280
@@ -354,21 +371,32 @@ def test_low_windows_keep_every_bar_inside_in_every_layout(browser: Browser, fre
         page.wait_for_timeout(200)
         boxes = {p: page.locator(f".{p}").bounding_box() for p in ("menubar", "toolbar", "viewbar", "participants")}
         for name, b in boxes.items():
-            assert b["y"] >= 0 and b["y"] + b["height"] <= height and b["x"] >= 0 and b["x"] + b["width"] <= 1280, \
-                (preset, height, name, b)
+            assert b["y"] >= 0 and b["y"] + b["height"] <= height and b["x"] >= 0 and b["x"] + b["width"] <= 1280, (
+                preset,
+                height,
+                name,
+                b,
+            )
         names = list(boxes)
         for i, a in enumerate(names):
-            for c in names[i + 1:]:
+            for c in names[i + 1 :]:
                 x, y = boxes[a], boxes[c]
-                apart = (x["x"] + x["width"] <= y["x"] or y["x"] + y["width"] <= x["x"]
-                         or x["y"] + x["height"] <= y["y"] or y["y"] + y["height"] <= x["y"])
+                apart = (
+                    x["x"] + x["width"] <= y["x"]
+                    or y["x"] + y["width"] <= x["x"]
+                    or x["y"] + x["height"] <= y["y"]
+                    or y["y"] + y["height"] <= x["y"]
+                )
                 assert apart, (preset, height, a, c)
         # every control in the panels that can get the focus lies visibly inside the window
-        hidden = page.evaluate("""h => [...document.querySelectorAll(
+        hidden = page.evaluate(
+            """h => [...document.querySelectorAll(
             '.menubar button, .toolbar button, .viewbar button, .participants button')]
             .filter(e => e.offsetParent !== null && e.tabIndex >= 0)
             .map(e => [e.dataset.testid || e.getAttribute('aria-label'), e.getBoundingClientRect()])
-            .filter(([, r]) => r.top < 0 || r.bottom > h).map(([n]) => n)""", height)
+            .filter(([, r]) => r.top < 0 || r.bottom > h).map(([n]) => n)""",
+            height,
+        )
         assert hidden == [], (preset, height, hidden)
     for p in (page, ben):
         p.context.close()

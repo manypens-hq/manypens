@@ -22,8 +22,10 @@ from png_compare import MIN_IOU, compare_element, iou, report
 
 pytestmark = pytest.mark.e2e
 ROOT = Path(__file__).resolve().parents[2]
-BOARDS = {"example": ROOT / "schema" / "examples" / "example-board.json",
-          "reference": ROOT / "schema" / "examples" / "reference-board.json"}
+BOARDS = {
+    "example": ROOT / "schema" / "examples" / "example-board.json",
+    "reference": ROOT / "schema" / "examples" / "reference-board.json",
+}
 OUT = ROOT / ".dev" / "mcp-png-comparison"
 VIEWPORT = {"width": 1500, "height": 1000}
 
@@ -38,19 +40,57 @@ def labeled(els: list[dict], text: str) -> dict:
 
 def freehand_board() -> dict:
     """Short freehand strokes (1, 2, 3, 5 points) and a closed stroke."""
-    style = {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-             "strokeStyle": "solid", "opacity": 1}
+    style = {
+        "strokeColor": "#1e1e1e",
+        "fill": {"color": None, "pattern": "hachure"},
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1,
+    }
     els = []
-    for i, pts in enumerate([[[0, 0, 0.5]], [[0, 0, 0.5], [30, 10, 0.5]], [[0, 0, 0.3], [20, 30, 0.6], [40, 0, 0.9]],
-                             [[0, 0, 0.5], [10, 5, 0.5], [20, 0, 0.5], [30, 8, 0.5], [40, 2, 0.5]]]):
+    for i, pts in enumerate(
+        [
+            [[0, 0, 0.5]],
+            [[0, 0, 0.5], [30, 10, 0.5]],
+            [[0, 0, 0.3], [20, 30, 0.6], [40, 0, 0.9]],
+            [[0, 0, 0.5], [10, 5, 0.5], [20, 0, 0.5], [30, 8, 0.5], [40, 2, 0.5]],
+        ]
+    ):
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        els.append({"id": f"00000000-0000-4000-8000-00000000000{i}", "type": "freehand", "x": 60 + i * 120, "y": 60,
-                    "width": max(xs) - min(xs), "height": max(ys) - min(ys), "angle": 0, "z": i + 1, "groupIds": [],
-                    "style": {**style, "strokeWidth": [1, 2, 4, 2][i]}, "seed": 10 + i, "points": pts})
+        els.append(
+            {
+                "id": f"00000000-0000-4000-8000-00000000000{i}",
+                "type": "freehand",
+                "x": 60 + i * 120,
+                "y": 60,
+                "width": max(xs) - min(xs),
+                "height": max(ys) - min(ys),
+                "angle": 0,
+                "z": i + 1,
+                "groupIds": [],
+                "style": {**style, "strokeWidth": [1, 2, 4, 2][i]},
+                "seed": 10 + i,
+                "points": pts,
+            }
+        )
     # A closed stroke (the last point equals the first): it was once rendered in pieces in the PNG
     tri = [[0, 80, 0.5], [40, 0, 0.5], [80, 80, 0.5], [0, 80, 0.5]]
-    els.append({"id": "00000000-0000-4000-8000-000000000009", "type": "freehand", "x": 560, "y": 40, "width": 80,
-                "height": 80, "angle": 0, "z": 9, "groupIds": [], "style": style, "seed": 19, "points": tri})
+    els.append(
+        {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "type": "freehand",
+            "x": 560,
+            "y": 40,
+            "width": 80,
+            "height": 80,
+            "angle": 0,
+            "z": 9,
+            "groupIds": [],
+            "style": style,
+            "seed": 19,
+            "points": tri,
+        }
+    )
     return {"elements": els}
 
 
@@ -65,9 +105,11 @@ def test_server_png_matches_browser(browser: Browser, fresh_instance, browser_na
     c = setup.client()
     try:
         write_elements(c, setup.board_id, board["elements"], board.get("images"))
-        r = c.post(f"/api/workspaces/{setup.workspace_id}/keys", json={"name": "Renderer", "role": "viewer",
-                                                                       "expiresInDays": 1},
-                   headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]})
+        r = c.post(
+            f"/api/workspaces/{setup.workspace_id}/keys",
+            json={"name": "Renderer", "role": "viewer", "expiresInDays": 1},
+            headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]},
+        )
         key = r.json()["key"]
     finally:
         c.close()
@@ -90,18 +132,27 @@ def test_server_png_matches_browser(browser: Browser, fresh_instance, browser_na
         w, h = server_png.size
         m = re.search(r"x=(-?[0-9.]+), y=(-?[0-9.]+)", frame)  # the frame of the export: all elements plus 40
         origin = (float(m.group(1)), float(m.group(2)))
-        page = open_board(browser, setup, view={"x": origin[0], "y": origin[1], "zoom": 1}, viewport=VIEWPORT,
-                          grid=True)  # as a new user sees it: the grid is on
+        page = open_board(
+            browser, setup, view={"x": origin[0], "y": origin[1], "zoom": 1}, viewport=VIEWPORT, grid=True
+        )  # as a new user sees it: the grid is on
         page.wait_for_timeout(500)
         shot = canvas_pixels(page)
         page.context.close()
         assert shot.shape[0] >= h and shot.shape[1] >= w, (shot.shape, w, h)
         got = gray(shot[:h, :w])
         srv = np.asarray(server_png.convert("L"))
-        visible = [e for e in board["elements"] if e["x"] - origin[0] < w and e["y"] - origin[1] < h
-                   and e["x"] + e["width"] > origin[0] and e["y"] + e["height"] > origin[1]
-                   and e["x"] >= origin[0] and e["y"] >= origin[1]
-                   and e["x"] + e["width"] <= origin[0] + w and e["y"] + e["height"] <= origin[1] + h]
+        visible = [
+            e
+            for e in board["elements"]
+            if e["x"] - origin[0] < w
+            and e["y"] - origin[1] < h
+            and e["x"] + e["width"] > origin[0]
+            and e["y"] + e["height"] > origin[1]
+            and e["x"] >= origin[0]
+            and e["y"] >= origin[1]
+            and e["x"] + e["width"] <= origin[0] + w
+            and e["y"] + e["height"] <= origin[1] + h
+        ]
         results = [compare_element(got, srv, el, origin) for el in visible]
         overlap = iou(got, srv)
         text = f"{name} / {label}: {frame}\n" + report(results, overlap)

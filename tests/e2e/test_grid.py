@@ -24,16 +24,31 @@ WHITE = 255
 # Part of the canvas without bars (menu, tools, view controls and participants lie at the edge) and below the hint
 # that an empty board shows in the center
 FREE = (slice(470, 620), slice(250, 750))
-BOX = {"id": "00000000-0000-4000-8000-0000000000a1", "type": "rectangle", "x": 400, "y": 200, "width": 120,
-       "height": 80, "angle": 0, "z": 1, "groupIds": [], "seed": 3,
-       "style": {"strokeColor": "#1e1e1e", "fill": {"color": "#a5d8ff", "pattern": "solid"}, "strokeWidth": 2,
-                 "strokeStyle": "solid", "opacity": 1}}
+BOX = {
+    "id": "00000000-0000-4000-8000-0000000000a1",
+    "type": "rectangle",
+    "x": 400,
+    "y": 200,
+    "width": 120,
+    "height": 80,
+    "angle": 0,
+    "z": 1,
+    "groupIds": [],
+    "seed": 3,
+    "style": {
+        "strokeColor": "#1e1e1e",
+        "fill": {"color": "#a5d8ff", "pattern": "solid"},
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1,
+    },
+}
 
 
 def darkest(px: np.ndarray, x: float, y: float) -> int:
     """Darkest value around a spot of the canvas (a dot of the grid is about 2 px in size)."""
     cx, cy = int(round(x)), int(round(y))
-    return int(px[cy - 2:cy + 2, cx - 2:cx + 2].min())
+    return int(px[cy - 2 : cy + 2, cx - 2 : cx + 2].min())
 
 
 def test_grid_is_on_by_default_and_the_choice_stays_in_this_browser(browser: Browser, fresh_instance):
@@ -76,8 +91,9 @@ def test_grid_is_on_by_default_and_the_choice_stays_in_this_browser(browser: Bro
         p.context.close()
 
 
-def test_grid_follows_the_view_lies_under_elements_and_is_not_exported(browser: Browser, fresh_instance,
-                                                                       tmp_path: Path):
+def test_grid_follows_the_view_lies_under_elements_and_is_not_exported(
+    browser: Browser, fresh_instance, tmp_path: Path
+):
     setup = create_board(fresh_instance, ("Anna",))
     c = setup.client()
     try:
@@ -126,9 +142,11 @@ def test_dark_scheme_and_grid_change_neither_export_nor_server_png(browser: Brow
     c = setup.client()
     try:
         write_elements(c, setup.board_id, [BOX])
-        key = c.post(f"/api/workspaces/{setup.workspace_id}/keys",
-                     json={"name": "Planning bot", "role": "viewer", "expiresInDays": 1},
-                     headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}).json()["key"]
+        key = c.post(
+            f"/api/workspaces/{setup.workspace_id}/keys",
+            json={"name": "Planning bot", "role": "viewer", "expiresInDays": 1},
+            headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]},
+        ).json()["key"]
     finally:
         c.close()
     files = {}

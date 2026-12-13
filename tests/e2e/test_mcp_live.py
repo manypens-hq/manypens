@@ -27,9 +27,11 @@ def instance(monkeypatch, request):
 def key_for(setup, role: str = "editor", name: str = "Planner") -> str:
     c = setup.client("Anna")
     try:
-        r = c.post(f"/api/workspaces/{setup.workspace_id}/keys", json={"name": name, "role": role,
-                                                                       "expiresInDays": 30},
-                   headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]})
+        r = c.post(
+            f"/api/workspaces/{setup.workspace_id}/keys",
+            json={"name": name, "role": role, "expiresInDays": 30},
+            headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]},
+        )
         r.raise_for_status()
         return r.json()["key"]
     finally:
@@ -49,10 +51,27 @@ def test_agent_creates_updates_deletes_live(browser: Browser, instance):
 
     # A labeled rectangle, an ellipse, an arrow bound to both
     start = time.monotonic()
-    rect, ell, arrow = ok(agent.call("draw_create_elements", {"board_id": bid, "elements": [
-        {"id": "r", "type": "rectangle", "x": 200, "y": 150, "width": 180, "height": 80, "label": "Agent start"},
-        {"id": "e", "type": "ellipse", "x": 600, "y": 160, "width": 160, "height": 70},
-        {"type": "arrow", "startBinding": {"elementId": "r"}, "endBinding": {"elementId": "e"}}]}))["ids"]
+    rect, ell, arrow = ok(
+        agent.call(
+            "draw_create_elements",
+            {
+                "board_id": bid,
+                "elements": [
+                    {
+                        "id": "r",
+                        "type": "rectangle",
+                        "x": 200,
+                        "y": 150,
+                        "width": 180,
+                        "height": 80,
+                        "label": "Agent start",
+                    },
+                    {"id": "e", "type": "ellipse", "x": 600, "y": 160, "width": 160, "height": 70},
+                    {"type": "arrow", "startBinding": {"elementId": "r"}, "endBinding": {"elementId": "e"}},
+                ],
+            },
+        )
+    )["ids"]
     wait_local(anna, lambda s: {rect, ell, arrow} <= set(s), timeout=2.0)
     assert time.monotonic() - start < 2.0
     els = local(anna)
@@ -77,12 +96,27 @@ def test_agent_creates_updates_deletes_live(browser: Browser, instance):
 
     # A new label, position, and stroke color; the arrow follows
     old_arrow = dict(els[arrow])
-    ok(agent.call("draw_update_elements", {"board_id": bid, "elements": [
-        {"id": rect, "label": "Changed", "x": 200, "y": 420, "style": {"strokeColor": "#e03131"}}]}))
-    wait_local(anna, lambda s: s[rect]["y"] == 420 and s[rect]["label"]["text"] == "Changed"
-               and s[rect]["style"]["strokeColor"] == "#e03131", timeout=2.0)
-    wait_local(anna, lambda s: s[arrow]["y"] != old_arrow["y"] or s[arrow]["height"] != old_arrow["height"],
-               timeout=2.0)
+    ok(
+        agent.call(
+            "draw_update_elements",
+            {
+                "board_id": bid,
+                "elements": [{"id": rect, "label": "Changed", "x": 200, "y": 420, "style": {"strokeColor": "#e03131"}}],
+            },
+        )
+    )
+    wait_local(
+        anna,
+        lambda s: (
+            s[rect]["y"] == 420
+            and s[rect]["label"]["text"] == "Changed"
+            and s[rect]["style"]["strokeColor"] == "#e03131"
+        ),
+        timeout=2.0,
+    )
+    wait_local(
+        anna, lambda s: s[arrow]["y"] != old_arrow["y"] or s[arrow]["height"] != old_arrow["height"], timeout=2.0
+    )
     assert local(anna)[arrow]["startBinding"]["elementId"] == rect
 
     # Anna creates something herself; the agent deletes the ellipse; Anna's undo does not bring it back
@@ -104,15 +138,20 @@ def test_agent_creates_updates_deletes_live(browser: Browser, instance):
 
     # After the idle time the pointer and the participant entry disappear
     expect(anna.locator('[data-testid="participant"][data-name="Planner"]')).to_be_visible()
-    expect(anna.locator('[data-testid="participant"][data-name="Planner"]')).to_have_count(0,
-                                                                                         timeout=(IDLE_S + 4) * 1000)
+    expect(anna.locator('[data-testid="participant"][data-name="Planner"]')).to_have_count(
+        0, timeout=(IDLE_S + 4) * 1000
+    )
     expect(anna.locator('[data-testid="remote-pointer"][data-name="Planner (agent)"]')).to_have_count(0)
 
     # Invalid data: rejected, the board is unchanged
     before = local(anna)
-    res = agent.call("draw_create_elements", {"board_id": bid, "elements": [{"type": "rectangle", "x": 0, "y": 0,
-                                                                         "width": 10, "height": 10,
-                                                                         "style": {"opacity": 7}}]})
+    res = agent.call(
+        "draw_create_elements",
+        {
+            "board_id": bid,
+            "elements": [{"type": "rectangle", "x": 0, "y": 0, "width": 10, "height": 10, "style": {"opacity": 7}}],
+        },
+    )
     assert res.is_error and "opacity" in text_of(res)
     anna.wait_for_timeout(500)
     assert local(anna) == before
@@ -126,8 +165,12 @@ def test_action_log_visible_to_owner_only(browser: Browser, instance):
     reader = Agent(setup.url, key_for(setup, "viewer", "Reader"))
     ok(agent.call("draw_list_boards"))
     ok(agent.call("draw_read_board", {"board_id": bid}))
-    ids = ok(agent.call("draw_create_elements", {"board_id": bid, "elements": [
-        {"type": "rectangle", "x": 0, "y": 0, "width": 100, "height": 50}]}))["ids"]
+    ids = ok(
+        agent.call(
+            "draw_create_elements",
+            {"board_id": bid, "elements": [{"type": "rectangle", "x": 0, "y": 0, "width": 100, "height": 50}]},
+        )
+    )["ids"]
     assert reader.call("draw_delete_elements", {"board_id": bid, "ids": ids}).is_error
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     anna = ctx.new_page()
@@ -139,8 +182,13 @@ def test_action_log_visible_to_owner_only(browser: Browser, instance):
     expect(denied).to_contain_text("Reader")
     expect(denied).to_contain_text("draw_delete_elements")
     expect(denied).to_contain_text(BOARD_NAME)
-    log.get_by_test_id("log-filter-key").select_option(label=next(
-        o for o in log.get_by_test_id("log-filter-key").locator("option").all_inner_texts() if o.startswith("Reader")))
+    log.get_by_test_id("log-filter-key").select_option(
+        label=next(
+            o
+            for o in log.get_by_test_id("log-filter-key").locator("option").all_inner_texts()
+            if o.startswith("Reader")
+        )
+    )
     expect(log.get_by_test_id("log-row")).to_have_count(1)
     ctx.close()
     for name in ("Ben", "Carla"):

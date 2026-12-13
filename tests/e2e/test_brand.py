@@ -27,13 +27,17 @@ def image_box(page: Page, test_id: str) -> dict:
 def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
     page.goto(f"{app_url}/login")
     expect(page).to_have_title("ManyPens")
-    icons = page.eval_on_selector_all("link[rel~=icon], link[rel=apple-touch-icon], link[rel=manifest]",
-                                      "els => els.map(e => [e.rel, e.getAttribute('href')])")
+    icons = page.eval_on_selector_all(
+        "link[rel~=icon], link[rel=apple-touch-icon], link[rel=manifest]",
+        "els => els.map(e => [e.rel, e.getAttribute('href')])",
+    )
     assert ["icon", "/favicon.ico"] in icons and ["icon", "/favicon.svg"] in icons
     assert ["apple-touch-icon", "/apple-touch-icon.png"] in icons and ["manifest", "/manifest.webmanifest"] in icons
     # Served as in the brand package (ICO and PNG byte for byte)
-    for name, src, kind in [("favicon.ico", "favicon/favicon.ico", "image/"),
-                            ("apple-touch-icon.png", "favicon/apple-touch-icon.png", "image/png")]:
+    for name, src, kind in [
+        ("favicon.ico", "favicon/favicon.ico", "image/"),
+        ("apple-touch-icon.png", "favicon/apple-touch-icon.png", "image/png"),
+    ]:
         r = httpx.get(f"{app_url}/{name}")
         assert r.status_code == 200 and r.headers["content-type"].startswith(kind)
         assert r.content == (BRAND / src).read_bytes()
@@ -41,8 +45,11 @@ def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
     assert manifest.headers["content-type"].startswith("application/manifest+json")
     assert manifest.json()["name"] == "ManyPens"
     # The browser loads the SVG favicon as an image
-    assert page.evaluate("""async () => { const i = new Image(); i.src = '/favicon.svg';
-        await i.decode(); return i.naturalWidth; }""") > 0
+    assert (
+        page.evaluate("""async () => { const i = new Image(); i.src = '/favicon.svg';
+        await i.decode(); return i.naturalWidth; }""")
+        > 0
+    )
 
 
 def test_login_page_shows_stacked_logo_with_clear_space(page: Page, fresh_instance):
@@ -97,7 +104,7 @@ def test_header_shows_horizontal_logo_and_brand_colors(page: Page, fresh_instanc
     tokens = dict(re.findall(r"(--mp-[a-z]+):\s*(#[0-9a-f]{6})", (BRAND / "tokens.css").read_text()))
 
     def rgb(hex_color: str) -> str:
-        return "rgb({}, {}, {})".format(*(int(hex_color[i:i + 2], 16) for i in (1, 3, 5)))
+        return "rgb({}, {}, {})".format(*(int(hex_color[i : i + 2], 16) for i in (1, 3, 5)))
 
     assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == rgb(tokens["--mp-paper"])
     # Main button of the page (create workspace): ink; signing out is a quiet button without a background
@@ -111,7 +118,7 @@ def test_header_shows_horizontal_logo_and_brand_colors(page: Page, fresh_instanc
     assert page.get_by_test_id("logout").evaluate("e => getComputedStyle(e).outlineColor") == rgb(tokens["--mp-coral"])
 
 
-@pytest.mark.parametrize("scheme, background", [("light", (0x1b, 0x1a, 0x18)), ("dark", (0xf6, 0xf4, 0xef))])
+@pytest.mark.parametrize("scheme, background", [("light", (0x1B, 0x1A, 0x18)), ("dark", (0xF6, 0xF4, 0xEF))])
 def test_favicon_switches_with_color_scheme(browser, browser_name, app_url: str, scheme, background):
     """The favicon is built from the two small marks of the brand package: dark on a light interface, light on a
     dark one. Firefox: the color scheme emulation of Playwright does not reach SVG images; there the test checks

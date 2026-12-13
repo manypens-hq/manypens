@@ -57,7 +57,8 @@ def test_click_keyboard_and_screen_reader_get_the_full_names(browser: Browser, f
     # When someone leaves, the name disappears from the open list as well
     pages["Ben"].context.close()
     expect(anna.get_by_test_id("participants-list").locator(".participant-name")).to_have_text(
-        ["Anna (you)", "Carla"], timeout=10000)
+        ["Anna (you)", "Carla"], timeout=10000
+    )
     for page in pages.values():
         if page is not pages["Ben"]:
             page.context.close()
@@ -93,8 +94,12 @@ def test_tapping_opens_the_list_in_the_language_of_the_account(browser: Browser,
 
 
 def boxes_apart(a: dict, b: dict) -> bool:
-    return (a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"]
-            or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"])
+    return (
+        a["x"] + a["width"] <= b["x"]
+        or b["x"] + b["width"] <= a["x"]
+        or a["y"] + a["height"] <= b["y"]
+        or b["y"] + b["height"] <= a["y"]
+    )
 
 
 def drag_bar(page: Page, a: tuple[float, float], b: tuple[float, float]) -> None:
@@ -107,7 +112,8 @@ def drag_bar(page: Page, a: tuple[float, float], b: tuple[float, float]) -> None
     drag(page, a, b)
     page.wait_for_function(
         "before => localStorage.getItem('manypens.layout') !== before && !document.querySelector('.dragging')",
-        arg=before)
+        arg=before,
+    )
     next_frame(page)
 
 
@@ -154,7 +160,7 @@ def overlapping(page: Page) -> list[tuple[str, str]]:
     boxes = {p: page.locator(p).bounding_box() for p in PANELS}
     boxes = {p: b for p, b in boxes.items() if b and b["width"] > 0}
     names = list(boxes)
-    return [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if not boxes_apart(boxes[a], boxes[b])]
+    return [(a, b) for i, a in enumerate(names) for b in names[i + 1 :] if not boxes_apart(boxes[a], boxes[b])]
 
 
 @pytest.mark.parametrize("width", [740, 760, 780, 820, 880])
@@ -177,8 +183,10 @@ def test_no_bar_covers_another_at_narrow_widths_in_every_preset(browser: Browser
         # The circles and the tools can be reached: at its center each one is the topmost element
         for testid in ("participants-toggle", "tool-rectangle"):
             b = anna.get_by_test_id(testid).bounding_box()
-            hit = anna.evaluate("([x, y, id]) => !!document.elementFromPoint(x, y)?.closest(`[data-testid=${id}]`)",
-                                [b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, testid])
+            hit = anna.evaluate(
+                "([x, y, id]) => !!document.elementFromPoint(x, y)?.closest(`[data-testid=${id}]`)",
+                [b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, testid],
+            )
             assert hit, (preset, width, testid)
     for p in (anna, *others):
         p.context.close()
@@ -206,7 +214,8 @@ def test_the_open_list_lies_above_every_bar(browser: Browser, fresh_instance):
         for x in (b["x"] + 4, b["x"] + b["width"] / 2, b["x"] + b["width"] - 4):
             inside = anna.evaluate(
                 "([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-testid=participants-list]')",
-                [x, b["y"] + b["height"] / 2])
+                [x, b["y"] + b["height"] / 2],
+            )
             assert inside, (item.inner_text(), x)
     for p in (anna, *others):
         p.context.close()

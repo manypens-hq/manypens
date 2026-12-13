@@ -12,10 +12,25 @@ pytestmark = pytest.mark.e2e
 
 
 def el(i, x, y, w=120, h=80, kind="rectangle"):
-    return {"id": f"00000000-0000-4000-8000-{i:012d}", "type": kind, "x": x, "y": y, "width": w, "height": h,
-            "angle": 0, "z": i, "groupIds": [], "seed": 10 + i,
-            "style": {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-                      "strokeStyle": "solid", "opacity": 1}}
+    return {
+        "id": f"00000000-0000-4000-8000-{i:012d}",
+        "type": kind,
+        "x": x,
+        "y": y,
+        "width": w,
+        "height": h,
+        "angle": 0,
+        "z": i,
+        "groupIds": [],
+        "seed": 10 + i,
+        "style": {
+            "strokeColor": "#1e1e1e",
+            "fill": {"color": None, "pattern": "hachure"},
+            "strokeWidth": 2,
+            "strokeStyle": "solid",
+            "opacity": 1,
+        },
+    }
 
 
 A, B, C, D = (el(1, 100, 100), el(2, 300, 100), el(3, 500, 100), el(4, 100, 400))
@@ -105,8 +120,10 @@ def test_rotate_with_handle_survives_reload(board):
     drag(page, at(page, setup, *se), at(page, setup, se[0] - 20, se[1] + 30))
     a = setup.elements()[A["id"]]
     cx, cy = a["x"] + a["width"] / 2, a["y"] + a["height"] / 2
-    nw = (cx + (0 - a["width"] / 2) * math.cos(angle) - (0 - a["height"] / 2) * math.sin(angle),
-          cy + (0 - a["width"] / 2) * math.sin(angle) + (0 - a["height"] / 2) * math.cos(angle))
+    nw = (
+        cx + (0 - a["width"] / 2) * math.cos(angle) - (0 - a["height"] / 2) * math.sin(angle),
+        cy + (0 - a["width"] / 2) * math.sin(angle) + (0 - a["height"] / 2) * math.cos(angle),
+    )
     assert math.dist(nw, nw_before) < 1.5
     assert (round(a["width"]), round(a["height"])) == (150, 100)
 

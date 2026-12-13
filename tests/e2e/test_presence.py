@@ -42,7 +42,9 @@ def wait_pointer_at(page: Page, name: str, x: float, y: float, timeout: float = 
                 const c = canvas.getBoundingClientRect(), p = pointer.getBoundingClientRect();
                 return Math.abs(p.x - c.x - x) <= 2 && Math.abs(p.y - c.y - y) <= 2;
             }""",
-            arg=[name, x, y], timeout=timeout)
+            arg=[name, x, y],
+            timeout=timeout,
+        )
 
 
 def test_names_and_pointers_of_all_participants(browser: Browser, fresh_instance):
@@ -69,7 +71,7 @@ def test_names_and_pointers_of_all_participants(browser: Browser, fresh_instance
     assert re.fullmatch(r"#[0-9a-fA-F]{6}", color), color
     # The color stays with the person: Anna's list shows Ben in the same color
     dot = anna.locator('[data-testid="participant"][data-name="Ben"] .dot')
-    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    r, g, b = (int(color[i : i + 2], 16) for i in (1, 3, 5))
     expect(dot).to_have_css("background-color", f"rgb({r}, {g}, {b})")
 
     seen = []

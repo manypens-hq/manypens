@@ -63,8 +63,14 @@ def behind_nginx(tmp_path_factory) -> Iterator[tuple[Instance, Nginx]]:
     app_port, proxy_port = _free_port(), _free_port()
     proxy_url = f"http://127.0.0.1:{proxy_port}"
     db_url = create_database()
-    env = {**os.environ, "MP_DATA_DIR": str(tmp / "data"), "MP_DATABASE_URL": db_url, "MP_BASE_URL": proxy_url,
-           "MP_TRUSTED_PROXIES": "127.0.0.1", "MP_INVALID_KEY_MAX": str(INVALID_KEY_MAX)}
+    env = {
+        **os.environ,
+        "MP_DATA_DIR": str(tmp / "data"),
+        "MP_DATABASE_URL": db_url,
+        "MP_BASE_URL": proxy_url,
+        "MP_TRUSTED_PROXIES": "127.0.0.1",
+        "MP_INVALID_KEY_MAX": str(INVALID_KEY_MAX),
+    }
     env.pop("MP_HOST", None)
     env.pop("MP_PORT", None)
     log = tmp / "serve.log"
@@ -95,9 +101,11 @@ def board(behind_nginx) -> BoardSetup:
 def key_for(setup: BoardSetup) -> str:
     c = setup.client("Anna")
     try:
-        r = c.post(f"/api/workspaces/{setup.workspace_id}/keys",
-                   json={"name": "Planner", "role": "editor", "expiresInDays": 1},
-                   headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]})
+        r = c.post(
+            f"/api/workspaces/{setup.workspace_id}/keys",
+            json={"name": "Planner", "role": "editor", "expiresInDays": 1},
+            headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]},
+        )
         r.raise_for_status()
         return r.json()["key"]
     finally:
@@ -108,8 +116,12 @@ def test_the_example_is_what_runs(behind_nginx):
     """The proxy of these tests runs the block of the documentation (only addresses and ports replaced)."""
     _, nginx = behind_nginx
     conf = (nginx.dir / "nginx.conf").read_text()
-    for directive in ("proxy_set_header Upgrade $http_upgrade;", "proxy_buffering off;", "client_max_body_size",
-                      "proxy_set_header X-Forwarded-For $remote_addr;"):
+    for directive in (
+        "proxy_set_header Upgrade $http_upgrade;",
+        "proxy_buffering off;",
+        "client_max_body_size",
+        "proxy_set_header X-Forwarded-For $remote_addr;",
+    ):
         assert directive in conf
 
 
@@ -146,7 +158,8 @@ def test_image_upload_close_to_the_limit(browser: Browser, behind_nginx, board):
         before = len(by_type(local(anna), "image"))
         tool(anna, "image")
         anna.get_by_test_id("image-input").set_input_files(
-            files=[{"name": "large.png", "mimeType": "image/png", "buffer": data}])
+            files=[{"name": "large.png", "mimeType": "image/png", "buffer": data}]
+        )
         wait_local(anna, lambda els: len(by_type(els, "image")) == before + 1, timeout=60.0)
         expect(anna.get_by_test_id("editor-message")).to_have_count(0)
     finally:
@@ -188,7 +201,9 @@ def require_client_addresses() -> None:
         pytest.fail(
             f"This test sends requests from {CLIENT_A} and {CLIENT_B}, and this machine cannot send from {cannot}. "
             "On macOS, add the missing addresses to the loopback interface (they stay until the next restart):\n"
-            f"{commands}", pytrace=False)
+            f"{commands}",
+            pytrace=False,
+        )
 
 
 def test_the_application_sees_the_address_of_each_client(behind_nginx, board):
@@ -216,17 +231,42 @@ def test_a_large_import_and_its_export_go_through(behind_nginx, board):
     checked, here after more than a minute) and of its export; nginx's default would end both with 504 after 60 s."""
     _, nginx = behind_nginx
     n = limits().elements
-    style = {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-             "strokeStyle": "solid", "opacity": 1}
-    doc = {"format": boardio.FORMAT, "name": "Large", "elements": [
-        {"id": str(uuid.uuid4()), "type": "rectangle", "x": i % 200 * 150, "y": i // 200 * 150, "width": 120,
-         "height": 80, "angle": 0, "z": i + 1, "groupIds": [], "seed": i + 1, "style": style} for i in range(n)]}
+    style = {
+        "strokeColor": "#1e1e1e",
+        "fill": {"color": None, "pattern": "hachure"},
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1,
+    }
+    doc = {
+        "format": boardio.FORMAT,
+        "name": "Large",
+        "elements": [
+            {
+                "id": str(uuid.uuid4()),
+                "type": "rectangle",
+                "x": i % 200 * 150,
+                "y": i // 200 * 150,
+                "width": 120,
+                "height": 80,
+                "angle": 0,
+                "z": i + 1,
+                "groupIds": [],
+                "seed": i + 1,
+                "style": style,
+            }
+            for i in range(n)
+        ],
+    }
     c = board.client("Anna")
     try:
         started = time.monotonic()
-        r = c.post(f"/api/workspaces/{board.workspace_id}/boards/import", content=json.dumps(doc), timeout=1800,
-                   headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"],
-                            "Content-Type": "application/json"})
+        r = c.post(
+            f"/api/workspaces/{board.workspace_id}/boards/import",
+            content=json.dumps(doc),
+            timeout=1800,
+            headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"], "Content-Type": "application/json"},
+        )
         took = time.monotonic() - started
         assert r.status_code == 201, (r.status_code, r.text[:300], took)
         started = time.monotonic()
@@ -255,8 +295,14 @@ def behind_nginx_with_tls(tmp_path_factory) -> Iterator[tuple[Instance, Nginx, s
     app_port, proxy_port = _free_port(), _free_port()
     public = f"https://localhost:{proxy_port}"
     db_url = create_database()
-    env = {**os.environ, "MP_DATA_DIR": str(tmp / "data"), "MP_DATABASE_URL": db_url, "MP_BASE_URL": public,
-           "MP_TRUSTED_PROXIES": "127.0.0.1", "MP_OAUTH_REDIRECT_URIS": REDIRECT}
+    env = {
+        **os.environ,
+        "MP_DATA_DIR": str(tmp / "data"),
+        "MP_DATABASE_URL": db_url,
+        "MP_BASE_URL": public,
+        "MP_TRUSTED_PROXIES": "127.0.0.1",
+        "MP_OAUTH_REDIRECT_URIS": REDIRECT,
+    }
     env.pop("MP_HOST", None)
     env.pop("MP_PORT", None)
     log = tmp / "serve.log"
@@ -310,8 +356,12 @@ def test_an_mcp_client_connects_with_oauth_through_the_proxy(behind_nginx_with_t
         assert r.status_code == 401
         challenge = f'Bearer resource_metadata="{public}/.well-known/oauth-protected-resource/mcp", scope="mcp"'
         assert r.headers.get_list("www-authenticate") == [challenge]
-        direct = httpx.post(f"http://127.0.0.1:{nginx.app_port}/mcp", json=calls, trust_env=False,
-                            headers={**MCP_HEADERS, "Host": f"localhost:{nginx.port}"})
+        direct = httpx.post(
+            f"http://127.0.0.1:{nginx.app_port}/mcp",
+            json=calls,
+            trust_env=False,
+            headers={**MCP_HEADERS, "Host": f"localhost:{nginx.port}"},
+        )
         assert direct.status_code == 401
         assert direct.headers.get_list("www-authenticate") == [challenge]
 
@@ -328,18 +378,31 @@ def test_an_mcp_client_connects_with_oauth_through_the_proxy(behind_nginx_with_t
             assert server[name].startswith(f"{public}/oauth/"), (name, server[name])
 
         # The client registers itself
-        r = client.post(server["registration_endpoint"], json={
-            "client_name": "Proxy client", "redirect_uris": [REDIRECT], "token_endpoint_auth_method": "none",
-            "grant_types": ["authorization_code", "refresh_token"]})
+        r = client.post(
+            server["registration_endpoint"],
+            json={
+                "client_name": "Proxy client",
+                "redirect_uris": [REDIRECT],
+                "token_endpoint_auth_method": "none",
+                "grant_types": ["authorization_code", "refresh_token"],
+            },
+        )
         assert r.status_code == 201, r.text
         client_id = r.json()["client_id"]
 
         # A person signs in (the first administrator, here through the API), with a workspace and a board
         session = client.get("/api/session").json()
         assert session["setupRequired"]
-        r = client.post("/api/setup", headers=csrf(client), json={
-            "setupKey": instance.setup_key, "email": "admin@example.test", "name": "Ada Admin",
-            "password": "a-long-password-for-ada"})
+        r = client.post(
+            "/api/setup",
+            headers=csrf(client),
+            json={
+                "setupKey": instance.setup_key,
+                "email": "admin@example.test",
+                "name": "Ada Admin",
+                "password": "a-long-password-for-ada",
+            },
+        )
         assert r.status_code == 200, r.text
         r = client.post("/api/workspaces", json={"name": "Team"}, headers=csrf(client))
         assert r.status_code in (200, 201), r.text
@@ -351,18 +414,31 @@ def test_an_mcp_client_connects_with_oauth_through_the_proxy(behind_nginx_with_t
         verifier = secrets.token_urlsafe(48)
         challenge_s256 = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         state = secrets.token_urlsafe(12)
-        r = client.get(server["authorization_endpoint"], follow_redirects=False, params={
-            "response_type": "code", "client_id": client_id, "redirect_uri": REDIRECT, "state": state,
-            "code_challenge": challenge_s256, "code_challenge_method": "S256", "scope": "mcp",
-            "resource": f"{public}/mcp"})
+        r = client.get(
+            server["authorization_endpoint"],
+            follow_redirects=False,
+            params={
+                "response_type": "code",
+                "client_id": client_id,
+                "redirect_uri": REDIRECT,
+                "state": state,
+                "code_challenge": challenge_s256,
+                "code_challenge_method": "S256",
+                "scope": "mcp",
+                "resource": f"{public}/mcp",
+            },
+        )
         assert r.status_code == 303, r.text
         consent = r.headers["location"]
         assert consent.startswith(f"{public}/oauth/consent/"), consent
         # The cookie that binds the request to this browser, as under https
         assert "__Host-mp_oauth" in client.cookies
         handle = consent.rsplit("/", 1)[1]
-        r = client.post(f"/api/oauth/requests/{handle}/approve", json={"workspaceId": workspace, "role": "editor"},
-                        headers=csrf(client))
+        r = client.post(
+            f"/api/oauth/requests/{handle}/approve",
+            json={"workspaceId": workspace, "role": "editor"},
+            headers=csrf(client),
+        )
         assert r.status_code == 200, r.text
         answer = r.json()["redirect"]
         assert answer.startswith(f"{REDIRECT}?"), answer
@@ -372,9 +448,17 @@ def test_an_mcp_client_connects_with_oauth_through_the_proxy(behind_nginx_with_t
 
     # The client exchanges the code and calls MCP with the access token, without the cookies of the person
     with public_client(public, context) as app:
-        r = app.post(server["token_endpoint"], data={
-            "grant_type": "authorization_code", "code": query["code"], "redirect_uri": REDIRECT,
-            "client_id": client_id, "code_verifier": verifier, "resource": f"{public}/mcp"})
+        r = app.post(
+            server["token_endpoint"],
+            data={
+                "grant_type": "authorization_code",
+                "code": query["code"],
+                "redirect_uri": REDIRECT,
+                "client_id": client_id,
+                "code_verifier": verifier,
+                "resource": f"{public}/mcp",
+            },
+        )
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
         tokens = r.json()
@@ -383,8 +467,10 @@ def test_an_mcp_client_connects_with_oauth_through_the_proxy(behind_nginx_with_t
         assert r.status_code == 200, r.text
         assert "Plan" in r.text
         # A new pair for the refresh token, and the revocation of the connection
-        r = app.post(server["token_endpoint"], data={
-            "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id})
+        r = app.post(
+            server["token_endpoint"],
+            data={"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id},
+        )
         assert r.status_code == 200, r.text
         renewed = r.json()
         r = app.post(server["revocation_endpoint"], data={"token": renewed["refresh_token"], "client_id": client_id})
@@ -394,8 +480,12 @@ def test_an_mcp_client_connects_with_oauth_through_the_proxy(behind_nginx_with_t
         assert r.headers["www-authenticate"] == f'{challenge}, error="invalid_token"'
 
     # Every request went through nginx
-    for line in ('"GET /.well-known/oauth-protected-resource/mcp HTTP/1.1" 200',
-                 '"GET /.well-known/oauth-authorization-server HTTP/1.1" 200', '"POST /oauth/register HTTP/1.1" 201',
-                 '"POST /oauth/token HTTP/1.1" 200', '"POST /oauth/revoke HTTP/1.1" 200',
-                 '"POST /mcp HTTP/1.1" 200'):
+    for line in (
+        '"GET /.well-known/oauth-protected-resource/mcp HTTP/1.1" 200',
+        '"GET /.well-known/oauth-authorization-server HTTP/1.1" 200',
+        '"POST /oauth/register HTTP/1.1" 201',
+        '"POST /oauth/token HTTP/1.1" 200',
+        '"POST /oauth/revoke HTTP/1.1" 200',
+        '"POST /mcp HTTP/1.1" 200',
+    ):
         assert line in nginx.access_log, (line, nginx.access_log[-3000:])

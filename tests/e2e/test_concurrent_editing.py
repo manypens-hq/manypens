@@ -90,7 +90,10 @@ def test_concurrent_edits_lose_nothing(browser: Browser, fresh_instance):
         assert local(page) == final
     stored = setup.elements()
     assert set(stored) == set(final)
-    assert (stored[tid]["x"], stored[tid]["y"], stored[tid]["style"]["strokeColor"]) == \
-        (final[tid]["x"], final[tid]["y"], "#e03131")
+    assert (stored[tid]["x"], stored[tid]["y"], stored[tid]["style"]["strokeColor"]) == (
+        final[tid]["x"],
+        final[tid]["y"],
+        "#e03131",
+    )
     for page in (anna, ben):
         page.context.close()

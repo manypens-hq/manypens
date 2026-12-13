@@ -76,15 +76,20 @@ def test_canvas_matches_reference_image_and_is_stable(browser: Browser, fresh_in
         f"area {w} × {h} from ({ox}, {oy}).\n"
         f"Result: {passed} of {len(results)} elements within the tolerance.\n\n"
         "Images: canvas.png (screenshot of the canvas), difference.png (gray: both, red: only the reference, "
-        "blue: only the canvas).\n\n" + report(results) + "\n", encoding="utf-8")
+        "blue: only the canvas).\n\n" + report(results) + "\n",
+        encoding="utf-8",
+    )
     failed = [r for r in results if not r.ok]
     assert not failed, report(failed)
 
 
 def test_moving_an_element_keeps_its_hand_drawn_shape(browser: Browser, fresh_instance):
     board = json.loads(REF_BOARD.read_text())
-    hachure = next(e for e in board["elements"] if e["style"]["fill"]["pattern"] == "hachure"
-                   and e["type"] == "rectangle" and e["style"]["fill"]["color"])
+    hachure = next(
+        e
+        for e in board["elements"]
+        if e["style"]["fill"]["pattern"] == "hachure" and e["type"] == "rectangle" and e["style"]["fill"]["color"]
+    )
     element = {**hachure, "x": 100, "y": 100}
     setup = create_board(fresh_instance, ("Anna",))
     c = setup.client()

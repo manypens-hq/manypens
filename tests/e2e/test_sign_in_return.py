@@ -62,9 +62,7 @@ def test_the_sign_in_leads_back_to_the_page_asked_for(browser: Browser, fresh_in
     page.context.close()
 
 
-def test_without_a_page_asked_for_the_sign_in_leads_to_the_start_page(
-    browser: Browser, fresh_instance
-):
+def test_without_a_page_asked_for_the_sign_in_leads_to_the_start_page(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
     url = setup.url
     for address in ("/", "/login"):
@@ -80,9 +78,7 @@ def test_without_a_page_asked_for_the_sign_in_leads_to_the_start_page(
             page.context.close()
 
 
-@pytest.mark.parametrize(
-    "address", ["//evil.example/draw", "/\\evil.example/draw", "///evil.example/draw"]
-)
+@pytest.mark.parametrize("address", ["//evil.example/draw", "/\\evil.example/draw", "///evil.example/draw"])
 def test_the_sign_in_never_leads_to_another_host(browser: Browser, fresh_instance, address):
     setup = create_board(fresh_instance, ("Anna",))
     page = browser.new_context().new_page()
@@ -135,9 +131,7 @@ def test_the_sign_in_page_loaded_anew_still_leads_back(browser: Browser, fresh_i
     page.context.close()
 
 
-def test_the_sign_in_page_loaded_anew_after_signing_in_in_another_tab_leads_on(
-    browser: Browser, fresh_instance
-):
+def test_the_sign_in_page_loaded_anew_after_signing_in_in_another_tab_leads_on(browser: Browser, fresh_instance):
     """The link leads to the sign-in page in one tab; the person signs in in another tab of the same
     browser and then loads the first one anew: with the session it leads on to the page asked for."""
     setup = create_board(fresh_instance, ("Anna",))
@@ -208,9 +202,7 @@ def test_the_latest_address_counts(browser: Browser, fresh_instance):
     ],
     ids=["another host", "another host with a backslash", "an absolute address", "expired", "in the future"],
 )
-def test_a_kept_entry_that_is_no_way_back_leads_to_the_start_page(
-    browser: Browser, fresh_instance, path, age_s
-):
+def test_a_kept_entry_that_is_no_way_back_leads_to_the_start_page(browser: Browser, fresh_instance, path, age_s):
     setup = create_board(fresh_instance, ("Anna",))
     url = setup.url
     page = browser.new_context().new_page()

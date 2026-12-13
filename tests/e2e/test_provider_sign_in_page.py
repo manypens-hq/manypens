@@ -60,9 +60,7 @@ def provider_setup_admin(page: Page, instance: Instance, email: str = ADMIN) -> 
     page.get_by_test_id("admin-area").wait_for()
 
 
-def test_another_authentication_gets_a_message_instead_of_the_form(
-    page: Page, token_auth: Instance
-):
+def test_another_authentication_gets_a_message_instead_of_the_form(page: Page, token_auth: Instance):
     url = token_auth.url
     assert httpx.get(f"{url}/api/session").json()["signIn"] == "token"
     # The setup of the first account stays with the platform
@@ -109,9 +107,7 @@ def expect_the_message(page: Page, text: str, heading: str) -> None:
     expect(page.locator("button[type=submit]")).to_have_count(0)
 
 
-def test_the_forgotten_password_and_the_reset_link_get_the_message(
-    page: Page, token_auth: Instance
-):
+def test_the_forgotten_password_and_the_reset_link_get_the_message(page: Page, token_auth: Instance):
     url = token_auth.url
     provider_setup_admin(page, token_auth)
     page.get_by_test_id("logout").click()
@@ -130,9 +126,7 @@ def test_the_forgotten_password_and_the_reset_link_get_the_message(
     page.goto(f"{url}/api/auth/token/start?email={ADMIN}")
     expect(page.get_by_test_id("home")).to_be_visible()
     csrf = page.request.get(f"{url}/api/session").json()["csrfToken"]
-    changed = page.request.patch(
-        f"{url}/api/account", data={"language": "de"}, headers={"X-CSRF-Token": csrf}
-    )
+    changed = page.request.patch(f"{url}/api/account", data={"language": "de"}, headers={"X-CSRF-Token": csrf})
     assert changed.ok
     page.goto(f"{url}/reset#token=from-a-mail")
     de = interface_texts("de")
@@ -176,9 +170,7 @@ def test_the_invitation_asks_for_no_password(page: Page, token_auth: Instance):
     expect(page.get_by_test_id("account-reset-link")).to_have_count(0)
     csrf = page.request.get(f"{url}/api/session").json()["csrfToken"]
     email = unique_email("ben")
-    invited = page.request.post(
-        f"{url}/api/admin/invitations", data={"email": email}, headers={"X-CSRF-Token": csrf}
-    )
+    invited = page.request.post(f"{url}/api/admin/invitations", data={"email": email}, headers={"X-CSRF-Token": csrf})
     assert invited.status == 201, invited.text()
     link = invited.json()["link"]
     page.get_by_test_id("logout").click()

@@ -67,7 +67,7 @@ def test_owner_creates_and_revokes_key(browser: Browser, fresh_instance):
     anna.reload()
     de = interface_texts("de")
     expect(entry.get_by_test_id("log-actor")).to_contain_text(de["log.actor.accountNamed"].replace("{name}", "Anna"))
-    expect(entry).to_contain_text(f'{de["log.result.revoked"]}: {de["log.reason.by_hand"]}')
+    expect(entry).to_contain_text(f"{de['log.result.revoked']}: {de['log.reason.by_hand']}")
     anna.context.close()
 
     for name in ("Ben", "Carla"):
@@ -86,12 +86,16 @@ def test_removing_an_owner_asks_first_and_revokes_his_keys(browser: Browser, fre
     setup = create_board(fresh_instance, ("Anna", "Ben"), roles={"Ben": "owner"})
     ben = login(setup.url, setup.emails["Ben"], ADMIN_PASSWORD)
     csrf = {"X-CSRF-Token": ben.get("/api/session").json()["csrfToken"]}
-    ben.post(f"/api/workspaces/{setup.workspace_id}/keys", json={"name": "Ben's agent", "role": "editor",
-                                                                 "expiresInDays": 30}, headers=csrf).raise_for_status()
+    ben.post(
+        f"/api/workspaces/{setup.workspace_id}/keys",
+        json={"name": "Ben's agent", "role": "editor", "expiresInDays": 30},
+        headers=csrf,
+    ).raise_for_status()
     anna = open_workspace(browser, setup, "Anna")
     members = anna.get_by_test_id("members")
-    remove_ben = members.get_by_test_id("member-row").filter(has_text=setup.emails["Ben"]).get_by_test_id(
-        "member-remove")
+    remove_ben = (
+        members.get_by_test_id("member-row").filter(has_text=setup.emails["Ben"]).get_by_test_id("member-remove")
+    )
     expect(remove_ben).to_have_accessible_name("Remove Ben")
     remove_ben.click()
     confirm = members.get_by_test_id("member-confirm")
@@ -120,8 +124,11 @@ def test_disabling_an_account_names_it_in_the_action_log(browser: Browser, fresh
     setup = create_board(fresh_instance, ("Anna", "Ben"), roles={"Ben": "owner"})
     ben = login(setup.url, setup.emails["Ben"], ADMIN_PASSWORD)
     csrf = {"X-CSRF-Token": ben.get("/api/session").json()["csrfToken"]}
-    ben.post(f"/api/workspaces/{setup.workspace_id}/keys", json={"name": "Ben's agent", "role": "editor",
-                                                                 "expiresInDays": 30}, headers=csrf).raise_for_status()
+    ben.post(
+        f"/api/workspaces/{setup.workspace_id}/keys",
+        json={"name": "Ben's agent", "role": "editor", "expiresInDays": 30},
+        headers=csrf,
+    ).raise_for_status()
     ben.close()
 
     admin = browser.new_context().new_page()

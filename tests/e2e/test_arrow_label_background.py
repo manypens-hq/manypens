@@ -118,7 +118,5 @@ def test_the_area_behind_a_label_is_measured_in_the_browser_and_on_the_server(
         assert server[3] == pytest.approx(h, abs=0.02), text
         if text in KALAM:
             glyphs = max(len(line) for line in text.split("\n"))
-            assert server[2] == pytest.approx(
-                w, abs=0.2 if browser_name == "firefox" else 0.5 * glyphs
-            ), text
+            assert server[2] == pytest.approx(w, abs=0.2 if browser_name == "firefox" else 0.5 * glyphs), text
     page.context.close()

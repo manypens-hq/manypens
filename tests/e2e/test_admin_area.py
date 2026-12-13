@@ -17,8 +17,9 @@ def test_admin_sees_all_workspaces_members_accounts_and_invitations(browser: Bro
     ben = setup.client("Ben")
     csrf = {"X-CSRF-Token": ben.get("/api/session").json()["csrfToken"]}
     ws = ben.post("/api/workspaces", json={"name": "Team B"}, headers=csrf).json()["id"]
-    ben.post(f"/api/workspaces/{ws}/members", json={"email": setup.emails["Anna"], "role": "viewer"},
-             headers=csrf).raise_for_status()
+    ben.post(
+        f"/api/workspaces/{ws}/members", json={"email": setup.emails["Anna"], "role": "viewer"}, headers=csrf
+    ).raise_for_status()
     ben.close()
 
     page = browser.new_context().new_page()
@@ -31,8 +32,10 @@ def test_admin_sees_all_workspaces_members_accounts_and_invitations(browser: Bro
     page.get_by_test_id("nav-admin").click()
     area = page.get_by_test_id("admin-area")
     expect(area).to_be_visible()
-    expected = {"Team A": {"Anna": "owner", "Ben": "editor", "Carla": "viewer"},
-                "Team B": {"Ben": "owner", "Anna": "viewer"}}
+    expected = {
+        "Team A": {"Anna": "owner", "Ben": "editor", "Carla": "viewer"},
+        "Team B": {"Ben": "owner", "Anna": "viewer"},
+    }
     for name, members in expected.items():
         block = page.locator(f'[data-testid="admin-workspace"][data-name="{name}"]')
         expect(block).to_be_visible()
@@ -57,7 +60,8 @@ def test_account_without_admin_rights_has_no_access(browser: Browser, fresh_inst
     expect(page.get_by_test_id("nav-admin")).to_have_count(0)
     page.goto(f"{setup.url}/admin")
     expect(page.get_by_role("alert")).to_contain_text(
-        "No access. The administration area is reserved for administrators.")
+        "No access. The administration area is reserved for administrators."
+    )
     expect(page.get_by_test_id("admin-area")).to_have_count(0)
     expect(page.get_by_test_id("account-list")).to_have_count(0)
     assert "Team A" not in page.content() and "admin@example.test" not in page.content()

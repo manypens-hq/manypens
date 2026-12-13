@@ -58,9 +58,7 @@ def offline(route: Route) -> None:
 
 
 def limited(route: Route) -> None:
-    route.fulfill(
-        status=429, content_type="application/json", body=LIMITED, headers={"Retry-After": "30"}
-    )
+    route.fulfill(status=429, content_type="application/json", body=LIMITED, headers={"Retry-After": "30"})
 
 
 # Page → (who opens it, its address, the request it loads with, the text it shows when that
@@ -106,9 +104,7 @@ PAGES: dict[str, tuple[str, Callable[[BoardSetup], str], Callable[[BoardSetup], 
 
 
 @pytest.mark.parametrize("page_name", list(PAGES))
-def test_a_page_that_cannot_load_says_why_instead_of_no_access(
-    browser: Browser, fresh_instance, page_name
-):
+def test_a_page_that_cannot_load_says_why_instead_of_no_access(browser: Browser, fresh_instance, page_name):
     setup = create_board(fresh_instance, ("Anna",))
     who, address, request, refused = PAGES[page_name]
     email = ADMIN if who == "admin" else setup.emails.get(who)
@@ -147,9 +143,7 @@ def test_a_page_that_cannot_load_says_why_instead_of_no_access(
     page.context.close()
 
 
-def test_a_refused_request_still_says_no_access_and_the_error_is_translated(
-    browser: Browser, fresh_instance
-):
+def test_a_refused_request_still_says_no_access_and_the_error_is_translated(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
     api_set_language(setup.url, setup.emails["Anna"], "de")
     page = signed_in(browser, setup, setup.emails["Anna"])
@@ -175,16 +169,12 @@ def test_a_refused_request_still_says_no_access_and_the_error_is_translated(
         ),
     )
     page.reload()
-    expect(page.get_by_test_id("load-error")).to_have_text(
-        de["error.rate_limited"].replace("{seconds}", "30")
-    )
+    expect(page.get_by_test_id("load-error")).to_have_text(de["error.rate_limited"].replace("{seconds}", "30"))
     page.context.close()
 
 
 @pytest.mark.parametrize("language", ["en", "de"])
-def test_signing_out_without_a_connection_says_so_and_stays_signed_in(
-    browser: Browser, fresh_instance, language
-):
+def test_signing_out_without_a_connection_says_so_and_stays_signed_in(browser: Browser, fresh_instance, language):
     setup = create_board(fresh_instance, ("Anna",))
     api_set_language(setup.url, setup.emails["Anna"], language)
     texts = interface_texts(language)
@@ -236,9 +226,7 @@ def test_the_shell_shows_a_page_when_it_fails_while_rendering(browser: Browser, 
     page.context.close()
 
 
-def test_a_page_of_draw_shows_a_page_when_it_fails_while_rendering(
-    browser: Browser, fresh_instance
-):
+def test_a_page_of_draw_shows_a_page_when_it_fails_while_rendering(browser: Browser, fresh_instance):
     """Draw renders into a React root of its own: a failure there leaves the shell (top bar,
     sign-out) as it is, and the page of Draw says what happened."""
     setup = create_board(fresh_instance, ("Anna",))
@@ -300,9 +288,7 @@ DRAW_PAGES: dict[str, tuple[Callable[[BoardSetup], str], Callable[[BoardSetup], 
 
 
 @pytest.mark.parametrize("page_name", list(DRAW_PAGES))
-def test_a_page_of_draw_that_cannot_load_offers_to_try_again(
-    browser: Browser, fresh_instance, page_name
-):
+def test_a_page_of_draw_that_cannot_load_offers_to_try_again(browser: Browser, fresh_instance, page_name):
     setup = create_board(fresh_instance, ("Anna",))
     address, request, content, to_home = DRAW_PAGES[page_name]
     page = (
@@ -452,9 +438,7 @@ def test_another_board_starts_counting_its_attempts_anew(browser: Browser, fresh
 
 
 @pytest.mark.parametrize("language", ["en", "de"])
-def test_a_workspace_that_fails_to_load_again_later_offers_to_try_again(
-    browser: Browser, fresh_instance, language
-):
+def test_a_workspace_that_fails_to_load_again_later_offers_to_try_again(browser: Browser, fresh_instance, language):
     setup = create_board(fresh_instance, ("Anna",))
     api_set_language(setup.url, setup.emails["Anna"], language)
     texts = interface_texts(language)

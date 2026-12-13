@@ -49,8 +49,9 @@ def move_and_stop(ben: Page, box: dict, start: tuple[int, int], step: tuple[int,
     return start[0] + 10 * step[0], start[1] + 10 * step[1]
 
 
-def test_the_last_position_of_a_pointer_arrives_soon_after_the_mouse_stops(browser: Browser, fresh_instance,
-                                                                            record_property):
+def test_the_last_position_of_a_pointer_arrives_soon_after_the_mouse_stops(
+    browser: Browser, fresh_instance, record_property
+):
     setup = create_board(fresh_instance, ("Anna", "Ben"))
     anna, ben = open_board(browser, setup, "Anna"), open_board(browser, setup, "Ben")
     box = canvas_box(ben)

@@ -22,9 +22,11 @@ def ok(res):
 def editor_key(setup) -> str:
     c = setup.client("Anna")
     try:
-        r = c.post(f"/api/workspaces/{setup.workspace_id}/keys",
-                   json={"name": "Planner", "role": "editor", "expiresInDays": 1},
-                   headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]})
+        r = c.post(
+            f"/api/workspaces/{setup.workspace_id}/keys",
+            json={"name": "Planner", "role": "editor", "expiresInDays": 1},
+            headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]},
+        )
         r.raise_for_status()
         return r.json()["key"]
     finally:

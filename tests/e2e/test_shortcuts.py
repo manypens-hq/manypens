@@ -13,13 +13,30 @@ from conftest import api_set_language, interface_texts
 pytestmark = pytest.mark.e2e
 ROOT = Path(__file__).resolve().parents[2]
 VIEW = {"x": -300, "y": -50, "zoom": 1}
-STYLE = {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-         "strokeStyle": "solid", "opacity": 1}
+STYLE = {
+    "strokeColor": "#1e1e1e",
+    "fill": {"color": None, "pattern": "hachure"},
+    "strokeWidth": 2,
+    "strokeStyle": "solid",
+    "opacity": 1,
+}
 
 
 def el(n: int, kind: str, x: float, y: float, w: float = 160, h: float = 100, **extra) -> dict:
-    return {"id": f"00000000-0000-4000-8000-00000000000{n}", "type": kind, "x": x, "y": y, "width": w, "height": h,
-            "angle": 0, "z": n, "groupIds": [], "seed": n, "style": STYLE, **extra}
+    return {
+        "id": f"00000000-0000-4000-8000-00000000000{n}",
+        "type": kind,
+        "x": x,
+        "y": y,
+        "width": w,
+        "height": h,
+        "angle": 0,
+        "z": n,
+        "groupIds": [],
+        "seed": n,
+        "style": STYLE,
+        **extra,
+    }
 
 
 # A, B, C overlap each other (layers); E is clear of them; T is a text
@@ -80,13 +97,14 @@ def in_language(rows: list[tuple[str, str, str]], language: str) -> list[tuple[s
         assert result != text or found.keys() <= SAME_IN_EVERY_LANGUAGE, f"not translated: {sorted(found)} {text!r}"
         return result
 
-    return [(translated(area), translated(combination, True), translated(action))
-            for area, combination, action in rows]
+    return [(translated(area), translated(combination, True), translated(action)) for area, combination, action in rows]
 
 
 def selection(page: Page) -> list[str]:
-    return sorted(IDS.get(i, i) for i in filter(None, page.get_by_test_id("board-canvas")
-                                                .get_attribute("data-selected").split(" ")))
+    return sorted(
+        IDS.get(i, i)
+        for i in filter(None, page.get_by_test_id("board-canvas").get_attribute("data-selected").split(" "))
+    )
 
 
 @pytest.fixture
@@ -165,8 +183,18 @@ def test_every_shortcut_of_the_list_does_its_action(board):
     page.on("filechooser", file_dialogs_reach_the_test)
 
     # --- Tools ---
-    for key, name in {"V": "select", "H": "hand", "R": "rectangle", "O": "ellipse", "D": "diamond", "L": "line",
-                      "A": "arrow", "P": "freehand", "T": "text", "V ": "select"}.items():
+    for key, name in {
+        "V": "select",
+        "H": "hand",
+        "R": "rectangle",
+        "O": "ellipse",
+        "D": "diamond",
+        "L": "line",
+        "A": "arrow",
+        "P": "freehand",
+        "T": "text",
+        "V ": "select",
+    }.items():
         press(key.lower().strip(), key.strip())
         pressed(name)
     press("Shift+R")  # an upper-case letter works as well

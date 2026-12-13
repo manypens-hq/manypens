@@ -14,9 +14,16 @@ pytestmark = pytest.mark.e2e
 def test_open_editor_stays_untouched_by_attacks_and_shows_the_stored_state(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna", "Ben"))
     anna = setup.client()
-    write_elements(anna, setup.board_id, [{**el(OK), "style": STYLE}, {**el(FH, "freehand"), "style": STYLE},
-                                          {**el(TXT, "text"), "style": STYLE},
-                                          {**el(LAB, label={"text": "a", "fontSize": 20}), "style": STYLE}])
+    write_elements(
+        anna,
+        setup.board_id,
+        [
+            {**el(OK), "style": STYLE},
+            {**el(FH, "freehand"), "style": STYLE},
+            {**el(TXT, "text"), "style": STYLE},
+            {**el(LAB, label={"text": "a", "fontSize": 20}), "style": STYLE},
+        ],
+    )
     page = open_board(browser, setup, name="Ben", view={"x": 0, "y": 0, "zoom": 1})
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))

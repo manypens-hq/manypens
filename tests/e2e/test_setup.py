@@ -39,8 +39,16 @@ def test_first_admin_only_via_setup_key(page: Page, fresh_instance):
     expect(page.get_by_test_id("setup-closed")).to_be_visible()
     with httpx.Client(base_url=url) as c:
         token = c.get("/api/session").json()["csrfToken"]
-        r = c.post("/api/setup", json={"setupKey": key, "email": "second@example.test", "name": "Second",
-                                       "password": "a-really-long-password"}, headers={"X-CSRF-Token": token})
+        r = c.post(
+            "/api/setup",
+            json={
+                "setupKey": key,
+                "email": "second@example.test",
+                "name": "Second",
+                "password": "a-really-long-password",
+            },
+            headers={"X-CSRF-Token": token},
+        )
     assert r.status_code == 409
 
     # Registration without an invitation: the page and the API refuse
@@ -49,8 +57,11 @@ def test_first_admin_only_via_setup_key(page: Page, fresh_instance):
     expect(page.locator("#password")).to_have_count(0)
     with httpx.Client(base_url=url) as c:
         token = c.get("/api/session").json()["csrfToken"]
-        r = c.post("/api/auth/register", json={"name": "Eve", "password": "a-really-long-password"},
-                   headers={"X-CSRF-Token": token})
+        r = c.post(
+            "/api/auth/register",
+            json={"name": "Eve", "password": "a-really-long-password"},
+            headers={"X-CSRF-Token": token},
+        )
     assert r.status_code == 403
 
     # Signing in with the created account works

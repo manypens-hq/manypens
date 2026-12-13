@@ -48,9 +48,7 @@ def test_an_upload_after_the_session_ended_leads_to_the_sign_in(browser: Browser
     page.context.close()
 
 
-def test_a_late_answer_after_the_sign_out_keeps_the_page_without_an_account(
-    page: Page, fresh_instance
-):
+def test_a_late_answer_after_the_sign_out_keeps_the_page_without_an_account(page: Page, fresh_instance):
     url = fresh_instance.url
     browser_setup_admin(page, fresh_instance, "ada@example.test")
     # The first request of the start page waits in the browser until the person is signed out
