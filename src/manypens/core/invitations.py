@@ -100,9 +100,11 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
     db.execute(delete(Invitation).where(Invitation.id.in_([old.id for old in older])))
     db.add(inv)
     db.commit()
-    # Read back before the mail: once the mail waits, a stop may cancel the request and close this session in
-    # another thread, so nothing after the mail uses it
+    # Read back before the mail, and end the reading transaction: no transaction stays open while the mail waits,
+    # and once it waits, a stop may cancel the request and close this session in another thread, so nothing after
+    # the mail uses it
     db.refresh(inv)
+    db.commit()
     link = invitation_link(request, token)
     subject, text = invitation_mail(admin, link, inv.language)
     settings = request.app.state.settings

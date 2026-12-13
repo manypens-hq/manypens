@@ -202,6 +202,24 @@ def test_a_failed_mail_leaves_the_invitations_as_they_were(ctx, monkeypatch):  #
     assert register(guest, first, "Anna") == 200
 
 
+def refusing_session(app, closed: threading.Event, sessions: list) -> None:
+    """The session of each request (get_db) refuses every use once `closed` is set, as if the end of a cancelled
+    request were closing it in another thread; `sessions` gets each session."""
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("the session of the request is being closed by the end of the request")
+
+    def request_session():
+        with app.state.sessionmaker() as db:
+            for name in ("execute", "scalar", "scalars", "get", "add", "flush", "commit", "rollback", "refresh"):
+                original = getattr(db, name)
+                setattr(db, name, lambda *a, _original=original, **k: refuse() if closed.is_set()
+                        else _original(*a, **k))
+            sessions.append(db)
+            yield db
+
+    app.dependency_overrides[get_db] = request_session
+
+
 def test_a_failed_mail_puts_the_invitations_back_without_the_session_of_the_request(ctx, monkeypatch):  # noqa: F811
     """When the server stops, it cancels the request of an invitation whose thread still waits for the mail server,
     and the end of the cancelled request closes its database session (get_db) in another thread, at a moment that
@@ -216,22 +234,11 @@ def test_a_failed_mail_puts_the_invitations_back_without_the_session_of_the_requ
               for i in open_invitations(engine, email)]
     closed = threading.Event()
 
-    def refuse(*_args, **_kwargs):
-        raise RuntimeError("the session of the request is being closed by the end of the request")
-
-    def request_session():
-        with app.state.sessionmaker() as db:
-            for name in ("execute", "scalar", "scalars", "get", "add", "flush", "commit", "rollback", "refresh"):
-                original = getattr(db, name)
-                setattr(db, name, lambda *a, _original=original, **k: refuse() if closed.is_set()
-                        else _original(*a, **k))
-            yield db
-
     def fail(*_args, **_kwargs) -> None:
         closed.set()
         raise MailError("SSLEOFError")
 
-    app.dependency_overrides[get_db] = request_session
+    refusing_session(app, closed, [])
     monkeypatch.setattr(invitations, "send_mail", fail)
     try:
         r = invite(admin, email)
@@ -242,3 +249,25 @@ def test_a_failed_mail_puts_the_invitations_back_without_the_session_of_the_requ
              for i in open_invitations(engine, email)]
     assert after == before
     assert register(guest, first, "Anna") == 200
+
+
+def test_a_sent_mail_needs_neither_a_transaction_nor_the_session_of_the_request(ctx, monkeypatch):  # noqa: F811
+    """While the mail is being sent, no transaction of the request is open, and once the mail waits, the request no
+    longer uses its session: the end of a cancelled request may close it in another thread. Here the session
+    refuses every use from the start of the mail: the invitation is answered all the same."""
+    admin, guest, _, app = ctx
+    email = unique_email("sent")
+    closed = threading.Event()
+    sessions: list = []
+    open_then: list[bool] = []
+    links = capture_mails(monkeypatch, lambda _token: (open_then.append(sessions[-1].in_transaction()),
+                                                       closed.set()))
+    refusing_session(app, closed, sessions)
+    try:
+        r = invite(admin, email)
+    finally:
+        app.dependency_overrides.pop(get_db)
+    assert r.status_code == 201, r.text
+    assert r.json()["email"] == email and r.json()["status"] == "open" and r.json()["mailSent"] is True
+    assert open_then == [False]
+    assert register(guest, links[0], "Anna") == 200
