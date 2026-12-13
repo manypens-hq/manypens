@@ -1,12 +1,15 @@
 """Invitations in the admin area and registration through the invitation link."""
 
 import logging
+import uuid
+from collections.abc import Callable
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import delete, insert, select
+from sqlalchemy.orm import Session
 
 from . import security
 from .auth import (
@@ -97,6 +100,9 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
     db.execute(delete(Invitation).where(Invitation.id.in_([old.id for old in older])))
     db.add(inv)
     db.commit()
+    # Read back before the mail: once the mail waits, a stop may cancel the request and close this session in
+    # another thread, so nothing after the mail uses it
+    db.refresh(inv)
     link = invitation_link(request, token)
     subject, text = invitation_mail(admin, link, inv.language)
     settings = request.app.state.settings
@@ -104,6 +110,7 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
     if not mail_sent:
         log_unsent_mail(email, subject, link)
     else:
+        new_id = inv.id
         # When the server stops, the mail is stopped and the end of the application waits until the earlier state is
         # back (manypens.core.mail.settling), also for a request it cancelled already
         with settling():
@@ -111,14 +118,21 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
                 send_mail(settings, email, subject, text)
             except MailError as exc:
                 log.warning("Invitation mail not sent: %s", exc)
-                db.execute(delete(Invitation).where(Invitation.id == inv.id))
-                for row in replaced:
-                    db.execute(insert(Invitation).values(**row))
-                db.commit()
+                _put_back(request.app.state.sessionmaker, new_id, replaced)
                 raise error(502, "mail_failed") from None
-    db.refresh(inv)
     log.info("Invitation created")
     return {**invitation_json(inv), "link": link, "mailSent": mail_sent}
+
+
+def _put_back(sessionmaker: Callable[[], Session], new_id: uuid.UUID, replaced: list[dict[str, Any]]) -> None:
+    """Delete the invitation whose mail failed and put the ones it replaced back as they were, in a session of its
+    own. Not in the session of the request: when the server stops, it cancels a request whose mail still waits, and
+    the end of the cancelled request closes that session in another thread while this one may still use it."""
+    with sessionmaker() as db:
+        db.execute(delete(Invitation).where(Invitation.id == new_id))
+        for row in replaced:
+            db.execute(insert(Invitation).values(**row))
+        db.commit()
 
 
 def _valid_invitation(db: Db, token: str, *, lock: bool = False) -> Invitation:

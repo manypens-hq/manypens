@@ -27,6 +27,12 @@ release may change.
   with a tab after the first slash, which the browser's URL parser would have
   read as the address of another host; the browser itself refused to go
   there.
+- **An invitation whose mail is stopped when the server stops** puts the
+  earlier invitations for the address back reliably. The request is
+  cancelled while its mail still waits, and the end of the cancelled request
+  could close its database session while the invitations were being put
+  back; the address then had no open invitation at all. They are now put back
+  in a session of their own.
 
 ### Security
 

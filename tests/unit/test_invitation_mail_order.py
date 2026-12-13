@@ -23,6 +23,7 @@ from test_invitations import PASSWORD, csrf, ctx, invite  # noqa: F401  (fixture
 
 from conftest import invitation_token, unique_email, wait_for_mail
 from manypens.core import invitations, security
+from manypens.core.auth import get_db
 from manypens.core.mail import MailError
 from manypens.core.models import Account, Invitation
 
@@ -198,4 +199,46 @@ def test_a_failed_mail_leaves_the_invitations_as_they_were(ctx, monkeypatch):  #
              for i in open_invitations(engine, email)]
     assert after == before
     assert admin.get("/api/admin/invitations").json()["invitations"] == listed
+    assert register(guest, first, "Anna") == 200
+
+
+def test_a_failed_mail_puts_the_invitations_back_without_the_session_of_the_request(ctx, monkeypatch):  # noqa: F811
+    """When the server stops, it cancels the request of an invitation whose thread still waits for the mail server,
+    and the end of the cancelled request closes its database session (get_db) in another thread, at a moment that
+    depends on the event loop. A session is not made for two threads at once: if the thread of the request used it
+    to put the earlier invitations back, the close could take part of that work along. Here the session of the
+    request refuses every use once the mail has failed: the invitations are put back all the same."""
+    admin, guest, engine, app = ctx
+    email = unique_email("closed")
+    assert invite(admin, email).status_code == 201
+    first = invitation_token(wait_for_mail(email))
+    before = [(i.id, i.token_hash, i.created_at, i.expires_at, i.created_by, i.language)
+              for i in open_invitations(engine, email)]
+    closed = threading.Event()
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("the session of the request is being closed by the end of the request")
+
+    def request_session():
+        with app.state.sessionmaker() as db:
+            for name in ("execute", "scalar", "scalars", "get", "add", "flush", "commit", "rollback", "refresh"):
+                original = getattr(db, name)
+                setattr(db, name, lambda *a, _original=original, **k: refuse() if closed.is_set()
+                        else _original(*a, **k))
+            yield db
+
+    def fail(*_args, **_kwargs) -> None:
+        closed.set()
+        raise MailError("SSLEOFError")
+
+    app.dependency_overrides[get_db] = request_session
+    monkeypatch.setattr(invitations, "send_mail", fail)
+    try:
+        r = invite(admin, email)
+    finally:
+        app.dependency_overrides.pop(get_db)
+    assert r.status_code == 502 and r.json()["detail"]["code"] == "mail_failed"
+    after = [(i.id, i.token_hash, i.created_at, i.expires_at, i.created_by, i.language)
+             for i in open_invitations(engine, email)]
+    assert after == before
     assert register(guest, first, "Anna") == 200
