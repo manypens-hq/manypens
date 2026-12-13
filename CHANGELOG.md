@@ -64,6 +64,11 @@ release may change.
   lookups that run at a time (`invalid_key_lookups`), and for the wrong keys
   of the address itself. A key that was valid within the last 10 minutes is
   now looked up at once; it is still looked up, so a revoked key is refused.
+- **One cookie for read links instead of one per board.** Every link a
+  guest opened set a cookie of its own, so the cookie header grew with every
+  link until a server or proxy refused the requests. One cookie now holds the
+  links a browser opened last, at most 20, one per board; a view of a link
+  that dropped out loses access when it connects again.
 
 ### Security
 

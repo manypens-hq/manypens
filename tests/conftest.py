@@ -363,6 +363,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_mcp_access.py",
         "unit/test_mcp_field_run.py",
         "unit/test_presence_channel.py",
+        "unit/test_read_link_cookie.py",
         "unit/test_read_links.py",
         "unit/test_secrets_config.py",
         "unit/test_serve_forwarded_headers.py",
