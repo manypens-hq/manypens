@@ -641,6 +641,12 @@ def pytest_collection_modifyitems(config, items) -> Iterator[None]:
             item.add_marker(pytest.mark.docs)
     yield
     select_group(config, items)
+    # The synchronous API of Playwright keeps its event loop registered as the running loop of the main thread from
+    # the first test that starts it (fixture "playwright", which every browser test uses) to the end of the session,
+    # and asyncio.run() refuses to start under a running loop. The tests without Playwright therefore run first,
+    # each kind in its order, so that a run with both kinds (several sections, or a module with both) works. A
+    # module with both kinds is split by that, and its module fixtures are set up once for each part.
+    items.sort(key=lambda item: "playwright" in getattr(item, "fixturenames", ()))
 
 
 @pytest.fixture(scope="session")
