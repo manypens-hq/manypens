@@ -230,6 +230,7 @@ SERIAL_MODULES = {
     "test_stop_while_the_own_name_is_looked_up.py",
     "test_moving_between_instances.py",  # starts `manypens serve` twice and waits up to 30 s for each
     "test_data_directory_access.py",  # starts `manypens serve` and waits up to 30 s for it
+    "test_ws_fragments.py",  # starts `manypens serve` and waits up to 30 s for it
     # Browser tests
     "test_concurrent_editing.py",  # changes reach both sides in < 1 s
     "test_login_throttle.py",      # time window of 15 s (a shorter one failed under load)
@@ -418,6 +419,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_tool_names.py",
         "test_web_boundary.py",
         "test_worker_shutdown.py",
+        "test_ws_fragments.py",
         "unit/test_account_disable_api.py",
         "unit/test_database_guarantees.py",
         "unit/test_docs_example_board.py",

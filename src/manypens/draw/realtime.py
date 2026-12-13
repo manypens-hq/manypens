@@ -24,6 +24,11 @@ that is answered as soon as the allowance permits, with the state of the board t
 answered together with it (one answer for the last of them: a client's state only grows). No request goes unanswered,
 and the updates of the others reach the connection meanwhile as usual.
 
+The answer with the whole board (to an empty state vector, what every client asks for when it opens a board) is built
+once per state of the room and shared by every connection that asks for it until the board changes: building it holds
+the event loop (pycrdt keeps the GIL), about 0.14 s for 50,000 elements. `manypens serve` then sends it in fragments
+(manypens.core.wsframes), so that compressing it for each connection does not hold the event loop either.
+
 Guests of read links open a new connection without an account, and the first answer of every connection is the
 whole board. Their answers therefore also draw on an allowance per client address (as the other limits per address
 count it: manypens.core.ratelimit.client_key, the forwarded address only from a trusted proxy), the first answer of
@@ -83,6 +88,9 @@ log = logging.getLogger("manypens.realtime")
 COMPACT_AFTER_UPDATES = 500
 COMPACT_AFTER_IDLE_S = 60.0
 EMPTY_UPDATE = b"\x00\x00"
+# A request for the state with an empty state vector: sync, step 1, a state vector without any client. The answer is
+# the whole board (Room.whole_state).
+WHOLE_STATE_REQUEST = bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP1, 1, 0])
 ROOTS = frozenset({"elements"})  # the only root the editor creates (elementsMap in the web client)
 # Answers to SYNC_STEP1 per connection after the first (see the module): on average at most this many bytes a second,
 # with a burst of SYNC_ANSWER_BURST_BYTES. A whole board of 5,000 elements (2.9 MB, about 55 ms of the event loop with
@@ -165,6 +173,18 @@ class Room(foundation.Room):
         self.last_id = 0
         self.idle: asyncio.TimerHandle | None = None
         self.touched_at = 0.0
+        self.whole: bytes | None = None  # the answer with the whole board for the present state, once built
+
+    def whole_state(self) -> bytes:
+        """The answer to a request for the whole state, built once until the document changes (`changed`)."""
+        if self.whole is None:
+            self.whole = handle_sync_message(WHOLE_STATE_REQUEST[1:], self.doc)
+        return self.whole
+
+    def changed(self) -> None:
+        """The document changed or was replaced: the answer with the whole board is built anew when it is asked
+        for."""
+        self.whole = None
 
     def rebuild_shadow(self) -> None:
         self.shadow = Doc()
@@ -314,6 +334,7 @@ class Hub(foundation.Hub):
         state, last_id, count = fetched
         room.doc = Doc()
         room.doc.apply_update(state)
+        room.changed()
         room.shadow = Doc()
         room.shadow.apply_update(state)
         room.last_id = last_id
@@ -436,6 +457,7 @@ class Hub(foundation.Hub):
         CLOSE_REJECTED so that they load the stored state. Result: applied."""
         try:
             room.doc.apply_update(update_bytes)
+            room.changed()
             return True
         except Exception:
             log.exception("Update could not be applied to the room, reloading the room (board %s)",
@@ -781,7 +803,10 @@ class SyncAnswers:
 
     async def _answer(self, message: bytes) -> None:
         self.first = False
-        reply = handle_sync_message(message[1:], self.room.doc)
+        if message == WHOLE_STATE_REQUEST:
+            reply = self.room.whole_state()
+        else:
+            reply = handle_sync_message(message[1:], self.room.doc)
         if reply:
             self.own.charge(len(reply))
             if self.shared is not None:

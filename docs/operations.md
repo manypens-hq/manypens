@@ -218,10 +218,9 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
 
 - **One board** holds at most 50,000 elements. A line or arrow has at most
   10,000 points, a freehand stroke 20,000, a text 10,000 characters.
-- **Opening a very large board** pauses live updates for everyone on the
-  server for a moment. It becomes noticeable around 50,000 elements: about
-  half a second per person who opens it, up to about two seconds when four
-  open it at once.
+- **Opening a very large board** delays live updates for everyone on the
+  server for a moment. It becomes noticeable around 50,000 elements: up to
+  about 0.7 seconds when four people open it at once, while others edit.
 - **Importing** a file takes time in proportion to its size: seconds for
   ordinary boards, up to about 11 minutes for a file at the default limit of
   25 MB without its images. The request stays open that long, so the reverse

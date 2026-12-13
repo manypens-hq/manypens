@@ -78,6 +78,12 @@ release may change.
   links a browser opened last, at most 20, one per board. A view whose link
   dropped out of the cookie (for example after links were opened in other
   tabs at the same time) opens its link again and stays live.
+- **Opening a very large board holds up the live updates of others less.**
+  The whole board is built once for everyone who opens it, and
+  `manypens serve` sends it in parts, so that compressing it no longer holds
+  the server: with 50,000 elements and four people opening the board at
+  once, the updates of others are delayed by up to about 0.7 s instead of
+  1.8 s.
 
 ### Security
 
