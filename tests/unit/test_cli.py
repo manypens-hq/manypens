@@ -439,6 +439,25 @@ def test_the_check_for_writing_changes_nothing_in_a_database_that_can_be_written
     assert sqlite_revision(database) == [(HEAD,)]
 
 
+def test_the_check_for_writing_does_not_wait_for_a_database_another_process_writes_to(env, tmp_path):
+    """Another process holds the write lock of the database (a second command, a backup): the database is writable,
+    and migrate goes on at once instead of waiting for the lock."""
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    writer = sqlite3.connect(data / "manypens.sqlite3", isolation_level=None)
+    try:
+        writer.execute("BEGIN IMMEDIATE")
+        began = time.monotonic()
+        r = manypens("migrate", "--data-dir", str(data), env=env, cwd=tmp_path)
+        took = time.monotonic() - began
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+    assert r.returncode == 0, r.stderr
+    assert f"The database is up to date (revision {HEAD})." in r.stdout
+    assert took < 5, took
+
+
 def test_a_database_that_cannot_be_opened_for_another_reason_gets_no_word_on_owners(env, tmp_path):
     """Everything that exists is in reach (here a directory stands where the database belongs): SQLite's reason
     alone, as before, without a hint at owners that would mislead."""
@@ -454,19 +473,20 @@ def test_a_database_that_cannot_be_opened_for_another_reason_gets_no_word_on_own
 NOTE = "NOTE: The database comes from "
 
 
-@pytest.mark.parametrize("variable", ["MP_DATABASE_URL", "MP_DATABASE_URL_FILE"])
+@pytest.mark.parametrize("given", ["MP_DATABASE_URL", "mp_database_url", "MP_DATABASE_URL_FILE"])
 def test_init_with_a_database_from_the_environment_notes_that_manypens_toml_does_not_name_it(
-        env, tmp_path, variable):
+        env, tmp_path, given):
     """init does not write the URL into manypens.toml (it may hold a password). Since a later command without the
     variable would use a new SQLite database in the data directory, init says so: once per run, on stderr, without
-    the URL."""
+    the URL. The settings take the variable in lower case as well."""
     database = tmp_path / "elsewhere.sqlite3"
     url = f"sqlite:///{database}"
+    variable = given.upper()
     if variable == "MP_DATABASE_URL_FILE":
         (tmp_path / "url").write_text(url)
-        env = {**env, variable: str(tmp_path / "url")}
+        env = {**env, given: str(tmp_path / "url")}
     else:
-        env = {**env, variable: url}
+        env = {**env, given: url}
     data = tmp_path / "data"
     for _ in range(2):  # a new and an existing manypens.toml
         r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
@@ -610,6 +630,34 @@ def test_serve_on_a_port_in_use_keeps_the_setup_key(env, tmp_path):
     with sqlite3.connect(data / "manypens.sqlite3") as conn:
         stored = conn.execute("SELECT key_hash FROM setup_state WHERE id = 1").fetchone()[0]
     assert stored == setup_key_hash(key)
+
+
+FAILING_SETUP_KEY = """
+import sys
+from manypens import cli
+from manypens.core import auth
+
+def fail(engine):
+    raise RuntimeError("the database went away")
+
+auth.ensure_setup_key = fail
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+
+def test_serve_that_cannot_create_the_setup_key_stops_in_order(env, tmp_path):
+    """The setup key is created after the server listens. If that fails, the server says why in one line, stops the
+    application in order, and ends with the exit code of a start that failed, without a traceback."""
+    data = tmp_path / "data"
+    assert manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path).returncode == 0
+    port = _free_port()
+    r = subprocess.run([sys.executable, "-c", FAILING_SETUP_KEY, "serve", "--data-dir", str(data), "--port",
+                        str(port)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    output = r.stdout + r.stderr
+    assert r.returncode == 3, output
+    assert "manypens: The server did not start: RuntimeError: the database went away" in output, output
+    assert "Application shutdown complete." in output, output
+    assert "Traceback" not in output, output
 
 
 def test_serve_migrates_a_new_database_and_says_so(env, tmp_path, empty_database):
