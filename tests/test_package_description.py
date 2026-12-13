@@ -155,6 +155,21 @@ def file_of(target: str) -> Path | None:
             "<IMG SRC=\"docs/b.png\"> <A Href='docs/a.md'>a</A>",
             f"<IMG SRC=\"{RAW_FILES}docs/b.png\"> <A Href='{PAGES}docs/a.md'>a</A>",
         ),
+        # The target on the next line, in angle brackets with spaces, a path through ../ that stays
+        # in the repository
+        ("[Docs](\n  docs/index.md)", f"[Docs](\n  {PAGES}docs/index.md)"),
+        ('[a](\ndocs/a.md "Title")', f'[a](\n{PAGES}docs/a.md "Title")'),
+        ("[a](<docs/a file.md>)", f"[a](<{PAGES}docs/a%20file.md>)"),
+        ("![b](<docs/my image.png>)", f"![b](<{RAW_FILES}docs/my%20image.png>)"),
+        ("[x]: <docs/a b.md>\n", f"[x]: <{PAGES}docs/a%20b.md>\n"),
+        ("[x]:\n  docs/a.md\n", f"[x]:\n  {PAGES}docs/a.md\n"),
+        ("[a](docs/../LICENSE)", f"[a]({PAGES}LICENSE)"),
+        # Attributes without quotes, with white space around =
+        ("<a href=docs/a.md>a</a>", f"<a href={PAGES}docs/a.md>a</a>"),
+        ("<IMG SRC=docs/b.png ALT=b>", f"<IMG SRC={RAW_FILES}docs/b.png ALT=b>"),
+        ('<img src = "docs/b.png">', f'<img src = "{RAW_FILES}docs/b.png">'),
+        ("<a href='docs/a.md#part'>a</a>", f"<a href='{PAGES}docs/a.md#part'>a</a>"),
+        ('<a href="">nothing</a>', None),
         # srcset and poster with absolute addresses only
         ('<img srcset="https://example.org/a.png 1x, https://example.org/b.png 2x">', None),
         ("<video poster='https://example.org/p.png'></video>", None),
@@ -189,6 +204,27 @@ def test_a_relative_srcset_or_poster_stops_the_build(markdown, tmp_path):
     with pytest.raises(ValueError, match="srcset and poster: give absolute addresses"):
         BUILD.absolute_links(f"# Title\n\n{markdown}\n")
     # The hook refuses such a README, so that no package is built with it
+    (tmp_path / "README.md").write_text(f"# Title\n\n{markdown}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"^README\.md: "):
+        BUILD.PackageDescriptionHook(str(tmp_path)).update({})
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "[a](../other/README.md)",
+        "[a](..)",
+        "[a](\n../a.md)",
+        "![a](<../my image.png>)",
+        "[x]: ../a.md\n",
+        '<a href="../a.md">a</a>',
+        "<img src=../b.png>",
+        "[a](docs/../../a.md)",
+    ],
+)
+def test_a_link_that_leaves_the_repository_stops_the_build(markdown, tmp_path):
+    with pytest.raises(ValueError, match="leaves the repository"):
+        BUILD.absolute_links(f"# Title\n\n{markdown}\n")
     (tmp_path / "README.md").write_text(f"# Title\n\n{markdown}\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"^README\.md: "):
         BUILD.PackageDescriptionHook(str(tmp_path)).update({})
