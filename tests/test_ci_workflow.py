@@ -306,7 +306,7 @@ PATTERN_READERS: dict[str, list[str]] = {}
 # TypeScript, a constant used elsewhere), or as a regular expression for the suffix alone (not one
 # for a named file such as README\.md), in any case
 MARKDOWN_PATTERN = re.compile(
-    r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|["'`]\.md["'`]|["'/]\\\.md|\\\.md\$|-name\s+["']?\*\.md""",
+    r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|["'`]\.md["'`]|["'/]\\\.md|(?<![\w\]])(?<!\w\))\\\.md\$|-name\s+["']?\*\.md""",
     re.IGNORECASE,
 )
 # The time limit of every job, in minutes. As measured on GitHub, a job of the Python tests (unit,
@@ -902,6 +902,7 @@ def test_only_the_checks_of_the_documentation_find_markdown_files_by_a_pattern()
         "const suffix = `.MD`;",
         'MARKDOWN = re.compile(r"\\.md$")',
         "if (/\\.md$/i.test(name)) {",
+        'STEM = re.compile(r"^(?P<stem>.+)\\.md$")',
     ],
 )
 def test_a_reader_by_pattern_is_recognized(line: str) -> None:
@@ -917,6 +918,8 @@ def test_a_reader_by_pattern_is_recognized(line: str) -> None:
         "# see docs/reverse-proxy.md",
         'files = sorted(root.glob("*.json"))',
         'with pytest.raises(ValueError, match=r"^README\\.md: "):',
+        'CHANGELOG = re.compile(r"^CHANGELOG\\.md$")',
+        "const named = /(?:README|LICENSE)\\.md$/;",
     ],
 )
 def test_a_reader_by_name_is_not_taken_for_one_by_pattern(line: str) -> None:
