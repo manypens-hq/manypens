@@ -129,10 +129,18 @@ def require_account(db: Db, sess: CurrentSession) -> Account:
     return account
 
 
+def sign_in_name(conn: HTTPConnection) -> str:
+    """The name of the authentication of the application: the setting auth, which chose it. The web client learns it
+    from GET /api/session, and the server decides by it whether a password signs in (password_sign_in), so that both
+    always agree. The name an extension gives itself (AuthProvider.name) is not used for this: it may be empty or
+    differ from the name it was installed and chosen under."""
+    return conn.app.state.settings.auth
+
+
 def password_sign_in(conn: HTTPConnection) -> bool:
     """Whether people sign in with a password here: the setting auth chooses the built-in authentication. An extension
     cannot take its name (manypens.core.providers)."""
-    return conn.app.state.settings.auth == BUILT_IN_SIGN_IN
+    return sign_in_name(conn) == BUILT_IN_SIGN_IN
 
 
 def require_password_sign_in(request: Request) -> None:
@@ -204,7 +212,7 @@ def get_session(request: Request, response: Response, db: Db, sess: CurrentSessi
     the authentication of the application (`signIn`, the setting auth: "password" for the built-in one; with another
     one the sign-in page shows a message instead of the password form). An account deleted or disabled after its
     session was looked up counts as signed out."""
-    sign_in = request.app.state.auth.name
+    sign_in = sign_in_name(request)
     account = db.get(Account, sess.account_id) if sess is not None else None
     if sess is not None and account is not None and not account.disabled:
         return {"setupRequired": False, "account": account_json(account), "csrfToken": sess.csrf_token,

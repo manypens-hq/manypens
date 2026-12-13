@@ -140,11 +140,16 @@ whatever the account (30 per minute each by default;
   machine during a lasting flood from 200 addresses, their median was about
   11 ms with 2 (the slowest one in twenty about 20 ms), against 0.5 to 0.6 s
   without the limit; just after a flood starts it is somewhat higher than
-  without the limit (about 10 ms instead of 4). The valid keys of a
-  throttled address do wait: if many people share an address that is
-  throttled itself during a lasting flood from many addresses, their
-  requests take about 0.3 to 0.5 s, or 0.6 to 1 s if that address floods
-  too, about as long as without the limit.
+  without the limit (about 10 ms instead of 4). A key that was valid
+  within the last 10 minutes skips this turn: the server keeps the SHA-256
+  of the last 10,000 such keys in memory (each process its own), and only
+  the holder of a key can send it. Such a key is still looked up, so a key
+  revoked meanwhile is refused. An address that many people share and that
+  is throttled itself during a flood from many addresses therefore serves
+  their keys as fast as any other address, except for the first request of
+  a key, also when wrong keys come from that address too: such a key does
+  not wait for the requests of its address before it either, since nothing
+  is counted for a throttled address.
   There is no limit on requests per address as such: invalid keys from
   addresses that are not throttled yet cost the server one query each, and
   a reverse proxy can limit the requests per address.
@@ -319,9 +324,6 @@ This is deliberate:
   again by reconnecting; the limit on that is per connection. Revoke the link
   if it is abused.
 - **Limits are per process and in memory.** A restart clears them.
-- **A reset link survives a change of the sign-in provider**: if you switch
-  `auth` to another provider and back within the hour a reset link is valid,
-  the link works again.
 - **No two-factor authentication** in the built-in sign-in. A sign-in
   provider from an extension can bring its own
   ([Extending ManyPens](extending.md#providers)).

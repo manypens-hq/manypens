@@ -150,7 +150,8 @@ class Membership(Base):
 
 
 class PasswordReset(Base):
-    """Link from a "forgot password" request: single use, limited in time. Only the SHA-256 of the token is stored."""
+    """Link from a "forgot password" request or, without an SMTP server, created by an administrator (`by_admin`):
+    single use, limited in time. Only the SHA-256 of the token is stored."""
 
     __tablename__ = "password_resets"
 
@@ -160,6 +161,7 @@ class PasswordReset(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    by_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class OAuthClient(Base):

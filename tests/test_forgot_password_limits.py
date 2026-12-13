@@ -71,7 +71,9 @@ def site(request, clean_db, monkeypatch) -> Iterator[dict[str, Any]]:
     engine.dispose()
     # Without the removal of ended data at the start (manypens.core.cleanup): its statements would
     # run beside the requests whose statements a test follows.
-    monkeypatch.setattr(cleanup, "running", lambda sessionmaker: contextlib.nullcontext())
+    monkeypatch.setattr(
+        cleanup, "running", lambda sessionmaker, **options: contextlib.nullcontext()
+    )
     app = create_app(settings, announce_setup_key=False)
     with TestClient(app) as c:
         h = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
