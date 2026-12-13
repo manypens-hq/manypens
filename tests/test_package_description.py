@@ -164,6 +164,12 @@ def file_of(target: str) -> Path | None:
         ("[x]: <docs/a b.md>\n", f"[x]: <{PAGES}docs/a%20b.md>\n"),
         ("[x]:\n  docs/a.md\n", f"[x]:\n  {PAGES}docs/a.md\n"),
         ("[a](docs/../LICENSE)", f"[a]({PAGES}LICENSE)"),
+        ('[x]:\n  docs/a.md "Title"\n', f'[x]:\n  {PAGES}docs/a.md "Title"\n'),
+        # A colon at the end of a line is no definition with its target on the next line when a
+        # heading, another definition, or more text follows there
+        ("[x]:\n# Title\n", None),
+        ("[x]:\n[y]: docs/a.md\n", f"[x]:\n[y]: {PAGES}docs/a.md\n"),
+        ("[note]:\nsome words follow\n", None),
         # Attributes without quotes, with white space around =
         ("<a href=docs/a.md>a</a>", f"<a href={PAGES}docs/a.md>a</a>"),
         ("<IMG SRC=docs/b.png ALT=b>", f"<IMG SRC={RAW_FILES}docs/b.png ALT=b>"),

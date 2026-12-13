@@ -152,12 +152,12 @@ ALLOWED: frozenset[str] = frozenset(spdx for _, licenses, _ in FAMILIES for spdx
 # dependency needs one today.
 ALLOWED_EXCEPTIONS: frozenset[str] = frozenset()
 
-# License classifiers of Python packages and the license they stand for: the classifiers that name
-# exactly one license with an SPDX identifier. A known classifier only names the license; whether
-# that license is allowed is decided by the list above. Any other license classifier (one that
-# names no license, like "Other/Proprietary License" or "Public Domain", or a license without an
-# SPDX identifier) leaves the license of its package unsettled, so that it needs a declared
-# license with a reason.
+# License classifiers of Python packages and the license they stand for: the common classifiers
+# that name exactly one license with an SPDX identifier. A known classifier only names the
+# license; whether that license is allowed is decided by the list above. Any other license
+# classifier (one that names no license, like "Other/Proprietary License" or "Public Domain", a
+# license without an SPDX identifier, or a rare one that is not listed here) leaves the license of
+# its package unsettled, so that it needs a declared license with a reason.
 _OSI = "License :: OSI Approved :: "
 CLASSIFIERS: dict[str, str] = {
     _OSI + "MIT License": "MIT",

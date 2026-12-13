@@ -209,7 +209,8 @@ license compatible with AGPL-3.0-or-later.
 `scripts/test.sh licenses` runs `scripts/check_licenses.py`. It checks the
 license of every package in `uv.lock` and `web/package-lock.json` against its
 list of allowed licenses, asks for an assessment of every Python package with
-a platform-specific wheel, and compares the two generated documents with what
+a platform-specific wheel or with no wheel at all (only a source
+distribution, whose build can compile code), and compares the two generated documents with what
 would be written now. Where the metadata of a package does not settle its
 license, declare it with a reason in `scripts/license_exceptions.json`; the
 assessments are in `scripts/binary_packages.toml`.

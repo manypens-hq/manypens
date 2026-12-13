@@ -227,7 +227,7 @@ def test_the_license_of_the_metadata(
     assert bool(source) == (expected is not None)
 
 
-def test_every_known_classifier_is_an_official_one_and_names_an_spdx_license() -> None:
+def test_every_known_classifier_names_a_license_by_its_spdx_identifier() -> None:
     from packaging.licenses import canonicalize_license_expression
 
     known = {**check_licenses.CLASSIFIERS, **check_licenses.VAGUE_CLASSIFIERS}

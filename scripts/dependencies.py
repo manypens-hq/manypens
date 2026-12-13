@@ -5,7 +5,8 @@ docs/dependencies.md
     Every dependency with version and license: the Python packages of uv.lock,
     the browser packages of web/package-lock.json, the fonts; the list of
     allowed licenses with the reason for each; the declared licenses; and the
-    assessment of every package whose wheels carry compiled parts.
+    assessment of every package whose wheels carry compiled parts, or that
+    the lock file names only as a source distribution.
 
 THIRD_PARTY_NOTICES.md
     The license texts and copyright notices of everything that is distributed
@@ -473,7 +474,9 @@ def render_list(state: State) -> str:
         "the wheels for CPython 3.12 (or the wheel for the stable ABI) for Linux x86-64, macOS "
         "arm64, and Windows x86-64 were downloaded from the package index and unpacked; looked "
         "at were the compiled files, the bundled libraries, the license files and software bills "
-        "of materials (SBOM) in the wheel, and version strings in the libraries. The wheels for "
+        "of materials (SBOM) in the wheel, and version strings in the libraries. A package that "
+        "the lock file names only as a source distribution needs an assessment as well: it is "
+        "built when it is installed, and that build can compile code. The wheels for "
         "the other supported Python versions of the same release come from the same build. An "
         "assessment covers the wheels for these three platforms. The lock file names wheels for "
         "further platforms (Linux with musl, other processor architectures, and more): they are "

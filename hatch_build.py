@@ -19,11 +19,12 @@ relative; the hook puts the text into the metadata with every relative link as a
 the repository (`absolute_links`): pages as REPOSITORY/blob/TAG/..., images as files from
 RAW_FILES. TAG is the tag of the version that is built ("v" and the version of pyproject.toml), so
 that the description of a version leads to the files of that version, whatever the main branch
-holds later. A target may stand on the line after `](`, or in angle brackets with spaces in it
-(`[a](<docs/a file.md>)`, written with %20 then). The attributes src and href are found in upper
-and lower case, quoted or not. The hook changes nothing else. It refuses a README in which a link
-leaves the repository (`../`), and one in which the attributes srcset (a list of addresses) or
-poster, which it does not rewrite, have a relative address: the build stops with a message.
+holds later. A target may stand on the line after `](` or after the colon of a link definition,
+or in angle brackets with spaces in it (`[a](<docs/a file.md>)`, written with %20 then). The
+attributes src and href are found in upper and lower case, quoted or not. The hook changes nothing
+else. It refuses a README in which a link leaves the repository (`../`), and one in which the
+attributes srcset (a list of addresses) or poster, which it does not rewrite, have a relative
+address: the build stops with a message.
 tests/test_package_description.py checks the README and what the hook makes of it.
 """
 
@@ -66,8 +67,13 @@ _CODE = re.compile(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[^\n]*$|`+[^`\n]+`+", re.MULTIL
 _TARGET = r"(<[^<>\n]*>|[^)\s<][^)\s]*)"
 _IMAGE = re.compile(r"(!\[[^\]]*\]\(\s*)" + _TARGET)  # ![text](target
 _LINK = re.compile(r"(\]\(\s*)" + _TARGET)  # ](target
-# [name]: target, the target on the same line or the next one
-_DEFINITION = re.compile(r"^( {0,3}\[[^\]]+\]:[ \t]*\n?[ \t]*)(<[^<>\n]*>|\S+)", re.MULTILINE)
+# [name]: target, the target on the same line or the next one. On the next line it is a target only
+# if nothing but an optional title follows it; a heading (#) or another definition ([) is none.
+_DEFINITION = re.compile(
+    r"^( {0,3}\[[^\]]+\]:[ \t]*)"
+    r"(?:(<[^<>\n]*>|\S+)|\n[ \t]*(<[^<>\n]*>|[^\s#\[]\S*)(?=[ \t]*(?:[\"'(][^\n]*)?$))",
+    re.MULTILINE,
+)
 # src="target", href='target', or src=target without quotes, also as SRC= or HREF=, with white
 # space around = as HTML allows it
 _ATTRIBUTE = re.compile(
@@ -127,8 +133,14 @@ def absolute_links(text: str) -> str:
         refuse_relative_lists(part)
         part = _IMAGE.sub(lambda m: m[1] + absolute_target(m[2], RAW_FILES), part)
         part = _LINK.sub(lambda m: m[1] + absolute_target(m[2], PAGES), part)
-        part = _DEFINITION.sub(lambda m: m[1] + absolute_target(m[2], PAGES), part)
+        part = _DEFINITION.sub(definition, part)
         return _ATTRIBUTE.sub(attribute, part)
+
+    def definition(found: re.Match[str]) -> str:
+        if found[2] is not None:
+            return found[1] + absolute_target(found[2], PAGES)
+        between = found[0][len(found[1]) : found.start(3) - found.start()]
+        return found[1] + between + absolute_target(found[3], PAGES)
 
     def attribute(found: re.Match[str]) -> str:
         base = RAW_FILES if found[2].lower() == "src" else PAGES

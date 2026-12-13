@@ -373,10 +373,6 @@ class Tree:
     def same(self, path: str, data: bytes) -> bool:
         return self._id(data) == self.blobs[path]
 
-    def holds(self, data: bytes) -> bool:
-        """Whether some file of the commit has this content."""
-        return self._id(data) in self.blobs.values()
-
     def replaced(self, path: str, data: bytes) -> Tree:
         """The same tree with `data` as the content of `path`."""
         return Tree(self.commit, {**self.blobs, path: self._id(data)})
