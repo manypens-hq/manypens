@@ -281,6 +281,10 @@ NOT_READ |= {
         "tests/test_check_package.py",
     },
 }
+# The tests of the package name these files among the top-level entries of the source
+# distribution, which holds every tracked file whatever it says: nothing reads their content
+for path in ("CLA.md", "CONTRIBUTING.md", "ROADMAP.md", "SECURITY.md"):
+    NOT_READ[path] = NOT_READ.get(path, set()) | {"tests/unit/test_package.py"}
 # The text of a GitHub release, which packages.yml writes when a tag is pushed, not ci.yml: it
 # takes the section of the version from the changelog (without one it links the changelog) and
 # links the installation guide of the tag. Its tests read a changelog of their own and name these
