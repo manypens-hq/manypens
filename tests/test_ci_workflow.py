@@ -301,10 +301,12 @@ NOT_READ["docs/development.md"] = {
 # Readers outside the checks of the documentation that find Markdown files by a pattern, with the
 # files they find: none today. A new one is added here, and its files to the filter of ci.yml.
 PATTERN_READERS: dict[str, list[str]] = {}
-# A file that looks for Markdown files by a pattern instead of naming them
+# A file that looks for Markdown files by a pattern instead of naming them: a glob, a find, or the
+# suffix ".md" on its own as a string, whatever compares it (a suffix, endswith, endsWith in
+# TypeScript, a constant used elsewhere), in any case
 MARKDOWN_PATTERN = re.compile(
-    r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|endswith\(\s*["']\.md["']|suffix[^\n]{0,40}["']\.md["']"""
-    r"""|-name\s+["']?\*\.md"""
+    r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|["'`]\.md["'`]|-name\s+["']?\*\.md""",
+    re.IGNORECASE,
 )
 # The time limit of every job, in minutes. As measured on GitHub, a job of the Python tests (unit,
 # one group) takes up to about 8 minutes, set-up included, and under 8 minutes in the run of a pull
@@ -894,6 +896,9 @@ def test_only_the_checks_of_the_documentation_find_markdown_files_by_a_pattern()
         'markdown = [p for p in files if p.endswith(".md")]',
         "find docs -name '*.md' | xargs wc",
         'include = ["/docs/*.md"]',
+        'MARKDOWN = ".md"',
+        "if (name.endsWith('.md')) {",
+        "const suffix = `.MD`;",
     ],
 )
 def test_a_reader_by_pattern_is_recognized(line: str) -> None:
