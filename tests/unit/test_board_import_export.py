@@ -241,10 +241,12 @@ def test_nan_and_infinity_are_refused(boards, constant):
     assert export(anna, a).json()["elements"] == []
 
 
-def test_export_skips_non_finite_numbers_written_by_a_foreign_client(boards, clean_db):
-    """A client with its own access to the database can store NaN, which the realtime channel refuses: the export
-    leaves the element out instead of failing on a number that JSON cannot carry. The NaN is in z, the one number
-    without a range that would refuse it anyway, so only the check for non-finite numbers can leave it out."""
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")], ids=["NaN", "infinity", "-infinity"])
+def test_export_skips_non_finite_numbers_written_by_a_foreign_client(boards, clean_db, number):
+    """A client with its own access to the database can store NaN or infinity, which the realtime channel refuses:
+    the export leaves the element out instead of failing on a number that JSON cannot carry. The number is in z, the
+    one number without a range that would refuse it anyway, and the schema validator takes NaN and infinity for
+    numbers: only the check for non-finite numbers of the limits can leave it out."""
     from test_limits import stored_element
 
     _, new, anna, *_ = boards
@@ -252,7 +254,7 @@ def test_export_skips_non_finite_numbers_written_by_a_foreign_client(boards, cle
     do_import(anna, a, example("reference-board"))
     count = len(export(anna, a).json()["elements"])
     rect = next(el for el in example("reference-board")["elements"] if el["type"] == "rectangle")
-    foreign = {**rect, "id": "00000000-0000-4000-8000-00000000abcd", "z": float("nan")}
+    foreign = {**rect, "id": "00000000-0000-4000-8000-00000000abcd", "z": number}
     stored_element(clean_db, a, foreign)
     r = export(anna, a)
     assert r.status_code == 200, r.text[:200]

@@ -1159,7 +1159,11 @@ def test_an_image_from_another_board_is_not_shown_without_an_upload(team: Team) 
         ("jpeg", "image/png", "an image of the type image/jpeg, not image/png"),
         ("noise", None, IMAGE_MESSAGE),
         ("not base64!", None, "not valid base64"),
-        ("data:text/plain;base64,aGVsbG8=", None, "text/plain is not allowed"),
+        (
+            "data:text/plain;base64,aGVsbG8=",
+            None,
+            "type of the image is not allowed (got a string of 10 characters)",
+        ),
         ("data:image/png,raw", None, "data: URL without base64"),
     ],
     ids=[
@@ -1194,6 +1198,101 @@ def test_an_image_is_checked_by_its_content(
     read = ok(team.editor.call("draw_read_board", {"board_id": team.board}))
     assert read["images"] == {}
     assert not team.site.events_of("draw.image.uploaded", board_id=team.board)
+
+
+# A value given in the wrong place may be a secret (the type of a data: URL has only these
+# characters)
+SECRET_VALUE = "Quokka7-a-value-that-must-not-be-quoted"
+SECRET_TYPE = "image/quokka-a-type-that-must-not-be-quoted"
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "message", "secret"),
+    [
+        (
+            "draw_create_elements",
+            {
+                "elements": [
+                    {"type": "rectangle", "x": SECRET_VALUE, "y": 0, "width": 9, "height": 9}
+                ]
+            },
+            "$.elements[0].x: must be a number (got a string of 39 characters)",
+            SECRET_VALUE,
+        ),
+        (
+            "draw_create_elements",
+            {"elements": [{"type": "line", "x": 0, "y": 0, "points": [[0, 0], [SECRET_VALUE, 1]]}]},
+            "$.elements[0].points[1]: expected [x, y]",
+            SECRET_VALUE,
+        ),
+        (
+            "draw_create_elements",
+            {
+                "elements": [
+                    {"type": "rectangle", "x": 0, "y": 0, "width": 9, "height": 9, SECRET_VALUE: 1}
+                ]
+            },
+            "$.elements[0]: unknown field (the fields are ",
+            SECRET_VALUE,
+        ),
+        (
+            "draw_update_elements",
+            {"elements": [{"id": SECRET_VALUE, "x": 1}]},
+            "$.elements[0].id: unknown element (no element with this id in the board)",
+            SECRET_VALUE,
+        ),
+        (
+            "draw_delete_elements",
+            {"ids": [SECRET_VALUE]},
+            "$.ids[0]: unknown element (no element with this id in the board)",
+            SECRET_VALUE,
+        ),
+        (
+            "draw_render_png",
+            {"element_ids": [SECRET_VALUE]},
+            "element_ids[0]: unknown element (no element with this id in the board)",
+            SECRET_VALUE,
+        ),
+        (
+            "draw_upload_image",
+            {"data": f"data:{SECRET_TYPE};base64," + b64(png(8))},
+            "The type of the image is not allowed (got a string of 43 characters)",
+            SECRET_TYPE,
+        ),
+        (
+            "draw_upload_image",
+            {"data": f"data:{SECRET_TYPE};base64," + b64(png(8)), "mime_type": "image/png"},
+            "mime_type and the type of the data: URL differ",
+            SECRET_TYPE,
+        ),
+    ],
+    ids=[
+        "type of a field",
+        "point",
+        "unknown field",
+        "unknown element to update",
+        "unknown element to delete",
+        "unknown element to render",
+        "type of a data URL",
+        "type of a data URL and mime_type",
+    ],
+)
+def test_a_refused_call_does_not_repeat_its_values(
+    team: Team, tool: str, args: dict, message: str, secret: str
+) -> None:
+    """The checks of the tools after the check of their arguments name the place and the rule,
+    in the answer and in the action log, which the owners of the workspace read: never a value
+    of the call."""
+    if tool == "draw_render_png":  # a board with an element, so that the IDs are looked up
+        elements = [{"type": "rectangle", "x": 0, "y": 0, "width": 9, "height": 9}]
+        ok(team.editor.call("draw_create_elements", {"board_id": team.board, "elements": elements}))
+    text = refused(team.editor.call(tool, {"board_id": team.board, **args}), message)
+    logged = entry(team, tool)
+    assert logged["result"] == "invalid"
+    assert message in logged["message"]
+    for quoted in (text, json.dumps(logged)):
+        assert secret not in quoted, quoted
+        assert secret[:12] not in quoted, quoted
 
 
 def test_an_image_needs_the_right_to_edit_the_board(team: Team) -> None:

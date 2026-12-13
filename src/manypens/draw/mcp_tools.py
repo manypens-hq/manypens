@@ -36,6 +36,7 @@ from manypens.core.mcp_server import REQUEST_BYTES, Denied, Tools, _ok, new_serv
 from manypens.core.models import ACTOR_KEY, utcnow
 from manypens.core.permissions import Action, allowed
 from manypens.core.quotas import Limit
+from manypens.core.values import kind_of
 from manypens.core.workspaces import NAME_MAX, _name
 
 from . import agent_edits, boardio, boards, guide, images, mcp_jobs, yupdate
@@ -470,6 +471,7 @@ class BoardTools(Tools):
                              f"than {images.MAX_PIXELS // 1_000_000} million pixels or {limits().image_side} pixels "
                              "per side. Nothing changed.") from None
             if declared is not None and declared != mime:
+                # Both are among the allowed types (_declared_type refuses any other): no value of the call is quoted
                 raise Denied("invalid", f"The data is an image of the type {mime}, not {declared}. Nothing changed.")
 
             def keep() -> str:
@@ -584,12 +586,13 @@ def _declared_type(data: str, mime_type: str | None) -> tuple[str | None, str]:
             raise Denied("invalid", "data is a data: URL without base64 content; give the base64 text alone or "
                          "data:<type>;base64,<base64>. Nothing changed.")
         if declared is not None and declared != match.group(1):
-            raise Denied("invalid", f"mime_type {declared} and the data: URL ({match.group(1)}) differ. Nothing "
-                         "changed.")
+            raise Denied("invalid", "mime_type and the type of the data: URL differ. Nothing changed.")
         declared = match.group(1)
     if declared is not None and declared not in images.EXTENSIONS:
-        raise Denied("invalid", f"{declared} is not allowed: an image is image/png, image/jpeg, or image/webp. "
-                     "Nothing changed.")
+        # The type given is not quoted (only its kind): the message is stored in the action log, and a value given in
+        # the wrong place may be a secret
+        raise Denied("invalid", f"The type of the image is not allowed (got {kind_of(declared)}): an image is "
+                     "image/png, image/jpeg, or image/webp. Nothing changed.")
     return declared, "".join(data.split())
 
 

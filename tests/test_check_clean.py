@@ -771,6 +771,23 @@ def example(tmp_path: Path) -> Path:
     return directory
 
 
+def test_an_extension_can_name_an_allow_list_of_its_own(tmp_path: Path) -> None:
+    own = write(tmp_path, "own.toml", '[[allow]]\npath = "a.py"\nreason = "Own list."\n')
+    rules = EXAMPLE_RULES.replace(
+        "    return api.Extension(\n",
+        f"    return api.Extension(\n        allow_file=Path({str(own)!r}),\n",
+    )
+    rules = "from pathlib import Path\n" + rules
+    beside = '[[allow]]\npath = "b.py"\nreason = "Next to the rules."\n'
+    for code, allowed in ((EXAMPLE_RULES, ["b.py"]), (rules, ["a.py"])):
+        directory = example_rules(tmp_path, code, beside)
+        check_clean.use_extension(check_clean.load_extension(directory))
+        default = [
+            entry.path for entry in check_clean.load_allow_list(check_clean.DEFAULT_ALLOW_FILE)
+        ]
+        assert [entry.path for entry in check_clean.default_allow_list()] == default + allowed
+
+
 def named_hits(hits: list[check_clean.Hit]) -> list[tuple[str, int, str, str]]:
     return [(hit.path, hit.line, hit.rule, hit.text) for hit in hits]
 
