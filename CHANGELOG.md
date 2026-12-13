@@ -27,6 +27,16 @@ release may change.
   with a tab after the first slash, which the browser's URL parser would have
   read as the address of another host; the browser itself refused to go
   there.
+- **An invitation whose mail is stopped when the server stops** puts the
+  earlier invitations for the address back reliably. The request is
+  cancelled while its mail still waits, and the end of the cancelled request
+  could close its database session while the invitations were being put
+  back; the address then had no open invitation at all. They are now put back
+  in a session of their own.
+- **A number that is not finite in a change of an agent** (NaN, infinity, or
+  an integer too large for a float) is refused with the place of the number
+  and the same message, "numbers must be finite"; NaN and infinity were
+  named only by the place of the element before.
 
 ### Security
 
@@ -42,6 +52,11 @@ release may change.
   texts and numbers of the call; only values shorter than four characters
   may stay, as they are no secrets and taking them out would break the
   text.
+- **The checks of the board tools** no longer quote the values of a call
+  either: a point, a value that does not fit the board format, an unknown
+  field, an element id that is not in the board, or the type of an image is
+  named by its place, the rule, and the kind of value given, in the message
+  to the agent and in the action log.
 
 ## 0.2.0 - 2026-12-11
 

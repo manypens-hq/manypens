@@ -209,17 +209,6 @@ def _style(raw) -> dict:
     return style
 
 
-def _finite(value) -> bool:
-    """No NaN or infinity, not even nested; the schema validator would accept NaN as a number."""
-    if isinstance(value, float):
-        return math.isfinite(value)
-    if isinstance(value, dict):
-        return all(_finite(v) for v in value.values())
-    if isinstance(value, list):
-        return all(_finite(v) for v in value)
-    return True
-
-
 def _int_if_whole(v):
     return int(v) if isinstance(v, float) and v.is_integer() else v
 
@@ -265,7 +254,8 @@ def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
             skipped += 1
             continue
         el = _clean(raw, element_id)
-        if _finite(el) and not violations(el) and element_validator().is_valid(el):
+        # violations() also refuses non-finite numbers, which the schema validator would accept as numbers
+        if not violations(el) and element_validator().is_valid(el):
             out.append(el)
         else:
             skipped += 1

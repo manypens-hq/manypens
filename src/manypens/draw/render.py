@@ -402,9 +402,11 @@ def board_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], area
             raise RenderError("give either area or element_ids, not both")
     elif element_ids:
         by_id = {el["id"]: el for el in els}
-        missing = [i for i in element_ids if i not in by_id]
+        # The place of the first unknown ID, not the ID itself: the message is stored in the action log, and a value
+        # given in the wrong place may be a secret
+        missing = [n for n, i in enumerate(element_ids) if i not in by_id]
         if missing:
-            raise RenderError(f"element {missing[0]} does not exist in the board")
+            raise RenderError(f"element_ids[{missing[0]}]: unknown element (no element with this id in the board)")
         chosen = [by_id[i] for i in element_ids]
         boxes = [union(chosen), *(b for el in chosen if (b := label_box(el)))]
         frame = padded((min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes),
