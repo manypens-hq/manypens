@@ -289,8 +289,9 @@ put there, so the script unpacks each of them and checks the content:
   its metadata. An untracked or ignored file, or a change that is not
   committed, is a finding: build from a clean work tree, into an empty
   `dist/`.
-- The built web interface holds only what its build writes: the bundles, and
-  copies of the files of the commit under `web/public/`. The build copies
+- The built web interface holds only what its build writes: the bundles,
+  exactly the files the manifest of the build (`.vite/manifest.json`) lists,
+  and copies of the files of the commit under `web/public/`. The build copies
   that directory as it is, so a file there that Git ignores would be packed;
   the script finds it.
 - Neither holds a file that never belongs into a package: a database, a
