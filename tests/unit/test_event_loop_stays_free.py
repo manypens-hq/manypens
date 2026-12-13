@@ -400,6 +400,14 @@ def refused(http: httpx.Client, board: str) -> None:
     assert exc.value.response.status_code == 403
 
 
+def guest_refused(http: httpx.Client, board: str) -> None:
+    """A new connection of a guest whose link is gone is closed right after the handshake with CLOSE_FORBIDDEN, so
+    that its view learns it (its cookie still holds read links)."""
+    with pytest.raises(ConnectionClosed) as exc:
+        Participant(http, board)
+    assert exc.value.rcvd.code == realtime.CLOSE_FORBIDDEN
+
+
 def cannot_edit(http: httpx.Client, board: str) -> None:
     """A new connection gets in, but as a viewer: its first change closes it with CLOSE_FORBIDDEN."""
     viewer = Participant(http, board)
@@ -467,7 +475,7 @@ def prepare(w: World, endpoint: str) -> Call:
         return Call(lambda: anna.delete(f"/api/boards/{w.board}/read-links/{link['id']}", headers=h),
                     200, lambda r: assert_equal(r.json(), {"ok": True}),
                     [("draw_read_links", "id", link["id"])], (guest, realtime.CLOSE_LINK_REVOKED),
-                    lambda: refused(guest_http, w.board), guest_http.close)
+                    lambda: guest_refused(guest_http, w.board), guest_http.close)
     if endpoint == "upload_image":
         data = png(random.randint(0, 65535))
         return Call(lambda: anna.post(f"/api/boards/{w.board}/images", headers=h,
