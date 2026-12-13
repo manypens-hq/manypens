@@ -110,7 +110,11 @@ An Extension has a name for the line about the rule sets and may have
 - german_words, german_path_compounds, german_word_pattern: more words that
   count as German on their own, more compounds for the path rule, and a
   pattern for more word shapes;
-- strict_commit_messages: check the trailers and merge subjects as well.
+- strict_commit_messages: check the trailers and merge subjects as well;
+- allow_file: an allow list of its own, whose entries are added to the
+  default allow list like those of allow.toml. When the extension names
+  none, it is the allow.toml of the directory, if there is one; when it
+  names one, the allow.toml of the directory is not read.
 
 The names of the additional rules can be used in allow lists while the
 extension is loaded. tests/test_check_clean.py has an example.
@@ -519,7 +523,8 @@ class Extension:
     german_path_compounds: Iterable[str] = ()
     german_word_pattern: re.Pattern[str] | None = None
     strict_commit_messages: bool = False
-    # Set by load_extension() to the allow.toml of the directory, if there is one.
+    # An allow list of the extension; load_extension() sets it to the allow.toml of the directory
+    # when the extension names none.
     allow_file: Path | None = None
 
 

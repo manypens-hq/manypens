@@ -301,10 +301,13 @@ NOT_READ["docs/development.md"] = {
 # Readers outside the checks of the documentation that find Markdown files by a pattern, with the
 # files they find: none today. A new one is added here, and its files to the filter of ci.yml.
 PATTERN_READERS: dict[str, list[str]] = {}
-# A file that looks for Markdown files by a pattern instead of naming them
+# A file that looks for Markdown files by a pattern instead of naming them: a glob, a find, or the
+# suffix ".md" on its own as a string, whatever compares it (a suffix, endswith, endsWith in
+# TypeScript, a constant used elsewhere), or as a regular expression for the suffix alone (not one
+# for a named file such as README\.md), in any case
 MARKDOWN_PATTERN = re.compile(
-    r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|endswith\(\s*["']\.md["']|suffix[^\n]{0,40}["']\.md["']"""
-    r"""|-name\s+["']?\*\.md"""
+    r"""glob\([^)\n]*\.md|["'/]\*\*?\.md\b|["'`]\.md["'`]|["'/]\\\.md|(?<![\w\]])(?<!\w\))\\\.md\$|-name\s+["']?\*\.md""",
+    re.IGNORECASE,
 )
 # The time limit of every job, in minutes. As measured on GitHub, a job of the Python tests (unit,
 # one group) takes up to about 8 minutes, set-up included, and under 8 minutes in the run of a pull
@@ -336,19 +339,28 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return workflow["on"] if "on" in workflow else workflow[True]
 
 
-def values(value: Any, event: str) -> list[str]:
-    """The values of a matrix key for an event."""
+def values(value: Any, event: str) -> list[Any]:
+    """The values of a matrix key for an event, as YAML or JSON reads them (a number stays a
+    number, a quoted value a string)."""
     if isinstance(value, list):
-        return [str(v) for v in value]
+        return list(value)
     found = SIZES.fullmatch(value)
     assert found, value
-    return [str(v) for v in yaml.safe_load(found.group(1 if event == "workflow_dispatch" else 2))]
+    return list(yaml.safe_load(found.group(1 if event == "workflow_dispatch" else 2)))
 
 
-def started(job: str, event: str) -> set[tuple[tuple[str, str], ...]]:
-    """The jobs GitHub starts from the matrix of `job` for `event`: every combination of the values
-    of its keys, less the combinations that match an entry of `exclude` (in all of its keys)."""
-    matrix = dict(ci()["jobs"][job]["strategy"]["matrix"])
+def same_value(left: Any, right: Any) -> bool:
+    """Whether two values of a matrix are equal in type and value: "3.15" and 3.15 are not, and
+    neither are 1 and True. Whether GitHub matches an entry of `exclude` whose type differs from
+    the values of the matrix is not documented, so such an entry counts as matching nothing."""
+    return type(left) is type(right) and left == right
+
+
+def matrix_jobs(matrix: dict[str, Any], event: str) -> set[tuple[tuple[str, str], ...]]:
+    """The jobs GitHub starts from `matrix` for `event`: every combination of the values of its
+    keys, less the combinations that match an entry of `exclude` (in all of its keys, with
+    `same_value`). The values of a job are given as text, as the name of a job shows them."""
+    matrix = dict(matrix)
     exclude = matrix.pop("exclude", [])
     assert "include" not in matrix, "include is not modelled here"
     keys = sorted(matrix)
@@ -357,9 +369,16 @@ def started(job: str, event: str) -> set[tuple[tuple[str, str], ...]]:
     jobs = set()
     for combination in itertools.product(*(values(matrix[key], event) for key in keys)):
         job_values = dict(zip(keys, combination, strict=True))
-        if not any(all(job_values[k] == str(v) for k, v in entry.items()) for entry in exclude):
-            jobs.add(tuple(sorted(job_values.items())))
+        if not any(
+            all(same_value(job_values[k], v) for k, v in entry.items()) for entry in exclude
+        ):
+            jobs.add(tuple(sorted((key, str(value)) for key, value in job_values.items())))
     return jobs
+
+
+def started(job: str, event: str) -> set[tuple[tuple[str, str], ...]]:
+    """The jobs GitHub starts from the matrix of `job` in ci.yml for `event`."""
+    return matrix_jobs(ci()["jobs"][job]["strategy"]["matrix"], event)
 
 
 def without_group(jobs: set[tuple[tuple[str, str], ...]]) -> set[tuple[tuple[str, str], ...]]:
@@ -393,6 +412,34 @@ def test_the_full_run_tests_python_3_12_on_both_databases_and_3_15_on_sqlite() -
         (("database", "postgresql"),),
         (("database", "sqlite"),),
     }
+
+
+@pytest.mark.parametrize(
+    ("version", "excluded"),
+    [
+        ('"3.15"', True),
+        # Read as numbers, not as the strings of the matrix: 3.10 even becomes 3.1
+        ("3.15", False),
+        ("3.10", False),
+    ],
+)
+def test_an_entry_of_exclude_matches_only_values_of_the_same_type(
+    version: str, excluded: bool
+) -> None:
+    matrix = yaml.safe_load(
+        'python-version: ["3.10", "3.15"]\n'
+        "database: [postgresql, sqlite]\n"
+        "group: [1, 2]\n"
+        f"exclude:\n  - python-version: {version}\n    database: postgresql\n"
+    )
+    jobs = {
+        (dict(job)["python-version"], dict(job)["database"]) for job in matrix_jobs(matrix, "push")
+    }
+    assert len(jobs) == 4 - excluded
+    assert (("3.15", "postgresql") not in jobs) is excluded
+    # A group given as a number matches the numbers of the matrix, as text it matches nothing
+    assert len(matrix_jobs({**matrix, "exclude": [{"group": 1}]}, "push")) == 4
+    assert len(matrix_jobs({**matrix, "exclude": [{"group": "1"}]}, "push")) == 8
 
 
 @pytest.mark.parametrize("event", EVENTS)
@@ -790,6 +837,22 @@ def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:
     assert "dev.sh" not in section
 
 
+def test_a_run_without_sections_runs_the_documentation_and_hygiene_checks() -> None:
+    """scripts/test.sh without a section runs all of ALL_SECTIONS, the local full run before a
+    commit: "docs" and "clean" have to be among them, or that run leaves out what docs.yml checks.
+    The list is read by bash itself, from its line in the script."""
+    script = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
+    (line,) = [line for line in script.splitlines() if line.startswith("ALL_SECTIONS=(")]
+    listed = subprocess.run(
+        ["bash", "-c", line + '\nprintf "%s\\n" "${ALL_SECTIONS[@]}"'],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert {"docs", "clean"} <= set(listed)
+    assert '[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=("${ALL_SECTIONS[@]}")' in script.splitlines()
+
+
 def test_the_checks_of_the_documentation_exist_and_carry_their_marker() -> None:
     """Every module in DOCS_MODULES is a file directly under tests/ (tests/conftest.py gives those
     the marker "docs"), and this module is one of them: a new Markdown file read by a test, or a
@@ -834,6 +897,12 @@ def test_only_the_checks_of_the_documentation_find_markdown_files_by_a_pattern()
         'markdown = [p for p in files if p.endswith(".md")]',
         "find docs -name '*.md' | xargs wc",
         'include = ["/docs/*.md"]',
+        'MARKDOWN = ".md"',
+        "if (name.endsWith('.md')) {",
+        "const suffix = `.MD`;",
+        'MARKDOWN = re.compile(r"\\.md$")',
+        "if (/\\.md$/i.test(name)) {",
+        'STEM = re.compile(r"^(?P<stem>.+)\\.md$")',
     ],
 )
 def test_a_reader_by_pattern_is_recognized(line: str) -> None:
@@ -848,6 +917,9 @@ def test_a_reader_by_pattern_is_recognized(line: str) -> None:
         '(out / "report.md").write_text(report)',
         "# see docs/reverse-proxy.md",
         'files = sorted(root.glob("*.json"))',
+        'with pytest.raises(ValueError, match=r"^README\\.md: "):',
+        'CHANGELOG = re.compile(r"^CHANGELOG\\.md$")',
+        "const named = /(?:README|LICENSE)\\.md$/;",
     ],
 )
 def test_a_reader_by_name_is_not_taken_for_one_by_pattern(line: str) -> None:
