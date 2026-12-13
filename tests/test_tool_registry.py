@@ -285,6 +285,30 @@ def test_the_commands_stop_with_the_message_and_touch_no_database(tmp_path, case
     assert "Traceback" not in started.stderr
 
 
+def test_init_with_an_extension_that_cannot_be_used_creates_nothing(tmp_path):
+    """init checks the installed tools before it creates the data directory and manypens.toml:
+    its only output is the message, not the lines of a setup that seems to have worked."""
+    entry_points, sources, message = BROKEN["not importable"]
+    site = distribution(tmp_path / "site", "broken-extension", entry_points, modules=sources)
+    env = {**cli_environment(tmp_path / "home"), "PYTHONPATH": str(site)}
+    data = tmp_path / "data"
+    proc = subprocess.run(
+        [str(MANYPENS_COMMAND), "init", "--data-dir", str(data)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 2, (proc.stdout, proc.stderr)
+    assert proc.stdout == ""
+    assert proc.stderr.startswith("manypens init: "), proc.stderr
+    assert message in proc.stderr, proc.stderr
+    assert proc.stderr.count("\n") == 1, proc.stderr
+    assert not data.exists()
+
+
 def tables(database: Path) -> set[str]:
     with sqlite3.connect(database) as conn:
         return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
