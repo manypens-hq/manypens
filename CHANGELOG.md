@@ -22,6 +22,11 @@ release may change.
   error of the authorization endpoint, 404, or 405. Now it gets the status and
   the headers of GET, and does what GET does there: a HEAD request with the
   parameters of an authorization starts one, like GET.
+- **The page to return to after signing in** is never a path with a control
+  character or white space. The web client kept such a path, for example one
+  with a tab after the first slash, which the browser's URL parser would have
+  read as the address of another host; the browser itself refused to go
+  there.
 
 ## 0.2.0 - 2026-12-11
 
