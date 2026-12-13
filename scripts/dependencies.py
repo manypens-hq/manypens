@@ -293,7 +293,12 @@ def _assessment(
     if missing:
         wheels += " (none for " + ", ".join(f"{a}.{b}" for a, b in missing) + ")"
     lines.append(f"- License of the package: {_license(package)}")
-    lines.append(f"- In the lock file: {wheels}; {', '.join(wheel_platforms(package))}")
+    if package.wheels:
+        lines.append(f"- In the lock file: {wheels}; {', '.join(wheel_platforms(package))}")
+    else:
+        lines.append(
+            "- In the lock file: no wheel, only a source distribution (built when installed)"
+        )
     if assessment.examined != package.version:
         lines.append(f"- Examined in version {assessment.examined}")
     lines.append(f"- Contains: {' '.join(assessment.contains.split())}")

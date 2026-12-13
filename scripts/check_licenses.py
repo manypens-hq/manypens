@@ -13,8 +13,9 @@ Python packages
     `pip install "manypens[postgres]"` install (on any platform) are the
     runtime groups; everything else is only used for development and tests.
     The license comes from the metadata of the installed package: the field
-    License-Expression, a License field that is an SPDX expression, or a
-    license classifier. Every statement counts: a classifier that is not
+    License-Expression, a License field that is an SPDX expression (a single
+    word that is no SPDX identifier, as UNKNOWN, is free text), or a license
+    classifier. Every statement counts: a classifier that is not
     known here, or that does not agree with the stated expression, leaves the
     license unsettled. For the runtime groups several classifiers settle
     nothing either; for the development group they count as a choice.
@@ -34,12 +35,13 @@ Declared licenses
     package whose metadata settles the license is an error.
 
 Packages with compiled parts
-    Every Python package that has a platform-specific wheel in uv.lock needs
-    an assessment in scripts/binary_packages.toml (which libraries the wheel
-    bundles, under which licenses). For the runtime groups the assessment
-    names the version it was made for, which has to be the locked one. On
-    Linux x86-64 the shared libraries that a wheel bundles (the directory
-    NAME.libs) have to be the ones the assessment lists.
+    Every Python package that has a platform-specific wheel in uv.lock, or no
+    wheel at all (only a source distribution, which can compile code when it
+    is installed), needs an assessment in scripts/binary_packages.toml (which
+    libraries the wheel or the build bundles, under which licenses). For the
+    runtime groups the assessment names the version it was made for, which has
+    to be the locked one. On Linux x86-64 the shared libraries that a wheel
+    bundles (the directory NAME.libs) have to be the ones the assessment lists.
 
 Fonts
     Every file under assets/fonts is a font that scripts/dependencies.py
@@ -70,6 +72,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 
 ROOT = Path(__file__).resolve().parents[1]
 EXCEPTIONS_FILE = "scripts/license_exceptions.json"
@@ -148,24 +152,64 @@ ALLOWED: frozenset[str] = frozenset(spdx for _, licenses, _ in FAMILIES for spdx
 # dependency needs one today.
 ALLOWED_EXCEPTIONS: frozenset[str] = frozenset()
 
-# License classifiers of Python packages and the license they stand for. Only the classifiers
-# that the dependencies use are here; any other license classifier leaves the license of its
-# package unsettled, so that it needs a declared license with a reason.
+# License classifiers of Python packages and the license they stand for: the classifiers that name
+# exactly one license with an SPDX identifier. A known classifier only names the license; whether
+# that license is allowed is decided by the list above. Any other license classifier (one that
+# names no license, like "Other/Proprietary License" or "Public Domain", or a license without an
+# SPDX identifier) leaves the license of its package unsettled, so that it needs a declared
+# license with a reason.
+_OSI = "License :: OSI Approved :: "
 CLASSIFIERS: dict[str, str] = {
-    "License :: OSI Approved :: MIT License": "MIT",
-    "License :: OSI Approved :: Apache Software License": "Apache-2.0",
-    "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
-    "License :: OSI Approved :: GNU General Public License v2 or later (GPLv2+)": (
-        "GPL-2.0-or-later"
-    ),
-    "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)": "LGPL-3.0-only",
-    "License :: OSI Approved :: ISC License (ISCL)": "ISC",
-    "License :: OSI Approved :: Python Software Foundation License": "PSF-2.0",
+    _OSI + "MIT License": "MIT",
+    _OSI + "MIT No Attribution License (MIT-0)": "MIT-0",
+    _OSI + "CMU License (MIT-CMU)": "MIT-CMU",
+    _OSI + "Zero-Clause BSD (0BSD)": "0BSD",
+    _OSI + "ISC License (ISCL)": "ISC",
+    _OSI + "zlib/libpng License": "Zlib",
+    _OSI + "Apache Software License": "Apache-2.0",
+    _OSI + "Python Software Foundation License": "PSF-2.0",
+    _OSI + "The Unlicense (Unlicense)": "Unlicense",
+    _OSI + "Boost Software License 1.0 (BSL-1.0)": "BSL-1.0",
+    _OSI + "Blue Oak Model License (BlueOak-1.0.0)": "BlueOak-1.0.0",
+    _OSI + "Universal Permissive License (UPL)": "UPL-1.0",
+    _OSI + "Historical Permission Notice and Disclaimer (HPND)": "HPND",
+    _OSI + "PostgreSQL License": "PostgreSQL",
+    _OSI + "SIL Open Font License 1.1 (OFL-1.1)": "OFL-1.1",
+    _OSI + "Mozilla Public License 1.1 (MPL 1.1)": "MPL-1.1",
+    _OSI + "Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
+    _OSI + "Eclipse Public License 1.0 (EPL-1.0)": "EPL-1.0",
+    _OSI + "Eclipse Public License 2.0 (EPL-2.0)": "EPL-2.0",
+    _OSI + "European Union Public Licence 1.2 (EUPL 1.2)": "EUPL-1.2",
+    _OSI + "Common Development and Distribution License 1.0 (CDDL-1.0)": "CDDL-1.0",
+    _OSI + "GNU General Public License v2 (GPLv2)": "GPL-2.0-only",
+    _OSI + "GNU General Public License v2 or later (GPLv2+)": "GPL-2.0-or-later",
+    _OSI + "GNU General Public License v3 (GPLv3)": "GPL-3.0-only",
+    _OSI + "GNU General Public License v3 or later (GPLv3+)": "GPL-3.0-or-later",
+    _OSI + "GNU Lesser General Public License v2 (LGPLv2)": "LGPL-2.0-only",
+    _OSI + "GNU Lesser General Public License v2 or later (LGPLv2+)": "LGPL-2.0-or-later",
+    _OSI + "GNU Lesser General Public License v3 (LGPLv3)": "LGPL-3.0-only",
+    _OSI + "GNU Lesser General Public License v3 or later (LGPLv3+)": "LGPL-3.0-or-later",
+    _OSI + "GNU Affero General Public License v3": "AGPL-3.0-only",
+    _OSI + "GNU Affero General Public License v3 or later (AGPLv3+)": "AGPL-3.0-or-later",
+    "License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication": "CC0-1.0",
 }
 # Classifiers that name a family of licenses: they settle nothing alone, and agree with a stated
 # expression that names a license of the family
 VAGUE_CLASSIFIERS: dict[str, frozenset[str]] = {
-    "License :: OSI Approved :: BSD License": frozenset({"BSD-2-Clause", "BSD-3-Clause"}),
+    _OSI + "BSD License": frozenset({"BSD-2-Clause", "BSD-3-Clause"}),
+    _OSI + "GNU General Public License (GPL)": frozenset(
+        {"GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later"}
+    ),
+    _OSI + "GNU Library or Lesser General Public License (LGPL)": frozenset(
+        {
+            "LGPL-2.0-only",
+            "LGPL-2.0-or-later",
+            "LGPL-2.1-only",
+            "LGPL-2.1-or-later",
+            "LGPL-3.0-only",
+            "LGPL-3.0-or-later",
+        }
+    ),
 }
 # Classifiers that say nothing about which license it is
 NEUTRAL_CLASSIFIERS = frozenset({"License :: OSI Approved", "License :: DFSG approved"})
@@ -295,6 +339,21 @@ def well_formed(expression: str) -> bool:
     )
 
 
+def unknown_word(text: str) -> bool:
+    """Whether a text is a single word that is not an SPDX license identifier, as old metadata
+    write in the License field (UNKNOWN, PSF, Apache, BSD). Such a word is free text, not an
+    expression: it neither settles the license nor contradicts a classifier. The identifiers are
+    those of the SPDX license list that the package `packaging` carries."""
+    parts = tokens(text)
+    if parts is None or len(parts) != 1:
+        return False
+    try:
+        canonicalize_license_expression(parts[0])
+    except InvalidLicenseExpression:
+        return True
+    return False
+
+
 # --- Packages ---------------------------------------------------------------------------------
 
 
@@ -395,7 +454,7 @@ def metadata_license(
         problem = contradiction(expression[0])
         return (None, "", problem) if problem else (expression[0], "License-Expression", "")
     text = [value.strip() for value in metadata.get("License", []) if value.strip()]
-    if text and well_formed(text[0]):
+    if text and well_formed(text[0]) and not unknown_word(text[0]):
         problem = contradiction(text[0])
         return (None, "", problem) if problem else (text[0], "License field", "")
     if vague:
@@ -703,7 +762,13 @@ _WHEEL = re.compile(r"-(?P<python>[^-]+)-(?P<abi>[^-]+)-(?P<platform>[^-]+)\.whl
 
 
 def is_binary(package: Package) -> bool:
-    """Whether the lock file has a platform-specific wheel of the package."""
+    """Whether the package can carry compiled parts: the lock file has a platform-specific wheel
+    of it, or no wheel at all. A package without a wheel is installed from its source
+    distribution, and building that can compile code, so it needs an assessment as well."""
+    if package.ecosystem != "python":
+        return False
+    if not package.wheels:
+        return True
     platforms = [m.group("platform") for w in package.wheels if (m := _WHEEL.search(w))]
     return any(tag != "any" for tag in platforms)
 
@@ -741,18 +806,25 @@ def binary_problems(
             )
         elif not is_binary(python[name]):
             problems.append(
-                f"{BINARY_FILE}: {assessment.name} has no platform-specific wheel in uv.lock; "
-                "remove the assessment"
+                f"{BINARY_FILE}: {assessment.name} has only wheels without compiled parts in "
+                "uv.lock (no platform-specific wheel); remove the assessment"
             )
     for name, package in python.items():
         if not is_binary(package):
             continue
         found = by_name.get(name)
         if found is None:
-            problems.append(
-                f"{package.label} has wheels with compiled parts, but no assessment in "
-                f"{BINARY_FILE}: examine what its wheels bundle and add one"
-            )
+            if package.wheels:
+                problems.append(
+                    f"{package.label} has wheels with compiled parts, but no assessment in "
+                    f"{BINARY_FILE}: examine what its wheels bundle and add one"
+                )
+            else:
+                problems.append(
+                    f"{package.label} has no wheel in uv.lock, only a source distribution, which "
+                    f"can compile code when it is installed, but no assessment in {BINARY_FILE}: "
+                    "examine what a build of it compiles and bundles and add one"
+                )
             continue
         if package.strict and found.examined != package.version:
             problems.append(
