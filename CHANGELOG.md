@@ -67,8 +67,9 @@ release may change.
 - **One cookie for read links instead of one per board.** Every link a
   guest opened set a cookie of its own, so the cookie header grew with every
   link until a server or proxy refused the requests. One cookie now holds the
-  links a browser opened last, at most 20, one per board; a view of a link
-  that dropped out loses access when it connects again.
+  links a browser opened last, at most 20, one per board. A view whose link
+  dropped out of the cookie (for example after links were opened in other
+  tabs at the same time) opens its link again and stays live.
 
 ### Security
 

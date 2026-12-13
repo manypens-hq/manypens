@@ -7,6 +7,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 from test_forwarded_headers import cookie_value, make_app, owner_with_board, read_link, set_cookies  # noqa: F401
 
 from manypens.draw import readlinks
@@ -122,3 +123,39 @@ def test_values_that_are_no_tokens_are_ignored(owner):
         guest.cookies.set("mp_read", ".".join(["x" * 300, "", "not a token", token]))
         assert readable(guest, board)
         assert cookie_value(set_cookies(open_link(guest, token))["mp_read"]) == token
+
+
+def channel(guest: TestClient, board: str) -> str:
+    """How the realtime channel of a board answers: "open", "closed" (after the handshake, with 4403) or
+    "refused" (the handshake itself)."""
+    headers = {"origin": "http://testserver"}
+    try:
+        conn = guest.websocket_connect(f"/ws/boards/{board}", headers=headers).__enter__()
+    except WebSocketDisconnect as exc:
+        assert exc.code == 4403
+        return "refused"
+    try:
+        conn.receive_bytes()
+        return "open"
+    except WebSocketDisconnect as exc:
+        assert exc.code == 4403
+        return "closed"
+    finally:
+        conn.__exit__(None, None, None)
+
+
+def test_a_guest_whose_cookie_lost_the_link_learns_it_from_a_close_code(owner):
+    """A refused handshake looks to a browser like a lost connection: a guest with read links in its cookie gets
+    the refusal as a close code, so that its view can open its link again."""
+    app, anna, workspace = owner
+    first, second = new_board(anna, workspace, "First"), new_board(anna, workspace, "Second")
+    a = read_link(anna, first)["token"]
+    with TestClient(app) as guest:
+        open_link(guest, a)
+        assert channel(guest, first) == "open"
+        assert channel(guest, second) == "closed"
+        guest.cookies.clear()
+        guest.cookies.set(readlinks.former_cookie_name(False, uuid.uuid4()), a)
+        assert channel(guest, first) == "closed"
+        guest.cookies.clear()
+        assert channel(guest, first) == "refused"  # without read links: as for anyone

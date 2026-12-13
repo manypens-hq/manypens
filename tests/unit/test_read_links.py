@@ -13,7 +13,7 @@ import httpx
 import pytest
 from sqlalchemy import text
 from test_realtime_clients import Client, rect, uid
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import ConnectionClosed
 
 from board_tools import login, read_elements, write_elements
 from conftest import ADMIN_PASSWORD, api_client, api_create_accounts, api_create_workspace
@@ -151,9 +151,10 @@ def test_revoke_cuts_open_connection_and_link_second_link_stays(team):
     # Opening again and a new connection with the old cookie: refused
     assert guest(instance, first["token"])[1].status_code == 404
     assert guest(instance, first["token"])[1].json()["detail"]["code"] == "link_invalid"
-    with pytest.raises(InvalidStatus) as again:  # refused before the handshake
+    # refused after the handshake, with a close code, so that the view of the guest learns it
+    with pytest.raises(ConnectionClosed) as again:
         Client(g1, board).connect()
-    assert again.value.response.status_code == 403
+    assert again.value.rcvd.code == 4403
     assert g1.get(f"/api/boards/{board}/export").status_code == 401
     # The second link stays valid, its connection is alive
     writer = Client(anna, board)
@@ -176,9 +177,9 @@ def test_unknown_or_foreign_token(team):
         assert guest(instance, bad)[1].status_code in (404, 422), bad
     # The cookie of one board is not valid for another
     g, _ = guest(instance, token)
-    with pytest.raises(InvalidStatus) as closed:
+    with pytest.raises(ConnectionClosed) as closed:
         Client(g, other).connect()
-    assert closed.value.response.status_code == 403
+    assert closed.value.rcvd.code == 4403
     g.close()
 
 

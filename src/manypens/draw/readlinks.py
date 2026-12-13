@@ -61,6 +61,11 @@ def cookie_tokens(cookies, secure: bool) -> list[str]:
     return list(dict.fromkeys(tokens))[:COOKIE_LINKS]
 
 
+def has_cookie(cookies, secure: bool) -> bool:
+    """Whether the request carries read links: the cookie with the tokens or a former cookie of one board."""
+    return bool(cookie_tokens(cookies, secure)) or any(FORMER_COOKIE_RE.fullmatch(name) for name in cookies)
+
+
 def _valid_links(db: DbSession, tokens: list[str]) -> dict[str, ReadLink]:
     """The valid links among the tokens, by token, with one query."""
     if not tokens:

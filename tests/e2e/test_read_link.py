@@ -108,3 +108,32 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     wait_local(guest2, lambda s: len(s) == 2, timeout=2.0)
     for p in (anna, guest, guest2):
         p.context.close()
+
+
+def test_guest_stays_live_when_the_cookie_lost_the_link(browser: Browser, fresh_instance, browser_name):
+    """The cookie of the browser keeps the links opened last; another tab may replace it with its own links. A view
+    whose channel is refused then opens its link once more and stays live."""
+    setup = create_board(fresh_instance, ("Anna",))
+    bid = setup.board_id
+    anna = open_board(browser, setup, "Anna")
+    if browser_name == "chromium":
+        anna.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    url = create_link(anna)
+    anna.get_by_test_id("share-dialog").get_by_test_id("share-close").click()
+    guest = open_guest(browser, url)
+
+    # The cookie no longer holds the link, only others; the next connection is refused
+    guest.context.add_cookies([{"name": "mp_read", "value": "x" * 43, "url": setup.url}])
+    guest.context.set_offline(True)
+    expect(guest.get_by_test_id("offline-hint")).to_be_visible(timeout=5000)
+    guest.context.set_offline(False)
+    expect(guest.get_by_test_id("offline-hint")).to_have_count(0, timeout=10000)
+
+    tool(anna, "rectangle")
+    drag(anna, to_screen(anna, bid, 300, 100), to_screen(anna, bid, 420, 180))
+    anna.keyboard.press("Escape")
+    wait_local(guest, lambda s: len(s) == 1, timeout=5.0)
+    expect(guest.get_by_test_id("readlink-message")).to_have_count(0)
+    assert any(c["name"] == "mp_read" for c in guest.context.cookies())
+    for p in (anna, guest):
+        p.context.close()

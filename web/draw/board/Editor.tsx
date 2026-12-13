@@ -137,7 +137,7 @@ const CLOSE_REJECTED = 4422;
 /** Close code for an ended session (realtime.py CLOSE_SESSION_ENDED, account locked). */
 const CLOSE_SESSION_ENDED = 4401;
 /** Close codes: read link revoked (CLOSE_LINK_REVOKED), no access (any more) (CLOSE_FORBIDDEN, CLOSE_NOT_FOUND). */
-const CLOSE_LINK_REVOKED = 4410;
+export const CLOSE_LINK_REVOKED = 4410;
 /** Close code: role in the workspace changed (CLOSE_ROLE_CHANGED): reload, then the new role applies. */
 const CLOSE_ROLE_CHANGED = 4409;
 const CLOSE_FORBIDDEN = 4403;
@@ -216,8 +216,9 @@ export function Editor(props: {
   boardName?: string;
   canEdit: boolean;
   me?: { id: string; name: string } | null;
-  /** Access gone (read link revoked): the page shows a notice instead of the board */
-  onAccessLost?: () => void;
+  /** Access gone (read link revoked, or the realtime channel refused): the page shows a notice instead of the board
+   * or opens the link again. `code` is the close code of the channel. */
+  onAccessLost?: (code: number) => void;
   /** Place in the head of the board for the choice of the arrangement (LayoutMenu) */
   toolsSlot?: Element | null;
 }) {
@@ -681,7 +682,7 @@ export function Editor(props: {
       const lost = accessLostRef.current;
       if (lost && (close.code === CLOSE_LINK_REVOKED || close.code === CLOSE_FORBIDDEN || close.code === CLOSE_NOT_FOUND)) {
         provider.destroy();
-        lost();
+        lost(close.code);
         return;
       }
       if (close.code === CLOSE_ROLE_CHANGED) {

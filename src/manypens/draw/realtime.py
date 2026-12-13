@@ -718,6 +718,10 @@ def _role_for(ws: WebSocket, board_id: uuid.UUID) -> Role | int:
                 code = CLOSE_FORBIDDEN
         link = readlinks.link_from_cookie(db, ws.cookies, secure, board_id)
         if link is None:
+            # A guest whose cookie holds read links, but not one for this board (any more): told with a close code
+            # after the handshake, so that its view can open its link again (a refused handshake looks to a browser
+            # like a lost connection, which it tries again and again)
+            ws.state.guest_refused = sess is None and readlinks.has_cookie(ws.cookies, secure)
             return code
         ws.state.read_link_id = link.id
         # The guests of a read link count per client address as the other limits per address do: an IPv6 client by
@@ -851,6 +855,8 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
         return
     role = await run_in_threadpool(_role_for, ws, board_id)
     if not isinstance(role, Role):
+        if getattr(ws.state, "guest_refused", False):
+            await ws.accept()
         await ws.close(code=role)
         return
     # The right to edit is kept on the connection: role_changed resets it at once, and every update checks it.
