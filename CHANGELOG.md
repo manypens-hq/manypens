@@ -33,6 +33,10 @@ release may change.
   could close its database session while the invitations were being put
   back; the address then had no open invitation at all. They are now put back
   in a session of their own.
+- **A number that is not finite in a change of an agent** (NaN, infinity, or
+  an integer too large for a float) is refused with the place of the number
+  and the same message, "numbers must be finite"; NaN and infinity were
+  named only by the place of the element before.
 
 ### Security
 

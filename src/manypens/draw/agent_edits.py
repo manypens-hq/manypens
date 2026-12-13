@@ -31,7 +31,7 @@ import jsonschema
 from PIL import ImageFont
 from pycrdt import Doc, Map
 
-from .boardio import DEFAULT_STYLE, STYLE_KEYS, _clean, _deepest, _finite, element_validator, json_path
+from .boardio import DEFAULT_STYLE, STYLE_KEYS, _clean, _deepest, element_validator, json_path
 from .limits import id_pattern, limits, violations
 from .resources import FONT_FILE, fonts_dir
 
@@ -280,9 +280,9 @@ def _number(v) -> bool:
 
 def check(el: dict, path: str) -> None:
     """Check an element against schema and limits; raises EditError with the place otherwise."""
-    if not _finite(el):
-        raise EditError(path, "numbers must be finite")
     for where, what in violations(el):
+        if what == "not_finite":  # NaN, infinity, or an integer too large for a float, wherever it is
+            raise EditError(path + json_path(where)[1:], "numbers must be finite")
         raise EditError(path + json_path(where)[1:], f"outside the limits of the format ({what})")
     errors = list(element_validator().iter_errors(el))
     if errors:
