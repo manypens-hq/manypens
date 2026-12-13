@@ -86,10 +86,7 @@ class Callback:
                     body = '<p id="elsewhere">Another site</p>'
                 elif parts.path == "/frame":
                     src = html.escape(query.get("src", ""), quote=True)
-                    body = (
-                        '<iframe id="own" src="/elsewhere"></iframe>'
-                        f'<iframe id="consent" src="{src}"></iframe>'
-                    )
+                    body = f'<iframe id="own" src="/elsewhere"></iframe><iframe id="consent" src="{src}"></iframe>'
                 else:
                     self.send_error(404)
                     return
@@ -224,9 +221,7 @@ def signed_in(browser: Browser, setup: BoardSetup, name: str) -> Page:
 
 
 def consent_path(page: Page, base: str) -> str:
-    expect(page).to_have_url(
-        re.compile("^" + re.escape(base) + r"/oauth/consent/[A-Za-z0-9_-]{43}$")
-    )
+    expect(page).to_have_url(re.compile("^" + re.escape(base) + r"/oauth/consent/[A-Za-z0-9_-]{43}$"))
     return urlsplit(page.url).path
 
 
@@ -359,9 +354,7 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     anna.context.close()
 
 
-def test_the_role_is_never_more_than_the_own(
-    browser: Browser, team: BoardSetup, callback: Callback
-) -> None:
+def test_the_role_is_never_more_than_the_own(browser: Browser, team: BoardSetup, callback: Callback) -> None:
     for name, roles in (("Carla", ["Viewer"]), ("Ben", ["Viewer", "Editor"])):
         app = loopback_app(team.url, callback)
         page = signed_in(browser, team, name)
@@ -373,9 +366,7 @@ def test_the_role_is_never_more_than_the_own(
         page.context.close()
 
 
-def test_denying_sends_the_app_access_denied(
-    browser: Browser, team: BoardSetup, callback: Callback
-) -> None:
+def test_denying_sends_the_app_access_denied(browser: Browser, team: BoardSetup, callback: Callback) -> None:
     app = loopback_app(team.url, callback)
     # Not signed in: the sign-in page first, then back to the consent page
     page = browser.new_context().new_page()
@@ -402,9 +393,7 @@ def test_denying_sends_the_app_access_denied(
     page.context.close()
 
 
-def test_the_way_back_outlasts_a_detour_to_another_site(
-    browser: Browser, team: BoardSetup, callback: Callback
-) -> None:
+def test_the_way_back_outlasts_a_detour_to_another_site(browser: Browser, team: BoardSetup, callback: Callback) -> None:
     app = loopback_app(team.url, callback)
     page = browser.new_context().new_page()
     page.goto(app.authorization_url())
@@ -457,25 +446,17 @@ def test_an_owner_revokes_the_app_of_a_member_among_the_keys(
     anna.goto(f"{url}/draw/w/{team.workspace_id}")
     # Removing Ben would disconnect his app: the confirmation says so (canceled here)
     members = anna.get_by_test_id("members")
-    members.get_by_test_id("member-row").filter(has_text=team.emails["Ben"]).get_by_test_id(
-        "member-remove"
-    ).click()
+    members.get_by_test_id("member-row").filter(has_text=team.emails["Ben"]).get_by_test_id("member-remove").click()
     confirm = members.get_by_test_id("member-confirm")
-    expect(confirm).to_contain_text(
-        "Ben connected 1 app to this workspace. Removing them disconnects it."
-    )
-    expect(confirm.get_by_test_id("member-confirm-accept")).to_have_text(
-        "Remove and disconnect apps"
-    )
+    expect(confirm).to_contain_text("Ben connected 1 app to this workspace. Removing them disconnects it.")
+    expect(confirm.get_by_test_id("member-confirm-accept")).to_have_text("Remove and disconnect apps")
     confirm.get_by_test_id("member-confirm-cancel").click()
     # The app among the keys, with the person and the host it returns to
     row = anna.locator('[data-testid="key-row"][data-kind="oauth"]')
     expect(row).to_have_count(1)
     expect(row).to_contain_text("Connected app")
     expect(row).to_contain_text("Ben's helper")
-    expect(row.get_by_test_id("key-connection-detail")).to_have_text(
-        f"by Ben · {urlsplit(callback.url).netloc}"
-    )
+    expect(row.get_by_test_id("key-connection-detail")).to_have_text(f"by Ben · {urlsplit(callback.url).netloc}")
     revoke = row.get_by_test_id("key-revoke")
     expect(revoke).to_have_accessible_name("Revoke the connection of Ben")
     revoke.click()
@@ -504,8 +485,7 @@ def test_after_a_password_reset_the_sign_in_page_names_the_disconnected_apps(
     page.locator("button[type=submit]").click()
     expect(page).to_have_url(f"{url}/login")
     expect(page.get_by_test_id("login-apps-hint")).to_have_text(
-        "1 app connected to your account has been disconnected. "
-        "Connect it again if you still need it."
+        "1 app connected to your account has been disconnected. Connect it again if you still need it."
     )
     # Ben created no access key: no hint on keys
     expect(page.get_by_test_id("login-keys-hint")).to_have_count(0)
@@ -514,9 +494,7 @@ def test_after_a_password_reset_the_sign_in_page_names_the_disconnected_apps(
 
 
 @pytest.mark.csp_violation_expected
-def test_the_consent_page_cannot_be_framed(
-    browser: Browser, team: BoardSetup, callback: Callback
-) -> None:
+def test_the_consent_page_cannot_be_framed(browser: Browser, team: BoardSetup, callback: Callback) -> None:
     app = loopback_app(team.url, callback)
     anna = signed_in(browser, team, "Anna")
     anna.goto(app.authorization_url())
@@ -552,15 +530,11 @@ def test_the_consent_page_cannot_be_framed(
 CHANGED_REDIRECTS: dict[str, Callable[[str, str], object]] = {
     # another host that reaches the same server: a navigation would be seen there
     "another host": lambda real, shown: real.replace("127.0.0.1", "localhost", 1),
-    "the host with a suffix": lambda real, shown: real.replace(
-        "127.0.0.1", "127.0.0.1.example.test", 1
-    ),
+    "the host with a suffix": lambda real, shown: real.replace("127.0.0.1", "127.0.0.1.example.test", 1),
     "a longer path": lambda real, shown: real.replace("/callback?", "/callbacks?", 1),
     "a fragment": lambda real, shown: f"{real}#code=mpk_x",
     "a script": lambda real, shown: f"javascript:location.assign({json.dumps(shown + '?code=x')})",
-    "another address of the same length": lambda real, shown: real.replace(
-        "127.0.0.1", "127.0.0.2", 1
-    ),
+    "another address of the same length": lambda real, shown: real.replace("127.0.0.1", "127.0.0.2", 1),
     "the address without the answer": lambda real, shown: shown,
     "no text": lambda real, shown: {"href": real},
 }
@@ -613,9 +587,7 @@ def test_the_page_follows_the_answer_only_to_the_address_it_showed(
     anna.context.close()
 
 
-def test_a_long_name_stays_within_a_narrow_page(
-    browser: Browser, team: BoardSetup, callback: Callback
-) -> None:
+def test_a_long_name_stays_within_a_narrow_page(browser: Browser, team: BoardSetup, callback: Callback) -> None:
     # As long as the registration allows, without a space to break at
     name = ("Sketchhelper" * 9)[:100]
     app = loopback_app(team.url, callback, name)
@@ -625,9 +597,7 @@ def test_a_long_name_stays_within_a_narrow_page(
     consent_path(page, team.url)
     client = page.get_by_test_id("consent-client")
     expect(client).to_have_text(name)
-    widths = page.evaluate(
-        "() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]"
-    )
+    widths = page.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
     assert widths[0] <= widths[1], widths
     # The name and the host the browser returns to are both within the page
     for element in (client, page.get_by_test_id("consent-redirect-host")):
@@ -635,9 +605,7 @@ def test_a_long_name_stays_within_a_narrow_page(
         box = element.bounding_box()
         assert box is not None
         assert box["x"] >= 0 and box["x"] + box["width"] <= widths[1], box
-    expect(page.get_by_test_id("consent-redirect-host")).to_have_text(
-        urlsplit(callback.url).netloc
-    )
+    expect(page.get_by_test_id("consent-redirect-host")).to_have_text(urlsplit(callback.url).netloc)
     page.context.close()
 
 
@@ -653,9 +621,7 @@ def test_the_consent_page_in_german(browser: Browser, team: BoardSetup, callback
     expect(page.get_by_test_id("consent-warning")).to_have_text(de["consent.warning"])
     expect(page.get_by_test_id("consent-loopback")).to_have_text(de["consent.loopback"])
     expect(page).to_contain_text(de["consent.clientHint"])
-    expect(page.get_by_test_id("consent-role").locator("option")).to_have_text(
-        [de["role.viewer"], de["role.editor"]]
-    )
+    expect(page.get_by_test_id("consent-role").locator("option")).to_have_text([de["role.viewer"], de["role.editor"]])
     expect(page.get_by_test_id("consent-allow")).to_have_text(de["consent.allow"])
     expect(page.get_by_test_id("consent-deny")).to_have_text(de["consent.deny"])
     assert de["consent.title"] != EN["consent.title"]
@@ -729,9 +695,7 @@ def test_a_request_that_expired_before_the_decision_ends_the_page(
 
 def second_workspace(team: BoardSetup) -> str:
     """Ben, an editor of "Team A", is a viewer of "Team B" as well (Carla owns it)."""
-    return api_create_workspace(
-        team.url, "Team B", team.emails["Carla"], {team.emails["Ben"]: "viewer"}
-    )
+    return api_create_workspace(team.url, "Team B", team.emails["Carla"], {team.emails["Ben"]: "viewer"})
 
 
 def connections_of(team: BoardSetup, name: str) -> list[dict]:
@@ -743,9 +707,7 @@ def connections_of(team: BoardSetup, name: str) -> list[dict]:
         client.close()
 
 
-def test_the_role_follows_the_chosen_workspace(
-    browser: Browser, team: BoardSetup, callback: Callback
-) -> None:
+def test_the_role_follows_the_chosen_workspace(browser: Browser, team: BoardSetup, callback: Callback) -> None:
     other = second_workspace(team)
     app = loopback_app(team.url, callback)
     ben = signed_in(browser, team, "Ben")
@@ -768,9 +730,7 @@ def test_the_role_follows_the_chosen_workspace(
     ben.context.close()
 
 
-def test_a_workspace_the_person_left_is_offered_no_more(
-    browser: Browser, team: BoardSetup, callback: Callback
-) -> None:
+def test_a_workspace_the_person_left_is_offered_no_more(browser: Browser, team: BoardSetup, callback: Callback) -> None:
     """Ben is removed from the workspace he chose while the consent page is open: the page says so,
     offers the workspaces he is still a member of, and the request can still be decided."""
     other = second_workspace(team)
@@ -785,15 +745,11 @@ def test_a_workspace_the_person_left_is_offered_no_more(
         members = anna.get(f"/api/workspaces/{team.workspace_id}").json()["members"]
         (ben_id,) = [m["accountId"] for m in members if m["email"] == team.emails["Ben"]]
         csrf = {"X-CSRF-Token": anna.get("/api/session").json()["csrfToken"]}
-        anna.delete(
-            f"/api/workspaces/{team.workspace_id}/members/{ben_id}", headers=csrf
-        ).raise_for_status()
+        anna.delete(f"/api/workspaces/{team.workspace_id}/members/{ben_id}", headers=csrf).raise_for_status()
     finally:
         anna.close()
     ben.get_by_test_id("consent-allow").click()
-    expect(ben.get_by_test_id("consent-error")).to_have_text(
-        EN["consent.error.workspace_unavailable"]
-    )
+    expect(ben.get_by_test_id("consent-error")).to_have_text(EN["consent.error.workspace_unavailable"])
     expect(workspace.locator("option")).to_have_text(["Team B"])
     expect(workspace).to_have_value(other)
     expect(ben.get_by_test_id("consent-role")).to_have_value("viewer")
@@ -841,9 +797,7 @@ def test_signing_out_forgets_the_way_back(browser: Browser, team: BoardSetup) ->
     page.context.close()
 
 
-def test_a_consent_page_forgets_an_older_way_back(
-    browser: Browser, team: BoardSetup, callback: Callback
-) -> None:
+def test_a_consent_page_forgets_an_older_way_back(browser: Browser, team: BoardSetup, callback: Callback) -> None:
     """A consent page that opens while the tab still keeps the way back to another one: the page
     that opened stays, and the older way back is gone."""
     app = loopback_app(team.url, callback)

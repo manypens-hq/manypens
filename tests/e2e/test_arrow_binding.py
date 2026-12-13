@@ -13,10 +13,25 @@ GAP = 4
 
 
 def rect(i, x, y, w=160, h=100):
-    return {"id": f"00000000-0000-4000-8000-{i:012d}", "type": "rectangle", "x": x, "y": y, "width": w, "height": h,
-            "angle": 0, "z": i, "groupIds": [], "seed": 20 + i,
-            "style": {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-                      "strokeStyle": "solid", "opacity": 1}}
+    return {
+        "id": f"00000000-0000-4000-8000-{i:012d}",
+        "type": "rectangle",
+        "x": x,
+        "y": y,
+        "width": w,
+        "height": h,
+        "angle": 0,
+        "z": i,
+        "groupIds": [],
+        "seed": 20 + i,
+        "style": {
+            "strokeColor": "#1e1e1e",
+            "fill": {"color": None, "pattern": "hachure"},
+            "strokeWidth": 2,
+            "strokeStyle": "solid",
+            "opacity": 1,
+        },
+    }
 
 
 A, B = rect(1, 100, 100), rect(2, 600, 120)

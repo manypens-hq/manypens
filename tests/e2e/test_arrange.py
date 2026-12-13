@@ -11,10 +11,25 @@ VIEW = {"x": -300, "y": -50, "zoom": 1}
 
 
 def el(i, x, y, w=120, h=80, fill=None):
-    return {"id": f"00000000-0000-4000-8000-{i:012d}", "type": "rectangle", "x": x, "y": y, "width": w, "height": h,
-            "angle": 0, "z": i, "groupIds": [], "seed": 30 + i,
-            "style": {"strokeColor": "#1e1e1e", "fill": {"color": fill, "pattern": "solid"}, "strokeWidth": 2,
-                      "strokeStyle": "solid", "opacity": 1}}
+    return {
+        "id": f"00000000-0000-4000-8000-{i:012d}",
+        "type": "rectangle",
+        "x": x,
+        "y": y,
+        "width": w,
+        "height": h,
+        "angle": 0,
+        "z": i,
+        "groupIds": [],
+        "seed": 30 + i,
+        "style": {
+            "strokeColor": "#1e1e1e",
+            "fill": {"color": fill, "pattern": "solid"},
+            "strokeWidth": 2,
+            "strokeStyle": "solid",
+            "opacity": 1,
+        },
+    }
 
 
 def open_with(browser, fresh_instance, elements):
@@ -102,14 +117,17 @@ def test_layer_order_changes_overlap_and_survives_reload(browser: Browser, fresh
     assert els[red["id"]]["z"] > els[blue["id"]]["z"]
 
 
-@pytest.mark.parametrize("how,key", [
-    ("left", lambda e: e["x"]),
-    ("hcenter", lambda e: e["x"] + e["width"] / 2),
-    ("right", lambda e: e["x"] + e["width"]),
-    ("top", lambda e: e["y"]),
-    ("vcenter", lambda e: e["y"] + e["height"] / 2),
-    ("bottom", lambda e: e["y"] + e["height"]),
-])
+@pytest.mark.parametrize(
+    "how,key",
+    [
+        ("left", lambda e: e["x"]),
+        ("hcenter", lambda e: e["x"] + e["width"] / 2),
+        ("right", lambda e: e["x"] + e["width"]),
+        ("top", lambda e: e["y"]),
+        ("vcenter", lambda e: e["y"] + e["height"] / 2),
+        ("bottom", lambda e: e["y"] + e["height"]),
+    ],
+)
 def test_align_puts_edges_or_centers_on_one_line(browser: Browser, fresh_instance, how, key):
     A, B, C = el(1, 100, 100, 120, 80), el(2, 300, 160, 60, 40), el(3, 180, 300, 200, 60)
     setup, page = open_with(browser, fresh_instance, [A, B, C])

@@ -13,18 +13,44 @@ from board_tools import write_elements
 from svg_safety import HOSTILE, problems, texts
 
 pytestmark = pytest.mark.e2e
-STYLE = {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-         "strokeStyle": "solid", "opacity": 1}
+STYLE = {
+    "strokeColor": "#1e1e1e",
+    "fill": {"color": None, "pattern": "hachure"},
+    "strokeWidth": 2,
+    "strokeStyle": "solid",
+    "opacity": 1,
+}
 
 
 def hostile_elements() -> list[dict]:
     els = []
     for i, t in enumerate(HOSTILE):
         base = {"x": 0, "y": i * 120, "angle": 0, "groupIds": [], "style": STYLE, "seed": 100 + i}
-        els.append({**base, "id": str(uuid.uuid4()), "type": "text", "width": 400, "height": 25, "text": t,
-                    "fontSize": 20, "textAlign": "left", "z": i * 2 + 1})
-        els.append({**base, "id": str(uuid.uuid4()), "type": "rectangle", "x": 450, "width": 260, "height": 80,
-                    "z": i * 2 + 2, "label": {"text": t, "fontSize": 20}})
+        els.append(
+            {
+                **base,
+                "id": str(uuid.uuid4()),
+                "type": "text",
+                "width": 400,
+                "height": 25,
+                "text": t,
+                "fontSize": 20,
+                "textAlign": "left",
+                "z": i * 2 + 1,
+            }
+        )
+        els.append(
+            {
+                **base,
+                "id": str(uuid.uuid4()),
+                "type": "rectangle",
+                "x": 450,
+                "width": 260,
+                "height": 80,
+                "z": i * 2 + 2,
+                "label": {"text": t, "fontSize": 20},
+            }
+        )
     return els
 
 

@@ -148,8 +148,12 @@ def test_stored_view_out_of_range_is_clamped_and_never_written(browser: Browser,
 
 
 def _overlaps(a: dict, b: dict) -> bool:
-    return a["x"] < b["x"] + b["width"] and b["x"] < a["x"] + a["width"] and \
-        a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"]
+    return (
+        a["x"] < b["x"] + b["width"]
+        and b["x"] < a["x"] + a["width"]
+        and a["y"] < b["y"] + b["height"]
+        and b["y"] < a["y"] + a["height"]
+    )
 
 
 @pytest.mark.parametrize("layout", ["tall", "wide"])
@@ -158,10 +162,26 @@ def test_fit_to_content_keeps_elements_clear_of_toolbars(browser: Browser, fresh
     from board_tools import write_elements
 
     def el(i, x, y, w, h, kind="rectangle"):
-        return {"id": f"00000000-0000-4000-8000-{i:012d}", "type": kind, "x": x, "y": y, "width": w, "height": h,
-                "angle": 0, "z": i, "groupIds": [], "seed": 100 + i,
-                "style": {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-                          "strokeStyle": "solid", "opacity": 1}}
+        return {
+            "id": f"00000000-0000-4000-8000-{i:012d}",
+            "type": kind,
+            "x": x,
+            "y": y,
+            "width": w,
+            "height": h,
+            "angle": 0,
+            "z": i,
+            "groupIds": [],
+            "seed": 100 + i,
+            "style": {
+                "strokeColor": "#1e1e1e",
+                "fill": {"color": None, "pattern": "hachure"},
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "opacity": 1,
+            },
+        }
+
     if layout == "tall":  # a title above a vertical flow
         els = [el(1, 0, 0, 260, 40, "text") | {"text": "Flow", "fontSize": 32, "textAlign": "left"}]
         els += [el(2 + i, 40, 120 + i * 260, 180, 120) for i in range(4)]
@@ -179,8 +199,12 @@ def test_fit_to_content_keeps_elements_clear_of_toolbars(browser: Browser, fresh
     box = canvas_box(page)
     bars = [page.locator(".toolbar").bounding_box(), page.locator(".viewbar").bounding_box()]
     for e in els:
-        r = {"x": box["x"] + (e["x"] - v["x"]) * v["zoom"], "y": box["y"] + (e["y"] - v["y"]) * v["zoom"],
-             "width": e["width"] * v["zoom"], "height": e["height"] * v["zoom"]}
+        r = {
+            "x": box["x"] + (e["x"] - v["x"]) * v["zoom"],
+            "y": box["y"] + (e["y"] - v["y"]) * v["zoom"],
+            "width": e["width"] * v["zoom"],
+            "height": e["height"] * v["zoom"],
+        }
         assert box["x"] <= r["x"] and r["x"] + r["width"] <= box["x"] + box["width"], e["id"]
         assert box["y"] <= r["y"] and r["y"] + r["height"] <= box["y"] + box["height"], e["id"]
         for bar in bars:

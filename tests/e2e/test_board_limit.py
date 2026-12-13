@@ -68,9 +68,7 @@ def import_file(page: Page) -> None:
     page.get_by_test_id("import-board-input").set_input_files(files=files)
 
 
-def test_the_page_of_the_workspace_shows_the_message_of_the_policy(
-    page: Page, two_boards: Instance
-):
+def test_the_page_of_the_workspace_shows_the_message_of_the_policy(page: Page, two_boards: Instance):
     _, address = workspace_page(page, two_boards)
     create(page, "Second")
     expect(page.get_by_test_id("board-row")).to_have_count(2)

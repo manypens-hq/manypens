@@ -17,10 +17,7 @@ from conftest import browser_login
 
 pytestmark = pytest.mark.e2e
 
-MESSAGE = (
-    "Draw cannot be opened: it is built for version 2 of the tool interface, and this server "
-    "supports version 1."
-)
+MESSAGE = "Draw cannot be opened: it is built for version 2 of the tool interface, and this server supports version 1."
 
 
 def signed_in(browser: Browser, fresh_instance) -> tuple[Page, str, list[str], list[str]]:
@@ -74,9 +71,7 @@ def test_a_bundle_whose_entry_names_another_version_is_not_opened(browser: Brows
     page.context.close()
 
 
-def test_a_bundle_that_takes_a_name_the_shell_does_not_provide_fails_with_a_message(
-    browser: Browser, fresh_instance
-):
+def test_a_bundle_that_takes_a_name_the_shell_does_not_provide_fails_with_a_message(browser: Browser, fresh_instance):
     page, url, _, console = signed_in(browser, fresh_instance)
 
     def renamed(route: Route) -> None:

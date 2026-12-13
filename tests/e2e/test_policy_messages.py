@@ -86,9 +86,7 @@ def upload(page: Page, name: str, data: bytes) -> None:
     page.get_by_test_id("image-input").set_input_files(files=files)
 
 
-def test_the_editor_and_the_workspace_show_the_message_of_the_policy(
-    browser: Browser, tight: Instance
-):
+def test_the_editor_and_the_workspace_show_the_message_of_the_policy(browser: Browser, tight: Instance):
     setup = create_board(tight, ("Anna",))
     page = open_board(browser, setup)
     message = page.get_by_test_id("editor-message")
@@ -139,17 +137,13 @@ def use_up_the_requests(page: Page, instance: Instance) -> None:
     pytest.fail("the API did not refuse the requests")
 
 
-def test_the_shell_shows_the_message_of_the_policy_when_it_cannot_load(
-    page: Page, few_requests: Instance
-):
+def test_the_shell_shows_the_message_of_the_policy_when_it_cannot_load(page: Page, few_requests: Instance):
     use_up_the_requests(page, few_requests)
     page.goto(f"{few_requests.url}/draw")
     expect(page.get_by_test_id("load-error")).to_have_text(API_REQUESTS)
 
 
-def test_without_a_message_the_shell_tells_how_long_to_wait(
-    page: Page, few_requests_built_in: Instance
-):
+def test_without_a_message_the_shell_tells_how_long_to_wait(page: Page, few_requests_built_in: Instance):
     use_up_the_requests(page, few_requests_built_in)
     page.goto(f"{few_requests_built_in.url}/draw")
     waiting = re.compile(r"Too many attempts\. Please try again in [0-9]+ seconds\.")

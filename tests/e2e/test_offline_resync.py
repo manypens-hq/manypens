@@ -53,7 +53,8 @@ def test_sixty_seconds_offline_then_same_state_without_action(browser: Browser, 
     ben.context.set_offline(True)
     expect(hint).to_be_visible(timeout=5000)
     expect(hint).to_have_text(
-        "Offline – you can keep working. Your changes will be synchronized once the connection is back.")
+        "Offline – you can keep working. Your changes will be synchronized once the connection is back."
+    )
     expect(anna.get_by_test_id("offline-hint")).to_have_count(0)
 
     # 2. During the interruption both make changes: create, move, delete, also the same element
@@ -103,9 +104,12 @@ def test_offline_hint_does_not_block_the_canvas_below(browser: Browser, fresh_in
     hint = ben.get_by_test_id("offline-hint")
     expect(hint).to_be_visible(timeout=5000)
     box = hint.bounding_box()
-    points = [(box["x"] + fx * box["width"], box["y"] + fy * box["height"])
-              for fx in (0.1, 0.5, 0.9) for fy in (0.2, 0.8)]
-    hits = ben.evaluate("pts => pts.map(([x, y]) => document.elementFromPoint(x, y)?.dataset?.testid ?? null)",
-                        [list(p) for p in points])
+    points = [
+        (box["x"] + fx * box["width"], box["y"] + fy * box["height"]) for fx in (0.1, 0.5, 0.9) for fy in (0.2, 0.8)
+    ]
+    hits = ben.evaluate(
+        "pts => pts.map(([x, y]) => document.elementFromPoint(x, y)?.dataset?.testid ?? null)",
+        [list(p) for p in points],
+    )
     assert hits == ["board-canvas"] * len(points), hits
     ben.context.set_offline(False)

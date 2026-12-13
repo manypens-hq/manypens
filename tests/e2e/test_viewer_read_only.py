@@ -49,8 +49,17 @@ def test_viewer_sees_content_without_changing_tools_and_changes_nothing(browser:
     drag(page, center, (center[0] + 120, center[1] + 80))
     page.mouse.dblclick(*center)
     expect(page.get_by_test_id("text-editor")).to_have_count(0)
-    for key in ("Delete", "Backspace", "Control+d", "Control+x", "Control+v", "Control+z", "Control+g", "r",
-                "ArrowRight"):
+    for key in (
+        "Delete",
+        "Backspace",
+        "Control+d",
+        "Control+x",
+        "Control+v",
+        "Control+z",
+        "Control+g",
+        "r",
+        "ArrowRight",
+    ):
         page.keyboard.press(key)
     page.wait_for_timeout(500)
     assert setup.elements() == before, "an input of the viewer changed the board"

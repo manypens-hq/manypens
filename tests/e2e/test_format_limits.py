@@ -20,13 +20,30 @@ ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = json.loads((ROOT / "schema" / "manypens-board-v1.json").read_text(encoding="utf-8"))
 MAX_COORD = SCHEMA["$defs"]["coordinate"]["maximum"]
 GROUP_DEPTH = SCHEMA["$defs"]["base"]["properties"]["groupIds"]["maxItems"]
-STYLE = {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-         "strokeStyle": "solid", "opacity": 1}
+STYLE = {
+    "strokeColor": "#1e1e1e",
+    "fill": {"color": None, "pattern": "hachure"},
+    "strokeWidth": 2,
+    "strokeStyle": "solid",
+    "opacity": 1,
+}
 
 
 def rect(x: float, y: float, **extra) -> dict:
-    return {"id": str(uuid.uuid4()), "type": "rectangle", "x": x, "y": y, "width": 100, "height": 60, "angle": 0,
-            "z": 1, "groupIds": [], "style": STYLE, "seed": 7, **extra}
+    return {
+        "id": str(uuid.uuid4()),
+        "type": "rectangle",
+        "x": x,
+        "y": y,
+        "width": 100,
+        "height": 60,
+        "angle": 0,
+        "z": 1,
+        "groupIds": [],
+        "style": STYLE,
+        "seed": 7,
+        **extra,
+    }
 
 
 def put(setup, elements: list[dict]) -> None:
@@ -119,7 +136,8 @@ def test_export_names_elements_it_had_to_leave_out(browser: Browser, fresh_insta
     page.route("**/api/boards/*/export", with_header)
     export_file(page, tmp_path)
     expect(page.get_by_test_id("editor-message")).to_contain_text(
-        "Exported. 3 elements lie outside the limits of the format and are missing from the file.")
+        "Exported. 3 elements lie outside the limits of the format and are missing from the file."
+    )
 
     # Singular: "1 element lies …", not "1 elements lie …"
     def one(route):
@@ -130,19 +148,34 @@ def test_export_names_elements_it_had_to_leave_out(browser: Browser, fresh_insta
     page.route("**/api/boards/*/export", one)
     export_file(page, tmp_path)
     expect(page.get_by_test_id("editor-message")).to_contain_text(
-        "Exported. 1 element lies outside the limits of the format and is missing from the file.")
+        "Exported. 1 element lies outside the limits of the format and is missing from the file."
+    )
 
 
 def text_el(x: float, y: float, text: str) -> dict:
-    return {"id": str(uuid.uuid4()), "type": "text", "x": x, "y": y, "width": 400, "height": 40, "angle": 0,
-            "z": 1, "groupIds": [], "style": STYLE, "seed": 7, "text": text, "fontSize": 20, "textAlign": "left"}
+    return {
+        "id": str(uuid.uuid4()),
+        "type": "text",
+        "x": x,
+        "y": y,
+        "width": 400,
+        "height": 40,
+        "angle": 0,
+        "z": 1,
+        "groupIds": [],
+        "style": STYLE,
+        "seed": 7,
+        "text": text,
+        "fontSize": 20,
+        "textAlign": "left",
+    }
 
 
 def test_text_length_counts_characters_like_the_schema(browser: Browser, fresh_instance, tmp_path):
     """6,000 emoji are 6,000 characters according to the schema (12,000 units in UTF-16). The editor lets the text be
     moved and extended without a message; the limit only applies at 10,000 characters."""
     setup = create_board(fresh_instance)
-    emoji = "\U0001F600"
+    emoji = "\U0001f600"
     t = text_el(100, 150, emoji * 6000)
     put(setup, [t])
     page = open_board(browser, setup)

@@ -61,9 +61,7 @@ def test_a_former_link_to_a_board_or_a_workspace_opens_it(browser: Browser, fres
     expect(page).to_have_url(f"{setup.url}/draw/w/{setup.workspace_id}")
     expect(page.get_by_test_id("workspace").get_by_role("heading", name="Team A")).to_be_visible()
     # The links of the pages name the new addresses
-    expect(page.get_by_role("link", name=BOARD_NAME)).to_have_attribute(
-        "href", f"/draw/b/{setup.board_id}"
-    )
+    expect(page.get_by_role("link", name=BOARD_NAME)).to_have_attribute("href", f"/draw/b/{setup.board_id}")
     page.get_by_role("link", name=BOARD_NAME).click()
     expect(page).to_have_url(f"{setup.url}/draw/b/{setup.board_id}")
     page.context.close()

@@ -23,8 +23,12 @@ def make_image(tmp_path: Path, name: str, fmt: str, color, size=(160, 100), gps:
     kwargs = {}
     if gps:
         ex = PilImage.Exif()
-        ex[ExifTags.IFD.GPSInfo] = {ExifTags.GPS.GPSLatitudeRef: "N", ExifTags.GPS.GPSLatitude: (52.0, 31.0, 7.0),
-                                    ExifTags.GPS.GPSLongitudeRef: "E", ExifTags.GPS.GPSLongitude: (13.0, 24.0, 1.0)}
+        ex[ExifTags.IFD.GPSInfo] = {
+            ExifTags.GPS.GPSLatitudeRef: "N",
+            ExifTags.GPS.GPSLatitude: (52.0, 31.0, 7.0),
+            ExifTags.GPS.GPSLongitudeRef: "E",
+            ExifTags.GPS.GPSLongitude: (13.0, 24.0, 1.0),
+        }
         ex[ExifTags.Base.ImageDescription] = "Location check"
         kwargs["exif"] = ex
     path = tmp_path / name
@@ -36,20 +40,24 @@ def test_images_upload_drop_move_scale_persist(browser: Browser, fresh_instance,
     setup = create_board(fresh_instance, ("Anna",))
     page = open_board(browser, setup)
     bid = setup.board_id
-    files = [make_image(tmp_path, "red.png", "PNG", (224, 49, 49)),
-             make_image(tmp_path, "photo.jpg", "JPEG", (47, 158, 68), gps=True),
-             make_image(tmp_path, "blue.webp", "WEBP", (25, 113, 194))]
+    files = [
+        make_image(tmp_path, "red.png", "PNG", (224, 49, 49)),
+        make_image(tmp_path, "photo.jpg", "JPEG", (47, 158, 68), gps=True),
+        make_image(tmp_path, "blue.webp", "WEBP", (25, 113, 194)),
+    ]
     for f in files:
         tool(page, "image")
         page.get_by_test_id("image-input").set_input_files(str(f))
         expect(page.get_by_test_id("tool-select")).to_have_attribute("aria-pressed", "true")
     # A PNG by drag and drop onto the canvas
     data = base64.b64encode(make_image(tmp_path, "dropped.png", "PNG", (240, 140, 0)).read_bytes()).decode()
-    dt = page.evaluate_handle("""([b64, name]) => {
+    dt = page.evaluate_handle(
+        """([b64, name]) => {
         const bin = atob(b64); const arr = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
         const dt = new DataTransfer(); dt.items.add(new File([arr], name, { type: "image/png" })); return dt; }""",
-                              [data, "dropped.png"])
+        [data, "dropped.png"],
+    )
     drop_at = to_screen(page, bid, 900, 150)
     page.dispatch_event(".canvas-wrap", "dragover", {"dataTransfer": dt, "clientX": drop_at[0], "clientY": drop_at[1]})
     page.dispatch_event(".canvas-wrap", "drop", {"dataTransfer": dt, "clientX": drop_at[0], "clientY": drop_at[1]})
@@ -85,9 +93,14 @@ def test_images_upload_drop_move_scale_persist(browser: Browser, fresh_instance,
     assert np.array_equal(before, canvas_pixels(page))
 
     # Served by the server: encoded anew, without EXIF and location data
-    jpeg = next(e for e in before_els.values() if e["type"] == "image" and e["width"] == 160
-                and page.request.get(f"{setup.url}/api/boards/{bid}/images/{e['imageId']}").headers["content-type"]
-                == "image/jpeg")
+    jpeg = next(
+        e
+        for e in before_els.values()
+        if e["type"] == "image"
+        and e["width"] == 160
+        and page.request.get(f"{setup.url}/api/boards/{bid}/images/{e['imageId']}").headers["content-type"]
+        == "image/jpeg"
+    )
     body = page.request.get(f"{setup.url}/api/boards/{bid}/images/{jpeg['imageId']}").body()
     assert b"Location check" in files[1].read_bytes() and b"Location check" not in body
     with PilImage.open(io.BytesIO(body)) as img:

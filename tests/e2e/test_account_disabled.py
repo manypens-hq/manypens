@@ -26,8 +26,7 @@ def row(page: Page, email: str):
 
 
 @pytest.mark.parametrize("action", ["board-open", "reload", "click"])
-def test_disabled_account_is_sent_to_login_and_cannot_sign_in_until_enabled(browser: Browser, fresh_instance,
-                                                                            action):
+def test_disabled_account_is_sent_to_login_and_cannot_sign_in_until_enabled(browser: Browser, fresh_instance, action):
     setup = create_board(fresh_instance, ("Anna", "Ben"))
     ben = open_board(browser, setup, name="Ben")
     # Without an open board only the next request (click or reload) notices that the account is disabled. With an

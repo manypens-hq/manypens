@@ -135,10 +135,26 @@ def test_multi_selection_changes_only_the_clicked_fill_property(browser: Browser
     from board_tools import write_elements
 
     def rect(i, x, color, pattern):
-        return {"id": f"00000000-0000-4000-8000-{i:012d}", "type": "rectangle", "x": x, "y": 100, "width": 120,
-                "height": 80, "angle": 0, "z": i, "groupIds": [], "seed": 10 + i,
-                "style": {"strokeColor": "#1e1e1e", "fill": {"color": color, "pattern": pattern}, "strokeWidth": 2,
-                          "strokeStyle": "solid", "opacity": 1}}
+        return {
+            "id": f"00000000-0000-4000-8000-{i:012d}",
+            "type": "rectangle",
+            "x": x,
+            "y": 100,
+            "width": 120,
+            "height": 80,
+            "angle": 0,
+            "z": i,
+            "groupIds": [],
+            "seed": 10 + i,
+            "style": {
+                "strokeColor": "#1e1e1e",
+                "fill": {"color": color, "pattern": pattern},
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "opacity": 1,
+            },
+        }
+
     a, b, c = rect(1, 300, "#a5d8ff", "hachure"), rect(2, 500, "#ffc9c9", "cross-hatch"), rect(3, 700, None, "solid")
     setup = create_board(fresh_instance, ("Anna",))
     cl = setup.client()
@@ -179,17 +195,36 @@ def test_broken_foreign_style_does_not_hide_other_elements(browser: Browser, fre
     from manypens.core.db import make_engine
     from manypens.draw.models import BoardUpdate
 
-    good = {"id": "00000000-0000-4000-8000-000000000001", "type": "rectangle", "x": 300, "y": 100, "width": 120,
-            "height": 80, "angle": 0, "z": 1, "groupIds": [], "seed": 11,
-            "style": {"strokeColor": "#e03131", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-                      "strokeStyle": "solid", "opacity": 1}}
+    good = {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "type": "rectangle",
+        "x": 300,
+        "y": 100,
+        "width": 120,
+        "height": 80,
+        "angle": 0,
+        "z": 1,
+        "groupIds": [],
+        "seed": 11,
+        "style": {
+            "strokeColor": "#e03131",
+            "fill": {"color": None, "pattern": "hachure"},
+            "strokeWidth": 2,
+            "strokeStyle": "solid",
+            "opacity": 1,
+        },
+    }
     setup = create_board(fresh_instance, ("Anna",))
     cl = setup.client()
     try:
         write_elements(cl, setup.board_id, [good])
-        bad = {**good, "id": "00000000-0000-4000-8000-000000000002", "x": 500, "z": 2,
-               "style": {"strokeColor": "#1e1e1e", "fill": None, "strokeWidth": 2, "strokeStyle": "solid",
-                         "opacity": 1}}
+        bad = {
+            **good,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "x": 500,
+            "z": 2,
+            "style": {"strokeColor": "#1e1e1e", "fill": None, "strokeWidth": 2, "strokeStyle": "solid", "opacity": 1},
+        }
         with pytest.raises(ConnectionClosedError) as exc:
             write_elements(cl, setup.board_id, [bad])
         assert exc.value.rcvd.code == 4422

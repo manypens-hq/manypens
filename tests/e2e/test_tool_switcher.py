@@ -34,8 +34,12 @@ def with_notes(tmp_path) -> Iterator[Instance]:
     """`manypens serve` with the whiteboard and the notes, on SQLite in its data directory."""
     site = distribution(tmp_path / "site", "manypens-notes", {"tool.notes": "notes.tool:tool"}, [NOTES])
     data = tmp_path / "data"
-    env = {**cli_environment(tmp_path / "home"), "PYTHONPATH": str(site), "MP_SECRET_KEY": SECRET_KEY,
-           "MP_SMTP_HOST": ""}
+    env = {
+        **cli_environment(tmp_path / "home"),
+        "PYTHONPATH": str(site),
+        "MP_SECRET_KEY": SECRET_KEY,
+        "MP_SMTP_HOST": "",
+    }
     port = _free_port()
     log = tmp_path / "serve.log"
     proc, url = start_serve(["--data-dir", str(data), "--port", str(port)], env, log, port)
@@ -184,4 +188,3 @@ def test_with_the_whiteboard_alone_there_is_no_switcher(browser: Browser, fresh_
     expect(page.get_by_test_id("home")).to_be_visible()
     expect(page.locator("header.topbar nav a").first).to_have_attribute("aria-current", "page")
     page.context.close()
-

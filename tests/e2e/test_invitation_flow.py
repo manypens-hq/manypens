@@ -31,7 +31,8 @@ def test_invitation_allows_exactly_one_registration(page: Page, browser: Browser
     # The administrator sees the same link, to copy it in case the mail does not arrive
     expect(page.get_by_test_id("invite-link-hint")).to_have_text(
         "The email has been sent. In case it does not arrive (for example because it ends up in spam), you can copy "
-        "the link and send it yourself.")
+        "the link and send it yourself."
+    )
     expect(page.get_by_test_id("invite-link-url")).to_have_value(link)
     # No password reset links from the administrator with a mail server
     expect(page.get_by_test_id("account-row")).to_have_count(1)

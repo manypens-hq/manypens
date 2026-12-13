@@ -45,7 +45,8 @@ def invite_and_register(page: Page, browser: Browser, url: str, email: str, brow
     page.get_by_test_id("invite-form").locator("button[type=submit]").click()
     expect(page.get_by_test_id("invite-sent")).to_have_text(f"Invitation created for {email}.")
     expect(page.get_by_test_id("invite-link-hint")).to_have_text(
-        "No mail server is configured: send this link to the person yourself.")
+        "No mail server is configured: send this link to the person yourself."
+    )
     link = copy_link(page, "invite-link", browser_name)
     assert link.startswith(f"{url}/register#token=")
     expect(page.get_by_test_id("invitation-row").filter(has_text=email)).to_contain_text("open")
@@ -61,8 +62,9 @@ def invite_and_register(page: Page, browser: Browser, url: str, email: str, brow
     return other
 
 
-def test_invitation_link_from_the_interface_creates_the_account(page: Page, browser: Browser,
-                                                                instance_without_mail, browser_name):
+def test_invitation_link_from_the_interface_creates_the_account(
+    page: Page, browser: Browser, instance_without_mail, browser_name
+):
     instance = instance_without_mail
     if browser_name == "chromium":
         page.context.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -71,7 +73,7 @@ def test_invitation_link_from_the_interface_creates_the_account(page: Page, brow
     other = invite_and_register(page, browser, instance.url, anna, browser_name)
     link = page.get_by_test_id("invite-link-url").input_value()
     # The link is the one in the log; the invitation is used up
-    assert f"{UNSENT} to={anna} subject=\"Invitation to ManyPens\" link={link}" in instance.log.read_text()
+    assert f'{UNSENT} to={anna} subject="Invitation to ManyPens" link={link}' in instance.log.read_text()
     expect(page.get_by_test_id("invite-link-copy")).to_have_text("Copied")
     # The next invitation shows its own link, not yet copied
     ben = unique_email("ben")
@@ -102,8 +104,9 @@ def test_invitation_link_from_the_interface_creates_the_account(page: Page, brow
     third.context.close()
 
 
-def test_admin_creates_a_reset_link_and_the_person_sets_a_new_password(page: Page, browser: Browser,
-                                                                       instance_without_mail, browser_name):
+def test_admin_creates_a_reset_link_and_the_person_sets_a_new_password(
+    page: Page, browser: Browser, instance_without_mail, browser_name
+):
     instance = instance_without_mail
     if browser_name == "chromium":
         page.context.grant_permissions(["clipboard-read", "clipboard-write"])

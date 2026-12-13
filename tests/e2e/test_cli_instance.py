@@ -24,8 +24,14 @@ pytestmark = pytest.mark.e2e
 def test_the_first_admin_account_of_an_instance_from_manypens_init(page: Page, tmp_path):
     env = cli_environment(tmp_path / "home")
     data = tmp_path / "data"
-    init = subprocess.run([str(MANYPENS_COMMAND), "init", "--data-dir", str(data)], cwd=tmp_path, env=env,
-                          capture_output=True, text=True, timeout=120)
+    init = subprocess.run(
+        [str(MANYPENS_COMMAND), "init", "--data-dir", str(data)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert init.returncode == 0, init.stderr
     port = _free_port()
     log = tmp_path / "serve.log"
@@ -35,8 +41,9 @@ def test_the_first_admin_account_of_an_instance_from_manypens_init(page: Page, t
         assert proc.poll() is None, text[-3000:]
         match = re.search(r"Setup key \(one-time, for the first admin account\): (\S+)", text)
         assert match, text[-3000:]
-        instance = Instance(url=url, database_url=f"sqlite:///{data / 'manypens.sqlite3'}",
-                            setup_key=match.group(1), log=log)
+        instance = Instance(
+            url=url, database_url=f"sqlite:///{data / 'manypens.sqlite3'}", setup_key=match.group(1), log=log
+        )
 
         page.goto(url)
         expect(page).to_have_url(f"{url}/setup")

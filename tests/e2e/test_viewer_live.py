@@ -18,8 +18,9 @@ def set_role(setup, role: str) -> None:
         csrf = {"X-CSRF-Token": anna.get("/api/session").json()["csrfToken"]}
         members = anna.get(f"/api/workspaces/{setup.workspace_id}").json()["members"]
         carla = next(m["accountId"] for m in members if m["email"] == setup.emails["Carla"])
-        anna.patch(f"/api/workspaces/{setup.workspace_id}/members/{carla}", json={"role": role},
-                   headers=csrf).raise_for_status()
+        anna.patch(
+            f"/api/workspaces/{setup.workspace_id}/members/{carla}", json={"role": role}, headers=csrf
+        ).raise_for_status()
     finally:
         anna.close()
 

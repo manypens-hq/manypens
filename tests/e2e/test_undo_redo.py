@@ -9,10 +9,28 @@ from board_tools import write_elements
 
 pytestmark = pytest.mark.e2e
 VIEW = {"x": -300, "y": -50, "zoom": 1}
-TEXT = {"id": "00000000-0000-4000-8000-000000000001", "type": "text", "x": 100, "y": 400, "width": 120, "height": 25,
-        "angle": 0, "z": 1, "groupIds": [], "seed": 5, "text": "Note", "fontSize": 20, "textAlign": "left",
-        "style": {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-                  "strokeStyle": "solid", "opacity": 1}}
+TEXT = {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "type": "text",
+    "x": 100,
+    "y": 400,
+    "width": 120,
+    "height": 25,
+    "angle": 0,
+    "z": 1,
+    "groupIds": [],
+    "seed": 5,
+    "text": "Note",
+    "fontSize": 20,
+    "textAlign": "left",
+    "style": {
+        "strokeColor": "#1e1e1e",
+        "fill": {"color": None, "pattern": "hachure"},
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1,
+    },
+}
 
 
 def menu(page: Page, item: str) -> None:

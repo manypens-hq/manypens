@@ -85,7 +85,8 @@ def export_file(page: Page, tmp_path: Path) -> dict:
     try:
         page.get_by_test_id("menu-file").click()
         with page.expect_request_finished(
-                lambda r: r.method == "GET" and urlsplit(r.url).path.endswith("/export"), timeout=0):
+            lambda r: r.method == "GET" and urlsplit(r.url).path.endswith("/export"), timeout=0
+        ):
             page.get_by_test_id("menu-exportJson").click()
         download = downloads[0] if downloads else page.wait_for_event("download")
     finally:
@@ -93,7 +94,6 @@ def export_file(page: Page, tmp_path: Path) -> dict:
     target = tmp_path / download.suggested_filename
     download.save_as(target)
     return json.loads(target.read_text(encoding="utf-8"))
-
 
 
 @dataclass
@@ -118,20 +118,29 @@ def create_board(instance, names=("Anna", "Ben"), roles=None) -> BoardSetup:
     """Creates the accounts; the first one owns the workspace "Team A" with the board BOARD_NAME, all others are
     editors (or have the role given in roles)."""
     emails = api_create_accounts(instance, list(names))
-    ws = api_create_workspace(instance.url, "Team A", emails[names[0]],
-                              {emails[n]: (roles or {}).get(n, "editor") for n in names[1:]})
+    ws = api_create_workspace(
+        instance.url, "Team A", emails[names[0]], {emails[n]: (roles or {}).get(n, "editor") for n in names[1:]}
+    )
     c = login(instance.url, emails[names[0]], ADMIN_PASSWORD)
     try:
+
         def csrf():
             return {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
+
         board = c.post(f"/api/workspaces/{ws}/boards", json={"name": BOARD_NAME}, headers=csrf()).json()["id"]
     finally:
         c.close()
     return BoardSetup(instance.url, board, ws, emails)
 
 
-def open_board(browser: Browser, setup: BoardSetup, name: str = "Anna", view: dict | None = None,
-               viewport: dict | None = None, grid: bool = False) -> Page:
+def open_board(
+    browser: Browser,
+    setup: BoardSetup,
+    name: str = "Anna",
+    view: dict | None = None,
+    viewport: dict | None = None,
+    grid: bool = False,
+) -> Page:
     """grid: the dot grid of the canvas. The application shows it as long as nothing was chosen. The tests that open
     a board through this function compare elements with reference images without a grid and pixels across moves; so
     they open the board like a user who switched the grid off. The grid itself is checked by
@@ -160,7 +169,10 @@ def canvas_box(page: Page) -> dict:
 
 def view(page: Page, board_id: str) -> dict:
     return json.loads(page.evaluate("k => localStorage.getItem(k)", f"mp-view-{board_id}") or "null") or {
-        "x": 0, "y": 0, "zoom": 1}
+        "x": 0,
+        "y": 0,
+        "zoom": 1,
+    }
 
 
 def to_screen(page: Page, board_id: str, bx: float, by: float) -> tuple[float, float]:

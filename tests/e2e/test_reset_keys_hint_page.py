@@ -21,8 +21,10 @@ pytestmark = pytest.mark.e2e
 
 NEW_PASSWORD = "a-brand-new-password-123"
 DONE = "Your new password has been saved. Sign in with it."
-HINT = ("Your access keys remain valid. If you suspect misuse, revoke them in the workspace under "
-        "“Access keys for agents (MCP)”.")
+HINT = (
+    "Your access keys remain valid. If you suspect misuse, revoke them in the workspace under "
+    "“Access keys for agents (MCP)”."
+)
 
 
 def create_account(admin, url: str, name: str, language: str) -> str:
@@ -32,8 +34,9 @@ def create_account(admin, url: str, name: str, language: str) -> str:
     link = admin.post("/api/admin/invitations", json={"email": email, "language": language}).json()["link"]
     client = api_client(url)
     try:
-        client.post("/api/auth/register", json={"token": invitation_token(link), "name": name,
-                                                "password": ADMIN_PASSWORD}).raise_for_status()
+        client.post(
+            "/api/auth/register", json={"token": invitation_token(link), "name": name, "password": ADMIN_PASSWORD}
+        ).raise_for_status()
         assert client.get("/api/session").json()["account"]["language"] == language
         client.post("/api/workspaces", json={"name": f"Team {name}"}).raise_for_status()
     finally:
@@ -47,8 +50,7 @@ def create_key(url: str, email: str, *, revoke: bool) -> str:
     try:
         client.post("/api/auth/login", json={"email": email, "password": ADMIN_PASSWORD}).raise_for_status()
         (ws,) = [w["id"] for w in client.get("/api/workspaces").json()["workspaces"]]
-        key = client.post(f"/api/workspaces/{ws}/keys", json={"name": "Agent", "role": "editor",
-                                                              "expiresInDays": 30})
+        key = client.post(f"/api/workspaces/{ws}/keys", json={"name": "Agent", "role": "editor", "expiresInDays": 30})
         key.raise_for_status()
         if revoke:
             client.delete(f"/api/workspaces/{ws}/keys/{key.json()['id']}").raise_for_status()
@@ -77,13 +79,21 @@ def test_the_page_after_the_reset_mentions_valid_access_keys(request, browser: B
     instance = request.getfixturevalue("fresh_instance" if way == "mail" else "instance_without_mail")
     url = instance.url
     admin = api_client(url)
-    admin.post("/api/setup", json={"setupKey": instance.setup_key, "email": "admin@example.test",
-                                   "name": "Ada Admin", "password": ADMIN_PASSWORD}).raise_for_status()
+    admin.post(
+        "/api/setup",
+        json={
+            "setupKey": instance.setup_key,
+            "email": "admin@example.test",
+            "name": "Ada Admin",
+            "password": ADMIN_PASSWORD,
+        },
+    ).raise_for_status()
     texts = interface_texts(language)
     keys = {"Kim": "valid", "Nils": "revoked", "Olga": "none"}
     emails = {name: create_account(admin, url, name, language) for name in keys}
-    workspaces = {name: create_key(url, emails[name], revoke=kind == "revoked")
-                  for name, kind in keys.items() if kind != "none"}
+    workspaces = {
+        name: create_key(url, emails[name], revoke=kind == "revoked") for name, kind in keys.items() if kind != "none"
+    }
 
     for name, kind in keys.items():
         ctx = browser.new_context()
@@ -140,15 +150,23 @@ def test_the_page_after_the_reset_mentions_valid_access_keys(request, browser: B
 
 
 @pytest.mark.parametrize("language", ["en", "de"])
-def test_the_reset_says_it_is_done_while_another_account_is_signed_in(browser: Browser, instance_without_mail,
-                                                                       language):
+def test_the_reset_says_it_is_done_while_another_account_is_signed_in(
+    browser: Browser, instance_without_mail, language
+):
     """Another account is signed in in this browser when the reset link is opened. Setting the password does not
     end that session, so there is no sign-in page to show the confirmation: the page of the link shows it, with the
     hint on the access keys, and names the account that is still signed in (in its language)."""
     url = instance_without_mail.url
     admin = api_client(url)
-    admin.post("/api/setup", json={"setupKey": instance_without_mail.setup_key, "email": "admin@example.test",
-                                   "name": "Ada Admin", "password": ADMIN_PASSWORD}).raise_for_status()
+    admin.post(
+        "/api/setup",
+        json={
+            "setupKey": instance_without_mail.setup_key,
+            "email": "admin@example.test",
+            "name": "Ada Admin",
+            "password": ADMIN_PASSWORD,
+        },
+    ).raise_for_status()
     kim = create_account(admin, url, "Kim", "en")
     create_key(url, kim, revoke=False)
     olga = create_account(admin, url, "Olga", language)

@@ -38,8 +38,12 @@ def hostile() -> dict:
     old = image["imageId"]
     image["imageId"] = "javascript:alert(1)"
     doc["images"]["javascript:alert(1)"] = doc["images"].pop(old)
-    doc["images"]["svg"] = {"mimeType": "image/svg+xml", "width": 10, "height": 10,
-                            "data": base64.b64encode(SVG).decode()}
+    doc["images"]["svg"] = {
+        "mimeType": "image/svg+xml",
+        "width": 10,
+        "height": 10,
+        "data": base64.b64encode(SVG).decode(),
+    }
     doc["elements"][index(doc, "text")]["text"] = MARKUP[0]
     return doc
 
@@ -84,8 +88,12 @@ def watch(page: Page) -> dict:
     page.on("dialog", on_dialog)
     page.on("pageerror", lambda exc: seen["errors"].append(str(exc)))
     # The browser reports the 422 of the refused import as "Failed to load resource"; that is not injected code
-    page.on("console", lambda msg: msg.type == "error" and "Failed to load resource" not in msg.text
-            and seen["errors"].append(msg.text))
+    page.on(
+        "console",
+        lambda msg: (
+            msg.type == "error" and "Failed to load resource" not in msg.text and seen["errors"].append(msg.text)
+        ),
+    )
     return seen
 
 
@@ -136,8 +144,11 @@ def test_markup_in_texts_stays_literal_text(browser: Browser, fresh_instance, tm
     import_file(page, file)
     stored = wait_count(setup, setup.board_id, len(source["elements"]))
     assert page.get_by_test_id("editor-message").count() == 0
-    texts = sorted(el.get("text") or el.get("label", {}).get("text", "") for el in stored.values()
-                   if el["type"] == "text" or "label" in el)
+    texts = sorted(
+        el.get("text") or el.get("label", {}).get("text", "")
+        for el in stored.values()
+        if el["type"] == "text" or "label" in el
+    )
     assert "\n".join(MARKUP) in texts and MARKUP[1] in texts
 
     # Displaying and editing: the text input shows the markup literally, writing on stores it literally
