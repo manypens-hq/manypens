@@ -64,6 +64,21 @@ release may change.
   lookups that run at a time (`invalid_key_lookups`), and for the wrong keys
   of the address itself. A key that was valid within the last 10 minutes is
   now looked up at once; it is still looked up, so a revoked key is refused.
+- **Images no board shows any more are removed**, with their files, once
+  their last board is deleted, by itself or with its workspace. So are files
+  in `images/` without an image and unfinished `*.tmp` files once they are
+  an hour old, which an import or upload cut off before its commit, or a
+  crash, left behind. Before, they stayed for good.
+- **An import as a new board that fails leaves no board.** The board is
+  created in the transaction that stores the elements and images of the
+  import, not before it.
+- **An import whose request is cut off by a stop of the server** answers
+  503 only if it stores nothing. One that was committing already is stored
+  and gets its normal answer; before, it answered 503 and was stored, and a
+  client that tried again got every element twice.
+- **An import as a new board refuses a name longer than 100 characters**
+  (422 at `$.name`) instead of shortening it. The format allows 200, a board
+  name 100.
 
 ### Security
 
@@ -84,6 +99,11 @@ release may change.
   field, an element id that is not in the board, or the type of an image is
   named by its place, the rule, and the kind of value given, in the message
   to the agent and in the action log.
+- **An import no longer outlives a permission removed while it is stored.**
+  On PostgreSQL a role lowered to viewer, a membership ended, or an account
+  disabled between the last check of an import and its commit was not seen,
+  and the import was stored. The check now holds what it read until the
+  commit, and the change waits for it.
 
 ## 0.2.0 - 2026-12-11
 

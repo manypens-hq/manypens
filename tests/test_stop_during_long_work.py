@@ -294,6 +294,129 @@ def test_a_stop_in_the_write_phase_of_an_import_stores_no_image(
         unregister_instance(proc.pid)
 
 
+# `manypens serve` with an import held until the server has cancelled its request (uvicorn logs
+# that it cancels the running tasks): "before storing" right before the transaction that stores
+# the import, "while storing" in that transaction after its last check and the file of its image,
+# where it is committing (boardio.Commitment.enter), right before the commit.
+HELD_UNTIL_CANCELLED = """
+import logging, pathlib, sys, threading
+from manypens.draw import boardio, realtime
+cancelled = threading.Event()
+class Seen(logging.Handler):
+    def emit(self, record):
+        if record.getMessage().startswith("Cancel "):
+            cancelled.set()
+def held(original):
+    def run(*args, **kwargs):
+        logging.getLogger("uvicorn.error").addHandler(Seen())
+        pathlib.Path(sys.argv[2]).write_text("held")
+        cancelled.wait(60)
+        return original(*args, **kwargs)
+    return run
+if sys.argv[1] == "before storing":
+    realtime.Hub._append_parts = held(realtime.Hub._append_parts)
+else:
+    enter = boardio.Commitment.enter
+    def entered(self):
+        enter(self)
+        held(lambda: None)()
+    boardio.Commitment.enter = entered
+from manypens.cli import main
+sys.exit(main(sys.argv[3:]))
+"""
+
+
+@pytest.mark.parametrize("how", STOPS)
+@pytest.mark.parametrize("held", ["before storing", "while storing"])
+@pytest.mark.parametrize("into", ["the board", "a new board"])
+def test_a_stop_during_an_import_answers_as_it_ends(
+    site: tuple[Site, subprocess.Popen],  # noqa: F811
+    how: str,
+    held: str,
+    into: str,
+) -> None:
+    """The server stops while an import runs and cancels its request when the time for running
+    requests is over. An import not yet committing then is given up: 503, and nothing is stored
+    (a client that tries again gets no element twice). One whose transaction is committing already
+    is stored: the request waits for the commit and answers 200 (201 for a new board) with the new
+    ids, not 503."""
+    site_, first = site
+    first.send_signal(signal.SIGTERM)  # the server of the fixture, for one with the import held
+    first.wait(timeout=30)
+    unregister_instance(first.pid)
+    marker = site_.tmp / "held"
+    command = ["serve", "--data-dir", str(site_.data), "--port", str(site_.port)]
+    with (site_.tmp / "serve.log").open("w") as out:
+        proc = subprocess.Popen(
+            [sys.executable, "-c", HELD_UNTIL_CANCELLED, held, str(marker), *command],
+            cwd=site_.tmp,
+            env=site_.env,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    register_instance(proc.pid)
+    try:
+        deadline = time.monotonic() + 30
+        while not _up(site_):
+            assert proc.poll() is None, "the server ended"
+            assert time.monotonic() < deadline, "the server did not start"
+            time.sleep(0.1)
+        workspace = httpx.get(
+            f"{site_.url}/api/boards/{site_.board}", headers={"Cookie": site_.cookie}
+        ).json()["workspaceId"]
+        path = (
+            f"/api/boards/{site_.board}/import"
+            if into == "the board"
+            else f"/api/workspaces/{workspace}/boards/import"
+        )
+        before = snapshot(site_)
+        body = EXAMPLE.read_bytes()
+        answers: list[bytes] = []
+        head = (
+            f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
+            f"Cookie: {site_.cookie}\r\nX-CSRF-Token: {csrf(site_)}\r\n"
+            f"Origin: {site_.url}\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n"
+        )
+        thread = request(site_, head, body, answers)
+        deadline = time.monotonic() + 30
+        while not marker.exists():
+            assert time.monotonic() < deadline, "the import was not held"
+            time.sleep(0.05)
+        code, took = stop_now(proc, how)
+        thread.join(DOCKER_STOP_S + 5)
+        text = (site_.tmp / "serve.log").read_text(errors="replace")
+        assert took < STOP_LIMIT_S, (took, text[-3000:])
+        assert code == (-signal.SIGTERM if how == "SIGTERM" else 0), (code, text[-3000:])
+        for bad in ("Traceback", "Exception in ASGI application", "KeyboardInterrupt"):
+            assert bad not in text, text[-3000:]
+        [answer] = answers
+        after = snapshot(site_)
+        if held == "before storing":
+            assert answer.startswith(b"HTTP/1.1 503 "), answer[:500]
+            assert b'{"detail":{"code":"server_stopping"}}' in answer, answer[:500]
+            # No row: the file of its image, saved right before it was given up, has no image and
+            # is removed later (manypens.draw.unused)
+            assert {k: v for k, v in after.items() if k != "files"} == {
+                k: v for k, v in before.items() if k != "files"
+            }
+        else:
+            status = b"201" if into == "a new board" else b"200"
+            assert answer.startswith(b"HTTP/1.1 " + status + b" "), answer[:500]
+            imported = json.loads(answer.split(b"\r\n\r\n", 1)[1])
+            assert imported["imported"] == len(json.loads(body)["elements"])
+            assert len(after["draw_board_updates"]) > len(before["draw_board_updates"])
+            assert len(after["draw_images"]) == len(before["draw_images"]) + 1
+            assert len(after["draw_boards"]) == len(before["draw_boards"]) + (into == "a new board")
+    finally:
+        if proc.poll() is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=10)
+        unregister_instance(proc.pid)
+
+
 def _up(site_: Site) -> bool:
     """The server answers (connection refused while it starts)."""
     with contextlib.suppress(httpx.HTTPError):

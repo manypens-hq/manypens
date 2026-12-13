@@ -351,3 +351,82 @@ def test_a_change_committed_while_the_import_writes_is_seen_by_the_last_check(
     assert made == [change], "the hook in the transaction did not run"
     assert (r.status_code, r.json()) == (403, {"detail": {"code": "forbidden"}})
     assert stored(site) == before
+
+
+# --- Between the last check and the commit itself -------------------------------------------------
+#
+# After the last check the import still writes the files of its images and commits. On PostgreSQL
+# (READ COMMITTED) a change committed in that time was not seen by the check, and the import was
+# stored all the same. The check now holds the rows it read until the commit (FOR SHARE): the
+# change waits for the commit of the import. The hook runs where the files are written and makes
+# the change in a connection of its own, which gives up waiting for a lock after LOCK_TIMEOUT.
+
+LOCK_TIMEOUT = "1s"
+
+
+def change_in_sql(site: Site, change: str) -> Callable[[], str]:
+    """The change of `change` as one statement in a connection of its own; what became of it:
+    "made", or "waited" when it waited for a lock longer than LOCK_TIMEOUT (and was rolled back)."""
+    statement = {
+        "lowered to viewer": "UPDATE memberships SET role = 'viewer' "
+        "WHERE workspace_id = :ws AND account_id = :account",
+        "removed": "DELETE FROM memberships WHERE workspace_id = :ws AND account_id = :account",
+        "disabled": "UPDATE accounts SET disabled = true WHERE id = :account",
+    }[change]
+
+    def run() -> str:
+        from sqlalchemy import text
+        from sqlalchemy.exc import OperationalError
+
+        engine = make_engine(site.db_url)
+        try:
+            with engine.connect() as connection:
+                connection.execute(text(f"SET lock_timeout = '{LOCK_TIMEOUT}'"))
+                try:
+                    connection.execute(text(statement), {"ws": site.ws, "account": site.editor_id})
+                except OperationalError as exc:
+                    return "waited" if "lock timeout" in str(exc) else f"failed: {exc}"
+                connection.commit()
+                return "made"
+        finally:
+            engine.dispose()
+
+    return run
+
+
+@pytest.mark.skipif(SQLITE, reason="SQLite: no other write commits while the import writes")
+@pytest.mark.parametrize("change", ["lowered to viewer", "removed", "disabled"])
+@pytest.mark.parametrize("into", ["the board", "a new board"])
+def test_a_change_after_the_last_check_waits_for_the_commit_of_the_import(
+    site: Site, change: str, into: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = (
+        f"/api/boards/{site.board}/import"
+        if into == "the board"
+        else f"/api/workspaces/{site.ws}/boards/import"
+    )
+    images = site.app.state.images
+    save = images.save
+    outcome: list[str] = []
+
+    def hook(name: str, content: bytes) -> None:
+        outcome.append(change_in_sql(site, change)())
+        save(name, content)
+
+    monkeypatch.setattr(images, "save", hook)
+    before = stored(site)
+    r = site.editor.post(
+        path, content=EXAMPLE.read_bytes(), headers={"content-type": "application/json"}
+    )
+    assert outcome == ["waited"], "the change did not wait for the commit of the import"
+    # Checked before the change: the import is stored, with its image
+    assert r.status_code == (200 if into == "the board" else 201), r.text
+    after = stored(site)
+    assert after["images"] == before["images"] + 1
+    assert after["boards"] == before["boards"] + (into == "a new board")
+    # After the commit the change goes through, and the next import is refused
+    assert change_in_sql(site, change)() == "made"
+    r = site.editor.post(
+        path, content=EXAMPLE.read_bytes(), headers={"content-type": "application/json"}
+    )
+    assert r.status_code in (401, 403, 404), r.text

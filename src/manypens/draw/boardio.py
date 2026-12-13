@@ -20,6 +20,7 @@ building the new elements in a copy of the board run in the thread pool, the ele
 import asyncio
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import logging
@@ -36,7 +37,7 @@ import jsonschema
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pycrdt import Doc, Map
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
@@ -45,10 +46,10 @@ from manypens.core import bodylimit, security
 from manypens.core.auth import CurrentSession, Db, error, require_csrf
 from manypens.core.config import Settings
 from manypens.core.db import insert_ignore
-from manypens.core.models import Account
+from manypens.core.models import Account, utcnow
 from manypens.core.permissions import Action, Forbidden, NotFound, check_workspace
 from manypens.core.quotas import Limit, exceeded
-from manypens.core.workspaces import Me, _name, _ws
+from manypens.core.workspaces import NAME_MAX, Me, _name, _ws
 
 from . import images
 from .boards import (
@@ -378,9 +379,13 @@ EXPORT_SLOTS = 2
 EXPORTS = Slots(lambda: EXPORT_SLOTS)
 
 
-async def _to_the_end(slots: Slots, work: Awaitable) -> Any:
+async def _to_the_end(slots: Slots, work: Awaitable, commitment: "Commitment | None" = None) -> Any:
     """Await `work` (a slot of `slots` already taken) as a task of its own: it runs to its end even if the request is
-    cancelled (its threads cannot be stopped anyway), and the slot is given back only then, also after an error."""
+    cancelled (its threads cannot be stopped anyway), and the slot is given back only then, also after an error.
+
+    The work of an import has a `commitment`. If its request is cancelled before the import is being stored, the
+    import is given up (Commitment.abandon): the request ends cancelled (503 when the server stops), and the import
+    stores nothing. If it is being stored already, the request waits for that and answers with its result."""
     task = asyncio.ensure_future(work)
     _working.add(task)
 
@@ -391,7 +396,69 @@ async def _to_the_end(slots: Slots, work: Awaitable) -> Any:
             t.exception()  # retrieved: a cancelled request does not leave "exception was never retrieved"
 
     task.add_done_callback(done)
-    return await asyncio.shield(task)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        if commitment is None or commitment.abandon():
+            raise
+    stored = asyncio.ensure_future(commitment.stored.wait())
+    try:
+        await asyncio.wait({task, stored}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        stored.cancel()
+    if task.done():
+        return task.result()  # its result, or the error that kept it from being stored
+    return commitment.answer()
+
+
+class Abandoned(Exception):
+    """The request of an import ended before the import was being stored: it stores nothing."""
+
+
+class Commitment:
+    """Whether an import may still be stored once its request has ended.
+
+    When the server stops, it cancels the requests that still run after the time it gives them (manypens.cli), and
+    such a request answers 503 (manypens.core.shutdown). The work of an import runs on in the thread pool. If it were
+    stored after that 503, a client that tries again would get every element twice. So the work and the request
+    decide under one lock which of them comes first: the transaction that stores the import calls `enter` after its
+    last check and the files of its images, right before its commit, and fails with Abandoned if the request has
+    given the import up; the cancelled request calls `abandon`, which gives the import up unless it is being stored.
+    Then the request waits for the commit (`stored`) and answers with the result of the import (`answer`). Only the
+    commit lies between `enter` and that answer, so it comes within the time the server gives cancelled requests to
+    answer (manypens.core.shutdown.ANSWER_CANCELLED_S) unless the database takes longer to commit; then the connection
+    ends without an answer."""
+
+    def __init__(self, answer: Callable[[dict[str, str]], dict]) -> None:
+        self._lock = threading.Lock()
+        self._state = "open"  # then "storing" or "abandoned"
+        self._loop = asyncio.get_running_loop()
+        self._answer = answer
+        self.ids: dict[str, str] = {}  # the new ids of the elements, once they are known
+        self.stored = asyncio.Event()
+
+    def enter(self) -> None:
+        """Thread pool, in the transaction that stores the import, right before its commit."""
+        with self._lock:
+            if self._state == "abandoned":
+                raise Abandoned
+            self._state = "storing"
+
+    def committed(self) -> None:
+        """Thread pool, right after the commit."""
+        with contextlib.suppress(RuntimeError):  # the event loop has ended: nobody waits any more
+            self._loop.call_soon_threadsafe(self.stored.set)
+
+    def abandon(self) -> bool:
+        """The request ended: give the import up, unless it is being stored. Whether it was given up."""
+        with self._lock:
+            if self._state == "open":
+                self._state = "abandoned"
+                return True
+            return False
+
+    def answer(self) -> dict:
+        return self._answer(self.ids)
 
 
 def export_busy() -> HTTPException:
@@ -536,10 +603,11 @@ async def _fits(request: Request, board_id: uuid.UUID, added: int) -> None:
 
 
 async def _in_slot(request: Request, limits_: tuple[Limit, Limit], work: Callable[[bytearray], Awaitable[dict]],
-                   status: int = 200) -> JSONResponse:
+                   commitment: Commitment, status: int = 200) -> JSONResponse:
     """Run an import in a slot: read the body, then `work(body)`. The work runs as a task of its own to its end even
-    if the request is cancelled (its threads cannot be stopped anyway), and the slot stays taken until then. The
-    answer is rendered in the thread pool: it names every new id (50,000 at most)."""
+    if the request is cancelled (its threads cannot be stopped anyway), and the slot stays taken until then; it is
+    stored only if the request has not ended before (`commitment`, see _to_the_end). The answer is rendered in the
+    thread pool: it names every new id (50,000 at most)."""
     if not SLOTS.take():
         raise import_busy()
     try:
@@ -550,7 +618,8 @@ async def _in_slot(request: Request, limits_: tuple[Limit, Limit], work: Callabl
     except BaseException:
         SLOTS.give_back()
         raise
-    return await run_in_threadpool(JSONResponse, await _to_the_end(SLOTS, work(body)), status_code=status)
+    return await run_in_threadpool(JSONResponse, await _to_the_end(SLOTS, work(body), commitment),
+                                   status_code=status)
 
 
 _working: set[asyncio.Task] = set()  # references, so that running imports and exports are not garbage collected
@@ -648,13 +717,13 @@ def encode_images(embedded: list[tuple[str, bytes]]) -> list[EncodedImage]:
 def store_images(request: Request, db: DbSession, board_id: uuid.UUID,
                  encoded: list[EncodedImage]) -> Callable[[], None]:
     """The images of an import onto the board, in the transaction of `db` (the one of the elements, manypens.draw.
-    realtime.Hub.add): their rows now; the result writes their files into the image store (each under a name of its
-    own and then renamed), which Hub.add calls after the last check, right before the commit. The rows become visible
-    only with the commit, so a stored row never lacks its file, and an import refused at the last check writes no
-    file."""
-    for image in encoded:
-        insert_ignore(db, Image, id=image.new_id, mime_type=image.mime, width=image.width, height=image.height,
-                      size=len(image.content))
+    realtime.Hub.add): their rows now, held until the commit (images.keep_row; in the order of their ids, so that two
+    imports of the same images never wait for each other in turn); the result writes their files into the image store
+    (each under a name of its own and then renamed), which Hub.add calls after the last check, right before the
+    commit. The rows become visible only with the commit, so a stored row never lacks its file, and an import refused
+    at the last check writes no file."""
+    for image in sorted(encoded, key=lambda image: image.new_id):
+        images.keep_row(db, image.new_id, image.mime, image.width, image.height, len(image.content))
         insert_ignore(db, BoardImage, board_id=board_id, image_id=image.new_id)
 
     def files() -> None:
@@ -749,39 +818,67 @@ def may_still_import(request: Request, me: Account, workspace_id: uuid.UUID | No
     lowered to viewer, a membership ended, or an account disabled meanwhile ends the import with 403 forbidden before
     anything is written. In a session of its own (the one of the request may still see the data of its first
     query), or in `db`: the last check runs in the transaction that writes the import, right before its commit
-    (manypens.draw.realtime.Hub.add)."""
+    (manypens.draw.realtime.Hub.add). There it holds the rows it reads (the account, the board, the membership) until
+    the commit: on PostgreSQL a change of them committed after the check would otherwise go unseen by an import that
+    is stored after it; it now waits for the commit of the import (SELECT ... FOR SHARE)."""
     if db is not None:
-        _may_still_import(db, me, workspace_id, board_id)
+        _may_still_import(db, me, workspace_id, board_id, lock=True)
         return
     with request.app.state.sessionmaker() as own:
         _may_still_import(own, me, workspace_id, board_id)
 
 
 def _may_still_import(db: DbSession, me: Account, workspace_id: uuid.UUID | None,
-                      board_id: uuid.UUID | None) -> None:
+                      board_id: uuid.UUID | None, lock: bool = False) -> None:
+    account = select(Account.disabled).where(Account.id == me.id)
     try:
-        if db.scalar(select(Account.disabled).where(Account.id == me.id)) is not False:
+        if db.scalar(account.with_for_update(read=True) if lock else account) is not False:
             raise Forbidden  # disabled or deleted
         if board_id is not None:
-            check_board(db, me.id, board_id, Action.EDIT_CONTENT)
+            check_board(db, me.id, board_id, Action.EDIT_CONTENT, lock)
         else:
             assert workspace_id is not None
-            check_workspace(db, me.id, workspace_id, Action.EDIT_CONTENT)
+            check_workspace(db, me.id, workspace_id, Action.EDIT_CONTENT, lock)
     except (Forbidden, NotFound):
         raise error(403, "forbidden") from None
 
 
-async def import_into(request: Request, db: Db, board_id: uuid.UUID, doc: dict,
-                      embedded: list[tuple[str, bytes]], me: Account) -> dict[str, str]:
-    """The checked file (parse_and_check) into the board, if `me` may still edit it (may_still_import: before the
-    work, and again in the transaction that writes it, right before its commit). Its images are stored only then,
-    with its elements (Hub.add): an import that ends before (its permission gone, an error, a stop of the server)
-    leaves neither an image row nor a file."""
+@dataclass
+class NewBoard:
+    """The board of an import as a new board. It is created in the transaction that stores the elements of the
+    import (import_into), so that an import that fails or is given up leaves no board behind, and one that is stored
+    has its board."""
+
+    board: Board  # every value set, in no session
+    limit: Limit  # the quota draw.boards
+
+    def create(self, db: DbSession) -> None:
+        """In the transaction of the import: within the quota (make_room, under the lock of the workspace), then the
+        row of the board."""
+        try:
+            make_room(db, self.board.workspace_id, self.limit)
+        except TooManyBoards as exc:
+            raise too_many_boards(exc.limit) from None
+        board = self.board
+        db.execute(insert(Board).values(id=board.id, workspace_id=board.workspace_id, name=board.name,
+                                        created_by=board.created_by, created_at=board.created_at,
+                                        updated_at=board.updated_at))
+
+
+async def import_into(request: Request, board_id: uuid.UUID, doc: dict, embedded: list[tuple[str, bytes]],
+                      me: Account, commitment: Commitment, new: NewBoard | None = None) -> dict[str, str]:
+    """The checked file (parse_and_check) into the board, or as the new board `new`, if `me` may still edit it (or
+    create one in its workspace) (may_still_import: before the work, and again in the transaction that writes it,
+    right before its commit). Its images, and the new board, are stored only then, with its elements (Hub.add): an
+    import that ends before (its permission gone, an error, a stop of the server, its request given up, see
+    Commitment) leaves neither a board nor an image row nor a file."""
     elements = doc["elements"]
-    await _fits(request, board_id, len(elements))
+    target = {"workspace_id": new.board.workspace_id} if new is not None else {"board_id": board_id}
+    if new is None:
+        await _fits(request, board_id, len(elements))
 
     def encode() -> list[EncodedImage]:
-        may_still_import(request, me, board_id=board_id)
+        may_still_import(request, me, **target)
         return encode_images(embedded)
 
     encoded = await run_in_threadpool(encode)  # re-encoding, see images.py
@@ -795,19 +892,41 @@ async def import_into(request: Request, db: Db, board_id: uuid.UUID, doc: dict,
         """In a copy of the board (thread pool): into an empty board with the z values of the file (round trip),
         otherwise above everything present; the new elements in parts."""
         too_many(_count(copy))
-        new, ids = remap(elements, image_ids, _max_z(copy))
-        return ids, [lambda d, part=part: write_elements(d, part) for part in parts(new)]
+        new_elements, ids = remap(elements, image_ids, _max_z(copy))
+        commitment.ids = ids
+        return ids, [lambda d, part=part: write_elements(d, part) for part in parts(new_elements)]
 
-    ids = await request.app.state.hub.add(board_id, prepare, lambda shadow: too_many(_count(shadow)),
-                                          lambda db: may_still_import(request, me, board_id=board_id, db=db),
-                                          lambda session: store_images(request, session, board_id, encoded))
+    def allowed(db: DbSession) -> None:
+        may_still_import(request, me, db=db, **target)
+
+    def store(db: DbSession) -> Callable[[], None]:
+        if new is not None:
+            new.create(db)
+        files = store_images(request, db, board_id, encoded)
+
+        def files_then_commit() -> None:
+            files()
+            # The last step before the commit: a request given up until now stores nothing (its files, if any, have
+            # no row and are removed later, manypens.draw.unused)
+            commitment.enter()
+
+        return files_then_commit
+
+    ids = await request.app.state.hub.add(board_id, prepare, lambda shadow: too_many(_count(shadow)), allowed, store,
+                                          commitment.committed)
     log.info("Import: %d elements into board %s", len(elements), board_id)
     return ids
+
+
+def imported(ids: dict[str, str]) -> dict:
+    """The answer of an import: the number of elements and their new ids."""
+    return {"imported": len(ids), "ids": ids}
 
 
 @router.post("/boards/{board_id}/import", dependencies=[Depends(require_csrf)])
 async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> JSONResponse:
     """The elements of a file are added to the board (with new ids)."""
+    commitment = Commitment(imported)
 
     def check() -> tuple[Limit, Limit]:
         board, _ = _board(db, me, board_id, Action.EDIT_CONTENT)
@@ -815,24 +934,26 @@ async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
 
     async def work(body: bytearray) -> dict:
         doc, embedded = await parse_and_check(request, body, board_id)
-        ids = await import_into(request, db, board_id, doc, embedded, me)
-        return {"imported": len(ids), "ids": ids}
+        return imported(await import_into(request, board_id, doc, embedded, me, commitment))
 
-    return await _in_slot(request, await run_in_threadpool(check), work)
+    return await _in_slot(request, await run_in_threadpool(check), work, commitment)
 
 
 @router.post("/workspaces/{workspace_id}/boards/import", status_code=201, dependencies=[Depends(require_csrf)])
 async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me: Me) -> JSONResponse:
     """A file as a new board; the name comes from the file. On an error no board is created. Within the quota
     draw.boards (409 too_many_boards): checked before the file is read, and again when the board is created, under
-    the lock of the workspace (manypens.draw.boards.make_room).
+    the lock of the workspace (manypens.draw.boards.make_room), in the transaction that stores the elements.
 
     The name of the file follows the rule of names (manypens.core.workspaces._name) without the characters that a
     name stored before that rule may still hold (security.without_name_controls), so that a file exported earlier
     can be imported. A name made only of controls of the text direction (and white space) leaves nothing; the board
     is then named IMPORTED_NAME. Every other name is checked as it is: an empty one, for example, is refused with
-    422 name_invalid."""
+    422 name_invalid, and one longer than a board name may be (NAME_MAX, while the format allows longer names) with
+    422 import_invalid at $.name (too_long): it is not shortened behind the back of whoever imports it."""
     boards: list[Limit] = []
+    board = Board(id=uuid.uuid4(), workspace_id=workspace_id, created_by=me.id)
+    commitment = Commitment(lambda ids: {**board_json(board), **imported(ids)})
 
     def check() -> tuple[Limit, Limit]:
         _ws(db, me, workspace_id, Action.EDIT_CONTENT)
@@ -848,31 +969,12 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
         cleaned = security.without_name_controls(doc["name"])
         if doc["name"].strip() and not cleaned.strip():  # nothing but controls of the text direction
             cleaned = IMPORTED_NAME
-        name = _name(cleaned[:100])
-        board = Board(workspace_id=workspace_id, name=name, created_by=me.id)
-
-        def create() -> None:  # in the thread pool, it waits for the write lock (see manypens.core.db)
-            may_still_import(request, me, workspace_id=workspace_id)
-            try:
-                make_room(db, workspace_id, boards[0])
-            except TooManyBoards as exc:
-                db.rollback()
-                raise too_many_boards(exc.limit) from None
-            db.add(board)
-            db.commit()
-            db.refresh(board)
-
-        def remove() -> None:
-            db.delete(board)
-            db.commit()
-
-        await run_in_threadpool(create)
-        try:
-            ids = await import_into(request, db, board.id, doc, embedded, me)
-        except Exception:
-            await run_in_threadpool(remove)
-            raise
+        if len(cleaned.strip()) > NAME_MAX:
+            raise import_error("$.name", "too_long", limit=NAME_MAX)
+        board.name = _name(cleaned)
+        board.created_at = board.updated_at = utcnow()
+        await import_into(request, board.id, doc, embedded, me, commitment, NewBoard(board, boards[0]))
         await run_in_threadpool(board_created, request, me, board)
-        return {**board_json(board), "imported": len(ids), "ids": ids}
+        return commitment.answer()
 
-    return await _in_slot(request, await run_in_threadpool(check), work, status=201)
+    return await _in_slot(request, await run_in_threadpool(check), work, commitment, status=201)
