@@ -5,6 +5,23 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
+## Unreleased
+
+### Security
+
+- **Invalid arguments of an MCP tool** are no longer quoted in the message to
+  the agent or in the action log: the message names each field, what its
+  value must be, and only what kind of value was given, for example "scale
+  must be at most 4 (got a number)" or "ids must be a list (got a string of
+  40 characters)". A value given in the wrong field may be a secret, and
+  the owners of the workspace read the action log. A key of an object that
+  takes any keys is shown as `[…]` in the path of the field. The text of a
+  check of its own, the text of the MCP SDK when the server cannot check the
+  arguments itself, and an error of the protocol are passed on without the
+  texts and numbers of the call; only values shorter than four characters
+  may stay, as they are no secrets and taking them out would break the
+  text.
+
 ## 0.2.0 - 2026-12-11
 
 MCP clients sign in with OAuth, agents get links to the boards they work on,

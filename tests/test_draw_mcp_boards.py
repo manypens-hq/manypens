@@ -851,7 +851,8 @@ def test_a_call_with_wrong_arguments_is_logged_with_the_message_alone(team: Team
     result = team.editor.call("draw_create_board", {"name": 5})
     assert result.is_error
     message = (
-        "Invalid arguments for draw_create_board, nothing changed: name must be a string (got 5)."
+        "Invalid arguments for draw_create_board, nothing changed: name must be a string "
+        "(got a number)."
     )
     assert text_of(result) == message
     logged = entry(team, "draw_create_board")
@@ -862,7 +863,7 @@ def test_a_call_with_wrong_arguments_is_logged_with_the_message_alone(team: Team
     assert two.is_error
     message = (
         "Invalid arguments for draw_rename_board, nothing changed: board_id must be a string "
-        '(got 7); name must be a string (got ["x"]).'
+        "(got a number); name must be a string (got a list of 1 item)."
     )
     assert text_of(two) == message
     logged = entry(team, "draw_rename_board")

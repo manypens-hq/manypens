@@ -7,8 +7,9 @@ a database that cannot be reached.
   tool runs (invalid arguments, an unknown tool, above the limit of its key) looks it up once.
 - An unknown tool is recognized by the list of tools of the server, not by the wording of the SDK.
 - Arguments that do not fit the schema of a tool get a message of the server: each field, what its
-  value must be, and the value given. The model of a tool comes from the tool manager of the SDK;
-  if that way fails in any manner, the text of the SDK stays.
+  value must be, and what kind of value was given, never the value. The model of a tool comes from
+  the tool manager of the SDK; if that way fails in any manner, the text of the SDK stays, without
+  the values of the call.
 - A key whose role is too low hears its role and what it cannot do.
 - The lock of an address stays while a request waits for it.
 - Throttled addresses look up their keys only a few at a time; other addresses never wait for that.
@@ -37,6 +38,7 @@ import pytest
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.tools.tool_manager import ToolManager
+from mcp.shared.exceptions import MCPError
 from mcp_types import CallToolResult, TextContent
 from oauth_site import Site, site_factory
 from pydantic import Field, TypeAdapter, ValidationError
@@ -266,7 +268,7 @@ def test_invalid_arguments_that_quote_not_found_are_invalid(site: Site) -> None:
     )
     assert text == (
         "Invalid arguments for draw_render_png, nothing changed: "
-        'scale must be a number (got "not found").'
+        "scale must be a number (got a string of 9 characters)."
     )
     entry = last_entry(site)
     assert (entry["tool"], entry["action"], entry["result"]) == (
@@ -285,30 +287,34 @@ def test_invalid_arguments_that_quote_not_found_are_invalid(site: Site) -> None:
         (  # a value out of its range
             "draw_render_png",
             {"board_id": "B", "scale": 9},
-            "scale must be at most 4 (got 9)",
+            "scale must be at most 4 (got a number)",
         ),
-        ("draw_render_png", {"board_id": "B", "scale": 0}, "scale must be at least 0.1 (got 0)"),
+        (
+            "draw_render_png",
+            {"board_id": "B", "scale": 0},
+            "scale must be at least 0.1 (got a number)",
+        ),
         (  # a value of another type
             "draw_delete_elements",
             {"board_id": "B", "ids": "abc"},
-            'ids must be a list (got "abc")',
+            "ids must be a list (got a string of 3 characters)",
         ),
         (  # an item of a list, by its place
             "draw_delete_elements",
             {"board_id": "B", "ids": ["a", 7]},
-            "ids[1] must be a string (got 7)",
+            "ids[1] must be a string (got a number)",
         ),
         ("draw_read_board", {}, "board_id is required"),  # a required argument left out
         (  # a value that is not one of the allowed ones
             "draw_upload_image",
             {"board_id": "B", "data": "AAAA", "mime_type": "image/gif"},
             "mime_type must be one of 'image/png', 'image/jpeg' or 'image/webp' "
-            '(got "image/gif")',
+            "(got a string of 9 characters)",
         ),
-        (  # several errors in one message, a long value shortened
+        (  # several errors in one message
             "draw_render_png",
             {"scale": "x" * 100},
-            'board_id is required; scale must be a number (got "' + "x" * 58 + "…)",
+            "board_id is required; scale must be a number (got a string of 100 characters)",
         ),
     ],
 )
@@ -408,12 +414,294 @@ def test_the_message_of_invalid_arguments_is_written_safely() -> None:
         {"type": "less_than_equal", "loc": (), "msg": "", "input": {"a": 1}},
         {"type": "less_than_equal", "loc": ("x",), "ctx": {"le": 4.0}, "input": 4.5},
         {"type": "missing", "loc": ("name",)},
+        {"type": "value_error", "loc": ("y",), "msg": "Value error, no input"},
     ]
-    assert mcp_server.invalid_arguments("draw_x", errors) == (
+    names = frozenset({"area", "width", "x", "y", "name"})
+    assert mcp_server.invalid_arguments("draw_x", errors, names=names) == (
         "Invalid arguments for draw_x, nothing changed: area.width is invalid: Value error, too "
-        'wide (got 5); an argument is invalid (got {"a": 1}); x must be at most 4 (got 4.5); '
-        "name is required."
+        "wide (got a number); an argument is invalid (got an object with 1 key); x must be at most "
+        "4 (got a number); name is required; y is invalid: Value error, no input."
     )
+
+
+# --- The values of invalid arguments are not repeated ---------------------------------------------
+
+# A value an agent may give in the wrong field by mistake: a token, a key.
+SECRET = "sk-live-Quokka7Marmalade42"
+SECRET_NUMBER = 987654321
+
+
+def invalid_calls(site: Site) -> list[tuple[str, dict[str, Any]]]:
+    """Calls whose arguments do not fit the schema, each with the secret (or a striking number) in
+    a field."""
+    return [
+        ("draw_render_png", {"board_id": site.board, "scale": SECRET}),
+        ("draw_render_png", {"board_id": site.board, "scale": SECRET_NUMBER}),
+        ("draw_delete_elements", {"board_id": site.board, "ids": ["a", {"token": SECRET}]}),
+        ("draw_delete_elements", {"board_id": site.board, "ids": SECRET}),
+        ("draw_upload_image", {"board_id": site.board, "data": "AAAA", "mime_type": SECRET}),
+        ("draw_render_png", {"board_id": site.board, "area": {SECRET: "x"}}),
+        ("draw_render_png", {"board_id": site.board, "area": {"x": 0, SECRET: 1, "y": "z"}}),
+        ("draw_render_png", {"board_id": site.board, "area": json.dumps({SECRET: "x"})}),
+        ("draw_delete_elements", {"board_id": site.board, "ids": json.dumps(["a", [SECRET]])}),
+    ]
+
+
+def assert_without_values(site: Site, r: httpx.Response, entries: int) -> None:
+    """Neither the answer to the call nor the newest entries of the action log name the values."""
+    for value in (SECRET, "Quokka", str(SECRET_NUMBER)):
+        assert value not in r.text, r.text
+        log = json.dumps(log_of(site)[:entries], ensure_ascii=False)
+        assert value not in log, log
+
+
+def test_an_invalid_call_does_not_repeat_its_values(site: Site) -> None:
+    """The message names the field and the rule, never the value: it goes back to the agent and into
+    the action log, which the owners of the workspace read."""
+    token = new_key(site)
+    for tool, arguments in invalid_calls(site):
+        r = site.mcp(token, tool, arguments)
+        text = failure(r)
+        assert text.startswith(f"Invalid arguments for {tool}, nothing changed: "), text
+        assert last_entry(site)["result"] == "invalid"
+        assert_without_values(site, r, 1)
+
+
+def test_the_kind_of_an_invalid_value_is_named(site: Site) -> None:
+    token = new_key(site)
+    r = site.mcp(token, "draw_render_png", {"board_id": site.board, "scale": SECRET})
+    assert failure(r) == (
+        "Invalid arguments for draw_render_png, nothing changed: scale must be a number "
+        f"(got a string of {len(SECRET)} characters)."
+    )
+    arguments = {"board_id": site.board, "ids": [{"token": SECRET}]}
+    r = site.mcp(token, "draw_delete_elements", arguments)
+    assert failure(r) == (
+        "Invalid arguments for draw_delete_elements, nothing changed: ids[0] must be a string "
+        "(got an object with 1 key)."
+    )
+
+
+def test_the_text_of_the_sdk_does_not_repeat_the_values_either(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the model of a tool cannot be reached, the text of the SDK names the refused values
+    (`input_value=`): the agent and the log get it without them."""
+    token = new_key(site)
+    audit = next(m for m in site.app.state.mcp.middleware if isinstance(m, mcp_server.Audit))
+    for stand_in in broken_ways(site.app.state.mcp):
+        monkeypatch.setattr(audit, "server", stand_in)
+        audit.names = frozenset()
+        for tool, arguments in invalid_calls(site):
+            r = site.mcp(token, tool, arguments)
+            text = failure(r)
+            assert text.startswith(f"Error executing tool {tool}: "), text
+            assert "input_value" not in text, text
+            assert last_entry(site)["result"] == "invalid"
+            assert_without_values(site, r, 1)
+
+
+def test_a_call_that_fails_in_the_sdk_does_not_repeat_its_values(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A call of a known tool that the SDK refuses with an error of the protocol: the agent and the
+    log get the error without the values of the call."""
+    token = new_key(site)
+
+    async def refuses(name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        raise MCPError(-32602, f"Invalid params: {arguments!r}")
+
+    monkeypatch.setattr(site.app.state.mcp, "call_tool", refuses)
+    r = site.mcp(token, "draw_render_png", {"board_id": site.board, "scale": SECRET})
+    assert SECRET not in r.text, r.text
+    assert "Invalid params" in r.text
+    entry = last_entry(site)
+    assert entry["result"] == "invalid"
+    assert SECRET not in json.dumps(entry)
+    assert "Invalid params" in entry["message"]
+
+
+def test_the_text_of_a_check_of_its_own_does_not_repeat_the_value() -> None:
+    """A validator of a tool may quote the value it refused in its text: the message leaves it
+    out."""
+    errors: list[Any] = [
+        {
+            "type": "value_error",
+            "loc": ("label",),
+            "msg": f"Value error, {SECRET!r} is not a label",
+            "input": SECRET,
+        },
+        {
+            "type": "value_error",
+            "loc": ("style",),
+            "msg": f'Value error, "{SECRET}" in {{"fill": "{SECRET}"}} is unknown',
+            "input": {"fill": [SECRET]},
+        },
+    ]
+    message = mcp_server.invalid_arguments("draw_x", errors)
+    assert SECRET not in message, message
+    assert "Quokka" not in message, message
+    assert message == (
+        "Invalid arguments for draw_x, nothing changed: label is invalid: Value error, '…' is not "
+        f"a label (got a string of {len(SECRET)} characters); style is invalid: Value error, "
+        '"…" in {"…": "…"} is unknown (got an object with 1 key).'
+    )
+
+
+def test_a_key_of_an_object_of_the_call_is_not_named_in_the_path(site: Site) -> None:
+    """`area` takes any keys: a key the agent gave is shown as `[…]`, the fields of the schema by
+    their names."""
+    token = new_key(site)
+    r = site.mcp(token, "draw_render_png", {"board_id": site.board, "area": {SECRET: "x"}})
+    assert failure(r) == (
+        "Invalid arguments for draw_render_png, nothing changed: area[…] must be a number "
+        "(got a string of 1 character)."
+    )
+    r = site.mcp(token, "draw_render_png", {"board_id": site.board, "area": {"width": "x"}})
+    assert failure(r) == (
+        "Invalid arguments for draw_render_png, nothing changed: area[…] must be a number "
+        "(got a string of 1 character)."
+    )
+    assert mcp_server.invalid_arguments(
+        "t",
+        [{"type": "int_type", "loc": ("area", "width", 2, SECRET), "input": "x"}],
+        names=frozenset({"area", "width"}),
+    ) == (
+        "Invalid arguments for t, nothing changed: area.width[2][…] must be an integer "
+        "(got a string of 1 character)."
+    )
+    without_names = mcp_server.invalid_arguments(
+        "t", [{"type": "int_type", "loc": ("area", "width"), "input": "x"}]
+    )
+    assert without_names.endswith(": area[…] must be an integer (got a string of 1 character).")
+
+
+def test_the_names_of_the_fields_come_from_the_schema_of_the_tool() -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "board_id": {"type": "string"},
+            "area": {"anyOf": [{"type": "object", "properties": {"left": {}}}, {"type": "null"}]},
+        },
+        "$defs": {"Style": {"properties": {"fill": {}}}},
+    }
+    assert mcp_server.schema_names(schema) == {"board_id", "area", "left", "fill"}
+
+
+def test_the_text_of_the_sdk_keeps_the_names_of_the_arguments(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The text of the SDK loses the values, not the names of the arguments that say what is
+    wrong."""
+    token = new_key(site)
+    audit = next(m for m in site.app.state.mcp.middleware if isinstance(m, mcp_server.Audit))
+    monkeypatch.setattr(audit, "server", broken_ways(site.app.state.mcp)[0])
+    audit.names = frozenset()
+    text = failure(site.mcp(token, "draw_render_png", {"board_id": site.board, "scale": 98765}))
+    assert "\nscale\n" in text, text
+    assert "98765" not in text, text
+
+
+def test_a_check_of_its_own_does_not_repeat_numbers_or_other_values() -> None:
+    """The text of a validator may quote a number, another argument of the call, or a value in an
+    escaped form (JSON, Python): none of them stays."""
+    odd = 'Quokka "quoted" \\ back\nline é☃'
+    arguments = {"n": SECRET_NUMBER, "other": SECRET, "odd": odd, "ratio": 98765.4321}
+    errors: list[Any] = [
+        {
+            "type": "value_error",
+            "loc": ("n",),
+            "msg": f"Value error, {SECRET_NUMBER} is more than {SECRET_NUMBER - 1}",
+            "input": SECRET_NUMBER,
+        },
+        {
+            "type": "value_error",
+            "loc": ("n",),
+            "msg": f"Value error, other was {SECRET}, ratio {98765.4321}",
+            "input": SECRET_NUMBER,
+        },
+        {
+            "type": "value_error",
+            "loc": ("odd",),
+            "msg": f"Value error, {json.dumps(odd)} / {json.dumps(odd, ensure_ascii=False)} / "
+            f"{odd!r} / {odd}",
+            "input": odd,
+        },
+    ]
+    message = mcp_server.invalid_arguments("t", errors, arguments)
+    for value in (str(SECRET_NUMBER), SECRET, "98765.4321", "Quokka", "quoted", "☃", "\\u2603"):
+        assert value not in message, (value, message)
+    assert message.startswith(
+        "Invalid arguments for t, nothing changed: n is invalid: Value error,"
+    )
+    # A number that is not of the call stays.
+    assert str(SECRET_NUMBER - 1) in message
+
+
+def test_a_value_inside_a_longer_one_does_not_leave_a_part_of_the_longer_one() -> None:
+    arguments = {"a": "Quokka7", "b": SECRET}
+    text = mcp_server._without_values(f"Value error, {SECRET} and Quokka7", arguments)
+    assert text == "Value error, … and …"
+
+
+def test_a_value_too_deep_or_too_long_for_python_is_answered_and_recorded(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A JSON text nested too deeply to be read, or an integer too long to be written as text:
+    the call is still answered and recorded."""
+    deep = "[" * 100_000 + "]" * 100_000
+    assert mcp_server._without_values("x", {"a": deep}) == "x"
+    # The same for an integer too long for Python to write as text.
+    assert mcp_server._without_values("x", {"a": 10**5000, "b": "[" + "9" * 5000 + "]"}) == "x"
+    token = new_key(site)
+    audit = next(m for m in site.app.state.mcp.middleware if isinstance(m, mcp_server.Audit))
+    monkeypatch.setattr(audit, "server", broken_ways(site.app.state.mcp)[0])
+    audit.names = frozenset()
+    before = len(log_of(site))
+    text = failure(site.mcp(token, "draw_render_png", {"board_id": site.board, "area": deep}))
+    assert text.startswith("Error executing tool draw_render_png: "), text[:200]
+    assert len(log_of(site)) == before + 1
+    assert last_entry(site)["result"] == "invalid"
+
+
+def test_too_much_work_to_take_the_values_out_gives_a_short_message(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A text and values too large to take the values out with little work: the agent and the log
+    get a short message instead, and an error of the protocol a general one."""
+    monkeypatch.setattr(mcp_server, "_REPLACING_WORK", 10)
+    assert mcp_server._without_values(f"x {SECRET} y", {"a": SECRET}) is None
+    token = new_key(site)
+    audit = next(m for m in site.app.state.mcp.middleware if isinstance(m, mcp_server.Audit))
+    monkeypatch.setattr(audit, "server", broken_ways(site.app.state.mcp)[0])
+    audit.names = frozenset()
+    r = site.mcp(token, "draw_render_png", {"board_id": site.board, "scale": SECRET})
+    message = "Invalid arguments for draw_render_png, nothing changed."
+    assert failure(r) == message
+    assert (last_entry(site)["result"], last_entry(site)["message"]) == ("invalid", message)
+
+    async def refuses(name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        raise MCPError(-32602, f"Invalid params: {arguments!r}")
+
+    monkeypatch.setattr(site.app.state.mcp, "call_tool", refuses)
+    r = site.mcp(token, "draw_render_png", {"board_id": site.board, "scale": SECRET})
+    assert SECRET not in r.text, r.text
+    assert "The call of draw_render_png was refused" in r.text
+    assert last_entry(site)["message"] == "invalid arguments"
+
+
+def test_arguments_too_large_to_look_at_are_not_quoted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Arguments with more parts than are looked at: the text of a check of its own is left out
+    instead of risking a value."""
+    monkeypatch.setattr(mcp_server, "_PARTS_LOOKED_AT", 10)
+    arguments = {"ids": [*range(20), SECRET]}
+    assert mcp_server._without_values(f"x {SECRET}", arguments) is None
+    message = mcp_server.invalid_arguments(
+        "t",
+        [{"type": "value_error", "loc": ("ids",), "msg": f"Value error, {SECRET}", "input": 1}],
+        arguments,
+    )
+    assert message == "Invalid arguments for t, nothing changed: ids is invalid (got a number)."
 
 
 # --- The role of a key that may not ---------------------------------------------------------------
@@ -781,5 +1069,6 @@ def test_a_call_with_literal_arguments_in_the_schema_is_recognized() -> None:
     (error,) = caught.value.errors(include_url=False)
     assert error["type"] == "literal_error"
     assert mcp_server.invalid_arguments("t", [{**error, "loc": ("kind",)}]) == (
-        "Invalid arguments for t, nothing changed: kind must be one of 'a' or 'b' (got \"c\")."
+        "Invalid arguments for t, nothing changed: kind must be one of 'a' or 'b' (got a string of "
+        "1 character)."
     )

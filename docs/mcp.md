@@ -534,8 +534,13 @@ viewer key that tries to change something, a limit) come back as the result
 of the call, marked as an error, with a message written for the agent. They
 say whether anything changed; almost always nothing has. Arguments that do
 not fit the schema of the tool are named one by one, with what their value
-must be and the value that was given, for example "Invalid arguments for
-draw_render_png, nothing changed: scale must be at most 4 (got 9)."
+must be and what kind of value was given, for example "Invalid arguments for
+draw_render_png, nothing changed: scale must be at most 4 (got a number)."
+The value itself is not repeated, neither in the message nor in the action
+log: a value given in the wrong field may be a secret. (A text of a check
+that quotes the call keeps only values shorter than four characters.) For the same reason a
+key the agent chose in an object with free keys is shown as `[…]`, for
+example "area[…] must be a number (got a string of 1 character)".
 
 The endpoint itself answers with these HTTP status codes before any tool
 runs:
