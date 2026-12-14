@@ -8,7 +8,8 @@ pages that run an installation (docs/operations.md). Checked here, without a net
 with any spaces and tabs between the words) is in a code block that activates a virtual
 environment before it and does not leave it again (`deactivate`), or calls the pip of a virtual
 environment by its path; the quick start of the README and the section of the page that installs
-start with the same commands; and both say how to reach the command `manypens` in a new shell.
+start with the same commands; both say how to reach the command `manypens` in a new shell; and
+both give the same advice for systems with an older Python.
 
 Not checked:
 - Other Markdown files. CHANGELOG.md, docs/dependencies.md, and THIRD_PARTY_NOTICES.md name
@@ -115,6 +116,20 @@ def test_the_quick_start_and_the_installation_page_start_alike() -> None:
         flat = " ".join(text.split())
         assert re.search(r"\bIn a new (?:shell|terminal)\b", flat), name
         assert f"`{environment}/bin/manypens`" in flat, name
+
+
+# The advice for systems whose Python is too old, in README.md and docs/installation.md alike
+OLDER_SYSTEMS = (
+    "Debian 13, Ubuntu 24.04 or newer; on older systems install a newer Python, e.g. with "
+    "`uv python install 3.12`, and use `python3.12` in place of `python3` below (if the shell does "
+    "not find it, `uv python find 3.12` prints its path)."
+)
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_both_pages_say_what_to_do_on_an_older_system(name: str) -> None:
+    flat = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+    assert flat.count(OLDER_SYSTEMS) == 1, name
 
 
 def test_the_check_finds_an_install_outside_a_virtual_environment() -> None:

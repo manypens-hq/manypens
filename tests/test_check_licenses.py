@@ -9,6 +9,7 @@ it. The licenses in these tests that are not allowed are examples.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from collections.abc import Callable
@@ -855,6 +856,24 @@ def test_the_fonts_of_the_repository_are_listed_with_their_license_texts() -> No
 
 
 # Ported code
+
+
+# The SHA-256 checksums of the two texts of V8, taken from the files of V8 13.6 that they quote
+# (the comment at the top of src/base/ieee754.cc without its comment marks, and LICENSE.v8 without
+# its last line end): a text changed here and carried into the header of the port and into the
+# documents stays consistent among them, and only this comparison notices that it is no longer the
+# one of the source.
+V8_NOTICE_SHA256 = "7f33494a0e02ec850a6052f30af972bcdf548923a546514b0c78c8b685d33e89"
+V8_LICENSE_SHA256 = "d94b380e51facbf323d9311a0ddde3b1327610ee8ec21a050288123246f9b1ca"
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def test_the_texts_of_v8_are_those_of_its_files() -> None:
+    assert sha256(dependencies.V8_NOTICE) == V8_NOTICE_SHA256
+    assert sha256(dependencies.V8_LICENSE) == V8_LICENSE_SHA256
 
 
 def test_the_ported_code_keeps_its_notice_and_the_documents_carry_it(repo: Repository) -> None:
