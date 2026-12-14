@@ -19,6 +19,10 @@ release may change.
   server does not answer ends with 502 `mail_failed` after that time; before,
   each step of the mail could wait 20 seconds and held a thread of the
   server that long.
+- **`missedEntries` in `GET /api/admin/actions`** (`count`, `lastAt`): the
+  admin log tries an entry it cannot write once more, and counts the events
+  whose entry is missing since the start. See
+  [docs/operations.md](docs/operations.md).
 
 ### Changed
 
@@ -34,6 +38,16 @@ release may change.
   the database. A new presence entry of a board is counted against its
   limits without going through all entries, and the check of an update with
   many entries of several values no longer grows with their square.
+- **Events reach the configured receivers outside the request.** A delivery
+  thread hands them on in order, from a queue of 10,000 (above that they are
+  dropped with a warning); a slow or failing receiver no longer holds up a
+  request. At a stop the thread gets 5 seconds at most for what is left. The
+  admin log still writes in the request. See
+  [docs/extending.md](docs/extending.md).
+- **The lists of members and of accounts** for owners and administrators
+  load the members and count the access keys and connections with a fixed
+  number of queries, however many rows they have. A connection that leaves a
+  board removes its presence entry without going through the others.
 
 ### Fixed
 
@@ -179,6 +193,23 @@ release may change.
 - **Ended sessions, revoked access keys, and revoked read links are
   forgotten after an hour.** The realtime channel kept each of them until
   the server stopped.
+- **Lifespans of one application that start at the same time** each run a
+  session manager of the MCP SDK of their own; two could take the same one,
+  and the second failed to start.
+- **A body that a route does not read** is no longer read after the answer
+  has begun: the server answers with `Connection: close` and closes the
+  connection, instead of taking in the rest of a large or endless body.
+- **Ctrl+C again while the server stops** ends it with exit code 0 also when
+  it had no work, instead of -2.
+- **A PostgreSQL database whose encoding is not UTF8** is refused by `init`,
+  `migrate`, and `serve` with a message and exit code 2. SQL_ASCII ended with
+  a traceback, LATIN1 with errors 500 once a text did not fit.
+- **The fields of an element in a JSON export** come in a fixed order: two
+  exports of an unchanged board are the same, byte for byte.
+- **`manypens init | head -3`** finishes its work and ends without a
+  traceback when the reader closes the output. Its hint to the setup names
+  the configured port, and that `serve --host` or `--port` changes the
+  address.
 
 ## 0.2.0 - 2026-12-11
 
