@@ -251,6 +251,23 @@ contains = "Eight extension modules (Cython), the package's own code."
 assessment = "Nothing third-party is bundled. Compatible (MIT)."
 
 [[package]]
+name = "uharfbuzz"
+examined = "0.57.0"
+contains = """
+One extension module (Cython) with HarfBuzz 15.0.0 compiled in, the text shaping engine with which \
+the server measures text for its PNG images; and a small extension module for the package's own \
+tests. The license file in the wheel is the Apache License 2.0 (the package's own code)."""
+assessment = """
+HarfBuzz is under its MIT-style license (the "Old MIT" license). Built without FreeType, \
+Graphite, ICU, or GLib. On macOS it links the system framework CoreText, on Windows the system \
+libraries DirectWrite and Uniscribe, for shapers of the system that ManyPens does not use (it asks \
+for HarfBuzz's own shaper). Compatible. The wheel does not carry the license text of HarfBuzz; that \
+concerns the wheel of uharfbuzz, which ManyPens does not distribute."""
+bundled = [
+    { component = "HarfBuzz 15.0.0", license = "MIT-Modern-Variant", how = "statically linked into the extension module" },
+]
+
+[[package]]
 name = "uvloop"
 examined = "0.23.0"
 contains = """

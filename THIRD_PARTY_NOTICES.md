@@ -640,7 +640,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - Noto Sans Symbols Regular 2.003 (`NotoSansSymbols-Regular.ttf`): Copyright 2022 The Noto Project Authors
 - Noto Sans Symbols 2 Regular 2.008 (`NotoSansSymbols2-Regular.ttf`): Copyright 2022 The Noto Project Authors
 - Noto Sans Math Regular 3.000 (`NotoSansMath-Regular.ttf`): Copyright 2022 The Noto Project Authors; the font file itself says: Copyright 2022 Google LLC. All Rights Reserved.
-- Noto Emoji Regular 3.002 (`NotoEmoji-Regular.ttf`): Copyright 2013 Google LLC
+- Noto Color Emoji Regular 2.055 (`NotoColorEmoji-Regular.ttf`): Copyright 2022 Google Inc.
 
 ```text
 Fallback fonts for the PNG images of the MCP tools (characters that Kalam does not contain). All under the SIL Open Font License 1.1.
@@ -648,7 +648,7 @@ Fallback fonts for the PNG images of the MCP tools (characters that Kalam does n
 NotoSans-Regular.ttf: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 NotoSansSymbols-Regular.ttf, NotoSansSymbols2-Regular.ttf: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
 NotoSansMath-Regular.ttf: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/math)
-NotoEmoji-Regular.ttf: Copyright 2013 Google LLC (https://github.com/google/fonts/tree/main/ofl/notoemoji)
+NotoColorEmoji-Regular.ttf: Copyright 2022 Google Inc. (https://github.com/googlefonts/noto-emoji), Noto Color Emoji as published on Google Fonts, converted from WOFF2 to TrueType and without its SVG table (the same glyphs in color as COLRv1)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -4356,6 +4356,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### uharfbuzz 0.57.0
+
+License: Apache-2.0 (declared)
+
+`LICENSE`: the same text as for opentelemetry-api 1.45.2 above.
 
 ### uvicorn 0.54.0
 

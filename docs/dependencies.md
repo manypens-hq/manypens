@@ -59,9 +59,10 @@ For these packages the metadata does not settle the license, or the package is n
 | resvg-py | MIT | The metadata of the package names no license. The license file in the wheel of version 0.5.0 is the MIT license (Copyright 2024 baseplate-admin), and so is the license of the project's repository. |
 | text-unidecode | GPL-2.0-or-later | The classifiers name the Artistic License and the GPL without saying which applies. The license file of version 1.3 offers a choice: GPL version 2 or later, or the Artistic License. The GPL is the choice taken here. A dependency of the browser test plugin (python-slugify), used for development only. |
 | tzdata | Apache-2.0 | Only installed on Windows (by psycopg), so its metadata cannot be read where the check runs. The metadata of the wheel of version 2026.6 says License: Apache-2.0, and the wheel carries the text of that license; the time zone data itself is in the public domain. |
+| uharfbuzz | Apache-2.0 | The metadata names the license in words (License: Apache License 2.0), not as an SPDX expression. The license file in the wheel of version 0.57.0 is the Apache License 2.0, and so is the license of the project's repository. The HarfBuzz library compiled into it is under its own MIT-style license (scripts/binary_packages.toml). |
 | uvloop | MIT OR Apache-2.0 | The metadata has two license classifiers (MIT and Apache) and does not say whether both apply or one can be chosen. The project states a dual license, MIT or Apache-2.0 at the user's choice, and the wheel carries both texts (LICENSE-MIT, LICENSE-APACHE). |
 
-## Python packages installed with ManyPens (48)
+## Python packages installed with ManyPens (49)
 
 What `pip install manypens` installs, on any platform and Python version, in the versions of `uv.lock`; pip resolves the requirements itself and can install newer ones. A condition says where a package is installed if not everywhere.
 
@@ -111,6 +112,7 @@ What `pip install manypens` installs, on any platform and Python version, in the
 | truststore | 0.10.5 | MIT |  |
 | typing-extensions | 4.16.0 | PSF-2.0 |  |
 | typing-inspection | 0.4.5 | MIT |  |
+| uharfbuzz | 0.57.0 | Apache-2.0 (declared) |  |
 | uvicorn | 0.54.0 | BSD-3-Clause |  |
 | uvloop | 0.23.0 | MIT OR Apache-2.0 (declared) | `platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'` |
 | watchfiles | 1.3.0 | MIT |  |
@@ -159,7 +161,7 @@ The fonts are in `assets/fonts`; the wheel carries them, with their license text
 | Noto Sans Symbols Regular 2.003 | Copyright 2022 The Noto Project Authors | `assets/fonts/fallback/NotoSansSymbols-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (symbols) |
 | Noto Sans Symbols 2 Regular 2.008 | Copyright 2022 The Noto Project Authors | `assets/fonts/fallback/NotoSansSymbols2-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (symbols) |
 | Noto Sans Math Regular 3.000 | Copyright 2022 The Noto Project Authors; the font file itself says: Copyright 2022 Google LLC. All Rights Reserved. | `assets/fonts/fallback/NotoSansMath-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (mathematical signs) |
-| Noto Emoji Regular 3.002 | Copyright 2013 Google LLC | `assets/fonts/fallback/NotoEmoji-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (emoji, in one color) |
+| Noto Color Emoji Regular 2.055 | Copyright 2022 Google Inc. | `assets/fonts/fallback/NotoColorEmoji-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (emoji, in color; COLRv1, without the SVG table of the font as published) |
 
 The logo and the icons of ManyPens (`brand/`, `web/public/`) are part of the project, not third-party material. The [trademark notice](../TRADEMARKS.md) says how the name, the logo, and the icons may be used; the wheel and the source distribution carry it next to the license.
 
@@ -366,6 +368,18 @@ Assessment: All 17 crates of the SBOM in the wheel are under MIT or Apache-2.0 (
 - Contains: Eight extension modules (Cython), the package's own code.
 
 Assessment: Nothing third-party is bundled. Compatible (MIT).
+
+### uharfbuzz 0.57.0
+
+- License of the package: Apache-2.0 (declared)
+- In the lock file: wheels for CPython 3.12, 3.13, 3.14, 3.15; Linux (glibc), Linux (musl), macOS, Windows
+- Contains: One extension module (Cython) with HarfBuzz 15.0.0 compiled in, the text shaping engine with which the server measures text for its PNG images; and a small extension module for the package's own tests. The license file in the wheel is the Apache License 2.0 (the package's own code).
+
+| Bundled | License | How |
+|---|---|---|
+| HarfBuzz 15.0.0 | MIT-Modern-Variant | statically linked into the extension module |
+
+Assessment: HarfBuzz is under its MIT-style license (the "Old MIT" license). Built without FreeType, Graphite, ICU, or GLib. On macOS it links the system framework CoreText, on Windows the system libraries DirectWrite and Uniscribe, for shapers of the system that ManyPens does not use (it asks for HarfBuzz's own shaper). Compatible. The wheel does not carry the license text of HarfBuzz; that concerns the wheel of uharfbuzz, which ManyPens does not distribute.
 
 ### uvloop 0.23.0
 

@@ -372,6 +372,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
     }),
     frozenset({  # 3
         "test_arrow_labels.py",
+        "test_server_png.py",
         "test_database_pool.py",
         "test_dev_env.py",
         "test_docker_move_guide.py",
