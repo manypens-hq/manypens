@@ -380,6 +380,7 @@ NUMBERS = [
     "database_pool_size",
     "port",
     "smtp_port",
+    "smtp_timeout_seconds",
 ]
 
 
