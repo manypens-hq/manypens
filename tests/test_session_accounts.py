@@ -11,10 +11,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session as DbSession
 
-from manypens.core import security
+from manypens.core import auth, security
 from manypens.core.config import Settings
 from manypens.core.models import Account, PasswordReset, utcnow
-from manypens.core.ratelimit import SessionAccounts
+from manypens.core.ratelimit import ApiRateLimit, SessionAccounts
 from manypens.main import create_app
 
 PASSWORD = "a-long-password"
@@ -198,3 +198,23 @@ def test_a_lookup_that_began_before_a_session_ended_is_not_remembered():
     assert accounts.get("a2") == (False, None)
     accounts.put("a3", "a", accounts.generation)  # nothing forgotten since: remembered
     assert accounts.get("a3") == (True, "a")
+
+
+def test_the_api_limit_does_not_remember_a_session_that_ended_during_its_lookup(app, monkeypatch):
+    """The lookup of the API limit finds the session; it ends before the result is remembered."""
+    token = signed_in(app, "Anna").cookies[COOKIE]
+    accounts = SessionAccounts()
+    limit = ApiRateLimit(None, accounts=accounts)
+    look_up = auth.session_for_token
+
+    def ending(db, cookie):
+        found = look_up(db, cookie)
+        accounts.forget(cookie)  # signed out in another request meanwhile
+        return found
+
+    monkeypatch.setattr(auth, "session_for_token", ending)
+    assert limit._account(app.state, token) == account_id(app, "Anna")
+    assert accounts.get(token) == (False, None)
+    monkeypatch.setattr(auth, "session_for_token", look_up)
+    limit._account(app.state, token)
+    assert accounts.get(token) == (True, account_id(app, "Anna"))
