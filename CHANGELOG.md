@@ -21,6 +21,8 @@ release may change.
   which marks the reset links an administrator created. Existing links
   count as links of a request. An older version does not open the database
   afterward.
+- **Placeholders in secrets** are an angle-bracket value (`<secret>`) or a
+  form of `change-me`, in any case; two further words no longer count.
 
 ### Fixed
 

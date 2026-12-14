@@ -7,12 +7,13 @@ manypens.core.mail.stop_sending; a name of the host that is not in /etc/hosts ma
 name server. The product looks it up in a daemon thread (manypens.core.mail._stoppable) and gives it
 to smtplib as local_hostname.
 
-Here the lookup that hangs is a socket.getfqdn put in by the test only:
-- in this process (monkeypatch): stop_sending ends the mail at once with MailError;
-- in the process of `manypens serve` (a sitecustomize module in a folder of the test, through
-  PYTHONPATH): it hangs once a file of the test exists. An invitation whose lookup hangs when the
-  server stops is stopped within the time of the stop, with one warning without an address, and
-  the invitations are as they were before its request.
+Here the lookup that hangs is put in by the test only:
+- in this process (monkeypatch), socket.getfqdn or, for a name of the host without a domain,
+  socket.gethostbyname: stop_sending ends the mail at once with MailError;
+- in the process of `manypens serve`, socket.getfqdn (a sitecustomize module in a folder of the
+  test, through PYTHONPATH): it hangs once a file of the test exists. An invitation whose lookup
+  hangs when the server stops is stopped within the time of the stop, with one warning without an
+  address, and the invitations are as they were before its request.
 
 Time limits: in SERIAL_MODULES of tests/conftest.py.
 """
@@ -117,18 +118,23 @@ def test_the_name_in_ehlo_is_the_name_smtplib_finds(
         assert expected == "[192.0.2.7]"
 
 
+@pytest.mark.parametrize("hanging", ["getfqdn", "gethostbyname"])
 def test_stop_sending_ends_a_mail_whose_lookup_of_the_own_name_never_ends(
-    monkeypatch: pytest.MonkeyPatch,
+    hanging: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Either lookup may wait for a name server: socket.getfqdn, and socket.gethostbyname, which
+    finds the address of the host when its name has no domain."""
     asked = threading.Event()
     release = threading.Event()
 
-    def getfqdn(name: str = "") -> str:
+    def never_answers(name: str = "") -> str:
         asked.set()
         release.wait()  # a name server that never answers
-        return "never.example.test"
+        return "never.example.test" if hanging == "getfqdn" else "192.0.2.7"
 
-    monkeypatch.setattr(socket, "getfqdn", getfqdn)
+    if hanging == "gethostbyname":
+        monkeypatch.setattr(socket, "getfqdn", lambda _name="": "client")  # a name without a domain
+    monkeypatch.setattr(socket, hanging, never_answers)
     settings = Settings(secret_key="k" * 64, smtp_host="127.0.0.1", smtp_port=25)
     ended: list[str] = []
 

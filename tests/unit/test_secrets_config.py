@@ -28,6 +28,20 @@ def start_app(env: dict) -> subprocess.CompletedProcess:
 GOOD_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
 
 
+def test_the_placeholders_that_count():
+    """A placeholder is an angle-bracket value or a form of "change me", in any case; nothing else is one, so a
+    random secret that contains another word is not rejected for it."""
+    from manypens.core.config import PLACEHOLDER, secret_key_problem
+
+    assert PLACEHOLDER.pattern == r"<[^>]*>|change.?me"
+    for value in ("<secret>", "<random value>", "changeme", "change-me", "CHANGE_ME", "Change me", "x<y>z"):
+        assert PLACEHOLDER.search(value), value
+        assert secret_key_problem("MP_SECRET_KEY", value + GOOD_KEY) == "MP_SECRET_KEY is still a placeholder"
+    for value in (GOOD_KEY, "placeholder-" + GOOD_KEY, "random-value-" + GOOD_KEY, "a>b<c" + GOOD_KEY):
+        assert PLACEHOLDER.search(value) is None, value
+        assert secret_key_problem("MP_SECRET_KEY", value) is None
+
+
 def test_missing_or_placeholder_secrets_stop_the_start(tmp_path):
     db = "postgresql+psycopg://manypens:really-secret@127.0.0.1:1/manypens"
     good_key = GOOD_KEY

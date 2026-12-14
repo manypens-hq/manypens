@@ -9,6 +9,7 @@ it. The licenses in these tests that are not allowed are examples.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from collections.abc import Callable
@@ -857,6 +858,24 @@ def test_the_fonts_of_the_repository_are_listed_with_their_license_texts() -> No
 # Ported code
 
 
+# The SHA-256 checksums of the two texts of V8, taken from the files of V8 13.6 that they quote
+# (the comment at the top of src/base/ieee754.cc without its comment marks, and LICENSE.v8 without
+# its last line end): a text changed here and carried into the header of the port and into the
+# documents stays consistent among them, and only this comparison notices that it is no longer the
+# one of the source.
+V8_NOTICE_SHA256 = "7f33494a0e02ec850a6052f30af972bcdf548923a546514b0c78c8b685d33e89"
+V8_LICENSE_SHA256 = "d94b380e51facbf323d9311a0ddde3b1327610ee8ec21a050288123246f9b1ca"
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def test_the_texts_of_v8_are_those_of_its_files() -> None:
+    assert sha256(dependencies.V8_NOTICE) == V8_NOTICE_SHA256
+    assert sha256(dependencies.V8_LICENSE) == V8_LICENSE_SHA256
+
+
 def test_the_ported_code_keeps_its_notice_and_the_documents_carry_it(repo: Repository) -> None:
     """The sine and cosine in the port of rough.js are a port of code of V8, which V8 adapted from
     fdlibm. The notice of that file of V8 asks to be preserved: the header of the port carries it
@@ -1042,6 +1061,27 @@ def test_documents_that_are_not_current(
         assert problem.startswith(f"{name} is not current"), problem
     repo.write_documents()
     assert repo.problems() == []
+
+
+@pytest.mark.parametrize("linux_x86_64", [True, False], ids=["on Linux x86-64", "elsewhere"])
+def test_off_linux_x86_64_a_document_that_is_not_current_names_where_it_is_compared(
+    repo: Repository, monkeypatch: pytest.MonkeyPatch, linux_x86_64: bool
+) -> None:
+    """The license texts of the installed packages can differ between platforms: outside Linux
+    x86-64, the message says that the documents are written and compared there."""
+    monkeypatch.setattr(check_licenses, "on_linux_x86_64", lambda: linux_x86_64)
+    _edited_by_hand(repo)
+    hint = (
+        " (This is not Linux x86-64: the license texts of the packages installed here can "
+        "differ, and the documents are written and compared on Linux x86-64.)"
+    )
+    problems = repo.problems()
+    one(problems, f"{dependencies.LIST} is not current")
+    problem = problems[0]
+    if linux_x86_64:
+        assert problem.endswith(f"write it with {dependencies.COMMAND}"), problem
+    else:
+        assert problem.endswith(f"write it with {dependencies.COMMAND}{hint}"), problem
 
 
 def test_a_document_that_is_missing(repo: Repository) -> None:
