@@ -89,14 +89,25 @@ sections:
 | `web` | the unit tests of the web interface (Vitest), the type check, a production build |
 | `e2e` | the browser tests in Chromium and Firefox (Playwright) |
 | `proxy` | browser tests in Chromium through nginx, configured with the example of [Running behind nginx](reverse-proxy.md) |
-| `install` | the installation test: builds the wheel, [unpacks and checks it](#the-check-before-every-upload), installs it into a fresh virtual environment, starts the server from there, and checks it over HTTP and in Chromium |
+| `install` | the installation test: builds the wheel, [unpacks and checks it](#the-check-before-every-upload), installs it into a fresh virtual environment, starts the server from there, and checks it over HTTP and in Chromium; it ends with a failure after 9 minutes in all (`--time-limit` of `scripts/install_test.py`) |
 | `licenses` | the license check (`scripts/check_licenses.py`): every dependency against the list of allowed licenses, and whether [Dependencies](dependencies.md) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) are current |
 | `docs` | the checks of the documentation, see [below](#checking-the-documentation) |
 | `clean` | the hygiene check, see [below](#the-hygiene-check) |
 
 The sections `unit`, `e2e`, and `proxy` start the development environment
 themselves and stop it again if they started it. A full run takes the better
-part of an hour.
+part of an hour. A section stops at its first failing command, and the run
+goes on with the next section: the end of the log names every section that
+failed. The sections that open a browser (`e2e`, `proxy`, `install`) first
+check that the browsers of the locked Playwright version are installed and
+otherwise name the command that installs them
+(`scripts/check_browsers.py`).
+
+The tests run with the Python of the development environment, the version uv
+chooses; the end of the log names it. The continuous integration uses
+Python 3.12, the oldest supported version. `UV_PYTHON=3.12 scripts/test.sh`
+gives the same locally (uv installs Python 3.12 if it is missing); a newer
+Python is fine for a local run and covers the newer version.
 
 Variables that change a run (the header of `scripts/test.sh` lists all of
 them):
