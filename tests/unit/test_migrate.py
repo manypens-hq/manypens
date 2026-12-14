@@ -58,3 +58,31 @@ def test_upgrade_migrates_the_database_of_the_settings_without_alembic_ini(empty
     assert {"accounts", "workspaces", "draw_boards", "api_keys"} <= tables, tables
     upgrade(settings)  # up to date: nothing happens
     assert state(empty_database) == (versions, tables)
+
+
+def test_offline_the_migrations_are_written_for_the_database_of_the_settings_passed_on(tmp_path, monkeypatch):
+    """`alembic upgrade --sql` through alembic_config(settings): env.py takes the URL of the settings passed on,
+    not the one of the configuration, and writes the SQL of its dialect into the version table of each chain. The
+    configuration names an SQLite database here, the settings a PostgreSQL server that is never reached."""
+    import io
+
+    from alembic import command
+
+    from manypens.core.config import get_settings
+
+    monkeypatch.setenv("MP_DATABASE_URL", f"sqlite:///{tmp_path / 'configured.sqlite3'}")
+    get_settings.cache_clear()
+    try:
+        settings = Settings(database_url="postgresql+psycopg://nobody:none@127.0.0.1:9/nowhere",
+                            secret_key=SECRET_KEY)
+        for chain in chains():
+            config = alembic_config(settings, chain)
+            config.output_buffer = io.StringIO()
+            command.upgrade(config, "head", sql=True)
+            sql = config.output_buffer.getvalue()
+            assert f"CREATE TABLE {chain.version_table} (" in sql, chain.name
+            assert "TIMESTAMP WITH TIME ZONE" in sql, chain.name  # PostgreSQL; SQLite would have DATETIME
+            assert "DATETIME" not in sql, chain.name
+        assert not (tmp_path / "configured.sqlite3").exists()
+    finally:
+        get_settings.cache_clear()
