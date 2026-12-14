@@ -51,6 +51,8 @@ INTERVAL_S = 3600.0
 # the commit of any import that saved it (seconds), short enough that nothing stays for long.
 FILES_KEPT = timedelta(hours=1)
 BATCH = 500
+# How long the stop of the application waits for a removal that is running (see `running`)
+STOP_WAIT_S = 0.3
 
 
 def remove_unused(
@@ -122,25 +124,44 @@ def _remove_files_without_row(
     return removed
 
 
-async def _every_interval(sessionmaker: Callable[[], DbSession], store: ImageStore) -> None:
-    while True:
+async def _every_interval(
+    sessionmaker: Callable[[], DbSession], store: ImageStore, stop: asyncio.Event
+) -> None:
+    while not stop.is_set():
         try:
             await run_in_threadpool(remove_unused, sessionmaker, store)
         except Exception:
             # Tried again at the next interval (a database that is briefly unreachable)
             log.exception("Removing unused images failed")
-        await asyncio.sleep(INTERVAL_S)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), INTERVAL_S)
 
 
 @contextlib.asynccontextmanager
 async def running(app) -> AsyncIterator[None]:
-    """The removal at the start and then every INTERVAL_S seconds, while the application runs."""
+    """The removal at the start and then every INTERVAL_S seconds, while the application runs.
+
+    When the application stops, a removal that is running is waited for (at most STOP_WAIT_S)
+    before the application goes on and disposes its pool: the thread of a removal cannot be
+    cancelled, and one that still worked then would put its connection back into a pool that is
+    gone, where it stays open until the process ends."""
+    stop = asyncio.Event()
     task = asyncio.create_task(
-        _every_interval(app.state.sessionmaker, app.state.images), name="remove-unused-images"
+        _every_interval(app.state.sessionmaker, app.state.images, stop),
+        name="remove-unused-images",
     )
     try:
         yield
     finally:
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        stop.set()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), STOP_WAIT_S)
+        except TimeoutError:
+            pass
+        finally:
+            # Not done in time, or the stop itself was cancelled: the task ends now (the thread
+            # of a removal it waits for works on)
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task

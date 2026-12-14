@@ -56,7 +56,7 @@ from manypens.core import presence, security
 from manypens.core.config import Settings, load_settings
 from manypens.core.db import make_engine
 from manypens.core.models import Account
-from manypens.draw import boardio, images, realtime
+from manypens.draw import boardio, images, mcp_jobs, realtime
 from manypens.draw.limits import limits
 from manypens.draw.models import BoardUpdate
 from manypens.main import create_app
@@ -960,14 +960,14 @@ def test_exports_beyond_the_slots_are_refused_and_the_slot_comes_back(anna, monk
     c, h, _, board = anna
     monkeypatch.setattr(boardio, "EXPORT_SLOTS", 1)
     checking, go_on = threading.Event(), threading.Event()
-    original = boardio.export_elements
+    original = boardio.export_document
 
-    def slow(doc: Doc) -> Any:
+    def slow(*args: Any) -> Any:
         checking.set()
         assert go_on.wait(30)
-        return original(doc)
+        return original(*args)
 
-    monkeypatch.setattr(boardio, "export_elements", slow)
+    monkeypatch.setattr(boardio, "export_document", slow)
     token = c.post(f"/api/boards/{board}/read-links", headers=h).json()["token"]
     guest = TestClient(c.app)
     guest.get("/api/session")
@@ -1002,19 +1002,34 @@ def test_exports_beyond_the_slots_are_refused_and_the_slot_comes_back(anna, monk
     guest.close()
 
 
+def test_an_export_that_takes_too_long_in_the_worker_answers_export_timeout(anna, monkeypatch):
+    """A board that is read and checked in a worker process for longer than the time a job may take
+    answers 503 export_timeout, not 500, and the slot comes back."""
+    c, _, _, board = anna
+
+    async def timed_out(*args: Any, **kwargs: Any) -> Any:
+        raise mcp_jobs.TimedOut("The job took longer than 180 s and was stopped")
+
+    monkeypatch.setattr(mcp_jobs, "run", timed_out)
+    r = c.get(f"/api/boards/{board}/export")
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"] == {"code": "export_timeout"}
+    assert boardio.EXPORTS.busy == 0
+
+
 def test_an_export_whose_client_is_gone_keeps_its_slot_until_it_is_done(served, monkeypatch):
     """A client that closes its connection during the export does not free the slot early: the
-    check goes on in its thread, the slot comes back when it is done."""
+    export goes on, the slot comes back when it is done."""
     url, anna, board = served
     checking, go_on = threading.Event(), threading.Event()
-    original = boardio.export_elements
+    original = boardio.export_document
 
-    def slow(doc: Doc) -> Any:
+    def slow(*args: Any) -> Any:
         checking.set()
         assert go_on.wait(30)
-        return original(doc)
+        return original(*args)
 
-    monkeypatch.setattr(boardio, "export_elements", slow)
+    monkeypatch.setattr(boardio, "export_document", slow)
     host, port = url.removeprefix("http://").split(":")
     cookie = "; ".join(f"{k}={v}" for k, v in anna.cookies.items())
     sock = socket.create_connection((host, int(port)), timeout=10)
@@ -1029,6 +1044,52 @@ def test_an_export_whose_client_is_gone_keeps_its_slot_until_it_is_done(served, 
     go_on.set()
     assert until(lambda: boardio.EXPORTS.busy == 0, 10)
     assert anna.get(f"/api/boards/{board}/export").status_code == 200
+
+
+# The longest the event loop may stand still while a board at the element limit that nobody has
+# open is exported. Measured: about 0.2 s (the result of the worker process comes back, the file is
+# written); loading the board into a room in the event loop instead stops it for about 1.5 s.
+EXPORT_STALL_S = 0.5
+
+
+def test_the_export_of_a_large_board_nobody_has_open_leaves_the_event_loop_free(anna):
+    """A board with as many elements as the format allows, stored and not open: its export builds
+    the board and checks its elements outside the event loop and loads no room. Meanwhile the event
+    loop of the application stands still for less than EXPORT_STALL_S."""
+    c, _, _, board = anna
+    n = limits().elements - 1
+    full = Doc()
+    with full.transaction():
+        boardio.write_elements(full, boardio.remap(document(n)["elements"], {}, None)[0])
+    hub = c.app.state.hub
+    with hub.sessionmaker() as db, db.begin():
+        db.add(BoardUpdate(board_id=uuid.UUID(board), data=full.get_update()))
+    longest = [0.0]
+    ticking = threading.Event()
+
+    async def tick() -> None:
+        last = time.monotonic()
+        while ticking.is_set():
+            await asyncio.sleep(0.01)
+            now = time.monotonic()
+            longest[0] = max(longest[0], now - last)
+            last = now
+
+    ticking.set()
+    assert c.portal is not None
+    ticks = c.portal.start_task_soon(tick)
+    try:
+        time.sleep(0.2)
+        longest[0] = 0.0
+        r = c.get(f"/api/boards/{board}/export", timeout=600)
+    finally:
+        ticking.clear()
+        ticks.result(10)
+    assert r.status_code == 200, r.text
+    assert len(r.json()["elements"]) == n
+    assert r.headers[boardio.SKIPPED_HEADER] == "0"
+    assert uuid.UUID(board) not in hub.rooms
+    assert longest[0] < EXPORT_STALL_S, f"the event loop stood still for {longest[0]:.2f} s"
 
 
 # --- Image data with escaped slashes --------------------------------------------------------------

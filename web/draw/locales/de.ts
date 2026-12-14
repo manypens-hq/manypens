@@ -213,6 +213,7 @@ export const de: Record<DrawTextKey, string> = {
   "error.image_too_large_cleaned": "Das Bild wäre nach dem Bereinigen (ohne Metadaten neu gespeichert) größer als 10 MB. Bitte mit kleinerer Auflösung oder stärkerer Kompression speichern.",
   "error.import_busy": "Auf dem Server laufen gerade zu viele Importe. Die Datei wurde nicht importiert. Bitte gleich noch einmal versuchen.",
   "error.export_busy": "Auf dem Server laufen gerade zu viele Exporte. Bitte gleich noch einmal versuchen.",
+  "error.export_timeout": "Der Export hat auf dem Server zu lange gedauert und wurde abgebrochen. Bitte später noch einmal versuchen.",
   "error.import_timeout": "Die Datei ist nicht rechtzeitig angekommen und wurde nicht importiert. Bitte noch einmal versuchen.",
   "ws.noAccess": "Arbeitsbereich nicht gefunden oder kein Zugriff.",
   "file.menu": "Datei",

@@ -163,7 +163,7 @@ def violations(el: dict) -> list[tuple[Path_, str]]:
     kind = el.get("type")
     points = el.get("points")
     if isinstance(points, list):
-        if kind in lim.points and len(points) > lim.points[kind]:
+        if isinstance(kind, str) and kind in lim.points and len(points) > lim.points[kind]:
             out.append((("points",), "too_many"))
         for i, p in enumerate(points):
             if not isinstance(p, list):

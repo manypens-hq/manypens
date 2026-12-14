@@ -33,7 +33,7 @@ from pycrdt import Doc, Map
 
 from manypens.core.values import kind_of
 
-from .boardio import DEFAULT_STYLE, STYLE_KEYS, _clean, _deepest, element_validator
+from .boardio import DEFAULT_STYLE, STYLE_KEYS, _clean, _deepest, element_valid, element_validator
 from .limits import id_pattern, limits, schema, violations
 from .resources import FONT_FILE, fonts_dir
 
@@ -286,6 +286,8 @@ def check(el: dict, path: str) -> None:
         if what == "not_finite":  # NaN, infinity, or an integer too large for a float, wherever it is
             raise EditError(path + _place(where), "numbers must be finite")
         raise EditError(path + _place(where), f"outside the limits of the format ({what})")
+    if element_valid(el):
+        return
     errors = list(element_validator().iter_errors(el))
     if errors:
         # As in the import: "unevaluated" only follows from the actual error of a part.

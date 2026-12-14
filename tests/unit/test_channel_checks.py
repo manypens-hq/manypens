@@ -16,7 +16,17 @@ import uuid
 from pathlib import Path
 
 import pytest
-from pycrdt import Array, Doc, Map, Text, create_sync_message, create_update_message, handle_sync_message
+from pycrdt import (
+    Array,
+    Doc,
+    Map,
+    Text,
+    YMessageType,
+    YSyncMessageType,
+    create_sync_message,
+    create_update_message,
+    handle_sync_message,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 from starlette.websockets import WebSocketDisconnect
@@ -34,6 +44,19 @@ def rejected(conn) -> None:
     with pytest.raises(WebSocketDisconnect) as exc:
         conn.receive_bytes()
     assert exc.value.code == realtime.CLOSE_REJECTED == 4422
+
+
+def answered(conn) -> None:
+    """Wait until the server has processed everything sent before: a request for the state, read up to its answer.
+    Its state vector is not empty (a client of its own), so that the answer is one message: the answer to an empty
+    one, the whole board, may be followed by updates, which a later wait would take for its answer."""
+    marker = Doc()
+    marker.get("marker", type=Map)["set"] = True
+    conn.send_bytes(create_sync_message(marker))
+    while True:
+        message = conn.receive_bytes()
+        if message[:2] == bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP2]):
+            return
 
 
 def stored(user, board: str) -> dict:
@@ -436,8 +459,7 @@ def test_real_yjs_updates_with_merged_overwrites_are_accepted(filled, how):
             conn.send_bytes(create_update_message(base64.b64decode(update)))
             # Wait for the answer: on close the test client drops messages that are still waiting to be processed
             # (uvicorn does not, there all of them arrive)
-            conn.send_bytes(create_sync_message(Doc()))
-            conn.receive_bytes()
+            answered(conn)
     now = stored(anna, board)[YJS["element"]]
     assert (now["x"], now["y"]) == (YJS["x"], YJS["y"])
 
@@ -529,10 +551,10 @@ def test_refused_update_reaches_nobody_and_later_updates_work(filled, app):  # n
 def test_exception_during_check_refuses(filled, monkeypatch):
     board, anna, *_ = filled
 
-    def boom():
+    def boom(el):
         raise RuntimeError("validator broken")
 
-    monkeypatch.setattr(realtime, "element_validator", boom)
+    monkeypatch.setattr(realtime, "element_valid", boom)
     el = element("rectangle")
     attempt(anna, board, lambda doc: change(doc, lambda m: m.__setitem__(el["id"], ymap(el))))
     monkeypatch.undo()

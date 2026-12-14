@@ -1,7 +1,8 @@
 """`manypens serve` stops in time while an export or an import of a large board is at work.
 
-Building an export and checking an import run in a thread of the thread pool, about 1 ms per
-element, so tens of seconds for a large board. When the server stops, the request is cancelled after
+Checking an import runs in a thread of the thread pool, about 1 ms per element, so tens of seconds
+for a large board; reading and checking a board for an export runs in a worker process of the MCP
+tools, which ends with the application. When the server stops, the request is cancelled after
 cli.SHUTDOWN_GRACE_S - cli.SHUTDOWN_END_S (7 s) and answers 503, but Python cannot stop its thread.
 After SIGINT (Ctrl+C) the interpreter waited for that thread when it exited, as long as the work
 took; now the process ends without it once the application has ended (cli._end_threads), with a
@@ -45,9 +46,10 @@ from manypens.core.db import make_engine
 from manypens.draw import boardio
 from manypens.draw.models import BoardUpdate
 
-# A board whose export takes well over SHUTDOWN_GRACE_S to build (about 1 ms per element), and a
-# file whose check does too
+# A file whose check takes well over SHUTDOWN_GRACE_S (about 1 ms per element), and a board whose
+# export does (about 0.7 ms per element in the worker process)
 ELEMENTS = 20_000
+EXPORT_ELEMENTS = 40_000
 STOPS = ["SIGINT to the process group", "SIGTERM"]
 HARD_EXIT = "The process ends without waiting for"
 
@@ -166,22 +168,20 @@ def test_a_stop_during_the_export_of_a_large_board_ends_in_time(
     how: str,
 ) -> None:
     site_, proc = site
-    seed(site_, ELEMENTS)
+    seed(site_, EXPORT_ELEMENTS)
     answers: list[bytes] = []
     head = (
         f"GET /api/boards/{site_.board}/export HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
         f"Cookie: {site_.cookie}\r\n\r\n"
     )
     thread = request(site_, head, b"", answers)
-    time.sleep(2)  # the board is loaded, the build of the export has begun
+    time.sleep(2)  # the board is being read and checked in a worker process of the MCP tools
     code, took = stop_now(proc, how)
     thread.join(DOCKER_STOP_S + 5)
     text = check_the_end(site_, how, code, took, answers)
     if how != "SIGTERM":
-        # The build still worked when the time was over: the process did not wait for it
-        assert HARD_EXIT in text, text[-3000:]
-        # One SIGINT: the process waited for it until the end of the time (after a further SIGINT
-        # it would not)
+        # The worker process ends with the application: no thread of the export is left behind
+        assert HARD_EXIT not in text, text[-3000:]
         assert "Stop signal SIGINT again" not in text, text[-3000:]
 
 
@@ -785,26 +785,34 @@ def test_one_sigint_waits_for_work_that_ends_in_time(
 def test_further_sigints_during_the_stop_end_it_in_time_without_a_traceback(
     site: tuple[Site, subprocess.Popen],  # noqa: F811
 ) -> None:
-    """Ctrl+C three times during the export of a large board: at once, after 1 s (uvicorn would
+    """Ctrl+C three times during the check of a large import: at once, after 1 s (uvicorn would
     "force quit" and skip the end of the application), and while the process waits for the working
     thread after the application has ended. The stop ends in time, with exit code 0, without a
     traceback, and the database is intact and unchanged."""
     site_, proc = site
-    seed(site_, ELEMENTS)
     before = snapshot(site_)
+    body = json.dumps(
+        {
+            "format": boardio.FORMAT,
+            "name": "Large",
+            "elements": [rectangle(i) for i in range(ELEMENTS)],
+        }
+    ).encode()
     answers: list[bytes] = []
     head = (
-        f"GET /api/boards/{site_.board}/export HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
-        f"Cookie: {site_.cookie}\r\n\r\n"
+        f"POST /api/boards/{site_.board}/import HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
+        f"Cookie: {site_.cookie}\r\nX-CSRF-Token: {csrf(site_)}\r\n"
+        f"Origin: {site_.url}\r\nContent-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n"
     )
-    thread = request(site_, head, b"", answers)
-    time.sleep(2)  # the build of the export has begun
+    thread = request(site_, head, body, answers)
+    time.sleep(3)  # the file has arrived and is being checked
     log = site_.tmp / "serve.log"
     began = time.monotonic()
     os.killpg(proc.pid, signal.SIGINT)
     time.sleep(1)
     os.killpg(proc.pid, signal.SIGINT)
-    # The server has ended (uvicorn's last line): the process now waits for the thread of the export
+    # The server has ended (uvicorn's last line): the process now waits for the thread of the check
     while "Finished server process" not in log.read_text(errors="replace"):
         assert time.monotonic() - began < STOP_LIMIT_S, log.read_text(errors="replace")[-3000:]
         time.sleep(0.01)

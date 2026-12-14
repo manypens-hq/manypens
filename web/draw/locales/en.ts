@@ -212,6 +212,7 @@ export const en = {
   "error.image_too_large_cleaned": "After cleaning (saved again without metadata) the image would be larger than 10 MB. Please save it with a lower resolution or stronger compression.",
   "error.import_busy": "Too many imports are running on the server right now. The file was not imported. Please try again in a moment.",
   "error.export_busy": "Too many exports are running on the server right now. Please try again in a moment.",
+  "error.export_timeout": "The export took too long on the server and was stopped. Please try again later.",
   "error.import_timeout": "The file did not arrive in time. It was not imported. Please try again.",
   "ws.noAccess": "Workspace not found or no access.",
   "file.menu": "File",

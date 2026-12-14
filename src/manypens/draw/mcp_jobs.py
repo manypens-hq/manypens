@@ -508,6 +508,13 @@ def read_job(state: list[bytes], name: str) -> tuple[list[dict], str, str]:
     return elements, summary.describe(name, elements), board
 
 
+def export_job(state: list[bytes]) -> tuple[list[dict], int]:
+    """The valid elements of the board for its export, sorted by layer, and the number of elements left out."""
+    from .boardio import clean_raw
+
+    return clean_raw(_raw(state))
+
+
 def image_ids_job(state: list[bytes]) -> set[str]:
     """The images the image elements of the board name (the PNG needs their files)."""
     return {el.get("imageId") for el in _raw(state).values() if isinstance(el, dict) and el.get("type") == "image"}
@@ -527,6 +534,10 @@ def render_job(state: list[bytes], files: dict, area, element_ids, scale: float)
 def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
     """A copy of the board for a new board (draw_copy_board): its valid elements with new ids (groups and bindings
     rewritten, z kept), written the way the editor stores them and checked like an update of the realtime channel.
+    Each element passes the schema once, when it is read: new ids and groups (UUIDs) and bindings to the new ids or
+    null leave it valid, so the check of the written copy covers only the layout and the number of elements (the
+    schema is the larger part of a copy; checking each element twice at the element limit would take most of
+    JOB_TIMEOUT_S).
     `images` are the images that belong to the board; an image element whose image does not is left out, as in the
     export. Result: `update` (the new board as one Yjs update), `elements`, `skipped` (elements left out), `images`
     (the images the copy shows), and `document` (the size in bytes of the board as a manypens-board/v1 file without
@@ -552,6 +563,6 @@ def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
         with d.transaction():
             write_elements(d, new)
 
-    stage(doc, write)
+    stage(doc, write, checked=True)
     return {"update": doc.get_update(), "elements": len(new), "skipped": skipped, "images": used,
             "document": document}

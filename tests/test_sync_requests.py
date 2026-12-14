@@ -176,7 +176,8 @@ def small_site(clean_db: str, portal: BlockingPortal) -> Iterator[Site]:
 
 @dataclass
 class Answers:
-    """The answers to requests for the state computed by the server: their sizes and times."""
+    """The answers to requests for the state given by the server: their sizes and the time it took
+    to compute them (the whole board, shared by the connections, takes no time once it is built)."""
 
     sizes: list[int]
     seconds: list[float]
@@ -186,16 +187,27 @@ class Answers:
 def answers(monkeypatch: pytest.MonkeyPatch) -> Answers:
     found = Answers([], [])
     original = realtime.handle_sync_message
+    whole_state = realtime.Room.whole_state
 
     def counted(message: bytes, doc: Doc) -> bytes | None:
         start = time.perf_counter()
         reply = original(message, doc)
-        if message[0] == YSyncMessageType.SYNC_STEP1:
+        # The whole board is counted as the answer it is part of (Room.whole_state)
+        whole = message == realtime.WHOLE_STATE_REQUEST[1:]
+        if message[0] == YSyncMessageType.SYNC_STEP1 and not whole:
             found.seconds.append(time.perf_counter() - start)
             found.sizes.append(len(reply or b""))
         return reply
 
+    def whole(room: realtime.Room) -> list[bytes]:
+        start = time.perf_counter()
+        replies = whole_state(room)
+        found.seconds.append(time.perf_counter() - start)
+        found.sizes.append(sum(len(reply) for reply in replies))
+        return replies
+
     monkeypatch.setattr(realtime, "handle_sync_message", counted)
+    monkeypatch.setattr(realtime.Room, "whole_state", whole)
     return found
 
 
@@ -219,9 +231,11 @@ class Connection:
         except Exception:
             return
 
-    def states(self, seconds: float) -> list[bytes]:
-        """The answers to requests for the state (SYNC_STEP2) received within `seconds`."""
-        found = []
+    def states(self, seconds: float) -> list[list[bytes]]:
+        """The answers to requests for the state received within `seconds`, each with the updates
+        received after it: an answer (SYNC_STEP2) with the whole board may be followed by the
+        updates applied to the board since it was built (manypens.draw.realtime)."""
+        found: list[list[bytes]] = []
         end = time.monotonic() + seconds
         while (left := end - time.monotonic()) > 0:
             try:
@@ -229,7 +243,9 @@ class Connection:
             except queue.Empty:
                 break
             if message[0] == YMessageType.SYNC and message[1] == YSyncMessageType.SYNC_STEP2:
-                found.append(message)
+                found.append([message])
+            elif message[:2] == bytes([YMessageType.SYNC, YSyncMessageType.SYNC_UPDATE]) and found:
+                found[-1].append(message)
         return found
 
     def close(self) -> None:
@@ -247,9 +263,16 @@ def connections(portal: BlockingPortal) -> Iterator[list[Connection]]:
             stack.callback(c.close)
 
 
-def elements_in(answer: bytes) -> int:
+def state_of(answer: list[bytes]) -> Doc:
+    """The board as a client has it once it applied the answer and the updates after it."""
     doc = Doc()
-    handle_sync_message(answer[1:], doc)
+    for message in answer:
+        handle_sync_message(message[1:], doc)
+    return doc
+
+
+def elements_in(answer: list[bytes]) -> int:
+    doc = state_of(answer)
     return len(doc.get("elements", type=Map)) if "elements" in doc.keys() else 0  # noqa: SIM118
 
 
@@ -289,7 +312,7 @@ def test_many_requests_get_the_first_answer_at_once_and_the_rest_together_later(
     assert len(answers.sizes) == 2
     single = max(answers.seconds)
     print(
-        f"{who}: 300 requests sent in {sent_s:.2f} s, answers computed {len(answers.sizes)} "
+        f"{who}: 300 requests sent in {sent_s:.2f} s, answers given {len(answers.sizes)} "
         f"({', '.join(f'{s / 1e6:.1f} MB' for s in answers.sizes)}), event loop in them "
         f"{sum(answers.seconds) * 1000:.0f} ms (one: {single * 1000:.0f} ms)"
     )
@@ -307,7 +330,7 @@ def test_the_defaults_permit_a_whole_board_again_only_after_seconds(
     received = conn.states(3.0)
     print(
         f"defaults: 300 requests, {len(received)} answers received within 3 s, "
-        f"{len(answers.sizes)} computed, event loop in them {sum(answers.seconds) * 1000:.0f} ms"
+        f"{len(answers.sizes)} given, event loop in them {sum(answers.seconds) * 1000:.0f} ms"
     )
     assert len(received) == 1
     assert len(answers.sizes) == 1
@@ -326,8 +349,7 @@ def test_requests_with_small_answers_are_answered_at_once(
     connections.append(conn)
     conn.ws.send_bytes(EMPTY_REQUEST)
     [state] = conn.states(1.5)
-    doc = Doc()
-    handle_sync_message(state[1:], doc)
+    doc = state_of(state)
     assert len(doc.get("elements", type=Map)) == 3
     for _ in range(50):
         conn.ws.send_bytes(create_sync_message(doc))

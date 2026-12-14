@@ -38,7 +38,10 @@ def board(team):  # noqa: F811  (fixture from test_workspaces)
 
 
 def sync(conn, doc: Doc) -> None:
-    """Sync like y-websocket: answer step 1 of the server, send our own step 1, apply step 2."""
+    """Sync like y-websocket: answer step 1 of the server, send our own step 1, apply step 2 and the
+    updates that follow it. The answer with the whole board may be followed by the updates applied
+    to the board since it was built (manypens.draw.realtime); y-websocket applies them as they
+    come. Here a second request marks their end: its answer comes after them."""
     first = conn.receive_bytes()
     assert first[0] == YMessageType.SYNC and first[1] == YSyncMessageType.SYNC_STEP1
     reply = handle_sync_message(first[1:], doc)
@@ -47,6 +50,14 @@ def sync(conn, doc: Doc) -> None:
     step2 = conn.receive_bytes()
     assert step2[1] == YSyncMessageType.SYNC_STEP2
     handle_sync_message(step2[1:], doc)
+    conn.send_bytes(create_sync_message(doc))
+    while True:
+        message = conn.receive_bytes()
+        assert message[0] == YMessageType.SYNC and message[1] in (
+            YSyncMessageType.SYNC_UPDATE, YSyncMessageType.SYNC_STEP2), message[:2]
+        handle_sync_message(message[1:], doc)
+        if message[1] == YSyncMessageType.SYNC_STEP2:
+            return
 
 
 FIRST, SECOND, ROGUE = (str(uuid.uuid5(uuid.NAMESPACE_URL, f"manypens-test/{n}"))
@@ -332,3 +343,80 @@ def test_role_change_while_joining_takes_effect(board, app, monkeypatch):  # noq
         for _ in range(5):  # first the state (sync), then the close
             conn.receive_bytes()
     assert exc.value.code == realtime.CLOSE_ROLE_CHANGED
+
+
+THIRD = str(uuid.uuid5(uuid.NAMESPACE_URL, "manypens-test/third"))
+
+
+def processed(conn) -> None:
+    """Wait until the server has processed everything this connection sent: a request for the
+    state with a state vector of a client of its own is answered with one message, after them."""
+    marker = Doc()
+    marker.get("marker", type=Map)["set"] = True
+    conn.send_bytes(create_sync_message(marker))
+    while conn.receive_bytes()[:2] != bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP2]):
+        pass
+
+
+def receive_until(conn, doc: Doc, done) -> None:
+    """Apply every update the connection receives until `done(doc)`."""
+    while not done(doc):
+        message = conn.receive_bytes()
+        if message[0] == YMessageType.SYNC:
+            handle_sync_message(message[1:], doc)
+
+
+def plain(doc: Doc) -> dict:
+    return doc.get("elements", type=Map).to_py()
+
+
+def test_a_client_that_edits_before_the_updates_after_the_whole_board_arrive_converges(board):
+    """Whoever opens a board gets the whole board as it was when the shared answer was built and,
+    after it, the updates applied since (manypens.draw.realtime). A client that edits in between
+    edits a state without those updates, as if its change were concurrent to them: every client
+    and the stored board end up with the same content, a change to another field keeps both, and
+    for the same field every side keeps the same value."""
+    board_id, anna, *_ = board
+    with anna.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as conn:
+        doc = Doc()
+        sync(conn, doc)
+        conn.send_bytes(create_update_message(element_update(doc, FIRST, x=10.0, y=10.0)))
+        processed(conn)
+    # Loaded anew: the shared answer is the board with FIRST at x 10
+    with anna.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as a:
+        doc_a = Doc()
+        sync(a, doc_a)
+        before = doc_a.get_state()
+        with doc_a.transaction():
+            doc_a.get("elements", type=Map)[FIRST]["x"] = 20.0
+            doc_a.get("elements", type=Map)[FIRST]["width"] = 140.0
+        a.send_bytes(create_update_message(doc_a.get_update(before)))
+        processed(a)
+        with anna.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as b:
+            doc_b = Doc()
+            first = b.receive_bytes()
+            b.send_bytes(handle_sync_message(first[1:], doc_b))
+            b.send_bytes(create_sync_message(doc_b))
+            step2 = b.receive_bytes()
+            assert step2[:2] == bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP2])
+            handle_sync_message(step2[1:], doc_b)
+            # The whole board as it was: the change of A follows it
+            assert plain(doc_b)[FIRST]["x"] == 10.0
+            before = doc_b.get_state()
+            with doc_b.transaction():
+                doc_b.get("elements", type=Map)[FIRST]["y"] = 55.0  # another field
+                doc_b.get("elements", type=Map)[FIRST]["width"] = 160.0  # the same field
+            b.send_bytes(create_update_message(doc_b.get_update(before)))
+            b.send_bytes(create_update_message(element_update(doc_b, THIRD, x=300.0)))
+            receive_until(b, doc_b, lambda d: plain(d)[FIRST]["x"] == 20.0)
+            receive_until(a, doc_a, lambda d: THIRD in plain(d) and plain(d)[FIRST]["y"] == 55.0)
+            processed(b)
+            processed(a)
+            receive_until(b, doc_b, lambda d: plain(d) == plain(doc_a))
+            assert plain(doc_a) == plain(doc_b)
+            assert plain(doc_a)[FIRST]["x"] == 20.0 and plain(doc_a)[FIRST]["y"] == 55.0
+            assert plain(doc_a)[FIRST]["width"] in (140.0, 160.0)
+    with anna.c.websocket_connect(f"/ws/boards/{board_id}", headers=ORIGIN) as conn:
+        stored = Doc()
+        sync(conn, stored)
+        assert plain(stored) == plain(doc_a)

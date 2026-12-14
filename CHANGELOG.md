@@ -94,7 +94,9 @@ release may change.
   their last board is deleted, by itself or with its workspace. So are files
   in `images/` without an image and unfinished `*.tmp` files once they are
   an hour old, which an import or upload cut off before its commit, or a
-  crash, left behind. Before, they stayed for good.
+  crash, left behind. Before, they stayed for good. A removal still running
+  when the application stops is waited for, up to 0.3 s, before the
+  database pool is closed.
 - **An import as a new board that fails leaves no board.** The board is
   created in the transaction that stores the elements and images of the
   import, not before it.
@@ -123,6 +125,19 @@ release may change.
   once, the updates of others are delayed by up to about 0.7 s instead of
   1.8 s. A connection that stops reading while such a message goes out is
   ended once 16 MB wait for it, instead of keeping every update in memory.
+  Changes made after the whole board was built follow it as updates instead
+  of building it anew for every change, which brings the delay down to up to
+  about 0.5 s, and the opening right after a board is loaded no longer
+  builds it at all.
+- **Long freehand strokes and copies of large boards are checked faster.**
+  A freehand stroke of 20,000 points is stored in about 0.15 s instead of 7 s,
+  and a copy checks each element once: a copy of a board at the element
+  limit takes well under half the time it took, far from the 180 s an agent
+  call may take.
+- **Exporting a large board no longer holds up the server.** The board is
+  read and checked in a worker process; one nobody has open is no longer
+  loaded for it. An export that takes longer than 180 s there answers 503
+  `export_timeout`.
 
 ### Security
 

@@ -331,11 +331,11 @@ def pool_warning(settings: Settings) -> str | None:
 # that still run SHUTDOWN_GRACE_S - SHUTDOWN_END_S (7 s) after the signal are cancelled (uvicorn's
 # timeout_graceful_shutdown, shortened by the time the stop took until then). A longer request (an export or import of
 # a large file, a PNG of a large board) is cancelled then; that is intended: it answers 503. The work such a request
-# does in a thread of the thread pool (building an export, parsing and checking an import) cannot be cancelled in
-# Python and would run on; the process does not wait for it after the application has ended (_end_threads). The same
-# time holds for mails still being sent (pending reset mails, which start at the signal, and an invitation): what
-# still runs then is stopped and logged, not sent, and not sent again after the restart (manypens.core.mail,
-# core.passwords).
+# does in a thread of the thread pool (writing the file of an export, parsing and checking an import) cannot be
+# cancelled in Python and would run on; the process does not wait for it after the application has ended
+# (_end_threads). The same time holds for mails still being sent (pending reset mails, which start at the signal, and
+# an invitation): what still runs then is stopped and logged, not sent, and not sent again after the restart
+# (manypens.core.mail, core.passwords).
 SHUTDOWN_GRACE_S = 8
 SHUTDOWN_END_S = 1
 # Before the end of SHUTDOWN_GRACE_S: the time the process takes to end once it no longer waits for threads
@@ -452,7 +452,7 @@ def _working_threads() -> list:
 
 
 def _end_threads(began: float | None) -> None:
-    """After the server and the application have ended: if threads of cancelled requests still work (the build of an
+    """After the server and the application have ended: if threads of cancelled requests still work (the file of an
     export, the check of an import: Python cannot stop a thread), the interpreter would wait for them when it exits,
     as long as they take (minutes for a large board). They get the rest of SHUTDOWN_GRACE_S after the signal; what
     still works then is left: one warning, and the process ends at once, with the exit code of the stop (0).
