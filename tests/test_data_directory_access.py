@@ -10,8 +10,9 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import MANYPENS_COMMAND, _free_port, cli_environment, start_serve, stop_serve
@@ -337,6 +338,37 @@ def test_the_modes_do_not_depend_on_the_umask(tight: int, tmp_path: Path) -> Non
         os.umask(before)
     assert [mode(tmp_path / "a"), mode(tmp_path / "a" / "b")] == [0o700, 0o700]
     assert [mode(tmp_path / "a" / "b" / "f"), mode(tmp_path / "a" / "b" / "g")] == [0o600, 0o600]
+
+
+@pytest.mark.parametrize(
+    "create",
+    [private.make_file, lambda path: private.write_file(path, b"x")],
+    ids=["make_file", "write_file"],
+)
+def test_a_new_file_is_private_from_the_moment_it_is_created(
+    create: Callable[[Path], object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file is created with mode 0600, not created more open and closed afterward: in between,
+    another user could open it and keep reading what is written to it. With umask 0 the mode the
+    file is created with is the one asked for; it is read right after the file is opened."""
+    real_open = os.open
+    created: list[int] = []
+
+    def watched_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        fd = real_open(path, flags, *args, **kwargs)
+        if flags & os.O_CREAT:
+            created.append(stat.S_IMODE(os.fstat(fd).st_mode))
+        return fd
+
+    before = os.umask(0)
+    try:
+        monkeypatch.setattr(os, "open", watched_open)
+        create(tmp_path / "file")
+    finally:
+        monkeypatch.undo()
+        os.umask(before)
+    assert [oct(m) for m in created] == ["0o600"]
+    assert mode(tmp_path / "file") == 0o600
 
 
 def test_a_file_in_the_way_of_a_directory_is_an_error(tmp_path: Path) -> None:
