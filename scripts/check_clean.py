@@ -58,10 +58,11 @@ The rule "embedded-metadata" looks for provenance data, in every file:
 - JPEG application segment 13 (the resources of Photoshop with IPTC data);
 - comments and XMP packets of GIF images;
 - the TIFF tags that name the software, the artist, or the host computer, or
-  that hold or point to XMP, IPTC, Photoshop, EXIF, or GPS data, in every
-  image file directory of the chain;
+  that hold or point to XMP, IPTC, Photoshop, EXIF, or GPS data, in the first
+  16 image file directories of the chain;
 - the entries /Author, /Creator, and /Producer of the document information
-  of a PDF file, where they are not compressed;
+  of a PDF file, with their value or a reference to it, where they are not
+  compressed;
 - in SVG and XML files the metadata element, RDF, editor namespaces, and a
   comment that starts with "Generator";
 - Base64 blocks of 64 characters or more in text files, which may continue
@@ -101,13 +102,13 @@ not prove that everything is English:
   Position") is not reported either.
 - Proper names can look German ("Schmidt" has a German shape) and are then
   reported; such a file gets an entry in the allow list.
-- Words that are German and everyday English ("hinter", "mitten", "gift") only
+- Words that are German and English as well ("hinter", "mitten", "gift") only
   count together with an ambiguous word.
 
 Provenance data is found where it is stored as plain bytes or in the
 structures listed above. Not found are compressed data (PDF object streams,
 compressed fonts, archives), the metadata of formats not listed here (for
-example HEIC, AVIF, or MP4), and generator notes in SVG files outside a
+example HEIC, AVIF, MP4, or BigTIFF), and generator notes in SVG files outside a
 comment of that form (for example in a desc element).
 
 Additional rules
@@ -443,7 +444,7 @@ _TIFF_METADATA_TAGS = {
 _TIFF_IFD_LIMIT = 16
 # The entries of the document information dictionary of a PDF file that name the people and the
 # software that made it, written uncompressed
-_PDF_INFO_PATTERN = re.compile(rb"/(Author|Creator|Producer)\s*[(<]")
+_PDF_INFO_PATTERN = re.compile(rb"/(Author|Creator|Producer)\s*(?:[(<]|\d+\s+\d+\s+R\b)")
 
 _SKIPPED_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})
 _FIELD_SEP = "\x1f"

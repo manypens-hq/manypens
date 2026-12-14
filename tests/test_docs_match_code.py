@@ -732,7 +732,7 @@ def credential_problems(text: str) -> list[str]:
     ("read the token", "do not set `UV_PUBLISH_TOKEN`") are no command."""
     found, in_block = [], False
     for number, line in commands(text):
-        if CODE_FENCE.match(line):
+        if re.match(r"\s*(?:```|~~~)", line):
             in_block = not in_block
             continue
         if in_block:
@@ -835,9 +835,10 @@ def test_the_documentation_uploads_checked_files_only() -> None:
         "read -rs PYPI_PASSWORD",
         "IFS= read -r secret_token < token.txt",
     ):
-        assert credential_problems(f"```bash\n{line}\n```\n") == [
-            "line 2: credentials in a variable"
-        ], line
+        for fence in ("```", "~~~"):
+            assert credential_problems(f"{fence}bash\n{line}\n{fence}\n") == [
+                "line 2: credentials in a variable"
+            ], line
         assert credential_problems(f"Run `{line}`.\n") == ["line 1: credentials in a variable"], (
             line
         )

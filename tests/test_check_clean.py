@@ -1515,6 +1515,10 @@ def test_detects_the_document_information_of_pdf(tmp_path: Path) -> None:
         "PDF information entry /Producer",
         "PDF information entry /Author",
     ]
+    referenced = b"2 0 obj\n<< /Creator 3 0 R >>\nendobj\n3 0 obj\n(An Editor)\nendobj\n"
+    assert binary_findings(tmp_path, "ref.pdf", body + referenced + b"%%EOF\n") == [
+        "PDF information entry /Creator"
+    ]
 
 
 def test_detects_webp_metadata_chunks(tmp_path: Path) -> None:

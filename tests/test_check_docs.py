@@ -355,25 +355,28 @@ def test_an_indented_code_block_is_code(tmp_path: Path) -> None:
         "- An item:\n\n      [nested](gone.md)\n\n"
         "A paragraph that goes on\n    [over](lines.md) the next line.\n\n"
         "- An item\n\n    [inside](item.md) the item, not code.\n\n"
+        "* * *\n\n    [after a break](missing.md)\n\n"
         "[real](#not-a-heading)\n"
     )
     root = tree(tmp_path, docs__use_md=USE + code)
     assert findings(root) == [
         "docs/use.md:19: the file does not exist: lines.md",
         "docs/use.md:23: the file does not exist: item.md",
-        "docs/use.md:25: no heading with the anchor #not-a-heading in docs/use.md: #not-a-heading",
+        "docs/use.md:29: no heading with the anchor #not-a-heading in docs/use.md: #not-a-heading",
     ]
 
 
 def test_a_setext_heading_has_an_anchor(tmp_path: Path) -> None:
     page = (
         "Page\n====\n\nFirst steps\n-----------\n\nA heading over\ntwo lines\n---\n\n"
-        "Text.\n\n---\n\nNot a heading\n\n- An item\n---\n\n"
+        "Text.\n\n---\n\nNot a heading\n\n- An item\n---\n\n| a | b |\n---\n\n"
     )
     links = "[1](#page) [2](#first-steps) [3](#a-heading-over-two-lines) [4](#an-item)\n"
+    links += "[5](#-a--b-)\n"
     root = tree(tmp_path, docs__use_md=page + links)
     assert findings(root) == [
-        "docs/use.md:20: no heading with the anchor #an-item in docs/use.md: #an-item"
+        "docs/use.md:23: no heading with the anchor #an-item in docs/use.md: #an-item",
+        "docs/use.md:24: no heading with the anchor #-a--b- in docs/use.md: #-a--b-",
     ]
 
 

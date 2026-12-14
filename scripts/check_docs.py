@@ -66,6 +66,8 @@ _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
 _SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
 # The start of a list item: its marker, then the blanks before its content (none on an empty item)
 _LIST_ITEM = re.compile(r"^( *)([-*+]|\d{1,9}[.)])([ \t]+|$)")
+# A thematic break ("* * *", "- - -", "___"), which is not a list item
+_BREAK = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 # A link or an image. Its text and the blanks around its target may go over line ends (the pages
 # are wrapped), never over an empty line.
 _INLINE = re.compile(
@@ -169,8 +171,16 @@ def _prose(text: str) -> tuple[str, list[tuple[int, str]]]:
             paragraph = []
             continue
         underline = _SETEXT.match(expanded)
-        if underline and paragraph and indent >= base and not paragraph[0][1].startswith(">"):
+        if (
+            underline
+            and paragraph
+            and indent >= base
+            and not paragraph[0][1].startswith((">", "|"))  # a block quote or a table
+        ):
             headings.append((paragraph[0][0], " ".join(text for _, text in paragraph)))
+            paragraph = []
+            continue
+        if _BREAK.match(expanded):
             paragraph = []
             continue
         item = _LIST_ITEM.match(expanded)
