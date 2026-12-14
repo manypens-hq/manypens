@@ -24,3 +24,11 @@ def pid_after(seconds: float, marks: str) -> int:
         f.write(f"{os.getpid()}\n")
     time.sleep(seconds)
     return os.getpid()
+
+
+def mark_and_hang(*_: Any) -> None:
+    """Leave the process ID in the file named by MP_TEST_MARKS, then hang (a job of any arguments
+    that runs out of its time)."""
+    with Path(os.environ["MP_TEST_MARKS"]).open("a", encoding="utf-8") as f:
+        f.write(f"{os.getpid()}\n")
+    time.sleep(3600)

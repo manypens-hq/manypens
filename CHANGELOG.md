@@ -19,6 +19,13 @@ release may change.
   server does not answer ends with 502 `mail_failed` after that time; before,
   each step of the mail could wait 20 seconds and held a thread of the
   server that long.
+- **Board previews.** `GET /api/boards/{id}/preview` answers members of the
+  workspace with a small PNG of the board (at most 480 × 270 pixels), or says
+  why there is none: `drawing`, `empty`, or `too_large`. A board is drawn
+  again once it has been quiet for 30 seconds; until then the older picture
+  is served as outdated. Previews are drawn one at a time in a worker process
+  of their own with a limit of 30 seconds, apart from the PNGs of agents.
+  Read links get none.
 
 ### Changed
 
@@ -34,6 +41,9 @@ release may change.
   the database. A new presence entry of a board is counted against its
   limits without going through all entries, and the check of an update with
   many entries of several values no longer grows with their square.
+- **Migration `draw_0002`** adds the table `draw_board_previews`, one
+  preview per board, deleted with its board. An older version does not open
+  the database afterward.
 
 ### Fixed
 

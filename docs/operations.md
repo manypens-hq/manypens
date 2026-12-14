@@ -259,6 +259,15 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
   message arrives.
 - **PNG for agents** (`draw_render_png`): only a few renderings run at a
   time on the server, and further ones wait; see [MCP](mcp.md#time-limits).
+- **Board previews** (`GET /api/boards/{id}/preview`, a small picture of a
+  board for the members of its workspace) are drawn one at a time, in a
+  worker process of their own, so they never hold up the PNGs of agents. A
+  board is drawn when its preview is asked for, once nobody has changed it
+  for 30 seconds; until then the older picture is shown. A board that takes
+  longer than 30 seconds to draw (around 20,000 elements on a machine with
+  four cores) gets no preview until it changes. The previews are stored in
+  the database, so a backup of the database holds them, and they are
+  deleted with their board.
 - **Fonts in server-side PNGs**: the server draws text with the fonts that
   come with ManyPens. Characters they do not contain (Chinese, Japanese, or
   Korean text, for example) appear as empty boxes in a PNG rendered for an

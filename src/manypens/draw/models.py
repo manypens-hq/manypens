@@ -1,4 +1,4 @@
-"""Data model of the whiteboard: boards and their content, images, and read links. Like every table of a tool,
+"""Data model of the whiteboard: boards and their content, images, read links, and previews. Like every table of a tool,
 its tables start with the name of the tool (draw_)."""
 
 import uuid
@@ -72,3 +72,18 @@ class ReadLink(Base):
                                                           nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class BoardPreview(Base):
+    """The preview of a board (manypens.draw.previews): one small PNG per board and the updatedAt of the board it was
+    drawn from (`drawn_from`). `state` is "ok" with the PNG, or "empty" or "too_large" without one: a board without
+    elements, or one whose drawing ran out of time. The row goes with its board (ON DELETE CASCADE), and with that
+    with the workspace of the board."""
+
+    __tablename__ = "draw_board_previews"
+
+    board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), primary_key=True)
+    drawn_from: Mapped[datetime] = mapped_column(UTCDateTime())
+    state: Mapped[str] = mapped_column(String(16))
+    png: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
