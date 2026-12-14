@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dictionaries, LANGUAGES } from "./i18n";
 import { TOOL_INTERFACE } from "./shared-modules";
-import { COUNT_INTERVAL_MS, countAddress, loadTool, toolCount, toolIcon, ToolVersionError, watchToolCounts, type ToolManifest } from "./tools";
+import { COUNT_INTERVAL_MS, countAddress, shownCounts, loadTool, toolCount, toolIcon, ToolVersionError, watchToolCounts, type ToolManifest } from "./tools";
 
 let count = 0;
 
@@ -149,6 +149,14 @@ describe("The optional fields of a tool", () => {
     stop();
     await vi.advanceTimersByTimeAsync(COUNT_INTERVAL_MS * 3);
     expect(asked).toEqual(["/api/tasks/w1/open", "/api/tasks/w1/open"]);
+  });
+
+  it("never show the counts of another workspace, and none without a workspace", () => {
+    const found = { workspace: "w1", counts: { tasks: 2 } };
+    expect(shownCounts(found, "w1")).toEqual({ tasks: 2 });
+    expect(shownCounts(found, "w2")).toEqual({});
+    expect(shownCounts(found, null)).toEqual({});
+    expect(shownCounts(null, "w1")).toEqual({});
   });
 
   it("leave a tool without them as before: no icon of its own and no request", async () => {

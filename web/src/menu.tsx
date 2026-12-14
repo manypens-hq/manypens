@@ -43,7 +43,8 @@ export function Menu(props: MenuProps) {
   useEffect(() => {
     if (!open) return;
     const found = entries();
-    (open === "last" ? found[found.length - 1] : found[0])?.focus();
+    // Without an entry that can be chosen the list itself takes the focus, so that Escape still closes it
+    (open === "last" ? found[found.length - 1] : found[0] ?? list.current)?.focus();
     const outside = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(null);
     };
@@ -92,7 +93,7 @@ export function Menu(props: MenuProps) {
         {trigger ?? <Icon name="more" size={16} />}
       </button>
       {open && (
-        <div className="action-menu-list" role="menu" id={listId} aria-labelledby={buttonId} ref={list} onKeyDown={onListKey}>
+        <div className="action-menu-list" role="menu" id={listId} aria-labelledby={buttonId} ref={list} tabIndex={-1} onKeyDown={onListKey}>
           {items.map((item, i) =>
             item === "separator" ? (
               <hr key={`separator-${i}`} />

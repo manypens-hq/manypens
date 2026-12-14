@@ -98,6 +98,8 @@ export function Dialog(props: DialogProps) {
   }, [host]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // React passes the keys of a dialog opened inside this one up to this one as well; they belong to the inner one
+    if (!panel.current?.contains(e.target as Node)) return;
     if (e.key === "Escape") {
       // Escape belongs to the dialog: no menu or canvas behind it reacts as well
       e.preventDefault();

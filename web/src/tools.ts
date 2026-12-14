@@ -206,6 +206,8 @@ export async function toolCount(tool: ToolManifest, workspace: string): Promise<
   }
 }
 
+const NO_COUNTS: Record<string, number> = Object.freeze({}) as Record<string, number>;
+
 /** How often the shell asks for the counts while a page stays open. */
 export const COUNT_INTERVAL_MS = 60_000;
 
@@ -236,19 +238,23 @@ export function watchToolCounts(
   };
 }
 
+/** The counts to show in a workspace: the last ones asked for, if they belong to it, or none. */
+export function shownCounts(
+  found: { workspace: string; counts: Record<string, number> } | null,
+  workspace: string | null,
+): Record<string, number> {
+  return found && workspace && found.workspace === workspace ? found.counts : NO_COUNTS;
+}
+
 /** The counts of the tools in the workspace for the navigation: asked again on every change of page (`path`) and
  * once a minute; nothing without a workspace. */
 export function useToolCounts(tools: ToolManifest[], workspace: string | null, path: string): Record<string, number> {
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const counted = useRef(workspace);
+  // The counts with the workspace they belong to: those of another workspace are never shown, not even for the
+  // render before the new ones are asked for
+  const [found, setFound] = useState<{ workspace: string; counts: Record<string, number> } | null>(null);
   useEffect(() => {
-    // The counts of another workspace are not shown while those of this one are asked for
-    if (counted.current !== workspace) {
-      counted.current = workspace;
-      setCounts({});
-    }
     if (!workspace) return;
-    return watchToolCounts(tools, workspace, setCounts);
+    return watchToolCounts(tools, workspace, (counts) => setFound({ workspace, counts }));
   }, [tools, workspace, path]);
-  return counts;
+  return shownCounts(found, workspace);
 }

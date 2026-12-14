@@ -31,6 +31,7 @@ HARNESS = """
   window.__failNext = true;
   function Probe() {
     const [open, setOpen] = React.useState(null);
+    const [inner, setInner] = React.useState(false);
     const close = () => setOpen(null);
     return h("div", { className: "page" },
       h("button", { type: "button", "data-testid": "open-form", onClick: () => setOpen("form") }, "Open form"),
@@ -49,6 +50,12 @@ HARNESS = """
         onSelect: (id) => window.__events.push("select:" + id),
       }),
       h(shell.Menu, { testId: "plain-menu", items: [{ id: "one", label: "One" }], onSelect: () => {} }),
+      h(shell.Menu, {
+        testId: "idle-menu",
+        label: "Nothing to do",
+        items: [{ id: "none", label: "Nothing", disabled: true }],
+        onSelect: () => {},
+      }),
       h(shell.Tabs, {
         testId: "tabs",
         label: "Views of the project",
@@ -70,7 +77,15 @@ HARNESS = """
           h("button", { key: "c", type: "button", className: "secondary", onClick: close }, "Cancel"),
           h("button", { key: "s", type: "button", onClick: close }, "Create key"),
         ],
-      }, h("label", { htmlFor: "probe-name" }, "Name"), h("input", { id: "probe-name" })),
+      }, h("label", { htmlFor: "probe-name" }, "Name"), h("input", { id: "probe-name" }),
+        h("button", { type: "button", "data-testid": "open-inner", onClick: () => setInner(true) }, "Remove"),
+        inner && h(shell.ConfirmDialog, {
+          title: "Remove the name?",
+          confirmLabel: "Remove",
+          testId: "inner",
+          onConfirm: () => window.__events.push("inner"),
+          onClose: () => setInner(false),
+        })),
       open === "key" && h(shell.Dialog, {
         title: "New access key",
         onClose: close,
@@ -126,8 +141,10 @@ def test_a_dialog_keeps_the_focus_and_returns_it_to_its_button(probe: Page):
     dialog = page.get_by_role("dialog", name="Create key")
     expect(dialog).to_be_visible()
     assert dialog.get_attribute("aria-modal") == "true"
-    # The focus starts on the first control and goes around inside: name, Cancel, Create key, name again
+    # The focus starts on the first control and goes around inside: name, Remove, Cancel, Create key, name again
     expect(page.locator("#probe-name")).to_be_focused()
+    page.keyboard.press("Tab")
+    assert focused_text(page) == "Remove"
     page.keyboard.press("Tab")
     assert focused_text(page) == "Cancel"
     page.keyboard.press("Tab")
@@ -272,3 +289,37 @@ def test_avatars_show_people_round_and_agents_square_and_name_their_kind(probe: 
     assert agent.evaluate("e => getComputedStyle(e).borderRadius") == "8px"
     # The initials of an agent in the monospace font (Firefox names the family without quotes)
     assert agent.evaluate("e => getComputedStyle(e).fontFamily").replace('"', "").startswith("Geist Mono,")
+
+
+def test_a_dialog_opened_inside_another_keeps_its_own_focus(probe: Page):
+    page = probe
+    page.get_by_test_id("open-form").click()
+    page.get_by_test_id("open-inner").click()
+    inner = page.get_by_role("dialog", name="Remove the name?")
+    expect(inner).to_be_visible()
+    # Tab goes around inside the inner dialog, not stuck and not into the outer one
+    assert focused_text(page) == "Cancel"
+    page.keyboard.press("Tab")
+    assert focused_text(page) == "Remove"
+    page.keyboard.press("Tab")
+    assert focused_text(page) == "Cancel"
+    page.keyboard.press("Shift+Tab")
+    assert focused_text(page) == "Remove"
+    # Escape closes only the inner one, and the focus returns to its button in the outer one
+    page.keyboard.press("Escape")
+    expect(inner).to_have_count(0)
+    expect(page.get_by_role("dialog", name="Create key")).to_be_visible()
+    assert focused_test_id(page) == "open-inner"
+    page.keyboard.press("Tab")
+    assert focused_text(page) == "Cancel"
+
+
+def test_a_menu_without_an_entry_to_choose_still_closes_with_escape(probe: Page):
+    page = probe
+    button = page.get_by_role("button", name="Nothing to do")
+    button.click()
+    menu = page.get_by_role("menu", name="Nothing to do")
+    expect(menu).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    assert focused_test_id(page) == "idle-menu"
