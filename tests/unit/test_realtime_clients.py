@@ -44,6 +44,16 @@ class Client:
             if reply:
                 self.ws.send(reply)
             got_step2 = msg[1] == YSyncMessageType.SYNC_STEP2
+        # The whole board may be followed by updates made since it was built; they arrive before the
+        # answer to a second request, so that the client starts from the current board
+        self.ws.send(create_sync_message(self.doc))
+        while True:
+            msg = self.ws.recv(timeout=10)
+            if msg[0] != 0:
+                continue
+            handle_sync_message(msg[1:], self.doc)
+            if msg[1] == YSyncMessageType.SYNC_STEP2:
+                break
 
     def elements(self) -> Map:
         if "elements" not in self.doc.keys():
