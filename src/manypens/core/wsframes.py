@@ -135,7 +135,12 @@ def protocol_class() -> type[asyncio.Protocol] | None:
             read them."""
             if not self.dropped:
                 self.dropped = True
-                log.info("A realtime connection that stopped reading was disconnected")
+                log.info(
+                    "A realtime connection that stopped reading was disconnected (client %s, "
+                    "path %s)",
+                    "{}:{}".format(*self.client) if self.client else "unknown",
+                    self.scope.get("path", "") if getattr(self, "scope", None) else "",
+                )
                 self.waiting.clear()
                 self.transport.abort()
 

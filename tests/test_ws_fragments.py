@@ -99,8 +99,8 @@ class FrameClient:
             if data:
                 self.sock.sendall(data)
 
-    def receive(self) -> None:
-        data = self.sock.recv(1 << 20)
+    def receive(self, at_most: int = 1 << 20) -> None:
+        data = self.sock.recv(at_most)
         if data:
             self.proto.receive_data(data)
         else:
@@ -109,6 +109,11 @@ class FrameClient:
             if isinstance(event, Frame):
                 self.frames.append(event)
         self.flush()
+
+    def receive_slowly(self) -> None:
+        """Receives at about 3 MB a second."""
+        time.sleep(0.02)
+        self.receive(64 * 1024)
 
     def send(self, data: bytes) -> None:
         self.proto.send_binary(data)
@@ -294,12 +299,39 @@ async def stalled(ws: WebSocket) -> None:
         STALLED["large"] = type(exc).__name__
 
 
+DRAINING: dict[str, Any] = {}
+
+
+async def large_then_steady(ws: WebSocket) -> None:
+    """Sends a large message and, while it goes out and after it, small updates for some seconds,
+    more of them in all than the queue holds at once: DRAINING notes how many were sent."""
+    await ws.accept()
+    await ws.receive_bytes()
+    large = asyncio.create_task(ws.send_bytes(os.urandom(8 * 1024 * 1024)))
+    await asyncio.sleep(0)
+    sent = 0
+    try:
+        for n in range(3000):
+            await ws.send_bytes(n.to_bytes(4, "big") + os.urandom(4092))
+            sent += 1
+            await asyncio.sleep(0.002)
+        await large
+        DRAINING["sent"] = sent
+    except Exception as exc:  # how it ended is the result
+        DRAINING["sent"] = type(exc).__name__
+    await ws.receive_bytes()
+
+
 class InThread:
     """uvicorn with the protocol of `manypens serve`, on a port of its own, in a thread."""
 
     def __init__(self, protocol: Any) -> None:
         self.port = free_port()
-        routes = [WebSocketRoute("/ws", large_then_small), WebSocketRoute("/stalled", stalled)]
+        routes = [
+            WebSocketRoute("/ws", large_then_small),
+            WebSocketRoute("/stalled", stalled),
+            WebSocketRoute("/draining", large_then_steady),
+        ]
         config = uvicorn.Config(
             Starlette(routes=routes),
             host="127.0.0.1",
@@ -359,6 +391,26 @@ def test_a_client_that_stops_reading_is_disconnected_when_its_queue_is_full(monk
     assert STALLED["small"] == "WebSocketDisconnect", STALLED
     assert STALLED["after_s"] < 5, STALLED
     assert STALLED["large"] == "WebSocketDisconnect", STALLED
+
+
+def test_a_slow_client_that_reads_stays_connected_while_its_queue_drains(monkeypatch):
+    """More passes through the queue in all than WAITING_BYTES; at no time does that much wait."""
+    monkeypatch.setattr(wsframes, "WAITING_BYTES", 8 * 1024 * 1024)
+    DRAINING.clear()
+    with InThread(wsframes.protocol_class()) as url:
+        client = FrameClient(url.replace("/ws", "/draining"), receive_buffer=64 * 1024)
+        try:
+            client.send(b"go")
+            deadline = time.monotonic() + 60
+            while len(client.messages()) < 3001:
+                assert time.monotonic() < deadline, (len(client.messages()), DRAINING)
+                client.receive_slowly()
+            client.send(b"done")
+        finally:
+            client.close()
+    assert DRAINING["sent"] == 3000
+    small = [m for _, m in client.messages()[1:]]
+    assert [int.from_bytes(m[:4], "big") for m in small] == list(range(3000))
 
 
 def test_without_the_expected_internals_messages_go_out_in_one_piece(monkeypatch, caplog):

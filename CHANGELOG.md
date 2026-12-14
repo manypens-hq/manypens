@@ -88,7 +88,8 @@ release may change.
   `manypens serve` sends it in parts, so that compressing it no longer holds
   the server: with 50,000 elements and four people opening the board at
   once, the updates of others are delayed by up to about 0.7 s instead of
-  1.8 s.
+  1.8 s. A connection that stops reading while such a message goes out is
+  ended once 16 MB wait for it, instead of keeping every update in memory.
 
 ### Security
 
@@ -109,6 +110,14 @@ release may change.
   field, an element id that is not in the board, or the type of an image is
   named by its place, the rule, and the kind of value given, in the message
   to the agent and in the action log.
+- **Guests of a read link share one limit per address for the whole
+  board.** Every new connection got the whole board at once, so a guest
+  could have it computed and sent again and again by opening new
+  connections. The answers to the guests of one client address now draw on
+  one allowance: 64 MB at once, then 512 KB a second on average. Further
+  answers wait in turn, and a guest who would wait longer than a minute is
+  closed with 1013 "try again later". See
+  [docs/security.md](docs/security.md#known-limits).
 
 ## 0.2.0 - 2026-12-11
 
@@ -408,14 +417,6 @@ interfaces under [What is stable](docs/index.md#what-is-stable).
 - **The guests of a read link count by their /64 network as well**: at most
   20 guests of a link per client address appear with a pointer, and an IPv6
   client can no longer take more places with more addresses of its network.
-- **Guests of a read link share one limit per address for the whole
-  board.** Every new connection got the whole board at once, so a guest
-  could have it computed and sent again and again by opening new
-  connections. The answers to the guests of one client address now draw on
-  one allowance: 64 MB at once, then 512 KB a second on average. Further
-  answers wait in turn, and a guest who would wait longer than a minute is
-  closed with 1013 "try again later". See
-  [docs/security.md](docs/security.md#known-limits).
 
 ## 0.1.0 - 2026-12-07
 
