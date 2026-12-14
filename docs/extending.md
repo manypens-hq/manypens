@@ -64,6 +64,20 @@ and returns the frame of its MCP tools. Optional: `models` (its tables on
 interface), `exempt` (paths whose GET requests do not count toward the rate limit), and
 `event_types` (its events).
 
+Each revision of `migrations` has an `upgrade()` and a `downgrade()`. So that `manypens migrate
+--to` can take the chain back ([Operations](operations.md)), a
+revision also says what its downgrade would delete: a function `downgrade_loses(connection)` in its
+module returns a list of what the database holds that the earlier revision cannot keep, such as
+`["3 notes"]`, and an empty list if nothing (or only what the tool rebuilds by itself). It gets a
+SQLAlchemy connection to the database as it is and changes nothing. Going back over a revision
+without it is refused.
+
+```python
+def downgrade_loses(connection):
+    count = connection.execute(sa.text("SELECT COUNT(*) FROM notes_notes")).scalar_one()
+    return [f"{count} notes"] if count else []
+```
+
 ```python
 from pathlib import Path
 from manypens.extensions import TOOL_INTERFACE, Interface, Parts, Tool

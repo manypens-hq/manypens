@@ -310,6 +310,44 @@ What a board file does not hold: members and roles, access keys, read links,
 and the action log. Those belong to the workspace and the installation, not
 to the board.
 
+## Going back to an earlier version
+
+A newer version of ManyPens migrates the database when it starts, and an
+older version does not open a database that a newer one has migrated. The
+safe way back is the [backup](installation.md#backups) from before the
+update. Without one, the newer version can take the database back to an
+earlier revision of its migrations, one chain at a time (`core` for the
+platform, `draw` for the whiteboard, or the name of an extension):
+
+```bash
+sudo systemctl stop manypens
+sudo -u manypens /opt/manypens/venv/bin/manypens migrate --data-dir /var/lib/manypens --chain core --to core_0002
+```
+
+`--to` takes a revision of the chain; a revision that no chain has is
+refused with the list of the revisions of every chain, and the changelog
+names the migrations of each release. `--chain` is needed only for `--to
+base`, which
+removes every table of the chain (the platform only after the tools, whose
+tables refer to its own). A later revision than the current one migrates
+forward, like `manypens migrate`.
+
+Going back lists the migrations it undoes and what each one deletes, names
+the command for a backup of the database, and asks for the name of the
+chain; `--yes` goes on without asking, for scripts. Nothing changes when:
+
+- a downgrade would delete data that the earlier revision cannot keep, such
+  as the OAuth connections when `core_0002` is undone, or the mark of the
+  reset links an administrator created when `core_0003` is undone. The list
+  names them. `--discard` goes back all the same and deletes them; it does
+  not replace the confirmation (`--yes --discard` in a script).
+- a migration to undo does not say what its downgrade deletes (an extension
+  that does not declare it, see [Extending](extending.md#tools)). Restore the
+  backup instead.
+
+Then start the older version. `manypens serve` and `manypens migrate` of the
+newer version would migrate the database forward again.
+
 ## Moving to another installation
 
 There are two ways to move the data of a ManyPens installation to another
