@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
+import os
 import signal
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -102,21 +102,40 @@ def test_the_time_limit_of_the_test_ends_it_before_its_job_ends(job: str) -> Non
         (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     )
     job_limit_s = workflow["jobs"][job]["timeout-minutes"] * 60
-    assert job_limit_s >= install_test.TIME_LIMIT + TOOLS_BEFORE_THE_TEST_S
+    # After the time limit, the cleanup may still wait for the server to stop, twice at most
+    cleanup_s = 2 * install_test.STOP_TIMEOUT
+    assert job_limit_s > install_test.TIME_LIMIT + TOOLS_BEFORE_THE_TEST_S + cleanup_s
+
+
+def ended(pid: int) -> bool:
+    """Whether the process has ended (waited for by its parent, or by init for an orphan)."""
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def test_a_step_that_hangs_ends_with_the_time_limit_and_the_cleanup(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """A command that would run for 20 s, with a time limit of its own of 900 s, ends after the
-    time limit of the whole test (1 s): the command is ended, the temporary directory is gone,
-    and the test fails with a message that names the step."""
+    time limit of the whole test (1 s): the command and the process it started are ended, the
+    temporary directory is gone, and the test fails with a message that names the step."""
     started: dict[str, Path] = {}
+    pid_file = tmp_path / "pid"
 
     def hanging(python_version: str, wheel: Path | None, tmp: Path) -> None:
         started["tmp"] = tmp
         with install_test.step("A step that hangs"):
-            install_test.run(["sleep", "20"], cwd=tmp, timeout=900, what="sleep")
+            install_test.run(
+                ["sh", "-c", f'sleep 20 & echo "$!" > "{pid_file}"; wait'],
+                cwd=tmp,
+                timeout=900,
+                what="sleep",
+            )
 
     monkeypatch.setattr(install_test, "install_test", hanging)
     handlers = {s: signal.getsignal(s) for s in (*install_test.STOP_SIGNALS, signal.SIGALRM)}
@@ -135,9 +154,37 @@ def test_a_step_that_hangs_ends_with_the_time_limit_and_the_cleanup(
         in err
     )
     assert not started["tmp"].exists()
-    left = subprocess.run(["pgrep", "-x", "-f", "sleep 20"], capture_output=True, check=False)
-    assert left.returncode == 1, left.stdout
-    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+    assert ended(int(pid_file.read_text()))
+
+
+def test_the_time_limit_waits_for_a_cleanup_and_gives_the_timer_of_pytest_back() -> None:
+    """A cleanup that runs while the time is up is not cut off: the time limit takes effect right
+    after it. A timer that was set before (the one of pytest-timeout) has its time back,
+    less what has passed."""
+    handler = signal.getsignal(signal.SIGALRM)
+    before = signal.getitimer(signal.ITIMER_REAL)
+    signal.setitimer(signal.ITIMER_REAL, 300)
+    cleaned = []
+
+    def cleanup_while_the_time_is_up() -> None:
+        with install_test.time_limit(0.2):
+            with install_test.uninterrupted():
+                time.sleep(0.6)
+                cleaned.append(True)
+            time.sleep(5)
+
+    start = time.monotonic()
+    try:
+        with pytest.raises(install_test.TimeLimitReached):
+            cleanup_while_the_time_is_up()
+        took = time.monotonic() - start
+        left = signal.getitimer(signal.ITIMER_REAL)[0]
+    finally:
+        signal.signal(signal.SIGALRM, handler)
+        signal.setitimer(signal.ITIMER_REAL, *before)
+    assert cleaned == [True]
+    assert took < 3, took  # right after the cleanup, not after the 5 s
+    assert 290 < left < 300
 
 
 def test_the_time_limit_has_to_be_positive(capsys: pytest.CaptureFixture[str]) -> None:

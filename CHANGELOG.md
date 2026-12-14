@@ -39,6 +39,10 @@ release may change.
   that open a browser first check that the browsers of the locked Playwright
   version are installed (`scripts/check_browsers.py`). The end of the log
   names the Python version of the run.
+- **The installation test ends after 9 minutes in all**
+  (`scripts/install_test.py --time-limit`), with a message that names the
+  step, and cleans up, before its job in the continuous integration is
+  cancelled.
 
 ### Fixed
 

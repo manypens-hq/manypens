@@ -89,7 +89,7 @@ sections:
 | `web` | the unit tests of the web interface (Vitest), the type check, a production build |
 | `e2e` | the browser tests in Chromium and Firefox (Playwright) |
 | `proxy` | browser tests in Chromium through nginx, configured with the example of [Running behind nginx](reverse-proxy.md) |
-| `install` | the installation test: builds the wheel, [unpacks and checks it](#the-check-before-every-upload), installs it into a fresh virtual environment, starts the server from there, and checks it over HTTP and in Chromium |
+| `install` | the installation test: builds the wheel, [unpacks and checks it](#the-check-before-every-upload), installs it into a fresh virtual environment, starts the server from there, and checks it over HTTP and in Chromium; it ends with a failure after 9 minutes in all (`--time-limit` of `scripts/install_test.py`) |
 | `licenses` | the license check (`scripts/check_licenses.py`): every dependency against the list of allowed licenses, and whether [Dependencies](dependencies.md) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) are current |
 | `docs` | the checks of the documentation, see [below](#checking-the-documentation) |
 | `clean` | the hygiene check, see [below](#the-hygiene-check) |

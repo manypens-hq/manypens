@@ -69,7 +69,7 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-def run_script(repo: Path, *args: str, fail: str = "") -> Run:
+def run_script(repo: Path, *args: str, fail: str = "", **variables: str) -> Run:
     calls = repo.parent / "calls.txt"
     calls.unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("MP_", "UV_", "VIRTUAL_ENV"))}
@@ -78,6 +78,7 @@ def run_script(repo: Path, *args: str, fail: str = "") -> Run:
         CALLS=str(calls),
         FAIL=fail,
         MP_TEST_DATABASE="sqlite",
+        **variables,
     )
     result = subprocess.run(
         ["bash", str(repo / "scripts" / "test.sh"), *args],
@@ -189,8 +190,26 @@ def test_missing_browsers_fail_the_sections_that_open_one_before_their_tests(rep
 
 def test_a_failing_installation_of_the_dependencies_stops_the_run(repo: Path) -> None:
     run = run_script(repo, fail="uv sync")
-    assert run.code == 3, run.output
+    assert run.code == 1, run.output  # not the exit code of uv, which may be 2 (wrong usage)
     assert run.calls == ["uv sync --locked --extra postgres"]
+    assert last_line(run) == "test.sh: the dependencies could not be installed, no section ran"
+
+
+def test_without_nginx_the_proxy_section_fails_before_the_environment_starts(repo: Path) -> None:
+    run = run_script(repo, "proxy", "docs", MP_NGINX_BIN="/nonexistent/nginx")
+    assert run.code == 1, run.output
+    assert not run.ran("dev.sh")
+    assert not run.ran("pytest -q -m proxy")
+    assert run.ran("check_docs.py")
+    assert "test.sh: MP_NGINX_BIN (/nonexistent/nginx) is not an executable file" in run.output
+    assert last_line(run).startswith("FAILED sections: proxy (sections: proxy docs, ")
+
+
+def test_a_python_version_that_cannot_be_read_does_not_hide_the_result(repo: Path) -> None:
+    run = run_script(repo, "docs", fail=r"platform\.python_version|check_docs\.py")
+    assert run.code == 1, run.output
+    assert last_line(run).startswith("FAILED sections: docs (sections: docs, ")
+    assert "python: unknown" in last_line(run)
 
 
 def test_only_the_named_sections_run(repo: Path) -> None:

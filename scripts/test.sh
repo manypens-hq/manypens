@@ -222,7 +222,23 @@ needs_environment() {
 
 step "Dependencies"
 # The PostgreSQL driver is an extra of the package; development and tests need it. Nothing runs without it.
-run uv sync --locked --extra postgres
+run uv sync --locked --extra postgres || {
+    echo "test.sh: the dependencies could not be installed, no section ran" >&2
+    exit 1
+}
+
+# nginx for the section proxy, looked for before anything starts: without it the section fails at once.
+NGINX_MISSING=""
+if selected proxy; then
+    if [ -n "${MP_NGINX_IMAGE:-}" ]; then
+        command -v docker >/dev/null 2>&1 || NGINX_MISSING="MP_NGINX_IMAGE is set, but docker is not installed"
+    elif [ -n "${MP_NGINX_BIN:-}" ]; then
+        [ -x "$MP_NGINX_BIN" ] || NGINX_MISSING="MP_NGINX_BIN ($MP_NGINX_BIN) is not an executable file"
+    elif ! command -v nginx >/dev/null 2>&1 && [ ! -x /usr/sbin/nginx ] && [ ! -x /usr/local/sbin/nginx ]; then
+        NGINX_MISSING="the section proxy needs nginx: install it (for example apt-get install nginx), set"
+        NGINX_MISSING="$NGINX_MISSING MP_NGINX_BIN to its path, or set MP_NGINX_IMAGE to a Docker image of nginx"
+    fi
+fi
 
 if selected lint; then
     step "Lint"
@@ -240,7 +256,7 @@ if selected lint; then
     section_ran lint
 fi
 
-if selected unit || selected e2e || selected proxy; then
+if selected unit || selected e2e || { selected proxy && [ -z "$NGINX_MISSING" ]; }; then
     step "Development environment"
     case "$(scripts/dev.sh status)" in
         *"application: stopped"*) STARTED_ENVIRONMENT=1 ;;
@@ -297,19 +313,8 @@ if selected proxy; then
     (
         set -e
         # A missing nginx fails the section instead of skipping its tests.
-        if [ -n "${MP_NGINX_IMAGE:-}" ]; then
-            command -v docker >/dev/null 2>&1 || {
-                echo "test.sh: MP_NGINX_IMAGE is set, but docker is not installed" >&2
-                exit 1
-            }
-        elif [ -n "${MP_NGINX_BIN:-}" ]; then
-            [ -x "$MP_NGINX_BIN" ] || {
-                echo "test.sh: MP_NGINX_BIN ($MP_NGINX_BIN) is not an executable file" >&2
-                exit 1
-            }
-        elif ! command -v nginx >/dev/null 2>&1 && [ ! -x /usr/sbin/nginx ] && [ ! -x /usr/local/sbin/nginx ]; then
-            echo "test.sh: the section proxy needs nginx: install it (for example apt-get install nginx)," \
-                "set MP_NGINX_BIN to its path, or set MP_NGINX_IMAGE to a Docker image of nginx" >&2
+        if [ -n "$NGINX_MISSING" ]; then
+            echo "test.sh: $NGINX_MISSING" >&2
             exit 1
         fi
         needs_environment
@@ -368,7 +373,8 @@ fi
 
 step ""
 # The Python of the development environment, which ran the tests: the continuous integration uses 3.12.
-PYTHON_VERSION="$(uv run --no-sync python -c 'import platform; print(platform.python_version())')"
+PYTHON_VERSION="$(uv run --no-sync python -c 'import platform; print(platform.python_version())')" ||
+    PYTHON_VERSION="unknown"
 SUMMARY="sections: ${SECTIONS[*]}, database: $MP_TEST_DATABASE, browsers: ${BROWSERS[*]}, python: $PYTHON_VERSION"
 SUMMARY="$SUMMARY, ${MP_TEST_GROUP:+group: $MP_TEST_GROUP, }total: $((SECONDS - START_ALL)) s, workers: $WORKERS"
 if [ ${#FAILED[@]} -gt 0 ]; then

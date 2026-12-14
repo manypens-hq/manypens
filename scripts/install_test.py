@@ -9,7 +9,7 @@ Usage:
                           3.12); uv finds it, or installs it if it is missing
     --wheel PATH          the wheel to install; without it, the wheel is built
                           from this checkout with `uv build --wheel`
-    --time-limit SECONDS  time for the whole test (default 600); when it is
+    --time-limit SECONDS  time for the whole test (default 540); when it is
                           up, the test stops the step it is in, cleans up,
                           and fails
 
@@ -71,7 +71,7 @@ import time
 import tomllib
 import traceback
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -123,7 +123,7 @@ BROWSER_TIMEOUT = 15_000  # milliseconds for each expectation in the browser
 # and 20 minutes (macOS), including the installation of the tools before it: the test ends well
 # before, with its own message and after cleaning up, even if a step hangs whose own time limit
 # is longer.
-TIME_LIMIT = 600
+TIME_LIMIT = 540
 
 
 class Failure(Exception):
@@ -195,26 +195,42 @@ def run(
     timeout: float,
     what: str,
 ) -> subprocess.CompletedProcess[str]:
-    """Runs a command; an exit code other than 0 raises Failure with the end of its output."""
+    """Runs a command; an exit code other than 0 raises Failure with the end of its output. The
+    command gets a process group of its own: when it does not end in time, or the test is stopped
+    meanwhile (the time limit, a signal), the whole group is killed, with the processes the
+    command started (npm and node under uv build, for example)."""
     shown = " ".join(str(a) for a in args)
     say(f"    $ {shown}")
-    try:
-        result = subprocess.run(
-            [str(a) for a in args],
-            env=env,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        raise Failure(f"{what}: no end after {timeout:.0f} s") from None
+    with subprocess.Popen(
+        [str(a) for a in args],
+        env=env,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except BaseException as exc:
+            with uninterrupted():
+                kill_group(process)
+            if isinstance(exc, subprocess.TimeoutExpired):
+                raise Failure(f"{what}: no end after {timeout:.0f} s") from None
+            raise
+    result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
     if result.returncode != 0:
         raise Failure(
             f"{what}: exit code {result.returncode}\n{tail(result.stdout + result.stderr)}"
         )
     return result
+
+
+def kill_group(process: subprocess.Popen[str]) -> None:
+    """Kills the process group of `process` (it leads one, start_new_session) and waits for it."""
+    with suppress(ProcessLookupError):  # the group has ended already
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 def find_python(version: str, cwd: Path) -> Path:
@@ -427,7 +443,8 @@ def check_browser(url: str, key: str) -> tuple[str, str]:
             except (AssertionError, PlaywrightError) as exc:
                 raise Failure(f"in the browser at {page.url}: {exc}") from None
         finally:
-            browser.close()
+            with uninterrupted():
+                browser.close()
     if errors:
         raise Failure("errors in the web interface: " + "; ".join(errors))
     return ids
@@ -770,19 +787,21 @@ def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
                 raise Failure("manypens serve left resources behind:\n" + "\n".join(leaked))
             say(f"    exit code {code}, {SHUTDOWN!r}, no errors or leaked resources in the log")
             check_database(data_dir / "manypens.sqlite3")
-    except Failure:
+    except (Failure, TimeLimitReached):
         if server is not None and server.poll() is None:
             say(f"    (log of manypens serve)\n{tail(read(log))}")
         raise
     finally:
         if server is not None:
-            stop(server)
+            with uninterrupted():
+                stop(server)
 
 
 @contextmanager
 def time_limit(seconds: float) -> Iterator[None]:
-    """Raises TimeLimitReached in the main thread once `seconds` have passed; the timer is off
-    again afterward."""
+    """Raises TimeLimitReached in the main thread once `seconds` have passed. Afterward the timer
+    and the handler that were set before are back, the timer with the time it has left (pytest
+    keeps the time limit of a test on the same timer)."""
 
     def up(signum: int, frame: FrameType | None) -> None:
         raise TimeLimitReached(
@@ -790,13 +809,29 @@ def time_limit(seconds: float) -> Iterator[None]:
             f"in the step: {CURRENT_STEP[0]}"
         )
 
+    start = time.monotonic()
     previous = signal.signal(signal.SIGALRM, up)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    previous_left, previous_interval = signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
         yield
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
+        if previous_left > 0:
+            left = max(previous_left - (time.monotonic() - start), 0.001)
+            signal.setitimer(signal.ITIMER_REAL, left, previous_interval)
+
+
+@contextmanager
+def uninterrupted() -> Iterator[None]:
+    """Holds the timer of the time limit back while the block runs, so that a cleanup (stopping
+    the server, closing the browser, killing a command) is never cut off halfway; a time limit
+    that is up meanwhile takes effect right after the block."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
 
 
 STOP_SIGNALS = [signal.SIGTERM] + ([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])
