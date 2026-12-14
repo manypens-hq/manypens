@@ -270,11 +270,12 @@ def rough_options(el: dict, fill: bool = True, simple: bool = False) -> dict:
     return o
 
 
-def rough_paths(kind: str, args: list, o: dict, style: dict, fill_opacity: float = 1) -> str:
-    """Paths from Rough.js (paths in shapes.ts): the stroke style applies to the outline only, not to fill strokes."""
+def rough_paths(kind: str, args: list, o: dict, style: dict, math_random, fill_opacity: float = 1) -> str:
+    """Paths from Rough.js (paths in shapes.ts): the stroke style applies to the outline only, not to fill strokes.
+    math_random: the random source of the element (rough.mulberry32 of its seed)."""
     dash_attr = dash(style)
     out = []
-    for p in rough.generate(kind, args, o):
+    for p in rough.generate(kind, args, o, math_random):
         fill = p["fill"] if p["fill"] and p["fill"] != "none" else None
         stroke = p["stroke"] if p["stroke"] and p["stroke"] != "none" else None
         is_fill_sketch = not fill and p["stroke"] != style["strokeColor"]
@@ -287,7 +288,7 @@ def rough_paths(kind: str, args: list, o: dict, style: dict, fill_opacity: float
     return "".join(out)
 
 
-def rough_arrowhead(kind: str | None, tip, origin, el: dict) -> str:
+def rough_arrowhead(kind: str | None, tip, origin, el: dict, math_random) -> str:
     if not kind or kind == "none":
         return ""
     ang = math.atan2(tip[1] - origin[1], tip[0] - origin[0])
@@ -298,10 +299,11 @@ def rough_arrowhead(kind: str | None, tip, origin, el: dict) -> str:
     solid = {**el["style"], "strokeStyle": "solid"}
     if kind == "arrow":
         return rough_paths("linearPath", [[p1, [tip[0], tip[1]], p2]], {**rough_options(el, False),
-                                                                       "disableMultiStroke": False}, solid)
+                                                                       "disableMultiStroke": False}, solid,
+                           math_random)
     return rough_paths("polygon", [[p1, [tip[0], tip[1]], p2]],
                        {**rough_options(el, False), "fill": el["style"]["strokeColor"], "fillStyle": "solid",
-                        "disableMultiStroke": False}, solid)
+                        "disableMultiStroke": False}, solid, math_random)
 
 
 def element_svg(el: dict, images: dict[str, str], factor: float = 1) -> str:
@@ -312,20 +314,21 @@ def element_svg(el: dict, images: dict[str, str], factor: float = 1) -> str:
     simple = simplified_fill(el, factor)
     shape_o = rough_options(el, simple=simple)
     fo = 0.5 if simple else 1
-    with rough.mulberry_seeded(el["seed"]):
-        if t == "rectangle":
-            parts.append(rough_paths("rectangle", [0, 0, w, h], shape_o, s, fo))
-        elif t == "ellipse":
-            parts.append(rough_paths("ellipse", [w / 2, h / 2, w, h], shape_o, s, fo))
-        elif t == "diamond":
-            parts.append(rough_paths("polygon", [[[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]], shape_o, s, fo))
-        elif t in ("line", "arrow"):
-            pts = [list(p[:2]) for p in el.get("points") or []]
-            if len(pts) >= 2:
-                parts.append(rough_paths("linearPath", [pts], rough_options(el, False), s))
-                if t == "arrow":
-                    parts.append(rough_arrowhead(el.get("endArrowhead"), pts[-1], pts[-2], el))
-                    parts.append(rough_arrowhead(el.get("startArrowhead"), pts[0], pts[1], el))
+    # One random source per element, shared by all its shapes in this order (seeded() around build in shapes.ts)
+    rnd = rough.mulberry32(el["seed"])
+    if t == "rectangle":
+        parts.append(rough_paths("rectangle", [0, 0, w, h], shape_o, s, rnd, fo))
+    elif t == "ellipse":
+        parts.append(rough_paths("ellipse", [w / 2, h / 2, w, h], shape_o, s, rnd, fo))
+    elif t == "diamond":
+        parts.append(rough_paths("polygon", [[[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]], shape_o, s, rnd, fo))
+    elif t in ("line", "arrow"):
+        pts = [list(p[:2]) for p in el.get("points") or []]
+        if len(pts) >= 2:
+            parts.append(rough_paths("linearPath", [pts], rough_options(el, False), s, rnd))
+            if t == "arrow":
+                parts.append(rough_arrowhead(el.get("endArrowhead"), pts[-1], pts[-2], el, rnd))
+                parts.append(rough_arrowhead(el.get("startArrowhead"), pts[0], pts[1], el, rnd))
     if t == "freehand":
         pts = el.get("points") or []
         if pts:  # outline of perfect-freehand as in the browser

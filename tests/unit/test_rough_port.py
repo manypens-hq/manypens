@@ -12,12 +12,13 @@ import platform
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from manypens.draw import rough
-from manypens.draw.rough import generate, js_str, mulberry_seeded
+from manypens.draw.rough import generate, js_str, mulberry32
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rough_paths.json"
 CASES = json.loads(FIXTURE.read_text())
@@ -40,8 +41,7 @@ def test_fixture_covers_all_kinds_and_fills():
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_same_paths_as_roughjs(case):
-    with mulberry_seeded(case["seed"]):
-        got = generate(case["kind"], case["args"], case["options"])
+    got = generate(case["kind"], case["args"], case["options"], mulberry32(case["seed"]))
     assert len(got) == len(case["paths"])
     for g, want in zip(got, case["paths"], strict=True):
         assert g["stroke"] == want["stroke"]
@@ -66,8 +66,8 @@ def paths_of(cases):
 def port_paths(cases):
     result = []
     for case in cases:
-        with mulberry_seeded(case["seed"]):
-            result.append([path["d"] for path in generate(case["kind"], case["args"], case["options"])])
+        result.append([path["d"] for path in generate(case["kind"], case["args"], case["options"],
+                                                       mulberry32(case["seed"]))])
     return result
 
 
@@ -110,3 +110,33 @@ def test_without_fma_the_port_gives_what_the_generator_gives_on_other_architectu
             for a, b in zip(numbers, expected, strict=True):
                 if a != b:
                     assert abs(float(a) - float(b)) <= LAST_PLACE_UNITS * math.ulp(max(abs(float(a)), abs(float(b))))
+
+
+DOTS = [c for c in CASES if c["options"].get("fill") and c["options"].get("fillStyle") == "dots"]
+
+
+def test_a_call_inside_another_keeps_the_random_source_of_each():
+    """The source of numbers belongs to one call of generate: a call made while another one draws its numbers (a
+    second element generated in between) neither takes nor changes the source of the first."""
+    outer, inner = DOTS[0], DOTS[-1]
+    source = mulberry32(outer["seed"])
+    nested: list = []
+
+    def interrupted() -> float:
+        if not nested:
+            nested.append(generate(inner["kind"], inner["args"], inner["options"], mulberry32(inner["seed"])))
+        return source()
+
+    got = generate(outer["kind"], outer["args"], outer["options"], interrupted)
+    assert [p["d"] for p in got] == [p["d"] for p in outer["paths"]]
+    assert [p["d"] for p in nested[0]] == [p["d"] for p in inner["paths"]]
+
+
+def test_calls_in_several_threads_at_once_give_the_paths_of_roughjs():
+    def run(case):
+        return [p["d"] for p in generate(case["kind"], case["args"], case["options"], mulberry32(case["seed"]))]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(run, DOTS * 20))
+    assert results == paths_of(DOTS * 20)
+
