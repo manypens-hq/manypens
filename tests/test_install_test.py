@@ -3,11 +3,17 @@
 
 from __future__ import annotations
 
+import os
+import signal
 import sys
+import threading
+import time
+from contextlib import suppress
 from pathlib import Path
 
 import install_test
 import pytest
+import yaml
 
 from manypens.core import config
 
@@ -83,3 +89,129 @@ def test_error_lines_of_the_log() -> None:
         "Traceback (most recent call last):",
         "2026-11-30T10:00:04+0000 CRITICAL: manypens: gone",
     ]
+
+
+ROOT = Path(__file__).resolve().parents[1]
+# What the jobs of the installation test do before it, at most: install uv, Node.js, the
+# dependencies, and Chromium (with its libraries on Linux). About two minutes in the continuous
+# integration.
+TOOLS_BEFORE_THE_TEST_S = 300
+
+
+@pytest.mark.parametrize("job", ["install", "install-macos"])
+def test_the_time_limit_of_the_test_ends_it_before_its_job_ends(job: str) -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    job_limit_s = workflow["jobs"][job]["timeout-minutes"] * 60
+    # After the time limit, the cleanup may still wait for the server to stop, twice at most
+    cleanup_s = 2 * install_test.STOP_TIMEOUT
+    assert job_limit_s > install_test.TIME_LIMIT + TOOLS_BEFORE_THE_TEST_S + cleanup_s
+
+
+def ended(pid: int) -> bool:
+    """Whether the process has ended: it is gone, or (in a container without an init that waits
+    for orphans) only its exit status is left, a zombie."""
+    stat = Path(f"/proc/{pid}/stat")
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        with suppress(FileNotFoundError):
+            if stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return True
+        time.sleep(0.1)
+    return False
+
+
+def test_a_step_that_hangs_ends_with_the_time_limit_and_the_cleanup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """A command that would run for 20 s, with a time limit of its own of 900 s, ends after the
+    time limit of the whole test (1 s): the command and the process it started are ended, the
+    temporary directory is gone, and the test fails with a message that names the step."""
+    started: dict[str, Path] = {}
+    pid_file = tmp_path / "pid"
+
+    def hanging(python_version: str, wheel: Path | None, tmp: Path) -> None:
+        started["tmp"] = tmp
+        with install_test.step("A step that hangs"):
+            install_test.run(
+                ["sh", "-c", f'sleep 20 & echo "$!" > "{pid_file}"; wait'],
+                cwd=tmp,
+                timeout=900,
+                what="sleep",
+            )
+
+    monkeypatch.setattr(install_test, "install_test", hanging)
+    handlers = {s: signal.getsignal(s) for s in (*install_test.STOP_SIGNALS, signal.SIGALRM)}
+    start = time.monotonic()
+    try:
+        code = install_test.main(["--time-limit", "1"])
+    finally:
+        for s, handler in handlers.items():
+            signal.signal(s, handler)
+    took = time.monotonic() - start
+    err = capsys.readouterr().err
+    assert code == 1
+    assert took < 15, took
+    assert (
+        "FAILED: the time limit of 1 s for the whole test is up, in the step: A step that hangs"
+        in err
+    )
+    assert not started["tmp"].exists()
+    assert ended(int(pid_file.read_text()))
+
+
+def test_the_time_limit_waits_for_a_cleanup_and_gives_the_timer_of_pytest_back() -> None:
+    """A cleanup that runs while the time is up is not cut off: the time limit takes effect right
+    after it, also with a second thread in the process (as in a worker of pytest-xdist), to which
+    the kernel may hand the signal. A timer that was set before (the one of pytest-timeout) has
+    its time back, less what has passed."""
+    other = threading.Event()
+    waiting = threading.Thread(target=other.wait, daemon=True)
+    waiting.start()
+    handler = signal.getsignal(signal.SIGALRM)
+    before = signal.getitimer(signal.ITIMER_REAL)
+    signal.setitimer(signal.ITIMER_REAL, 300)
+    cleaned = []
+
+    def cleanup_while_the_time_is_up() -> None:
+        with install_test.time_limit(0.2):
+            with install_test.uninterrupted():
+                time.sleep(0.6)
+                cleaned.append(True)
+            time.sleep(5)
+
+    start = time.monotonic()
+    try:
+        with pytest.raises(install_test.TimeLimitReached):
+            cleanup_while_the_time_is_up()
+        took = time.monotonic() - start
+        left = signal.getitimer(signal.ITIMER_REAL)[0]
+    finally:
+        other.set()
+        signal.signal(signal.SIGALRM, handler)
+        signal.setitimer(signal.ITIMER_REAL, *before)
+    assert cleaned == [True]
+    assert took < 3, took  # right after the cleanup, not after the 5 s
+    assert 290 < left < 300
+
+
+def test_the_time_limit_has_to_be_positive(capsys: pytest.CaptureFixture[str]) -> None:
+    assert install_test.main(["--time-limit", "0"]) == 2
+    assert "--time-limit must be more than 0 seconds" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_the_tests_and_the_installation_test_expect_the_same_data_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str
+) -> None:
+    """Both write the default data directory out on their own, so that neither takes it from the
+    package it checks (the test above compares the installation test with the package); they
+    have to agree with each other."""
+    from conftest import platform_data_dir
+
+    monkeypatch.setattr(sys, "platform", platform)
+    assert platform_data_dir(tmp_path) == install_test.default_data_dir(platform, tmp_path, None)

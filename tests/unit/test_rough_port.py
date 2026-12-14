@@ -1,17 +1,33 @@
 """The Python port of rough.js (src/manypens/draw/rough.py) against the output of the real rough.js.
 
-Reference: tests/unit/fixtures/rough_paths.json, generated with `node web/scripts/rough_fixtures.mjs`.
-The comparison is character by character.
+Reference: tests/unit/fixtures/rough_paths.json, generated with `node web/scripts/rough_fixtures.mjs` on arm64.
+The comparison is character by character. On another architecture the generator gives a few numbers that differ in
+their last digits (V8 computes Math.sin and Math.cos without FMA there): the port without FMA has to give exactly
+that output.
 """
 
 import json
+import math
+import platform
+import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from manypens.draw import rough
 from manypens.draw.rough import generate, js_str, mulberry_seeded
 
-CASES = json.loads((Path(__file__).parent / "fixtures" / "rough_paths.json").read_text())
+FIXTURE = Path(__file__).parent / "fixtures" / "rough_paths.json"
+CASES = json.loads(FIXTURE.read_text())
+ROOT = Path(__file__).resolve().parents[2]
+GENERATOR = ROOT / "web" / "scripts" / "rough_fixtures.mjs"
+NUMBER = re.compile(r"-?\d[\d.e+-]*")
+# How far a number of the fixture and of the output without FMA may lie apart, in units in the last place: the
+# difference of one rounding in Math.sin or Math.cos grows to at most 4 units on the way to the path (measured on
+# x86-64 with Node 22 and 24).
+LAST_PLACE_UNITS = 8
 
 
 def test_fixture_covers_all_kinds_and_fills():
@@ -41,3 +57,56 @@ def test_same_paths_as_roughjs(case):
 )
 def test_js_number_formatting(value, text):
     assert js_str(value) == text
+
+
+def paths_of(cases):
+    return [[path["d"] for path in case["paths"]] for case in cases]
+
+
+def port_paths(cases):
+    result = []
+    for case in cases:
+        with mulberry_seeded(case["seed"]):
+            result.append([path["d"] for path in generate(case["kind"], case["args"], case["options"])])
+    return result
+
+
+def generator(*args):
+    node = shutil.which("node")
+    if node is None or not (ROOT / "web" / "node_modules" / "roughjs").is_dir():
+        pytest.skip("needs Node.js and the packages of the web interface (npm ci in web/)")
+    return subprocess.run([node, str(GENERATOR), *args], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                          check=False)
+
+
+def test_the_generator_makes_the_fixture_byte_for_byte_on_arm64_and_refuses_other_architectures():
+    if platform.machine().lower() in ("arm64", "aarch64"):
+        made = generator()
+        assert made.returncode == 0, made.stderr
+        assert made.stdout == FIXTURE.read_text()
+        return
+    refused = generator()
+    assert refused.returncode == 1
+    assert refused.stdout == ""
+    assert "the fixture is the output of Node on arm64" in refused.stderr
+
+
+def test_without_fma_the_port_gives_what_the_generator_gives_on_other_architectures(monkeypatch):
+    """On an architecture whose V8 computes without FMA, the port without FMA gives the output of the generator
+    character by character, and that output lies within a few units in the last place of the fixture."""
+    if platform.machine().lower() in ("arm64", "aarch64"):
+        pytest.skip("on arm64 the generator gives the fixture itself")
+    made = generator("--any-arch")
+    assert made.returncode == 0, made.stderr
+    cases = json.loads(made.stdout)
+    assert [(c["name"], c["seed"], c["args"], c["options"]) for c in cases] == [
+        (c["name"], c["seed"], c["args"], c["options"]) for c in CASES]
+    monkeypatch.setattr(rough, "_FMA", False)
+    assert port_paths(cases) == paths_of(cases)
+    for got, want in zip(paths_of(cases), paths_of(CASES), strict=True):
+        for d, reference in zip(got, want, strict=True):
+            numbers, expected = NUMBER.findall(d), NUMBER.findall(reference)
+            assert NUMBER.sub("#", d) == NUMBER.sub("#", reference)
+            for a, b in zip(numbers, expected, strict=True):
+                if a != b:
+                    assert abs(float(a) - float(b)) <= LAST_PLACE_UNITS * math.ulp(max(abs(float(a)), abs(float(b))))
