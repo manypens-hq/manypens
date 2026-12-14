@@ -20,9 +20,10 @@
 // - This interface has a version (TOOL_INTERFACE in shared-modules.ts). A tool names the version it is built for in
 //   its manifest and in its entry module (`export const toolInterface = 1`); the shell opens no tool for another
 //   version and says so on its pages.
-import { createElement, useLayoutEffect, useRef } from "react";
-import type { SessionState } from "./api";
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, type SessionState } from "./api";
 import type { Language } from "./i18n";
+import { isIconName, type IconName } from "./icons";
 import { TOOL_INTERFACE } from "./shared-modules";
 
 /** A tool as GET /api/tools describes it. Paths are addresses of this server. */
@@ -40,6 +41,10 @@ export type ToolManifest = {
   public: string[];
   /** The version of the tool interface the tool is built for (TOOL_INTERFACE). */
   toolInterface: number;
+  /** The name of an icon of the shell for the tool (optional; toolIcon gives a neutral one otherwise). */
+  icon?: string;
+  /** An API path with "{workspace}" in it that answers {"count": n}: what waits for the person there (optional). */
+  countPath?: string;
 };
 
 export type Layout = { full?: boolean; head?: boolean };
@@ -170,4 +175,80 @@ export function ToolHost(props: { module: ToolModule; context: ToolContext }) {
     view.current?.update(props.context);
   }, [props.context]);
   return createElement("div", { className: "tool-host", ref: host });
+}
+
+/** The icon of a tool in the navigation: the one it names, if the shell has it, or a neutral one. */
+export function toolIcon(tool: ToolManifest): IconName {
+  return isIconName(tool.icon) ? tool.icon : "tool";
+}
+
+const WORKSPACE = "{workspace}";
+
+/** Where the shell asks for the count of a tool in a workspace, or null if the tool names no such address. The
+ * server checks the address when it loads the tool (an API path of its own); the id of the workspace is encoded. */
+export function countAddress(tool: ToolManifest, workspace: string): string | null {
+  const path = tool.countPath;
+  if (typeof path !== "string" || !path.startsWith("/api/") || !path.includes(WORKSPACE)) return null;
+  return path.replace(WORKSPACE, encodeURIComponent(workspace));
+}
+
+/** The count of a tool in a workspace: a whole number from 0 up, or null when the tool names no address, the
+ * request fails, or the answer holds no such number. A count is a hint next to a name: it never shows an error. */
+export async function toolCount(tool: ToolManifest, workspace: string): Promise<number | null> {
+  const address = countAddress(tool, workspace);
+  if (!address) return null;
+  try {
+    const answer = await api<{ count?: unknown }>("GET", address);
+    const count = answer?.count;
+    return typeof count === "number" && Number.isInteger(count) && count >= 0 ? count : null;
+  } catch {
+    return null;
+  }
+}
+
+/** How often the shell asks for the counts while a page stays open. */
+export const COUNT_INTERVAL_MS = 60_000;
+
+/** The counts of the tools in a workspace by the name of the tool (a tool without a count is missing). Asks at once,
+ * then every COUNT_INTERVAL_MS until stopped; an answer that arrives after the stop is dropped. Returns the stop. */
+export function watchToolCounts(
+  tools: ToolManifest[],
+  workspace: string,
+  onCounts: (counts: Record<string, number>) => void,
+): () => void {
+  const counted = tools.filter((tool) => countAddress(tool, workspace) !== null);
+  if (!counted.length) return () => {};
+  let stopped = false;
+  const ask = async () => {
+    const found = await Promise.all(counted.map((tool) => toolCount(tool, workspace)));
+    if (stopped) return;
+    const counts: Record<string, number> = {};
+    counted.forEach((tool, i) => {
+      if (found[i] !== null) counts[tool.name] = found[i];
+    });
+    onCounts(counts);
+  };
+  void ask();
+  const timer = setInterval(() => void ask(), COUNT_INTERVAL_MS);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
+/** The counts of the tools in the workspace for the navigation: asked again on every change of page (`path`) and
+ * once a minute; nothing without a workspace. */
+export function useToolCounts(tools: ToolManifest[], workspace: string | null, path: string): Record<string, number> {
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const counted = useRef(workspace);
+  useEffect(() => {
+    // The counts of another workspace are not shown while those of this one are asked for
+    if (counted.current !== workspace) {
+      counted.current = workspace;
+      setCounts({});
+    }
+    if (!workspace) return;
+    return watchToolCounts(tools, workspace, setCounts);
+  }, [tools, workspace, path]);
+  return counts;
 }

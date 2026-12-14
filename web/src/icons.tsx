@@ -36,7 +36,39 @@ const PATHS = {
   // Reset zoom: 1:1
   actualSize: ["M4.5 8.5 7.5 6v12", "M12 9.5h.01", "M12 14.5h.01", "M15.5 8.5 18.5 6v12"],
   share: ["M10 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1", "M14 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"],
+  // The parts of the shell: navigation, menus, dialogs
+  more: [ellipse(5.5, 12, 0.6, 0.6), ellipse(12, 12, 0.6, 0.6), ellipse(18.5, 12, 0.6, 0.6)],
+  chevronDown: ["m6 9.5 6 6 6-6"],
+  chevronsUpDown: ["m8 9 4-4 4 4", "m8 15 4 4 4-4"],
+  arrowLeft: ["M19 12H5", "m11 6-6 6 6 6"],
+  check: ["m5 12.5 4.5 4.5L19 7.5"],
+  close: ["M6.5 6.5l11 11", "M17.5 6.5l-11 11"],
+  search: [ellipse(10.5, 10.5, 6, 6), "m15 15 5 5"],
+  menu: ["M4.5 7h15", "M4.5 12h15", "M4.5 17h15"],
+  list: ["M9 7h11", "M9 12h11", "M9 17h11", "M4.5 7h.01", "M4.5 12h.01", "M4.5 17h.01"],
+  // The side bar folded and unfolded: a frame with a narrow column on the left
+  sidebar: [rect(3.5, 4.5, 17, 15, 2.5), "M9.5 4.5v15"],
+  users: [ellipse(9, 8.5, 3.5, 3.5), "M3 19.5c.6-3.2 2.9-5 6-5s5.4 1.8 6 5", "M15.5 5.3a3.5 3.5 0 0 1 0 6.4", "M17.5 14.8c1.9.6 3.1 2.2 3.5 4.7"],
+  key: [ellipse(8, 15.5, 4, 4), "m10.9 12.6 8.6-8.6", "m16.5 7 2.5 2.5", "m14.5 9 2 2"],
+  // The action log: a sheet with lines of text
+  log: ["M7 3.5h8.5L19 7v13.5H7Z", "M15.5 3.5V7H19", "M10 11h6", "M10 14.5h6", "M10 18h3.5", "M7 7.5H5v13h2"],
+  shield: ["M12 3.5 19 6v5.5c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-2.5Z"],
+  settings: [
+    ellipse(12, 12, 3, 3),
+    ellipse(12, 12, 7, 7),
+    "M12 3v2", "M12 19v2", "M3 12h2", "M19 12h2", "m5.6 5.6 1.4 1.4", "m17 17 1.4 1.4", "m5.6 18.4 1.4-1.4", "m17 7 1.4-1.4",
+  ],
+  logOut: ["M14 4.5H7.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H14", "M10.5 12H20", "m16.5 8.5 3.5 3.5-3.5 3.5"],
+  // The tools: Draw (a pen nib), Projects (a board of columns), and a neutral sign for a tool without an icon
+  pen: ["M12 3.5 18 10l-2 6.5H8L6 10l6-6.5Z", "M12 3.5v7.5", ellipse(12, 12, 1, 1), "M8 16.5V20h8v-3.5"],
+  kanban: [rect(3.5, 3.5, 17, 17, 2.5), "M8.5 7.5v7", "M12 7.5v4", "M15.5 7.5v9"],
+  tool: [rect(4, 4, 7, 7, 1.5), rect(13, 4, 7, 7, 1.5), rect(4, 13, 7, 7, 1.5), rect(13, 13, 7, 7, 1.5)],
 };
+
+/** Whether a name is that of an icon of this set (a tool names its icon in its manifest, as a string). */
+export function isIconName(name: unknown): name is IconName {
+  return typeof name === "string" && Object.prototype.hasOwnProperty.call(PATHS, name);
+}
 
 export type IconName = keyof typeof PATHS;
 

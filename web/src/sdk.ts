@@ -16,8 +16,16 @@ export { errorMessage, errorText, formatDate, getLanguage, locale, policyMessage
 export type { Language, TextKey } from "./i18n";
 export { Field, Form, InfoTip, Loading } from "./pages";
 export { ErrorBoundary } from "./errorboundary";
-export { Icon } from "./icons";
+export { Icon, isIconName } from "./icons";
 export type { IconName } from "./icons";
+export { ConfirmDialog, Dialog } from "./dialog";
+export type { ConfirmDialogProps, DialogProps } from "./dialog";
+export { Menu } from "./menu";
+export type { MenuEntry, MenuProps } from "./menu";
+export { Tabs } from "./tabs";
+export type { TabItem, TabsProps } from "./tabs";
+export { Avatar, avatarLabel, initials } from "./avatar";
+export type { AvatarKind } from "./avatar";
 export { NIGHT_CANVAS, nightColor, useDark } from "./theme";
 export { useTitle } from "./title";
 export { KALAM_URL } from "./fonts";

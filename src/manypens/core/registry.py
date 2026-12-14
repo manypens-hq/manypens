@@ -105,6 +105,13 @@ BUNDLES = "/assets/tools"
 LANGUAGES = ("en", "de")
 # A file of a bundle, relative to the directory of the tool: no absolute path, no "..".
 BUNDLE_FILE = re.compile(r"(?!/)(?!.*(^|/)\.\.?(/|$))[A-Za-z0-9_./-]+")
+# The name of an icon of the shell for a tool (web/src/icons.tsx: "pen", "kanban", ...). The shell
+# shows a neutral icon for a name it does not know, so a tool may name one a later shell brings.
+ICON = re.compile(r"[a-z][A-Za-z0-9]{0,39}")
+# Where the shell asks for the number of things that wait for a person in a workspace: an API path
+# of this server with the placeholder {workspace} once, for the id of the workspace.
+COUNT_PLACEHOLDER = "{workspace}"
+COUNT_PATH = re.compile(r"/api(/[A-Za-z0-9_.-]+|/\{workspace\})+")
 
 log = logging.getLogger("manypens")
 
@@ -165,7 +172,13 @@ class Interface:
       `/assets/tools/<name>/`, and its other files are found relative to the entry. None: no
       interface of its own (the tool has no pages);
     - `css`: its style sheets in the bundle, relative to `Tool.files` as well;
-    - `public`: paths below `path` that are open without an account (`/r`, a read link).
+    - `public`: paths below `path` that are open without an account (`/r`, a read link);
+    - `icon`: the name of an icon of the shell for its entry in the navigation (`"pen"`); none, or
+      one the shell does not know, gives a neutral icon;
+    - `count_path`: an API path of this server with `{workspace}` in it
+      (`/api/notes/workspaces/{workspace}/open`) that answers `{"count": n}`, the number of things
+      that wait for the signed-in person in that workspace. The shell asks on every change of page
+      and once a minute and shows the number next to the tool; an error shows none.
 
     The entry is an ES module with `mount` and, optionally, `layout`; it takes React, Yjs, and the
     parts of the shell from the shell (web/src/tools.ts describes the interface)."""
@@ -175,6 +188,8 @@ class Interface:
     entry: str | None = None
     css: tuple[str, ...] = ()
     public: tuple[str, ...] = ()
+    icon: str | None = None
+    count_path: str | None = None
 
     @property
     def bundle(self) -> str | None:
@@ -411,6 +426,24 @@ def _check_interface(where: str, interface: Interface) -> None:
                 f"{where}: {open_path!r} cannot be a page of its interface open without an "
                 "account (a path below the path of the interface, such as /r)"
             )
+    icon = interface.icon
+    if icon is not None and (not isinstance(icon, str) or not ICON.fullmatch(icon)):
+        raise ExtensionError(
+            f"{where}: {icon!r} cannot be the icon of its interface (the name of an icon of the "
+            'shell, such as "pen")'
+        )
+    count_path = interface.count_path
+    if count_path is not None and (
+        not isinstance(count_path, str)
+        or not COUNT_PATH.fullmatch(count_path)
+        or count_path.count(COUNT_PLACEHOLDER) != 1
+        or ".." in count_path.split("/")
+    ):
+        raise ExtensionError(
+            f"{where}: {count_path!r} cannot be the address of its count (an API path of this "
+            f"server with {COUNT_PLACEHOLDER} once, such as /api/<name>/workspaces/"
+            f"{COUNT_PLACEHOLDER}/open)"
+        )
 
 
 def load(entry_points: Sequence[metadata.EntryPoint] | None = None) -> tuple[Tool, ...]:

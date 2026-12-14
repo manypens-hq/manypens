@@ -11,6 +11,7 @@ from conftest import api_create_accounts, browser_setup_admin
 
 pytestmark = pytest.mark.e2e
 BRAND = Path(__file__).resolve().parents[2] / "brand" / "manypens-brand"
+STYLES = Path(__file__).resolve().parents[2] / "web" / "src" / "styles.css"
 
 
 def image_box(page: Page, test_id: str) -> dict:
@@ -100,13 +101,15 @@ def test_header_shows_horizontal_logo_and_brand_colors(page: Page, fresh_instanc
     # The logo leads to the start page
     link.click()
     expect(page).to_have_url(re.compile(r"/draw$"))
-    # Colors from tokens.css: page in paper, buttons in ink
+    # Colors: the page in the page color of the interface (a gray a step below the paper of the brand, so that
+    # white cards stand out), buttons in the ink of tokens.css
     tokens = dict(re.findall(r"(--mp-[a-z]+):\s*(#[0-9a-f]{6})", (BRAND / "tokens.css").read_text()))
+    page_color = re.search(r"--bg:\s*(#[0-9a-f]{6})", STYLES.read_text())[1]
 
     def rgb(hex_color: str) -> str:
         return "rgb({}, {}, {})".format(*(int(hex_color[i : i + 2], 16) for i in (1, 3, 5)))
 
-    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == rgb(tokens["--mp-paper"])
+    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == rgb(page_color)
     # Main button of the page (create workspace): ink; signing out is a quiet button without a background
     primary = page.get_by_test_id("home").locator("button[type=submit]")
     expect(primary).to_have_text("Create workspace")

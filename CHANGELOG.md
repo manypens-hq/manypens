@@ -19,6 +19,17 @@ release may change.
   server does not answer ends with 502 `mail_failed` after that time; before,
   each step of the mail could wait 20 seconds and held a thread of the
   server that long.
+- **Shared parts for tools.** `@manypens/shell` exports `Dialog` (the focus
+  stays inside, Escape and Cancel close it, the focus returns to its button;
+  optionally not dismissible), `ConfirmDialog` (Cancel first, a red button
+  for a step that cannot be undone), `Menu` for "···" buttons, `Tabs` for
+  views with an address each, and `Avatar` (people round, agents square,
+  each named with its kind), with more icons.
+- **Optional fields of a tool interface.** `Interface.icon` names an icon of
+  the shell, and `Interface.count_path` an API path with `{workspace}` that
+  answers `{"count": n}`. `GET /api/tools` lists them as `icon` and
+  `countPath` only for a tool that names them; the tool interface stays at
+  version 1. See [docs/extending.md](docs/extending.md).
 
 ### Changed
 
@@ -34,6 +45,10 @@ release may change.
   the database. A new presence entry of a board is counted against its
   limits without going through all entries, and the check of an update with
   many entries of several values no longer grows with their square.
+- **Colors and type.** The page is a step darker than the cards, columns a
+  step darker still, and muted text reaches 4.5:1 on all of them in both
+  schemes. Identifiers, key prefixes, times, and counts use Geist Mono
+  (OFL-1.1), which the server sends like the other fonts.
 
 ### Fixed
 

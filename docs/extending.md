@@ -124,6 +124,15 @@ hands it React, ReactDOM, Yjs, y-protocols, lib0, and its own parts (`@manypens/
 `globalThis.ManyPens.modules`; [web/vite.tools.mjs](../web/vite.tools.mjs) builds a bundle that
 way. The workspace in the context (`workspace`, `setWorkspace`) is provisional.
 
+Two fields of `Interface` are optional and need no new version of the tool interface. `icon` names
+an icon of the shell for the entry of the tool in the navigation (`"pen"`, `"kanban"`); without one,
+or with a name the shell does not know, the entry gets a neutral icon. `count_path` is an API path
+of this server with `{workspace}` in it (`/api/notes/workspaces/{workspace}/open`) that answers
+`{"count": n}` for the signed-in person: how many things wait for them in that workspace. The shell
+asks on every change of page and once a minute and shows the number next to the tool; an error, or
+an answer without a count, shows none. GET /api/tools lists them as `icon` and `countPath`, only
+for a tool that names them.
+
 ## Providers
 
 **Authentication** (`AuthProvider`): `name` and `routers()`. Its routes are added after those of
