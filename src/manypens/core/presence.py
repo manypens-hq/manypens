@@ -25,6 +25,7 @@ update = varUint count, per entry varUint clientID, varUint clock, varString JSO
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import hashlib
 import json
@@ -157,6 +158,16 @@ def sanitize(raw: str, who: Identity, color: str | None = None) -> str:
     return json.dumps({"user": user, "pointer": pointer}, separators=(",", ":"))
 
 
+def _uncount(counts: collections.Counter[str], key: str) -> int:
+    """One less for `key`; a key that reaches 0 leaves the counter. What is left."""
+    left = counts[key] - 1
+    if left > 0:
+        counts[key] = left
+    else:
+        counts.pop(key, None)
+    return max(left, 0)
+
+
 class Board:
     """Awareness of a board: accept, batch, distribute."""
 
@@ -167,6 +178,12 @@ class Board:
         self.outers: dict[int, str] = {}  # client ID → read link (guests)
         self.people: dict[int, str] = {}  # client ID → person (Identity.id), as long as the entry exists
         self.colors: dict[str, str] = {}  # person → their color on this board, as long as they have an entry
+        # How many client IDs each group, read link, and person has in the maps above, so that a new entry is
+        # counted in constant time, however many guests a board has
+        self.group_counts: collections.Counter[str] = collections.Counter()
+        self.outer_counts: collections.Counter[str] = collections.Counter()
+        self.person_counts: collections.Counter[str] = collections.Counter()
+        self.color_counts: collections.Counter[str] = collections.Counter()  # color → people who have it
 
     def color(self, who: Identity) -> str:
         """Color of the person on this board: their usual one if it is free, otherwise the next free one of the
@@ -174,17 +191,29 @@ class Board:
         color)."""
         if who.id in self.colors:
             return self.colors[who.id]
-        used = set(self.colors.values())
         start = COLORS.index(color_for(who.id))
         free = [COLORS[(start + k) % len(COLORS)] for k in range(len(COLORS))]
-        color = next((c for c in free if c not in used), COLORS[start])
+        color = next((c for c in free if not self.color_counts[c]), COLORS[start])
         self.colors[who.id] = color
+        self.color_counts[color] += 1
         return color
 
     def _forget(self, cid: int) -> None:
         person = self.people.pop(cid, None)
-        if person is not None and person not in self.people.values():
-            self.colors.pop(person, None)
+        if person is not None and _uncount(self.person_counts, person) == 0:
+            color = self.colors.pop(person, None)
+            if color is not None:
+                _uncount(self.color_counts, color)
+
+    def _person(self, cid: int, person: str) -> None:
+        """The entry of `cid` belongs to `person`."""
+        before = self.people.get(cid)
+        if before == person:
+            return
+        if before is not None:
+            _uncount(self.person_counts, before)
+        self.people[cid] = person
+        self.person_counts[person] += 1
 
     def receive(self, owner, who: Identity, message: bytes) -> bool:
         """Accept the message of a participant. False: dropped (too large or unreadable)."""
@@ -209,12 +238,14 @@ class Board:
                     continue  # too many pointers of this account or these guests; once there is room, the next counts
                 self.owned[id(owner)] = cid
                 self.groups[cid] = who.limit_key
+                self.group_counts[who.limit_key] += 1
                 if who.outer:
                     self.outers[cid] = who.outer
+                    self.outer_counts[who.outer] += 1
             if current is not None and clock < current.clock:
                 continue
             if raw != "null":
-                self.people[cid] = who.id
+                self._person(cid, who.id)
             self.p.entries[cid] = Entry(clock, sanitize(raw, who, self.color(who) if raw != "null" else None), owner)
             self.p.dirty.add(cid)
         return True
@@ -222,7 +253,7 @@ class Board:
     def put_agent(self, cid: int, who: Identity, pointer: dict | None, owner) -> None:
         """Entry of an agent: set by the server, pointer at the element it edited last."""
         current = self.p.entries.get(cid)
-        self.people[cid] = who.id
+        self._person(cid, who.id)
         state = json.dumps({"user": who.user_with(self.color(who)), "pointer": _pointer(pointer)},
                            separators=(",", ":"))
         self.p.entries[cid] = Entry((current.clock + 1) if current else 1, state, owner)
@@ -238,10 +269,10 @@ class Board:
         return True
 
     def outer_count(self, key: str) -> int:
-        return sum(1 for g in self.outers.values() if g == key)
+        return self.outer_counts[key]
 
     def group_count(self, key: str) -> int:
-        return sum(1 for cid, g in self.groups.items() if g == key)
+        return self.group_counts[key]
 
     def snapshot(self) -> bytes | None:
         """All current entries (for a new participant)."""
@@ -252,8 +283,12 @@ class Board:
         """Mark the entries of a connection that left as removed. True: there were some."""
         cid = self.owned.pop(id(owner), None)
         if cid is not None:
-            self.groups.pop(cid, None)
-            self.outers.pop(cid, None)
+            group = self.groups.pop(cid, None)
+            if group is not None:
+                _uncount(self.group_counts, group)
+            outer = self.outers.pop(cid, None)
+            if outer is not None:
+                _uncount(self.outer_counts, outer)
         found = False
         for cid, e in self.p.entries.items():
             if e.owner is owner and e.state != "null":
