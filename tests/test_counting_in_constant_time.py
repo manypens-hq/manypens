@@ -2,7 +2,8 @@
 
 - Presence: a new entry of a board is counted against the limits of its account or read link, and
   gets a color, without going through all the entries of the board; 20,000 guests of one read link
-  are taken in well within the time.
+  are taken in well within the time. A connection that leaves has its entry found without going
+  through the entries of the board either.
 - Updates: an entry with several values must have all but its last one deleted; the beginnings of
   the deleted ranges are put in order once per update, not once per entry.
 
@@ -57,6 +58,69 @@ def test_many_guests_of_one_read_link_are_taken_in_within_the_time():
     # The limits still hold: one more guest of the full link gets no entry
     assert board.receive(object(), guest(GUESTS, "10.250.99.1"), pointer(GUESTS + 1))
     assert GUESTS + 1 not in board.p.entries
+
+
+def test_many_guests_who_leave_one_by_one_are_removed_within_the_time():
+    board = presence.Board()
+    connections = [object() for _ in range(GUESTS)]
+    for i, connection in enumerate(connections):
+        board.receive(connection, guest(i, f"10.{i // 250}.{i % 250}.1"), pointer(i + 1))
+    board.take_dirty()
+    began = time.perf_counter()
+    for connection in connections:
+        assert board.drop(connection)
+    took = time.perf_counter() - began
+    assert took < LIMIT_S, took
+    assert all(e.state == "null" for e in board.p.entries.values())
+    assert len(board.take_dirty()) == GUESTS
+    assert not board.p.entries
+    assert not board.group_counts
+    assert not board.outer_counts
+    assert not board.color_counts
+
+
+def removed_by_a_full_search(board: presence.Board, owner) -> set[int]:
+    """The entries a removal of `owner` has to mark: every one it owns that is not removed yet."""
+    return {cid for cid, e in board.p.entries.items() if e.owner is owner and e.state != "null"}
+
+
+def test_a_connection_that_leaves_removes_exactly_its_own_entries():
+    """Connections send pointers under their own and under foreign client IDs, remove their entry,
+    and agents take over client IDs; when a connection leaves, exactly the entries a search through
+    all entries finds are marked as removed, and the answer says whether there were any."""
+    rng = random.Random(11)
+    board = presence.Board()
+    connections: list[tuple[object, presence.Identity]] = []
+    for step in range(4000):
+        action = rng.random()
+        if action < 0.35 or not connections:
+            n = rng.randrange(30)
+            who = presence.Identity(f"account-{n}", f"Person {n}")
+            connection = object()
+            connections.append((connection, who))
+            board.receive(connection, who, pointer(1 + rng.randrange(40), clock=step))
+        elif action < 0.6:
+            connection, who = rng.choice(connections)
+            cid = 1 + rng.randrange(40)
+            state = "null" if rng.random() < 0.2 else json.dumps({"pointer": {"x": 1, "y": 1}})
+            board.receive(connection, who, presence.encode([(cid, step, state)]))
+        elif action < 0.7:
+            cid = 1 + rng.randrange(40)
+            board.put_agent(cid, presence.Identity(f"key-{cid}", "Agent"), None, object())
+        else:
+            connection, _ = connections.pop(rng.randrange(len(connections)))
+            expected = removed_by_a_full_search(board, connection)
+            before = {cid: e.clock for cid, e in board.p.entries.items()}
+            assert board.drop(connection) == bool(expected)
+            for cid, e in board.p.entries.items():
+                if cid in expected:
+                    assert e.state == "null"
+                    assert e.clock == before[cid] + 1
+                else:
+                    assert e.owner is not connection or e.state == "null"
+            assert not removed_by_a_full_search(board, connection)
+        if rng.random() < 0.3:
+            board.take_dirty()
 
 
 def recount(board: presence.Board) -> tuple[dict, dict, dict, dict]:

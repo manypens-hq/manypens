@@ -18,6 +18,8 @@ leaves no worker process. The worker processes are started with spawn on every s
 A request that does not end holds the stop up until cli.SHUTDOWN_GRACE_S - cli.SHUTDOWN_END_S (7 s)
 after the signal, then it is cancelled (503 server_stopping) and the server ends in order, the whole
 stop within STOP_LIMIT_S (9 s), also on one CPU, before Docker kills a stopping container (10 s).
+Events that still wait for a slow receiver at the end hold the stop up only until the end of that
+time as well.
 
 Time limits: in SERIAL_MODULES of tests/conftest.py.
 """
@@ -52,6 +54,7 @@ from conftest import (
     unregister_instance,
 )
 from mcp_client import Agent, text_of
+from tool_site import STANDIN, STANDIN_ENTRY_POINTS, distribution
 from websockets.sync.client import connect
 
 from manypens import cli
@@ -64,6 +67,9 @@ STOP_S = 6
 DOCKER_STOP_S = 10
 # The whole stop (cli.SHUTDOWN_GRACE_S, 8 s) with a reserve, below DOCKER_STOP_S
 STOP_LIMIT_S = 9
+# How long the slow receiver takes for an event: the events behind the first one would hold the
+# stop up far beyond STOP_LIMIT_S
+SLOW_RECEIVER_S = 30
 # Starts a command on one CPU (the first one this process may use), as in a small container or on a
 # CI runner; the worker processes of the server inherit it
 ONE_CPU = (
@@ -146,9 +152,16 @@ def stop(proc: subprocess.Popen) -> None:
 @pytest.fixture
 def site(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[tuple[Site, subprocess.Popen]]:
     """A server with an admin, a board and an API key; parametrized with "one CPU", it runs on one
-    CPU only."""
-    cpu = min(os.sched_getaffinity(0)) if getattr(request, "param", None) == "one CPU" else None
+    CPU only; with "slow receiver", every event takes a receiver SLOW_RECEIVER_S."""
+    case = getattr(request, "param", None)
+    cpu = min(os.sched_getaffinity(0)) if case == "one CPU" else None
     env = {**cli_environment(tmp_path / "home"), "MP_SMTP_HOST": ""}
+    if case == "slow receiver":
+        packages = distribution(
+            tmp_path / "site", "manypens-standin", STANDIN_ENTRY_POINTS, [STANDIN]
+        )
+        path = os.pathsep.join(p for p in (str(packages), env.get("PYTHONPATH")) if p)
+        env |= {"PYTHONPATH": path, "MP_EVENTS": "slow", "STANDIN_SLOW_S": str(SLOW_RECEIVER_S)}
     data = tmp_path / "data"
     init = subprocess.run(
         [str(MANYPENS_COMMAND), "init", "--data-dir", str(data)],
@@ -473,28 +486,9 @@ def test_the_time_for_running_requests_counts_from_the_first_signal(
     assert stop([], 50.0) == pytest.approx(wait)
 
 
-@pytest.mark.parametrize("site", ["all CPUs", ONE_CPU_CASE], indirect=True)
-def test_a_request_still_running_at_the_end_of_its_time_is_cancelled_and_the_stop_ends_in_time(
-    site: tuple[Site, subprocess.Popen],
-) -> None:
-    """A request that does not end (here: the rest of its body never comes) holds the stop up until
-    SHUTDOWN_GRACE_S - SHUTDOWN_END_S after the signal. Then it is cancelled and gets 503
-    server_stopping, and the server ends in order, the worker processes of the MCP tools included:
-    the whole stop takes less than STOP_LIMIT_S, also on one CPU, before Docker would kill it
-    (DOCKER_STOP_S)."""
-    site_, proc = site
-    log = site_.tmp / "serve.log"
-    agent = Agent(site_.url, site_.key)
-    shape = {"type": "rectangle", "x": 0, "y": 0, "width": 160, "height": 80, "label": "Start"}
-    for tool, args in (
-        ("draw_create_elements", {"board_id": site_.board, "elements": [shape]}),
-        ("draw_read_board", {"board_id": site_.board}),  # the worker processes, which end last
-        ("draw_render_png", {"board_id": site_.board}),
-    ):
-        result = agent.call(tool, args)
-        assert not result.is_error, text_of(result)
-    assert len(workers_of(proc.pid)) >= 2
-    answers: list[tuple[float, bytes]] = []
+def endless(site_: Site, answers: list[tuple[float, bytes]]):
+    """A request that does not end; its answer goes into `answers` (time of its first byte, the
+    whole answer)."""
 
     def endless_request() -> None:
         # The body is announced with its length, and only its beginning is sent: the request waits
@@ -522,6 +516,33 @@ def test_a_request_still_running_at_the_end_of_its_time_is_cancelled_and_the_sto
                     sock.settimeout(max(0.01, deadline - time.monotonic()))
             if first is not None:
                 answers.append((first, answer))
+
+    return endless_request
+
+
+@pytest.mark.parametrize("site", ["all CPUs", ONE_CPU_CASE], indirect=True)
+def test_a_request_still_running_at_the_end_of_its_time_is_cancelled_and_the_stop_ends_in_time(
+    site: tuple[Site, subprocess.Popen],
+) -> None:
+    """A request that does not end (here: the rest of its body never comes) holds the stop up until
+    SHUTDOWN_GRACE_S - SHUTDOWN_END_S after the signal. Then it is cancelled and gets 503
+    server_stopping, and the server ends in order, the worker processes of the MCP tools included:
+    the whole stop takes less than STOP_LIMIT_S, also on one CPU, before Docker would kill it
+    (DOCKER_STOP_S)."""
+    site_, proc = site
+    log = site_.tmp / "serve.log"
+    agent = Agent(site_.url, site_.key)
+    shape = {"type": "rectangle", "x": 0, "y": 0, "width": 160, "height": 80, "label": "Start"}
+    for tool, args in (
+        ("draw_create_elements", {"board_id": site_.board, "elements": [shape]}),
+        ("draw_read_board", {"board_id": site_.board}),  # the worker processes, which end last
+        ("draw_render_png", {"board_id": site_.board}),
+    ):
+        result = agent.call(tool, args)
+        assert not result.is_error, text_of(result)
+    assert len(workers_of(proc.pid)) >= 2
+    answers: list[tuple[float, bytes]] = []
+    endless_request = endless(site_, answers)
 
     thread = threading.Thread(target=endless_request, daemon=True)
     thread.start()
@@ -561,3 +582,50 @@ def test_a_request_still_running_at_the_end_of_its_time_is_cancelled_and_the_sto
         "leaked semaphore",
     ):
         assert bad not in text, text[-3000:]
+
+
+@pytest.mark.parametrize("site", ["slow receiver"], indirect=True)
+def test_events_that_wait_for_a_slow_receiver_do_not_hold_the_stop_up_beyond_its_time(
+    site: tuple[Site, subprocess.Popen],
+) -> None:
+    """The receivers of events get what waits for them during the stop. At the end of the
+    application the server waits for the rest only until the end of the time of the stop, not the
+    whole time it would wait otherwise (events.DRAIN_S): here a request holds the stop up until it
+    is cancelled, and the events of three MCP calls wait for a receiver that takes SLOW_RECEIVER_S
+    for each. The stop ends within STOP_LIMIT_S and the log says how many events were not
+    delivered."""
+    site_, proc = site
+    log = site_.tmp / "serve.log"
+    agent = Agent(site_.url, site_.key)
+    shape = {"type": "rectangle", "x": 0, "y": 0, "width": 160, "height": 80, "label": "Start"}
+    for tool, args in (
+        ("draw_create_elements", {"board_id": site_.board, "elements": [shape]}),
+        ("draw_read_board", {"board_id": site_.board}),
+        ("draw_list_boards", {}),
+    ):
+        began = time.monotonic()
+        result = agent.call(tool, args)
+        assert not result.is_error, text_of(result)
+        # The call does not wait for the receiver
+        assert time.monotonic() - began < SLOW_RECEIVER_S / 3
+    answers: list[tuple[float, bytes]] = []
+    thread = threading.Thread(target=endless(site_, answers), daemon=True)
+    thread.start()
+    try:
+        time.sleep(1)  # the request has begun
+        began = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        code = proc.wait(timeout=DOCKER_STOP_S + 5)
+        took = time.monotonic() - began
+    finally:
+        thread.join(DOCKER_STOP_S + 5)
+    text = log.read_text()
+    assert took < STOP_LIMIT_S, (took, text[-3000:])
+    assert code == -signal.SIGTERM
+    assert re.search(
+        r"WARNING: +manypens\.events: \d+ event\(s\) not delivered to the receivers: the "
+        r"application ended before they were",
+        text,
+    ), text[-3000:]
+    assert "Application shutdown complete." in text, text[-3000:]
+    assert "Traceback" not in text, text[-3000:]
