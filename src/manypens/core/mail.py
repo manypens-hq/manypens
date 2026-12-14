@@ -12,6 +12,10 @@ the host (DNS), and of the name of this host that the mail gives the server (EHL
 and the mail waits for its answer or for the stop (`_stoppable`). The mail is not sent, and not sent again after the
 restart.
 
+A mail has smtp_timeout_seconds in all (`send_mail`): the lookups, the connection, the handshake, and every exchange
+with the server together. When that time is up, the mail is stopped the same way (`_Sending.expire`) and send_mail
+raises MailError, so that a mail server that does not answer holds a request (an invitation) no longer than that.
+
 TLS (smtp_tls "tls" and "starttls") checks the certificate of the server against the certificate authorities of the
 system and its name against smtp_host (ssl.create_default_context)."""
 
@@ -58,6 +62,7 @@ class _Sending:
         self.number = next(_numbers)  # names the mail in the log, without its address
         self.sock: socket.socket | None = None
         self.stopped = False
+        self.expired = False  # stopped because its time (smtp_timeout_seconds) was up
         self.waiting: threading.Event | None = None  # set by stop_sending: the lookup of the host is not awaited
 
     def reach(self, sock: socket.socket) -> None:
@@ -74,6 +79,30 @@ class _Sending:
         if self.stopped:
             raise smtplib.SMTPServerDisconnected("stopped")
 
+    def halt(self) -> socket.socket | None:
+        """Mark the mail stopped and end a wait for a lookup (lock held); its connection, if it has one yet."""
+        self.stopped = True
+        if self.waiting is not None:
+            self.waiting.set()
+        return self.sock
+
+    def expire(self) -> None:
+        """The time of the mail is up (a timer of send_mail): stopped like by stop_sending, without its warning."""
+        with _sending_lock:
+            if self.stopped:
+                return
+            self.expired = True
+            sock = self.halt()
+        _shut_down(sock)
+
+
+def _shut_down(sock: socket.socket | None) -> None:
+    """Shut the connection of a mail down, also under TLS: it ends a connect, a handshake, and a wait for an answer in
+    the thread of the mail."""
+    if sock is not None:
+        with contextlib.suppress(OSError):  # not connected yet, or closed already
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
+
 
 _numbers = itertools.count(1)
 _sending: set[_Sending] = set()
@@ -88,19 +117,11 @@ def stop_sending() -> int:
     """Stop every mail being sent now (when the server stops): its connection to the SMTP server is shut down, and
     send_mail raises MailError. One warning per mail, without its address. The number of mails stopped."""
     with _sending_lock:
-        stopping = [(mail, mail.sock) for mail in _sending]
-        for mail, _ in stopping:
-            mail.stopped = True
-            if mail.waiting is not None:
-                mail.waiting.set()
+        stopping = [(mail, mail.halt()) for mail in _sending]
     for mail, sock in stopping:
         log.warning("Mail %d stopped because the server stops: it is not sent, and not sent again after the restart",
                     mail.number)
-        if sock is not None:
-            with contextlib.suppress(OSError):  # not connected yet, or closed already
-                # The shutdown of the socket itself, also under TLS: it ends a connect, a handshake, and a wait for
-                # an answer in the thread of the mail
-                socket.socket.shutdown(sock, socket.SHUT_RDWR)
+        _shut_down(sock)
     return len(stopping)
 
 
@@ -240,7 +261,8 @@ class _StartTLS:
 
 
 def send_mail(settings: Settings, to: str, subject: str, body: str) -> None:
-    """Send the mail through the configured SMTP server; MailError if that fails or the server stops meanwhile."""
+    """Send the mail through the configured SMTP server; MailError if that fails, takes longer than
+    smtp_timeout_seconds in all (MailError("TimeoutError")), or the server stops meanwhile."""
     msg = EmailMessage()
     msg["From"] = settings.smtp_from
     msg["To"] = to
@@ -249,17 +271,22 @@ def send_mail(settings: Settings, to: str, subject: str, body: str) -> None:
     hostname = settings.smtp_host
     context = ssl.create_default_context()  # checks the certificate and that it names hostname
     mail = _Sending()
+    timeout = settings.smtp_timeout_seconds
     with _sending_lock:
         _sending.add(mail)
+    # Ends the mail when its time is up, wherever it waits (see the module)
+    timer = threading.Timer(timeout, mail.expire)
+    timer.daemon = True
     try:
+        timer.start()
         # The name of this host in EHLO/HELO, as smtplib finds it (`_own_name`), but reachable by stop_sending:
         # without local_hostname smtplib looks it up itself, which waits for a name server when the name of the
         # host is not in /etc/hosts
         local_hostname = _stoppable(mail, _own_name)
         if settings.smtp_tls == "tls":
-            smtp: smtplib.SMTP = smtplib.SMTP_SSL(timeout=20, context=context, local_hostname=local_hostname)
+            smtp: smtplib.SMTP = smtplib.SMTP_SSL(timeout=timeout, context=context, local_hostname=local_hostname)
         else:
-            smtp = smtplib.SMTP(timeout=20, local_hostname=local_hostname)
+            smtp = smtplib.SMTP(timeout=timeout, local_hostname=local_hostname)
         implicit_tls = settings.smtp_tls == "tls"
 
         def get_socket(host: str, port: int, timeout: float) -> socket.socket:
@@ -281,7 +308,10 @@ def send_mail(settings: Settings, to: str, subject: str, body: str) -> None:
     # ValueError: smtplib and ssl raise it for what the settings or the server got wrong (a name of a host that is
     # no valid IDNA, a header smtplib refuses), which is a failed mail as well
     except (OSError, smtplib.SMTPException, ValueError) as exc:
+        if mail.expired:
+            raise MailError("TimeoutError") from exc
         raise MailError(type(exc).__name__) from exc
     finally:
+        timer.cancel()
         with _sending_lock:
             _sending.discard(mail)

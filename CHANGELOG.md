@@ -14,6 +14,11 @@ release may change.
   removes a member or a member leaves a workspace, and the admin log keeps
   it. `draw.board.deleted` (actor, workspace_id, board) is reported when a
   board is deleted. See [docs/extending.md](docs/extending.md).
+- **`smtp_timeout_seconds`** (`MP_SMTP_TIMEOUT_SECONDS`, 10 by default, 1
+  to 120) is the time one mail may take in all. An invitation whose mail
+  server does not answer ends with 502 `mail_failed` after that time; before,
+  each step of the mail could wait 20 seconds and held a thread of the
+  server that long.
 
 ### Changed
 

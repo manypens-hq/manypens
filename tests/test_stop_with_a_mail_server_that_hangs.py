@@ -96,6 +96,8 @@ def test_a_mail_that_hangs_is_stopped_within_the_time_and_the_invitations_are_as
         "MP_SMTP_HOST": host,
         "MP_SMTP_PORT": str(server.port),
         "MP_SMTP_TLS": mode,
+        # Longer than the stop: the mails still wait for the server when it stops
+        "MP_SMTP_TIMEOUT_SECONDS": "60",
         "SSL_CERT_FILE": str(authority.ca_file),  # the authority of the test, for this server only
     }
     data = tmp_path / "data"
