@@ -125,6 +125,17 @@ class Connection:
         self.cm.__exit__(None, None, None)
 
 
+class Disposal:
+    """Closes the pool of a site when the connections of a test are closed (its clients never
+    start the lifespan, which would dispose it)."""
+
+    def __init__(self, site: Site) -> None:
+        self.site = site
+
+    def close(self) -> None:
+        self.site.app.state.engine.dispose()
+
+
 @pytest.fixture
 def portal() -> Iterator[BlockingPortal]:
     with anyio.from_thread.start_blocking_portal() as running:
@@ -132,8 +143,8 @@ def portal() -> Iterator[BlockingPortal]:
 
 
 @pytest.fixture
-def connections() -> Iterator[list[Connection]]:
-    opened: list[Connection] = []
+def connections() -> Iterator[list[Connection | Disposal]]:
+    opened: list[Connection | Disposal] = []
     yield opened
     with contextlib.ExitStack() as stack:
         for c in opened:
@@ -202,8 +213,11 @@ def allow(
 
 
 @pytest.fixture
-def site(clean_db: str, portal: BlockingPortal) -> Site:
-    return make_site(clean_db, portal)
+def site(clean_db: str, portal: BlockingPortal) -> Iterator[Site]:
+    made = make_site(clean_db, portal)
+    yield made
+    # The clients never start the lifespan, which would dispose the pool at its end
+    made.app.state.engine.dispose()
 
 
 def test_guests_of_one_address_within_the_allowance_are_answered_at_once(
@@ -305,6 +319,7 @@ def test_the_address_forwarded_by_a_trusted_proxy_counts_and_a_forged_one_does_n
     clean_db, portal, connections, monkeypatch
 ):
     site = make_site(clean_db, portal, trusted_proxies=[PROXY])
+    connections.append(Disposal(site))
     allow(monkeypatch, site, at_once=1, answers_per_s=0.2)
     # Two clients behind the trusted proxy: each its own allowance
     through = [Connection(guest(site, PROXY, address), site.board) for address in (A, B)]
