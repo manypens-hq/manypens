@@ -3,11 +3,15 @@
 
 Usage:
     uv run python scripts/install_test.py [--python VERSION] [--wheel PATH]
+                                          [--time-limit SECONDS]
 
-    --python VERSION   Python of the fresh virtual environment (default 3.12);
-                       uv finds it, or installs it if it is missing
-    --wheel PATH       the wheel to install; without it, the wheel is built
-                       from this checkout with `uv build --wheel`
+    --python VERSION      Python of the fresh virtual environment (default
+                          3.12); uv finds it, or installs it if it is missing
+    --wheel PATH          the wheel to install; without it, the wheel is built
+                          from this checkout with `uv build --wheel`
+    --time-limit SECONDS  time for the whole test (default 600); when it is
+                          up, the test stops the step it is in, cleans up,
+                          and fails
 
 Steps:
   1. Build the wheel (needs Node.js and npm), unless --wheel names one.
@@ -38,8 +42,9 @@ Steps:
  10. The server stops cleanly; its log has no errors; the database holds the
      admin account and the two boards.
 
-The temporary directory is removed in the end, also after a failure and when
-the script is stopped with Ctrl+C, SIGTERM or SIGHUP. Exit code 0 only if every
+The temporary directory is removed in the end, also after a failure, when the
+time limit is up, and when the script is stopped with Ctrl+C, SIGTERM or
+SIGHUP. Exit code 0 only if every
 step passed, 1 if one failed, 2 for wrong usage, 128 + the signal number when
 stopped by a signal. Linux and macOS; the Playwright browsers must be installed
 (uv run playwright install chromium). pip in the virtual environment does not
@@ -114,10 +119,24 @@ START_TIMEOUT = 60  # seconds for `manypens serve` to answer; the first start co
 STOP_TIMEOUT = 20
 SHUTDOWN = "Application shutdown complete."
 BROWSER_TIMEOUT = 15_000  # milliseconds for each expectation in the browser
+# Seconds for the whole test. Its jobs in the continuous integration end after 15 minutes (Linux)
+# and 20 minutes (macOS), including the installation of the tools before it: the test ends well
+# before, with its own message and after cleaning up, even if a step hangs whose own time limit
+# is longer.
+TIME_LIMIT = 600
 
 
 class Failure(Exception):
     """A step failed; the message says what was expected and what happened."""
+
+
+class TimeLimitReached(BaseException):
+    """The time of the whole test is up. Raised by a timer wherever the test is (a command, the
+    browser, a request), so that the cleanup runs; a BaseException, so that no `except Exception`
+    on the way swallows it."""
+
+
+CURRENT_STEP = ["preparation"]  # the title of the step that runs, for the message of the time limit
 
 
 def say(text: str) -> None:
@@ -127,6 +146,7 @@ def say(text: str) -> None:
 @contextmanager
 def step(title: str) -> Iterator[None]:
     say(f"\n==> {title}")
+    CURRENT_STEP[0] = title
     start = time.monotonic()
     yield
     say(f"    ok ({time.monotonic() - start:.1f} s)")
@@ -759,6 +779,26 @@ def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
             stop(server)
 
 
+@contextmanager
+def time_limit(seconds: float) -> Iterator[None]:
+    """Raises TimeLimitReached in the main thread once `seconds` have passed; the timer is off
+    again afterward."""
+
+    def up(signum: int, frame: FrameType | None) -> None:
+        raise TimeLimitReached(
+            f"the time limit of {seconds:g} s for the whole test is up, "
+            f"in the step: {CURRENT_STEP[0]}"
+        )
+
+    previous = signal.signal(signal.SIGALRM, up)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 STOP_SIGNALS = [signal.SIGTERM] + ([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])
 
 
@@ -789,7 +829,17 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="wheel to install (default: build one with uv build --wheel)",
     )
+    parser.add_argument(
+        "--time-limit",
+        type=float,
+        default=TIME_LIMIT,
+        metavar="SECONDS",
+        help=f"time for the whole test (default: {TIME_LIMIT})",
+    )
     args = parser.parse_args(argv)
+    if args.time_limit <= 0:
+        print("install_test.py: --time-limit must be more than 0 seconds", file=sys.stderr)
+        return 2
     if sys.platform == "win32":
         print("install_test.py: runs on Linux and macOS only", file=sys.stderr)
         return 2
@@ -809,8 +859,9 @@ def main(argv: list[str] | None = None) -> int:
     say(f"Installation test, Python {args.python}, temporary directory {tmp}")
     failures = []
     try:
-        install_test(args.python, args.wheel, tmp)
-    except Failure as exc:
+        with time_limit(args.time_limit):
+            install_test(args.python, args.wheel, tmp)
+    except (Failure, TimeLimitReached) as exc:
         failures.append(str(exc))
     except Exception:
         traceback.print_exc()

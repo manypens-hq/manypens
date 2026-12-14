@@ -3,11 +3,15 @@
 
 from __future__ import annotations
 
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import install_test
 import pytest
+import yaml
 
 from manypens.core import config
 
@@ -83,3 +87,59 @@ def test_error_lines_of_the_log() -> None:
         "Traceback (most recent call last):",
         "2026-11-30T10:00:04+0000 CRITICAL: manypens: gone",
     ]
+
+
+ROOT = Path(__file__).resolve().parents[1]
+# What the jobs of the installation test do before it, at most: install uv, Node.js, the
+# dependencies, and Chromium (with its libraries on Linux). About two minutes in the continuous
+# integration.
+TOOLS_BEFORE_THE_TEST_S = 300
+
+
+@pytest.mark.parametrize("job", ["install", "install-macos"])
+def test_the_time_limit_of_the_test_ends_it_before_its_job_ends(job: str) -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    job_limit_s = workflow["jobs"][job]["timeout-minutes"] * 60
+    assert job_limit_s >= install_test.TIME_LIMIT + TOOLS_BEFORE_THE_TEST_S
+
+
+def test_a_step_that_hangs_ends_with_the_time_limit_and_the_cleanup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A command that would run for 20 s, with a time limit of its own of 900 s, ends after the
+    time limit of the whole test (1 s): the command is ended, the temporary directory is gone,
+    and the test fails with a message that names the step."""
+    started: dict[str, Path] = {}
+
+    def hanging(python_version: str, wheel: Path | None, tmp: Path) -> None:
+        started["tmp"] = tmp
+        with install_test.step("A step that hangs"):
+            install_test.run(["sleep", "20"], cwd=tmp, timeout=900, what="sleep")
+
+    monkeypatch.setattr(install_test, "install_test", hanging)
+    handlers = {s: signal.getsignal(s) for s in (*install_test.STOP_SIGNALS, signal.SIGALRM)}
+    start = time.monotonic()
+    try:
+        code = install_test.main(["--time-limit", "1"])
+    finally:
+        for s, handler in handlers.items():
+            signal.signal(s, handler)
+    took = time.monotonic() - start
+    err = capsys.readouterr().err
+    assert code == 1
+    assert took < 15, took
+    assert (
+        "FAILED: the time limit of 1 s for the whole test is up, in the step: A step that hangs"
+        in err
+    )
+    assert not started["tmp"].exists()
+    left = subprocess.run(["pgrep", "-x", "-f", "sleep 20"], capture_output=True, check=False)
+    assert left.returncode == 1, left.stdout
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+
+
+def test_the_time_limit_has_to_be_positive(capsys: pytest.CaptureFixture[str]) -> None:
+    assert install_test.main(["--time-limit", "0"]) == 2
+    assert "--time-limit must be more than 0 seconds" in capsys.readouterr().err
