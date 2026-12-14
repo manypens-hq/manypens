@@ -730,12 +730,13 @@ def credential_problems(text: str) -> list[str]:
     command that only removes variables puts nothing there): a line of a code block, or a code span
     in the text around them that holds more than the name of a variable. Words in a sentence
     ("read the token", "do not set `UV_PUBLISH_TOKEN`") are no command."""
-    found, in_block = [], False
+    found, fence = [], ""
     for number, line in commands(text):
-        if re.match(r"\s*(?:```|~~~)", line):
-            in_block = not in_block
+        opened = re.match(r"\s*(```|~~~)", line)
+        if opened and (not fence or opened.group(1) == fence):
+            fence = "" if fence else opened.group(1)
             continue
-        if in_block:
+        if fence:
             parts = [line]
         else:
             parts = [span for span in re.findall(r"`([^`]+)`", line) if not NAME.fullmatch(span)]
@@ -849,6 +850,9 @@ def test_the_documentation_uploads_checked_files_only() -> None:
         assert credential_problems(f"```\n{line}\n```\n") == [
             "line 2: credentials in a variable"
         ], line
+    # A fence of the other kind inside a block does not end it
+    mixed = "```\n~~~\nexport UV_PUBLISH_TOKEN\n```\n"
+    assert credential_problems(mixed) == ["line 3: credentials in a variable"]
     for sentence in (
         "Agents read secrets from the environment.",
         "Do not set `UV_PUBLISH_TOKEN`, and do not `read` a password into `$TWINE_PASSWORD`.",

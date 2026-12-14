@@ -369,14 +369,17 @@ def test_an_indented_code_block_is_code(tmp_path: Path) -> None:
 def test_a_setext_heading_has_an_anchor(tmp_path: Path) -> None:
     page = (
         "Page\n====\n\nFirst steps\n-----------\n\nA heading over\ntwo lines\n---\n\n"
-        "Text.\n\n---\n\nNot a heading\n\n- An item\n---\n\n| a | b |\n---\n\n"
+        "Text.\n\n---\n\nNot a heading\n\n- An item\n---\n\n"
+        "| a | b |\n|---|:-:|\n| c | d |\n---\n\n| e | f |\n---\n\n"
     )
+    # A table is no heading; lines with pipes but without a delimiter row are a paragraph
     links = "[1](#page) [2](#first-steps) [3](#a-heading-over-two-lines) [4](#an-item)\n"
-    links += "[5](#-a--b-)\n"
+    links += "[5](#-a--b-) [6](#-c--d-) [7](#-e--f-)\n"
     root = tree(tmp_path, docs__use_md=page + links)
     assert findings(root) == [
-        "docs/use.md:23: no heading with the anchor #an-item in docs/use.md: #an-item",
-        "docs/use.md:24: no heading with the anchor #-a--b- in docs/use.md: #-a--b-",
+        "docs/use.md:28: no heading with the anchor #an-item in docs/use.md: #an-item",
+        "docs/use.md:29: no heading with the anchor #-a--b- in docs/use.md: #-a--b-",
+        "docs/use.md:29: no heading with the anchor #-c--d- in docs/use.md: #-c--d-",
     ]
 
 

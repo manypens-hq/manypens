@@ -68,6 +68,8 @@ _SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
 _LIST_ITEM = re.compile(r"^( *)([-*+]|\d{1,9}[.)])([ \t]+|$)")
 # A thematic break ("* * *", "- - -", "___"), which is not a list item
 _BREAK = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+# The delimiter row under the header of a table ("|---|:--:|"), which makes the lines a table
+_TABLE_DELIMITER = re.compile(r"^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
 # A link or an image. Its text and the blanks around its target may go over line ends (the pages
 # are wrapped), never over an empty line.
 _INLINE = re.compile(
@@ -175,7 +177,8 @@ def _prose(text: str) -> tuple[str, list[tuple[int, str]]]:
             underline
             and paragraph
             and indent >= base
-            and not paragraph[0][1].startswith((">", "|"))  # a block quote or a table
+            and not paragraph[0][1].startswith(">")  # a block quote
+            and not is_table(paragraph)
         ):
             headings.append((paragraph[0][0], " ".join(text for _, text in paragraph)))
             paragraph = []
@@ -194,6 +197,16 @@ def _prose(text: str) -> tuple[str, list[tuple[int, str]]]:
             continue
         paragraph.append((number, content.strip()))
     return _CODE_SPAN.sub(_blank, "\n".join(lines)), headings
+
+
+def is_table(paragraph: list[tuple[int, str]]) -> bool:
+    """Whether the lines are a table: a header row with a pipe and a delimiter row under it."""
+    return (
+        len(paragraph) > 1
+        and "|" in paragraph[0][1]
+        and "|" in paragraph[1][1]
+        and _TABLE_DELIMITER.match(paragraph[1][1]) is not None
+    )
 
 
 def anchor_of(heading: str) -> str:
