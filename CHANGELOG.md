@@ -77,6 +77,26 @@ release may change.
   files it lists, by their whole names. The description on the package index
   also gets absolute links where the README writes the target on the next
   line, in angle brackets, or in an attribute without quotes.
+- **Images no board shows any more are removed**, with their files, once
+  their last board is deleted, by itself or with its workspace. So are files
+  in `images/` without an image and unfinished `*.tmp` files once they are
+  an hour old, which an import or upload cut off before its commit, or a
+  crash, left behind. Before, they stayed for good.
+- **An import as a new board that fails leaves no board.** The board is
+  created in the transaction that stores the elements and images of the
+  import, not before it.
+- **An import whose request is cut off by a stop of the server** answers
+  503 only if it stores nothing. One that was committing already is stored
+  and gets its normal answer; before, it answered 503 and was stored, and a
+  client that tried again got every element twice.
+- **An import as a new board refuses a name longer than 100 characters**
+  (422 at `$.name`) instead of shortening it. The format allows 200, a board
+  name 100.
+- **The stop of the application no longer leaves a connection to the
+  database open behind it.** A removal of ended data that was still running
+  when the application stopped put its connection back after the pool was
+  closed, and it stayed open until the process ended. The stop now waits up
+  to 0.3 s for it, and no further removal starts.
 - **One cookie for read links instead of one per board.** Every link a
   guest opened set a cookie of its own, so the cookie header grew with every
   link until a server or proxy refused the requests. One cookie now holds the
@@ -110,6 +130,11 @@ release may change.
   field, an element id that is not in the board, or the type of an image is
   named by its place, the rule, and the kind of value given, in the message
   to the agent and in the action log.
+- **An import no longer outlives a permission removed while it is stored.**
+  On PostgreSQL a role lowered to viewer, a membership ended, or an account
+  disabled between the last check of an import and its commit was not seen,
+  and the import was stored. The check now holds what it read until the
+  commit, and the change waits for it.
 - **Guests of a read link share one limit per address for the whole
   board.** Every new connection got the whole board at once, so a guest
   could have it computed and sent again and again by opening new

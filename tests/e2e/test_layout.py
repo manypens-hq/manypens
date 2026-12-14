@@ -10,7 +10,16 @@ board.
 import re
 
 import pytest
-from editor_helpers import canvas_box, create_board, drag, open_board, wait_synced
+from editor_helpers import (
+    canvas_box,
+    create_board,
+    drag,
+    eventually,
+    open_board,
+    wait_animations,
+    wait_drawn,
+    wait_synced,
+)
 from playwright.sync_api import Browser, Page, expect
 
 from conftest import interface_texts
@@ -68,11 +77,18 @@ def test_view_controls_can_be_dragged_and_stay_where_dropped(browser: Browser, f
 
     # It is attached to the nearer corner (top right): in a narrower window the distance to the right and to the top
     # stays the same
-    kept = gaps(page)
+    kept, wide = gaps(page), canvas_box(page)["width"]
     page.set_viewport_size({"width": 1000, "height": 700})
-    page.wait_for_timeout(300)
-    narrow = gaps(page)
-    assert narrow["right"] == pytest.approx(kept["right"], abs=1) and narrow["top"] == pytest.approx(kept["top"], abs=1)
+
+    def placed_anew(narrow: dict) -> bool:
+        """The editor has measured the narrower canvas and placed the panel at the same distance from its corner."""
+        return (
+            canvas_box(page)["width"] < wide
+            and narrow["right"] == pytest.approx(kept["right"], abs=1)
+            and narrow["top"] == pytest.approx(kept["top"], abs=1)
+        )
+
+    eventually(lambda: gaps(page), placed_anew)
 
     # It cannot be dragged out of the canvas
     drag(page, grip_center(page), (999, 2))
@@ -205,7 +221,7 @@ def test_menus_open_towards_the_free_side_when_the_menu_bar_is_moved(browser: Br
     placed = bar(page, "menubar")
     page.get_by_test_id("menu-file").click()
     page.get_by_test_id("menu-exportJson").wait_for()
-    page.wait_for_timeout(250)  # the menu slides into place briefly when it opens
+    wait_animations(page, "[role=menu]")  # the menu slides into place briefly when it opens
     m = menu.bounding_box()
     assert m["y"] + m["height"] <= placed["y"]
     assert m["x"] >= 0 and m["x"] + m["width"] <= box["x"] + box["width"] + 1
@@ -368,7 +384,7 @@ def test_low_windows_keep_every_bar_inside_in_every_layout(browser: Browser, fre
         page.get_by_test_id("layout-open").click()
         page.get_by_test_id(f"layout-{preset}").click()
         page.keyboard.press("Escape")
-        page.wait_for_timeout(200)
+        wait_drawn(page)
         boxes = {p: page.locator(f".{p}").bounding_box() for p in ("menubar", "toolbar", "viewbar", "participants")}
         for name, b in boxes.items():
             assert b["y"] >= 0 and b["y"] + b["height"] <= height and b["x"] >= 0 and b["x"] + b["width"] <= 1280, (

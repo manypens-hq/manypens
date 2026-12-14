@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
-from editor_helpers import create_board
+from editor_helpers import create_board, wait_drawn
 from playwright.sync_api import Browser, Page, expect
 
 from conftest import ADMIN_PASSWORD, Instance, _instance
@@ -213,7 +213,7 @@ def test_a_kept_entry_that_is_no_way_back_leads_to_the_start_page(browser: Brows
     expect(page).to_have_url(f"{url}/draw")
     expect(page.get_by_test_id("home")).to_be_visible()
     assert kept(page) is None
-    page.wait_for_timeout(300)
+    wait_drawn(page)  # a redirect, if any, happens in an effect right after the render that shows the page
     expect(page).to_have_url(f"{url}/draw")
     page.context.close()
 
@@ -270,5 +270,5 @@ def test_another_authentication_leads_to_the_page_asked_for(page: Page, token_au
     assert kept(page) is None
     page.goto(f"{url}/")
     expect(page).to_have_url(f"{url}/draw")
-    page.wait_for_timeout(300)
+    wait_drawn(page)  # a redirect, if any, happens in an effect right after the render that shows the page
     expect(page).to_have_url(f"{url}/draw")

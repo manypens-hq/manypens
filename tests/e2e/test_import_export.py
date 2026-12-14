@@ -372,8 +372,8 @@ def test_an_answer_without_the_ids_of_the_import_leads_nowhere(browser: Browser,
         expect(page.get_by_test_id("board-row")).to_have_count(1)
         addresses.clear()
         page.get_by_test_id("import-board-input").set_input_files(str(EXAMPLE))
+        # The page shows the message instead of going to the board, in the same step: nothing follows it
         expect(page.get_by_test_id("action-error")).to_have_text(general)
-        page.wait_for_timeout(300)
         expect(page).to_have_url(workspace)
         assert addresses == [], (body, addresses)
         page.unroute(workspace_import)

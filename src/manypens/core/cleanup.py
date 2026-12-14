@@ -69,6 +69,9 @@ UNCONNECTED_CLIENTS_KEPT = timedelta(hours=24)
 IDLE_CLIENTS_KEPT = timedelta(days=90)
 # Rows per transaction.
 BATCH = 500
+# The longest the stop of the application waits for a removal that is running (`running`), out of
+# the time the end of the application has (cli.SHUTDOWN_END_S).
+STOP_WAIT_S = 0.3
 
 
 def _ended(
@@ -207,18 +210,22 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-async def _every_interval(sessionmaker: Callable[[], DbSession], password_sign_in: bool) -> None:
-    while True:
+async def _every_interval(
+    sessionmaker: Callable[[], DbSession], password_sign_in: bool, stop: asyncio.Event
+) -> None:
+    while not stop.is_set():
         try:
             await run_in_threadpool(
                 functools.partial(remove_ended, sessionmaker, password_sign_in=password_sign_in)
             )
-            await run_in_threadpool(remove_unused_oauth, sessionmaker)
+            if not stop.is_set():  # the application stops: no further removal starts
+                await run_in_threadpool(remove_unused_oauth, sessionmaker)
         except Exception:
             # A failed run (for example a database that is briefly unreachable) is tried again at
             # the next interval.
             log.exception("Removing ended data failed")
-        await asyncio.sleep(INTERVAL_S)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), INTERVAL_S)
 
 
 @contextlib.asynccontextmanager
@@ -226,13 +233,28 @@ async def running(
     sessionmaker: Callable[[], DbSession], *, password_sign_in: bool = True
 ) -> AsyncIterator[None]:
     """The removal at the start and then every INTERVAL_S seconds, while the application runs;
-    `password_sign_in` as in remove_ended."""
+    `password_sign_in` as in remove_ended.
+
+    When the application stops, a removal that is running is waited for (at most STOP_WAIT_S)
+    before the application goes on and disposes its pool: the thread of a removal cannot be
+    cancelled, and one that still worked then would put its connection back into a pool that is
+    gone, where it stays open until the process ends."""
+    stop = asyncio.Event()
     task = asyncio.create_task(
-        _every_interval(sessionmaker, password_sign_in), name="remove-ended-data"
+        _every_interval(sessionmaker, password_sign_in, stop), name="remove-ended-data"
     )
     try:
         yield
     finally:
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        stop.set()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), STOP_WAIT_S)
+        except TimeoutError:
+            pass
+        finally:
+            # Not done in time, or the stop itself was cancelled: the task ends now (the thread
+            # of a removal it waits for works on)
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task

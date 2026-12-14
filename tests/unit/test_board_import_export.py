@@ -211,6 +211,29 @@ def test_import_as_new_board(boards):
     assert len(anna.get(f"/api/workspaces/{ws}").json()["boards"]) == count  # no board was created
 
 
+@pytest.mark.parametrize("length", [100, 101, 200])
+def test_a_name_longer_than_a_board_name_is_refused_not_shortened(boards, length):
+    """The format allows names of up to 200 characters, a board up to 100: a longer one is refused at
+    $.name, without quoting it, and no board is created; one of 100 is taken as it is. Imported
+    into an existing board, the name of the file is ignored, whatever its length."""
+    ws, new, anna, *_ = boards
+    doc = example()
+    doc["name"] = "N" * (length - 1) + "e"
+    count = len(anna.get(f"/api/workspaces/{ws}").json()["boards"])
+    r = anna.c.post(f"/api/workspaces/{ws}/boards/import", content=json.dumps(doc),
+                    headers={**anna.csrf(), "Content-Type": "application/json"})
+    if length <= 100:
+        assert r.status_code == 201, r.text
+        assert r.json()["name"] == doc["name"]
+        assert len(anna.get(f"/api/workspaces/{ws}").json()["boards"]) == count + 1
+    else:
+        assert r.status_code == 422, r.text
+        assert r.json() == {"detail": {"code": "import_invalid", "path": "$.name", "kind": "too_long",
+                                       "field": "", "limit": 100}}
+        assert len(anna.get(f"/api/workspaces/{ws}").json()["boards"]) == count
+    assert do_import(anna, new(), doc).status_code == 200
+
+
 def test_open_board_receives_import_live(boards):
     _, new, anna, ben, *_ = boards
     a = new()

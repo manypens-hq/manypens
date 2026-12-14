@@ -350,24 +350,27 @@ class Hub(foundation.Hub):
             if touch:
                 db.execute(update(Board).where(Board.id == room.board_id).values(updated_at=utcnow()))
 
-    def _append_parts(self, room: Room, parts: list[bytes], store=None, allowed=None) -> None:
+    def _append_parts(self, room: Room, parts: list[bytes], store=None, allowed=None, stored=None) -> None:
         """Several updates in one transaction: all of them are stored or none. `store(db)` (optional) writes the rows
-        that go with them in the same transaction (the images of an import) and returns what to write outside the
-        database (their files) or None. `allowed(db)` (optional) is the last check, in this transaction after every
-        row: if it raises, nothing is committed and no file written; the files come after it, right before the
+        that go with them in the same transaction, before them (the board of an import as a new board, the images of
+        an import), and returns what to write outside the database (their files) or None. `allowed(db)` (optional)
+        is the last check, in this transaction after every row: if it raises, nothing is committed and no file
+        written; the files come after it, right before the commit. `stored()` (optional) runs right after the
         commit."""
         last = room.last_id
         with self.sessionmaker() as db, db.begin():
+            files = store(db) if store is not None else None
             for data in parts:
                 last = db.scalar(insert(BoardUpdate).values(board_id=room.board_id, data=data)
                                  .returning(BoardUpdate.id))
             db.execute(update(Board).where(Board.id == room.board_id).values(updated_at=utcnow()))
-            files = store(db) if store is not None else None
             if allowed is not None:
                 allowed(db)
             if files is not None:
                 files()
         room.last_id = last
+        if stored is not None:
+            stored()
 
     def _compact(self, room: Room, state: bytes, upto: int) -> None:
         with self.sessionmaker() as db, db.begin():
@@ -615,11 +618,11 @@ class Hub(foundation.Hub):
             finally:
                 await self._release(room)
 
-    async def add(self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None):
+    async def add(self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None, stored=None):
         """Like `_add`, but it cannot be cancelled."""
-        return await _unbroken(self._add(board_id, prepare, admit, allowed, store))
+        return await _unbroken(self._add(board_id, prepare, admit, allowed, store, stored))
 
-    async def _add(self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None):
+    async def _add(self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None, stored=None):
         """A large change that only adds new elements (the import), without holding the room while it is built and
         checked, and without holding the event loop while it is applied.
 
@@ -630,9 +633,11 @@ class Hub(foundation.Hub):
         into the room one at a time with the event loop free in between, then to the participants. New elements are
         new keys of the map `elements`: changes of others since the copy do not touch them. If anything raises
         before the parts are stored, the board stays unchanged. `store(db)` (optional) writes what belongs to the
-        parts in their transaction (the images of an import): it is written only if they are. `allowed(db)` (thread
+        parts in their transaction (the images of an import): its rows are written only if the parts are (files it
+        saves may stay without a row; they are removed later, manypens.draw.unused). `allowed(db)` (thread
         pool, optional) raises if the change may no longer be made (the permissions of whoever makes it); it runs in
-        the transaction of the parts, right before its commit (_append_parts)."""
+        the transaction of the parts, right before its commit (_append_parts). `stored()` (thread pool, optional) runs
+        right after that commit, before the parts reach the room."""
         async with self._locked(board_id) as room:
             try:
                 if not room.loaded:
@@ -653,7 +658,7 @@ class Hub(foundation.Hub):
                 # into the shadow copy themselves. The present shadow copy stays until the parts are stored.
                 copy.apply_update(room.doc.get_update(base))
                 if parts or store is not None or allowed is not None:
-                    await run_in_threadpool(self._append_parts, room, parts, store, allowed)
+                    await run_in_threadpool(self._append_parts, room, parts, store, allowed, stored)
                 room.shadow = copy
                 applied = []
                 for data in parts:

@@ -6,6 +6,7 @@ without a violation is checked by the fixture no_csp_violations in every browser
 """
 
 import pytest
+from editor_helpers import eventually
 from playwright.sync_api import Browser, Route
 
 pytestmark = pytest.mark.e2e
@@ -29,6 +30,6 @@ def test_injected_inline_script_is_blocked(browser: Browser, fresh_instance):
     page.locator("#root h1").first.wait_for()  # the interface runs (fresh instance: setup)
     assert page.evaluate("window.__injected") is None
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") != "rgb(255, 0, 0)"
-    page.wait_for_timeout(300)
-    assert any("script" in v.lower() for v in csp_violations), csp_violations
+    # The browser reports the violation on the console, which reaches the test a moment later
+    eventually(lambda: csp_violations, lambda found: any("script" in v.lower() for v in found), page=page)
     page.context.close()

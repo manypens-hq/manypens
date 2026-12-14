@@ -3,7 +3,7 @@
 import math
 
 import pytest
-from editor_helpers import by_type, create_board, drag, open_board, to_screen, tool, wait_synced
+from editor_helpers import by_type, create_board, drag, open_board, to_screen, tool, wait_saved, wait_synced
 from playwright.sync_api import Browser, Page, expect
 
 from board_tools import write_elements
@@ -181,8 +181,7 @@ def test_dragging_the_end_away_unbinds_and_deleting_a_shape_keeps_the_arrow(boar
     page.mouse.click(*at(page, setup, 180, 150))
     assert page.get_by_test_id("board-canvas").get_attribute("data-selected") == A["id"]
     page.keyboard.press("Delete")
-    page.wait_for_timeout(200)
-    els = setup.elements()
+    els = wait_saved(page, setup)
     assert A["id"] not in els
     left = els[arrow["id"]]
     assert left["startBinding"] is None and left["endBinding"] is None

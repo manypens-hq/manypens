@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 import pytest
-from editor_helpers import create_board
+from editor_helpers import create_board, eventually
 from playwright.sync_api import Browser, expect
 
 from conftest import ADMIN_PASSWORD, browser_login
@@ -50,14 +50,10 @@ def test_leaving_the_start_page_while_it_loads_is_not_a_page_error(browser: Brow
     held = []
     page.route("**/api/workspaces", lambda route: held.append(route))  # never answered until the page is gone
     page.goto(f"{setup.url}/")
-    for _ in range(50):
-        if held:
-            break
-        page.wait_for_timeout(100)
-    assert held, "the start page did not request the workspaces"
+    eventually(lambda: held, bool, timeout=5.0, page=page)  # the route of the request runs a moment after it
     page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    # An error of the start page that is left would come while it is left, before the board loads
     page.wait_for_selector("[data-testid=board-sync][data-synced=true]")
-    page.wait_for_timeout(500)
     assert errors == []
     page.context.close()
 
@@ -200,7 +196,7 @@ def test_leaving_the_start_page_while_the_answer_arrives_is_not_a_page_error(bro
             page.goto(f"{setup.url}/")
         assert answer.value.status == 200
         page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+        # An error of the start page that is left would come while it is left, before the board loads
         page.wait_for_selector("[data-testid=board-sync][data-synced=true]")
-        page.wait_for_timeout(500)
     assert errors == []
     page.context.close()

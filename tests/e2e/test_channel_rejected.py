@@ -8,7 +8,7 @@ invalid update to the server over the same connection, as another client would."
 import re
 
 import pytest
-from editor_helpers import create_board, drag, tool, wait_count, wait_synced
+from editor_helpers import create_board, drag, local, tool, wait_count, wait_synced
 from playwright.sync_api import Browser, WebSocketRoute, expect
 from pycrdt import Doc, Map, create_update_message
 from test_format_limits import put, rect
@@ -68,7 +68,8 @@ def test_rejected_update_reloads_board_without_local_changes(fresh_instance, bro
     page.keyboard.press("Control+a")
     # only the rectangle from the server; the drawing that was held back is discarded, not sent later
     expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", re.compile(r"^\S+$"))
-    page.wait_for_timeout(500)
+    # The document of the page holds nothing else either, so there is nothing left that it could send later
+    assert len(local(page)) == 1
     stored = wait_count(setup, setup.board_id, 1)
     assert all(isinstance(v, dict) and v.get("x") == 100 for v in stored.values())
 

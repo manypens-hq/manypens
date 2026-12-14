@@ -9,7 +9,7 @@ after a reload.
 import time
 
 import pytest
-from editor_helpers import create_board, drag, to_screen, tool, wait_synced
+from editor_helpers import create_board, drag, to_screen, tool, wait_saved, wait_synced
 from multi_helpers import local, open_routed, wait_local
 from playwright.sync_api import Browser, Page
 
@@ -83,7 +83,8 @@ def test_concurrent_edits_lose_nothing(browser: Browser, fresh_instance):
     assert len(final) == 10 and final[tid]["style"]["strokeColor"] == "#e03131"
 
     # 4. Reload: the same state with every change, on the server too
-    anna.wait_for_timeout(300)
+    for page in (anna, ben):
+        wait_saved(page, setup)
     for page in (anna, ben):
         page.reload()
         wait_synced(page)

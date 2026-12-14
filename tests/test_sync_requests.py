@@ -160,13 +160,18 @@ def portal() -> Iterator[BlockingPortal]:
 
 
 @pytest.fixture
-def site(clean_db: str, portal: BlockingPortal) -> Site:
-    return make_site(clean_db, ELEMENTS, portal)
+def site(clean_db: str, portal: BlockingPortal) -> Iterator[Site]:
+    made = make_site(clean_db, ELEMENTS, portal)
+    yield made
+    # The clients never start the lifespan, which would dispose the pool at its end
+    made.app.state.engine.dispose()
 
 
 @pytest.fixture
-def small_site(clean_db: str, portal: BlockingPortal) -> Site:
-    return make_site(clean_db, 3, portal)
+def small_site(clean_db: str, portal: BlockingPortal) -> Iterator[Site]:
+    made = make_site(clean_db, 3, portal)
+    yield made
+    made.app.state.engine.dispose()
 
 
 @dataclass

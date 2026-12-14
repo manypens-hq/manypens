@@ -36,7 +36,7 @@ def test_login_page_shows_throttling(browser: Browser, instance):
     welcome = page.get_by_role("heading", name="Workspaces", level=1)
     deadline = time.monotonic() + 30
     while not welcome.is_visible() and time.monotonic() < deadline:
-        page.wait_for_timeout(2000)
+        page.wait_for_timeout(2000)  # the window of the server is real time: try again every 2 s until it is over
         if not welcome.is_visible():
             page.locator("button[type=submit]").click()
     expect(welcome).to_be_visible()

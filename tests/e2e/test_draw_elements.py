@@ -6,7 +6,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from editor_helpers import by_type, canvas_pixels, create_board, drag, open_board, to_screen, tool, wait_synced
+from editor_helpers import (
+    by_type,
+    canvas_pixels,
+    create_board,
+    drag,
+    open_board,
+    to_screen,
+    tool,
+    wait_drawn,
+    wait_saved,
+    wait_synced,
+)
 from PIL import Image as PilImage
 from playwright.sync_api import Browser, expect
 
@@ -48,7 +59,7 @@ def test_shapes_lines_arrows_persist_and_are_shared(browser: Browser, fresh_inst
         page.mouse.click(*at(*p))
     page.keyboard.press("Enter")
 
-    els = setup.elements()
+    els = wait_saved(page, setup)
     counts = {k: len(by_type(els, k)) for k in ("rectangle", "ellipse", "diamond", "line", "arrow")}
     assert counts == {"rectangle": 1, "ellipse": 1, "diamond": 1, "line": 2, "arrow": 2}, [
         (e["type"], e["x"], e["y"], e.get("points")) for e in els.values() if e["type"] in ("line", "arrow")
@@ -62,7 +73,7 @@ def test_shapes_lines_arrows_persist_and_are_shared(browser: Browser, fresh_inst
     assert all(e["seed"] >= 1 for e in els.values())
 
     page.keyboard.press("Escape")  # clear the selection, so that its frame is not in the picture
-    page.wait_for_timeout(100)
+    wait_drawn(page)
     before = canvas_pixels(page)
     shot(before, "shapes-before-reload.png")
     page.reload()
@@ -139,7 +150,7 @@ def test_freehand_text_labels_persist(browser: Browser, fresh_instance):
     page.keyboard.type("<script>alert(1)</script><img src=x onerror=alert(2)>")
     page.keyboard.press("Escape")
 
-    els = setup.elements()
+    els = wait_saved(page, setup)
     labels = {e["type"]: e["label"]["text"] for e in els.values() if e.get("label")}
     assert labels == {k: f"Label {k}" for k in shapes}
     assert len(by_type(els, "freehand")) == 1 and len(by_type(els, "freehand")[0]["points"]) > 50
@@ -149,7 +160,7 @@ def test_freehand_text_labels_persist(browser: Browser, fresh_instance):
         "<script>alert(1)</script><img src=x onerror=alert(2)>",
     }
     page.keyboard.press("Escape")
-    page.wait_for_timeout(100)
+    wait_drawn(page)
     before = canvas_pixels(page)
     shot(before, "text-and-labels-before-reload.png")
     page.reload()

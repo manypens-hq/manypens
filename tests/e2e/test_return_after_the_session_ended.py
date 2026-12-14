@@ -22,7 +22,7 @@ from urllib.parse import urlencode
 
 import httpx
 import pytest
-from editor_helpers import BoardSetup, create_board, open_board, tool
+from editor_helpers import BoardSetup, create_board, open_board, tool, wait_drawn
 from PIL import Image as PilImage
 from playwright.sync_api import Browser, Page, expect
 
@@ -88,7 +88,7 @@ def test_the_same_account_returns_to_the_board_after_the_session_ended(browser: 
     # A page that loads afterward with the session stays where it is
     page.goto(f"{setup.url}/settings")
     expect(page.get_by_test_id("nav-settings")).to_be_visible()
-    page.wait_for_timeout(300)
+    wait_drawn(page)  # a redirect, if any, happens in an effect right after the render that shows the page
     expect(page).to_have_url(f"{setup.url}/settings")
     page.context.close()
 
@@ -140,7 +140,7 @@ def test_a_kept_address_that_is_no_way_back_leads_to_the_start_page(browser: Bro
     expect(page).to_have_url(f"{setup.url}/draw")
     expect(page.get_by_test_id("home")).to_be_visible()
     assert kept(page) is None
-    page.wait_for_timeout(300)
+    wait_drawn(page)  # a redirect, if any, happens in an effect right after the render that shows the page
     expect(page).to_have_url(f"{setup.url}/draw")
     assert errors == []
     page.context.close()
@@ -206,13 +206,13 @@ def test_a_page_opened_after_signing_in_in_another_tab_stays(browser: Browser, f
 
     page.goto(f"{setup.url}/settings")
     expect(page.get_by_test_id("nav-settings")).to_be_visible()
-    page.wait_for_timeout(300)
+    wait_drawn(page)  # a redirect, if any, happens in an effect right after the render that shows the page
     expect(page).to_have_url(f"{setup.url}/settings")
     assert kept(page) is None
     page.goto(f"{setup.url}/")
     expect(page).to_have_url(f"{setup.url}/draw")
     expect(page.get_by_test_id("home")).to_be_visible()
-    page.wait_for_timeout(300)
+    wait_drawn(page)  # a redirect, if any, happens in an effect right after the render that shows the page
     expect(page).to_have_url(f"{setup.url}/draw")
     page.context.close()
 
@@ -234,7 +234,7 @@ def test_the_sign_in_page_loaded_anew_after_signing_in_in_another_tab_leads_back
     expect(page).to_have_url(board)
     expect(page.get_by_test_id("board-sync")).to_have_attribute("data-synced", "true", timeout=10000)
     assert kept(page) is None
-    page.wait_for_timeout(300)
+    wait_drawn(page)  # a redirect, if any, happens in an effect right after the render that shows the page
     expect(page).to_have_url(board)
 
     # Used once: the sign-in page loaded once more leads to the start page
@@ -259,7 +259,7 @@ def test_the_sign_in_page_loaded_anew_for_another_account_leads_to_its_start_pag
     expect(page).to_have_url(f"{setup.url}/draw")
     expect(page.get_by_test_id("home")).to_be_visible()
     assert kept(page) is None
-    page.wait_for_timeout(300)
+    wait_drawn(page)  # a redirect, if any, happens in an effect right after the render that shows the page
     expect(page).to_have_url(f"{setup.url}/draw")
     page.context.close()
 

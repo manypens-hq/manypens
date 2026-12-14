@@ -30,11 +30,14 @@ BOARDS_QUOTA = "draw.boards"
 UNLIMITED_BOARDS = 2**53 - 1
 
 
-def check_board(db: DbSession, account_id: uuid.UUID, board_id: uuid.UUID, action: Action) -> tuple[Board, Role]:
-    board = db.get(Board, board_id)
+def check_board(db: DbSession, account_id: uuid.UUID, board_id: uuid.UUID, action: Action,
+                lock: bool = False) -> tuple[Board, Role]:
+    """The board and the role of the account in its workspace, if it allows the action. `lock`: the rows read are held
+    until the end of the transaction (manypens.core.permissions.role_in)."""
+    board = db.get(Board, board_id, with_for_update={"read": True} if lock else None)
     if board is None:
         raise NotFound
-    return board, check_workspace(db, account_id, board.workspace_id, action)
+    return board, check_workspace(db, account_id, board.workspace_id, action, lock)
 
 
 def _board(db: Db, me: Account, board_id: uuid.UUID, action: Action) -> tuple[Board, Role]:

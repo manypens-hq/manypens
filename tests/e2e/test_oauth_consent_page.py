@@ -22,7 +22,6 @@ import os
 import re
 import secrets
 import threading
-import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -32,7 +31,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import httpx
 import pytest
-from editor_helpers import BOARD_NAME, BoardSetup, create_board
+from editor_helpers import BOARD_NAME, BoardSetup, create_board, eventually, wait_drawn
 from playwright.sync_api import Browser, Page, Request, Route, expect
 from sqlalchemy import update
 from sqlalchemy.orm import Session as DbSession
@@ -516,6 +515,8 @@ def test_the_consent_page_cannot_be_framed(browser: Browser, team: BoardSetup, c
     with anna.expect_request(team.url + path):
         anna.goto(f"{callback.url}/frame?src={quote(team.url + path, safe='')}")
     expect(anna.frame_locator("#own").locator("#elsewhere")).to_be_visible()
+    # Nothing may happen here: a framed consent page that the browser let through would ask for the request once its
+    # scripts have loaded, and a blocked one sends nothing, so there is no event to wait for
     anna.wait_for_timeout(1500)
     assert not [u for u in framed if "/api/oauth/requests/" in u]
     # The request is still open in its own tab and can be decided there
@@ -575,7 +576,7 @@ def test_the_page_follows_the_answer_only_to_the_address_it_showed(
             expect(anna.get_by_test_id("consent-leaving")).to_have_count(0)
             expect(anna, f"{decision}, {case}").to_have_url(f"{team.url}{path}")
             anna.unroute_all()
-    anna.wait_for_timeout(500)
+    # The page shows the message instead of leaving, in the same step: nothing follows it
     assert callback.paths == []
     assert callback.queries == []
     # The same interception with the answer unchanged leads back to the app
@@ -654,9 +655,7 @@ def test_both_buttons_are_locked_while_the_decision_is_on_its_way(
     expect(anna.get_by_test_id("consent-allow")).to_be_disabled()
     anna.get_by_test_id("consent-allow").click(force=True)
     anna.get_by_test_id("consent-deny").click(force=True)
-    deadline = time.monotonic() + 10
-    while not held and time.monotonic() < deadline:
-        anna.wait_for_timeout(50)
+    eventually(lambda: held, bool, page=anna)  # its route runs a moment after the request
     assert len(held) == 1, "the decision did not reach the server"
     held[0].continue_()
     expect(anna.locator("#back")).to_be_visible()
@@ -808,7 +807,7 @@ def test_a_consent_page_forgets_an_older_way_back(browser: Browser, team: BoardS
     anna.goto(app.authorization_url())
     expect(anna.get_by_test_id("consent-client")).to_have_text(APP_NAME)
     assert consent_path(anna, team.url) != older
-    anna.wait_for_timeout(500)
+    wait_drawn(anna)  # a redirect, if any, happens in an effect right after the render that shows the page
     assert consent_path(anna, team.url) != older
     assert kept_way_back(anna) is None
     anna.context.close()

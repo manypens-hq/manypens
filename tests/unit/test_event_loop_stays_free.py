@@ -57,9 +57,8 @@ from conftest import (
 from leftovers import unregister_instance
 from manypens.core import presence
 from manypens.core.auth import Db
-from manypens.core.db import insert_ignore
 from manypens.core.models import Account
-from manypens.draw import boardio, realtime
+from manypens.draw import boardio, images, realtime
 from manypens.draw.models import Board, BoardImage, Image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -184,8 +183,8 @@ def test_async_endpoints_do_not_access_the_database_in_the_event_loop(app, team,
 
 
 def test_a_failed_import_as_new_board_leaves_no_board_and_no_image(app, team, monkeypatch):  # noqa: F811
-    """The new board is created before the images are stored; if storing fails, the board is deleted again and
-    nothing of the half stored images stays (rollback in the worker thread, then the deletion)."""
+    """The new board is created in the transaction that stores the images and the elements; if storing fails, it
+    is rolled back with the half stored images (in the worker thread), and nothing stays."""
     ws, anna, *_ = team
     engine = app.state.engine
     csrf = anna.csrf()
@@ -204,16 +203,17 @@ def test_a_failed_import_as_new_board_leaves_no_board_and_no_image(app, team, mo
                                                                 "data": base64.b64encode(png(4242)).decode()}}}
     stored = []
 
-    def fail_on_second_image(db, model, **values) -> None:
-        if model is Image:
-            stored.append(values["id"])
-            if len(stored) == 2:
-                raise boardio.import_error("$.images", "image_invalid")
-        insert_ignore(db, model, **values)
+    keep_row = images.keep_row
+
+    def fail_on_second_image(db, image_id, *values) -> None:
+        stored.append(image_id)
+        if len(stored) == 2:
+            raise boardio.import_error("$.images", "image_invalid")
+        keep_row(db, image_id, *values)
 
     for doc, patch in ((broken, False), (two, True)):
         if patch:
-            monkeypatch.setattr(boardio, "insert_ignore", fail_on_second_image)
+            monkeypatch.setattr(images, "keep_row", fail_on_second_image)
         before = counts()
         r = anna.c.post(f"/api/workspaces/{ws}/boards/import", json=doc, headers=csrf)
         assert r.status_code == 422, r.text

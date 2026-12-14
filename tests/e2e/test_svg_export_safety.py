@@ -74,6 +74,8 @@ def test_svg_export_with_hostile_texts_runs_nothing(browser: Browser, fresh_inst
     dialogs: list[str] = []
     viewer.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
     viewer.goto(path.as_uri())
+    # Nothing may happen here: a handler in the file (an image that does not load, an animation) would run a moment
+    # after loading, and when none runs there is no event to wait for
     viewer.wait_for_timeout(800)
     assert dialogs == []
     shown = viewer.evaluate("[...document.querySelectorAll('text')].map(t => t.textContent)")
