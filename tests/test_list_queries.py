@@ -1,7 +1,8 @@
 """The lists of access keys and read links load the accounts that created their rows (and the
 clients of the OAuth connections) with one query each: the number of SQL statements behind a list
 does not grow with the number of rows. The number of valid keys of an account is counted in the
-database."""
+database. The members of a workspace and the accounts and workspaces of the admin area count the
+valid keys and connections of all their rows in one query, too."""
 
 import itertools
 import os
@@ -45,7 +46,7 @@ def statements(engine: Engine) -> Iterator[list[str]]:
 
 @pytest.fixture
 def site(clean_db):
-    """Anna owns a workspace with one board; she is signed in."""
+    """Anna, an administrator, owns a workspace with one board; she is signed in."""
     settings = Settings(
         database_url=clean_db,
         secret_key=os.environ.get("MP_SECRET_KEY", "x" * 32),
@@ -56,7 +57,10 @@ def site(clean_db):
     engine = app.state.sessionmaker.kw["bind"]
     with DbSession(engine) as db, db.begin():
         anna = Account(
-            email="anna@example.test", name="Anna", password_hash=security.hash_password(PASSWORD)
+            email="anna@example.test",
+            name="Anna",
+            password_hash=security.hash_password(PASSWORD),
+            is_admin=True,
         )
         workspace = Workspace(name="Team")
         db.add_all([anna, workspace])
@@ -244,3 +248,155 @@ def test_the_valid_keys_of_an_account_are_counted_in_the_database(site):
     queries = [s for s in sent if s.lstrip().upper().startswith("SELECT")]
     assert len(queries) == 3
     assert all("count(" in s.lower() and "api_keys.key_hash" not in s for s in queries)
+
+
+def key_of(account: uuid.UUID, workspace: uuid.UUID, role: str = "editor", **values) -> ApiKey:
+    """A valid access key of `account`; with resource set, an OAuth connection."""
+    return ApiKey(
+        **{
+            "workspace_id": workspace,
+            "name": "Key",
+            "role": role,
+            "key_hash": security.sha256_hex(uuid.uuid4().hex),
+            "prefix": "mp_abcdef",
+            "created_by": account,
+            "expires_at": utcnow() + DAY,
+            **values,
+        }
+    )
+
+
+def connection_of(account: uuid.UUID, workspace: uuid.UUID, role: str = "editor") -> ApiKey:
+    return key_of(account, workspace, role, resource="http://testserver/mcp", prefix="oauth")
+
+
+def add_members(engine: Engine, workspace: uuid.UUID, count: int) -> None:
+    """`count` members of the workspace, each with an access key, a connection as a viewer, and a
+    key in a workspace of their own, which the members of this one do not count."""
+    people = creators(engine, count)
+    with DbSession(engine) as db, db.begin():
+        own = Workspace(name="Own")
+        db.add(own)
+        db.flush()
+        for person in people:
+            db.add(Membership(workspace_id=workspace, account_id=person, role=Role.EDITOR))
+            db.add(Membership(workspace_id=own.id, account_id=person, role=Role.OWNER))
+            db.add_all(
+                [
+                    key_of(person, workspace),
+                    connection_of(person, workspace, "viewer"),
+                    key_of(person, own.id),
+                ]
+            )
+
+
+def add_workspaces(engine: Engine, count: int) -> None:
+    """`count` workspaces, each with an owner of its own who has a key and a connection there."""
+    people = creators(engine, count)
+    with DbSession(engine) as db, db.begin():
+        for person in people:
+            workspace = Workspace(name=f"Workspace {next(NUMBERS)}")
+            db.add(workspace)
+            db.flush()
+            db.add(Membership(workspace_id=workspace.id, account_id=person, role=Role.OWNER))
+            db.add_all([key_of(person, workspace.id), connection_of(person, workspace.id)])
+
+
+def test_the_members_of_a_workspace_take_the_same_statements_for_two_rows_and_for_forty(site):
+    _app, engine, client, ids = site
+    path = f"/api/workspaces/{ids['workspace']}"
+    add_members(engine, ids["workspace"], 2)
+    few, few_statements = listed(engine, client, path, "members")
+    add_members(engine, ids["workspace"], 38)
+    many, many_statements = listed(engine, client, path, "members")
+    assert len(few) == 3  # with Anna
+    assert len(many) == 41
+    assert many_statements == few_statements
+    for member in many:
+        if member["name"] == "Anna":
+            assert member["activeKeys"] == 0
+            assert member["activeConnections"] == {"editor": 0, "viewer": 0}
+        else:
+            assert member["activeKeys"] == 1
+            assert member["activeConnections"] == {"editor": 0, "viewer": 1}
+
+
+def test_the_accounts_of_the_admin_area_take_the_same_statements_for_two_rows_and_for_forty(site):
+    _app, engine, client, ids = site
+    add_members(engine, ids["workspace"], 2)
+    few, few_statements = listed(engine, client, "/api/admin/accounts", "accounts")
+    add_members(engine, ids["workspace"], 38)
+    many, many_statements = listed(engine, client, "/api/admin/accounts", "accounts")
+    assert len(few) == 3
+    assert len(many) == 41
+    assert many_statements == few_statements
+    for account in many:
+        if account["name"] != "Anna":
+            # everywhere: the key in their own workspace counts as well
+            assert account["activeKeys"] == 2
+            assert account["activeConnections"] == {"editor": 0, "viewer": 1}
+
+
+def test_the_workspaces_of_the_admin_area_take_the_same_statements_for_two_rows_and_for_forty(site):
+    _app, engine, client, _ids = site
+    add_workspaces(engine, 2)
+    few, few_statements = listed(engine, client, "/api/admin/workspaces", "workspaces")
+    add_workspaces(engine, 38)
+    many, many_statements = listed(engine, client, "/api/admin/workspaces", "workspaces")
+    assert len(few) == 3  # with Anna's
+    assert len(many) == 41
+    assert many_statements == few_statements
+    for workspace in many:
+        (owner,) = workspace["members"]
+        if workspace["name"] != "Team":
+            assert owner["activeKeys"] == 1
+            assert owner["activeConnections"] == {"editor": 1, "viewer": 0}
+
+
+def test_the_counts_of_a_list_are_those_of_a_single_account(site):
+    """Valid keys and connections count, per workspace and everywhere; revoked and expired ones do
+    not, nor those of a workspace outside the list."""
+    _app, engine, _client, ids = site
+    anna, workspace = ids["anna"], ids["workspace"]
+    (ben,) = creators(engine, 1)
+    with DbSession(engine) as db, db.begin():
+        other = Workspace(name="Other")
+        db.add(other)
+        db.flush()
+        db.add_all(
+            [
+                Membership(workspace_id=workspace, account_id=ben, role=Role.EDITOR),
+                Membership(workspace_id=other.id, account_id=anna, role=Role.OWNER),
+                key_of(anna, workspace),
+                key_of(anna, workspace, "viewer"),
+                key_of(anna, other.id),
+                key_of(anna, workspace, revoked_at=utcnow()),
+                key_of(anna, workspace, expires_at=utcnow() - DAY),
+                connection_of(anna, workspace),
+                connection_of(anna, workspace, "viewer"),
+                connection_of(anna, workspace, "viewer"),
+                connection_of(anna, other.id, "viewer"),
+                connection_of(ben, workspace),
+                key_of(None, workspace),
+            ]
+        )
+        other_id = other.id
+    with DbSession(engine) as db:
+        everywhere = apikeys.active_counts(db)
+        in_one = apikeys.active_counts(db, [workspace])
+        for account in (anna, ben, uuid.uuid4()):
+            assert everywhere.keys(account) == apikeys.active_key_count(db, account)
+            assert everywhere.connections(account) == apikeys.active_connections(db, account)
+            for where in (workspace, other_id):
+                expected = apikeys.active_key_count(db, account, where)
+                assert everywhere.keys(account, where) == expected
+                connections = apikeys.active_connections(db, account, where)
+                assert everywhere.connections(account, where) == connections
+            assert in_one.keys(account, workspace) == apikeys.active_key_count(
+                db, account, workspace
+            )
+            assert in_one.keys(account, other_id) == 0
+        assert everywhere.keys(anna, workspace) == 2
+        assert everywhere.keys(anna) == 3
+        assert everywhere.connections(anna, workspace) == {"editor": 1, "viewer": 2}
+        assert everywhere.connections(anna) == {"editor": 1, "viewer": 3}

@@ -16,7 +16,7 @@ from .adminlog import entry_json
 from .auth import Db, error, forget_sessions_of, require_admin, require_csrf, require_password_sign_in
 from .mail import smtp_configured
 from .models import ACTOR_ACCOUNT, Account, AdminAction, Membership, Session, Workspace
-from .workspaces import members_json
+from .workspaces import members_of
 
 log = logging.getLogger("manypens.admin")
 router = APIRouter(prefix="/api/admin")
@@ -42,18 +42,20 @@ def list_all_workspaces(request: Request, db: Db, admin: Admin) -> dict:
     # per tool its field and the number of its items per workspace (manypens.core.registry.Content)
     counts = request.app.state.registry.counts(db)
     rows = db.scalars(select(Workspace).order_by(Workspace.name, Workspace.created_at)).all()
+    members = members_of(db)
     return {"workspaces": [{"id": str(w.id), "name": w.name, "createdAt": w.created_at.isoformat(),
                             **{field: per_workspace.get(w.id, 0) for field, per_workspace in counts},
-                            "members": members_json(db, w.id)} for w in rows]}
+                            "members": members.get(w.id, [])} for w in rows]}
 
 
 @router.get("/accounts")
 def list_accounts(db: Db, admin: Admin) -> dict:
     memberships = dict(db.execute(select(Membership.account_id, func.count()).group_by(Membership.account_id)).all())
     rows = db.scalars(select(Account).order_by(Account.name, Account.email)).all()
+    active = apikeys.active_counts(db)
     return {"accounts": [{**admin_account_json(a), "workspaceCount": memberships.get(a.id, 0),
-                          "activeKeys": apikeys.active_key_count(db, a.id),
-                          "activeConnections": apikeys.active_connections(db, a.id)} for a in rows]}
+                          "activeKeys": active.keys(a.id),
+                          "activeConnections": active.connections(a.id)} for a in rows]}
 
 
 class AccountPatch(BaseModel):
