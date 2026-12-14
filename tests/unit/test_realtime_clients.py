@@ -45,7 +45,8 @@ class Client:
                 self.ws.send(reply)
             got_step2 = msg[1] == YSyncMessageType.SYNC_STEP2
         # The whole board may be followed by updates made since it was built; they arrive before the
-        # answer to a second request, so that the client starts from the current board
+        # answer to a second request, so that the client starts from the current board (on a board of
+        # several thousand elements that answer waits for the limit of answers per connection)
         self.ws.send(create_sync_message(self.doc))
         while True:
             msg = self.ws.recv(timeout=10)

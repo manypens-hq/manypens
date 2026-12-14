@@ -38,7 +38,9 @@ def _csrf(client: httpx.Client) -> dict:
 @contextmanager
 def channel(client: httpx.Client, board_id: str):
     """Connection with a completed sync; yields (connection, Doc). The answer with the whole board may be
-    followed by updates made since it was built; a second request, answered after them, takes those in too."""
+    followed by updates made since it was built; a second request, answered after them, takes those in too.
+    The second answer counts against the limit of answers per connection: on a board of several thousand
+    elements it waits for that limit, and beyond about 6,000 the wait outlasts the timeout of 10 s."""
     base = str(client.base_url).rstrip("/")
     cookie = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
     ws_url = base.replace("http", "ws", 1) + f"/ws/boards/{board_id}"

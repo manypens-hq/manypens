@@ -46,9 +46,10 @@ from manypens.core.db import make_engine
 from manypens.draw import boardio
 from manypens.draw.models import BoardUpdate
 
-# A board whose export takes well over SHUTDOWN_GRACE_S to build (about 1 ms per element), and a
-# file whose check does too
+# A file whose check takes well over SHUTDOWN_GRACE_S (about 1 ms per element), and a board whose
+# export does (about 0.7 ms per element in the worker process)
 ELEMENTS = 20_000
+EXPORT_ELEMENTS = 40_000
 STOPS = ["SIGINT to the process group", "SIGTERM"]
 HARD_EXIT = "The process ends without waiting for"
 
@@ -167,7 +168,7 @@ def test_a_stop_during_the_export_of_a_large_board_ends_in_time(
     how: str,
 ) -> None:
     site_, proc = site
-    seed(site_, ELEMENTS)
+    seed(site_, EXPORT_ELEMENTS)
     answers: list[bytes] = []
     head = (
         f"GET /api/boards/{site_.board}/export HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
