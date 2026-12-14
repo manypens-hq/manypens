@@ -3,7 +3,8 @@ How people sign in is up to the authentication of the application (manypens.core
 
 import logging
 import re
-from collections.abc import Iterator
+import uuid
+from collections.abc import Iterable, Iterator
 from datetime import timedelta
 from typing import Annotated
 
@@ -196,6 +197,15 @@ def ensure_setup_key(engine: Engine) -> str | None:
     print(f"Setup key (one-time, for the first admin account): {key}", flush=True)
     log.info("Setup key created, setup at /setup")
     return key
+
+
+def account_names(db: DbSession, ids: Iterable[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+    """The names of the accounts with these IDs (None skipped), with one query; an account that is gone is missing.
+    For lists whose rows name the account that created them."""
+    wanted = {i for i in ids if i is not None}
+    if not wanted:
+        return {}
+    return dict(db.execute(select(Account.id, Account.name).where(Account.id.in_(wanted))).all())
 
 
 # --- Endpoints ---------------------------------------------------------------------------------------------------
