@@ -224,6 +224,7 @@ def test_the_sidebar_shows_what_waits_in_a_tool(browser: Browser, with_notes):
     page.get_by_test_id("sidebar-fold").click()
     expect(count.locator(".side-count-dot")).to_be_visible()
     expect(count.locator(".side-count-number")).to_be_hidden()
+    expect(notes).to_have_accessible_name("Notes, 2 waiting for you")  # the count is heard in the rail too
     page.get_by_test_id("sidebar-fold").click()
     page.goto(f"{with_notes.url}/draw/w/{empty}")
     expect(page.get_by_test_id("workspace-name")).to_have_text("Empty")

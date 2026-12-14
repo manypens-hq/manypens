@@ -92,13 +92,15 @@ function Entry(props: {
   go: (to: string) => void;
   testId?: string;
   extra?: ReactNode;
+  /** The name in the rail, where only the icon is shown (with what the extra says, such as a count). */
+  railName?: string;
 }) {
   return (
     <a
       href={props.to}
       className="side-entry"
       aria-current={props.current ? "page" : undefined}
-      aria-label={props.rail ? props.label : undefined}
+      aria-label={props.rail ? props.railName ?? props.label : undefined}
       data-tip={props.rail ? props.label : undefined}
       data-testid={props.testId}
       onClick={(e) => {
@@ -349,6 +351,7 @@ export function Sidebar(props: SidebarProps) {
                   go={go}
                   testId={`tool-${tool.name}`}
                   extra={<Count count={count} />}
+                  railName={count && count > 0 ? `${title}, ${tCount("nav.count", count)}` : undefined}
                 />
               );
             })}
