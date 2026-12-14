@@ -33,6 +33,7 @@ import json
 import logging
 import re
 import sys
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -754,6 +755,9 @@ class Endpoint:
         self.sdk_app = sdk_app
         self.factory = None
         self.started = False
+        # The lock under which a lifespan picks its session manager (`running`): lifespans may start in threads of
+        # their own, each with an event loop of its own
+        self.lifespan_lock = threading.Lock()
         self.clock = clock
         self.locks: dict[str, asyncio.Lock] = {}
         # Per address the number of requests that hold its lock or wait for it; at 0 the lock is removed.
@@ -980,11 +984,20 @@ def install(app, server: MCPServer) -> None:
 
 @asynccontextmanager
 async def running(app):
-    """A new session manager of the SDK per lifespan (one runs only once; tests start the application repeatedly)."""
+    """Run a session manager of the SDK for the lifespan of the application.
+
+    A session manager runs only once, so every lifespan after the first one gets a new SDK application with a
+    manager of its own (tests start an application repeatedly). Lifespans may overlap: nested in one thread, or
+    started at the same moment in threads of their own, each with its own event loop. The choice of the manager and
+    taking it for this lifespan happen under a lock, so two starts never take the same manager. The newest start
+    serves /mcp from then on; when an older lifespan ends, it stops its own manager only, and the newest one keeps
+    serving."""
     endpoint = app.state.mcp_endpoint
-    if endpoint.started:
-        endpoint.sdk_app = endpoint.factory()
-    endpoint.started = True
+    with endpoint.lifespan_lock:
+        if endpoint.started:
+            endpoint.sdk_app = endpoint.factory()
+        endpoint.started = True
+        manager = app.state.mcp.session_manager
     endpoint.renew()
-    async with app.state.mcp.session_manager.run():
+    async with manager.run():
         yield
