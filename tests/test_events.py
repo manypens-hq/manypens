@@ -88,6 +88,11 @@ def with_receivers(app: FastAPI, *sinks: EventSink) -> None:
     app.state.events.sinks = (*app.state.events.sinks, *sinks)
 
 
+def delivered(found: Bus) -> None:
+    """Wait until the receivers outside the request got every event reported so far."""
+    assert found.wait_delivered(30) == 0
+
+
 def login(app: FastAPI, name: str) -> TestClient:
     c = TestClient(app)
     token = c.get("/api/session").json()["csrfToken"]
@@ -147,6 +152,7 @@ def every_event(app: FastAPI) -> dict[str, Any]:
     assert ada.delete(f"/api/boards/{gone}").status_code == 200
     secrets = [PASSWORD, link.json()["link"], link.json()["link"].split("#")[-1], key["key"]]
     secrets += [*ada.cookies.values(), *ben.cookies.values()]
+    delivered(app.state.events)
     return {"ws": ws, "board": board, "ben": ben_id, "key": key["id"], "secrets": secrets}
 
 
@@ -229,6 +235,7 @@ def test_a_tool_reports_only_its_own_declared_events() -> None:
         found.emitter("draw").emit(copy, actor=None, count=1)
     assert recorder.events == []
     found.emitter("draw").emit(THING, actor=None, count=1)
+    delivered(found)
     assert [e.name for e in recorder.events] == ["draw.thing.done"]
 
 
@@ -247,6 +254,7 @@ def test_a_receiver_cannot_change_the_data_of_the_others() -> None:
     found = Bus([THING], [first, Meddler(), second])
     actor = {"kind": "account", "id": "1", "name": "Ada", "roles": ["owner"]}
     sent = found.emitter("draw").emit(THING, actor=actor, count=1)
+    delivered(found)
     expected = {
         "actor": {"kind": "account", "id": "1", "name": "Ada", "roles": ["owner"]},
         "count": 1,
@@ -332,6 +340,7 @@ def test_an_optional_field_is_there_where_it_applies_and_missing_otherwise() -> 
     emitter = found.emitter("draw")
     emitter.emit(COPIED, actor=None)
     emitter.emit(COPIED, actor=None, source="1")
+    delivered(found)
     as_json = [json.loads(json.dumps(e.as_json(), allow_nan=False)) for e in recorder.events]
     assert [e["data"] for e in as_json] == [{"actor": None}, {"actor": None, "source": "1"}]
     with pytest.raises(
@@ -461,4 +470,5 @@ def test_a_refused_request_reports_no_event(app: FastAPI) -> None:
     assert [r.status_code for r in refused] == [409, 409, 409, 422, 422, 422, 422, 409, 404]
     # A rename to the name the board has changes nothing and reports nothing
     assert ada.patch(f"/api/boards/{board}", json={"name": " Plan "}).status_code == 200
+    delivered(app.state.events)
     assert [e.name for e in recorder.events] == []

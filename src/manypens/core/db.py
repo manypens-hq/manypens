@@ -4,7 +4,11 @@ Both databases run the same code. Where the code relies on locks it uses `with_f
 on both: the rows read with it, and everything read after it in the same transaction, stay as they are until the
 commit or rollback; a concurrent transaction that wants the same lock waits.
 
-PostgreSQL: unchanged defaults (READ COMMITTED); `with_for_update()` is `SELECT ... FOR UPDATE`.
+PostgreSQL: unchanged defaults (READ COMMITTED); `with_for_update()` is `SELECT ... FOR UPDATE`. The database has
+to have the encoding UTF8: every new connection checks it before anything else, also before SQLAlchemy asks for the
+version of the server (which fails with a TypeError under SQL_ASCII), and a database with another encoding is refused
+with a ConfigError that says how to create one with UTF8. With LATIN1, for example, everything would work until
+someone stores a character outside it.
 
 SQLite (WAL mode) locks the whole database for writing, and a transaction that has read first cannot reliably become
 a writer later: if another connection has committed in the meantime, SQLite refuses at once with SQLITE_BUSY, and the
@@ -111,7 +115,9 @@ def make_engine(url: str, *, pool_size: int = POOL_SIZE, **kwargs: Any) -> Engin
     if pooled and not {"poolclass", "max_overflow"} & kwargs.keys():
         kwargs = {"pool_size": pool_size, "max_overflow": POOL_OVERFLOW, **kwargs}
     if not is_sqlite(url):
-        return sqlalchemy.create_engine(url, pool_pre_ping=True, **kwargs)
+        engine = sqlalchemy.create_engine(url, pool_pre_ping=True, **kwargs)
+        _require_utf8(engine)
+        return engine
     database = make_url(url).database
     if database and database != ":memory:" and not database.startswith("file:"):
         directory = Path(database).parent
@@ -131,6 +137,29 @@ def make_engine(url: str, *, pool_size: int = POOL_SIZE, **kwargs: Any) -> Engin
     engine = sqlalchemy.create_engine(url, **kwargs)
     _set_up_sqlite(engine)
     return engine
+
+
+# The encoding of a PostgreSQL database that can store every character (server_encoding)
+SERVER_ENCODING = "UTF8"
+
+
+def _require_utf8(engine: Engine) -> None:
+    """Every new connection checks the encoding of the database first (see the module); the server reports it when
+    the connection is made, so the check costs no query."""
+    database = engine.url.database
+
+    def check(dbapi_connection: Any, _record: Any) -> None:
+        info = getattr(dbapi_connection, "info", None)
+        encoding = info.parameter_status("server_encoding") if info is not None else None
+        if encoding is None or encoding.upper() == SERVER_ENCODING:
+            return
+        raise ConfigError(
+            f"The PostgreSQL database {database} has the encoding {encoding}; ManyPens needs {SERVER_ENCODING}, so "
+            f"that it can store every character. Create a database with it (CREATE DATABASE ... ENCODING 'UTF8' "
+            f"TEMPLATE template0, or createdb -E UTF8 -T template0) and use that one.")
+
+    # Before the first connect of SQLAlchemy, which asks for the version of the server
+    event.listen(engine, "connect", check, insert=True)
 
 
 def _is_file_database(url: str) -> bool:

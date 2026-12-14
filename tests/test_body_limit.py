@@ -20,6 +20,7 @@ application read.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import http.client
 import io
 import json
@@ -27,6 +28,7 @@ import logging
 import os
 import socket
 import subprocess
+import time
 import tracemalloc
 import uuid
 from collections.abc import Iterator
@@ -552,6 +554,8 @@ def test_a_page_a_file_and_json_answer_as_without_the_body(
         assert raised == [], (path, raised)
         assert answer.read <= bodylimit.BODY_BYTES + 8192, (path, answer.read)
         assert answer.status == expected.status_code, (path, answer.status, answer.body[:300])
+        # the rest of the body is not read after the answer: the connection ends with it
+        assert answer.headers.get("connection") == "close", (path, answer.headers)
         if path != "/api/session":  # the session answer has a new CSRF token each time
             assert answer.body == expected.content, path
         errors = [rec for rec in caplog.records if rec.levelno >= logging.ERROR]
@@ -655,3 +659,90 @@ def test_against_the_server_every_kind_of_answer_is_as_without_the_body(
     for bad in ("ERROR", "Traceback", "Exception in ASGI application"):
         assert bad not in text, text[-3000:]
     assert different == []
+
+
+def rest_is_read(
+    port: int, method: str, path: str, headers: dict[str, str], chunked: bool
+) -> tuple[int, dict[str, str], bytes, bool]:
+    """A request with a body far above the limit (a Content-Length of 1 GB, or chunked) of which
+    200 KB are sent before the answer; the answer, and whether the server still reads the rest of
+    the body after it: it keeps the connection open and takes what the client sends on it for
+    REST_S, instead of closing it once the answer is complete."""
+    head = [f"{method} {path} HTTP/1.1", f"Host: 127.0.0.1:{port}"]
+    head += [f"{k}: {v}" for k, v in headers.items()]
+    head.append("Transfer-Encoding: chunked" if chunked else "Content-Length: 1000000000")
+
+    def part(size: int) -> bytes:
+        return f"{size:x}\r\n".encode() + b"x" * size + b"\r\n" if chunked else b"x" * size
+
+    with socket.create_connection(("127.0.0.1", port), timeout=20) as sock:
+        sock.sendall(("\r\n".join(head) + "\r\n\r\n").encode() + part(8192) * 25)
+        response = http.client.HTTPResponse(sock, method=method)
+        response.begin()
+        found = {k.lower(): v for k, v in response.getheaders()}
+        content = response.read()
+        deadline = time.monotonic() + REST_S
+        sock.settimeout(0.2)
+        try:
+            while time.monotonic() < deadline:
+                sock.sendall(part(65536))
+                with contextlib.suppress(TimeoutError):
+                    if sock.recv(1) == b"":  # the server closed the connection
+                        return response.status, found, content, False
+        except ConnectionError:  # the server closed the connection, and the client noticed it so
+            return response.status, found, content, False
+        return response.status, found, content, True
+
+
+# How long a client goes on sending the body after the answer, to see whether the server reads it
+REST_S = 3.0
+
+
+def test_against_the_server_the_rest_of_a_body_passed_over_is_not_read_after_the_answer(
+    site: tuple[Site, subprocess.Popen],  # noqa: F811
+) -> None:
+    """A body above the limit that its route does not read: once the answer is complete (a page, a
+    file, an image, JSON, HEAD), the server closes the connection instead of reading the rest of
+    the body, of any size, up to its end. The answers are as without the body, and the log has no
+    ERROR."""
+    site_, _ = site
+    port = site_.port
+    cookie = {"Cookie": site_.cookie}
+    csrf = httpx.get(f"{site_.url}/api/session", headers=cookie).json()["csrfToken"]
+    png = io.BytesIO()
+    PILImage.new("RGB", (4, 3), (200, 30, 30)).save(png, format="PNG")
+    r = httpx.post(
+        f"{site_.url}/api/boards/{site_.board}/images",
+        files={"file": ("red.png", png.getvalue(), "image/png")},
+        headers={**cookie, "X-CSRF-Token": csrf, "Origin": site_.url},
+    )
+    assert r.status_code == 201, r.text
+    requests = [
+        ("GET", "/", {}),
+        ("GET", "/favicon.svg", {}),
+        ("GET", f"/api/boards/{site_.board}/images/{r.json()['imageId']}", cookie),
+        ("GET", "/api/health", {}),
+        ("HEAD", "/", {}),
+    ]
+    log = site_.tmp / "serve.log"
+    read_on = []
+    for chunked in (False, True):
+        for method, path, headers in requests:
+            expected = over_http(port, method, path, headers, -1, 0)
+            status, found, content, read = rest_is_read(port, method, path, headers, chunked)
+            assert (status, found.get("content-type")) == (
+                expected[0],
+                expected[1].get("content-type"),
+            ), (method, path)
+            if path != "/api/health":  # its answer has no fixed body (the version is fixed)
+                assert content == expected[2], (method, path)
+            assert found.get("connection") == "close", (method, path, found)
+            if read:
+                read_on.append((method, path, chunked))
+    assert read_on == []
+    # A body within the limit keeps the connection for the next request
+    assert "connection" not in over_http(port, "GET", "/api/health", {}, 1000, 1000)[1]
+    httpx.get(f"{site_.url}/api/health")  # the log has every line of the requests before
+    text = log.read_text(errors="replace")
+    for bad in ("ERROR", "Traceback", "Exception in ASGI application"):
+        assert bad not in text, text[-3000:]

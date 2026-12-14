@@ -60,7 +60,8 @@ def ctx(clean_db):
     )
     app = create_app(settings, announce_setup_key=False)
     recorder = Recorder()
-    app.state.events.sinks = (*app.state.events.sinks, recorder)
+    # within the request, so that the events are there when its answer is
+    app.state.events.immediate = (*app.state.events.immediate, recorder)
     yield app, engine, ids, recorder
     engine.dispose()
 
