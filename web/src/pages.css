@@ -44,7 +44,8 @@
   color: var(--danger); font-size: 13px; font-weight: 400; opacity: 1; }
 .table-card table.list td button.link-button:hover:not(:disabled) { background: var(--danger-wash); color: var(--danger); }
 .table-card th.actions-column { width: 90px; }
-.table-card td:last-child { text-align: right; }
+/* The actions at the end of a row stand at the right edge; a last column with data stays at the left */
+.table-card td:last-child:has(> button, > .row-actions) { text-align: right; }
 
 /* Members: name, email, role, and Remove */
 .members-table th:nth-child(1) { width: 30%; }
@@ -104,7 +105,9 @@
 .admin-page > .card.table-card { width: 100%; }
 .accounts-table th:nth-child(1) { width: 22%; }
 .accounts-table th:nth-child(2) { width: 24%; }
-.accounts-table th:nth-child(4) { width: 96px; }
+.accounts-table th:nth-child(3) { width: 120px; }
+.accounts-table th:nth-child(4) { width: 104px; }
+.accounts-table th:nth-child(5) { width: 112px; }
 .accounts-table th:last-child { width: 220px; }
 .row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; }
 .table-card table.list td button.link-button.quiet { color: var(--text-2); }
@@ -112,7 +115,8 @@
 .admin-log-table th:nth-child(1) { width: 18%; }
 .admin-log-table th:nth-child(5) { width: 30%; }
 /* The workspaces of the instance: one block per workspace, its members below its name */
-.admin-workspace { padding: 12px 0 4px; border-top: 1px solid var(--line); }
+.card .admin-workspace { padding: 12px 0 4px; background: transparent; border: none; border-top: 1px solid var(--line);
+  border-radius: 0; box-shadow: none; }
 .admin-workspace h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 15px; font-weight: 600; }
 .admin-workspace h3 .muted { font-size: 13px; font-weight: 400; }
 .admin-members-table th:nth-child(1) { width: 34%; }
@@ -137,7 +141,7 @@
   .table-card table.list tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
   .table-card table.list tbody tr:last-child { border-bottom: none; }
   .table-card table.list td { height: auto; padding: 2px 0; border: none; text-align: left; }
-  .table-card td:last-child { text-align: left; }
+  .table-card td:last-child, .table-card td:last-child:has(> button, > .row-actions) { text-align: left; }
   .table-card td:empty { display: none; }
   .table-card table.list td button.link-button { margin: 4px 0 0 -6px; }
   .role-select select { width: 100%; max-width: 200px; }

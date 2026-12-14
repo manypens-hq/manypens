@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, refused, setCsrfToken, type Account, type SessionState } from "./api";
-import { errorMessage, formatDate, getLanguage, LANGUAGES, t, tCount, type Language, type TextKey } from "./i18n";
+import { errorMessage, getLanguage, LANGUAGES, t, tCount, type Language, type TextKey } from "./i18n";
 import { APP_NAME, formatVersion } from "./version";
 import { Icon } from "./icons";
 import { useTitle } from "./title";
@@ -11,6 +11,7 @@ import { Avatar } from "./avatar";
 import { ConfirmDialog } from "./dialog";
 import { FormDialog } from "./formdialog";
 import { PageHead, SectionHead } from "./pagehead";
+import { isoDay } from "./apikeys";
 
 type Nav = (path: string) => void;
 
@@ -602,8 +603,8 @@ function Invitations() {
                 <td className="status" data-status={i.status}>
                   {t(`admin.invite.status.${i.status}` as TextKey)}
                 </td>
-                <td className="mono">{formatDate(i.createdAt)}</td>
-                <td className="mono">{formatDate(i.expiresAt)}</td>
+                <td className="mono">{isoDay(i.createdAt)}</td>
+                <td className="mono">{isoDay(i.expiresAt)}</td>
               </tr>
             ))}
           </tbody>
@@ -737,7 +738,7 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
                 <td className="secondary-text">{a.email}</td>
                 <td>{a.isAdmin ? t("admin.accounts.admin") : t("admin.accounts.user")}</td>
                 <td className="mono">{a.workspaceCount}</td>
-                <td className="mono">{formatDate(a.createdAt)}</td>
+                <td className="mono">{isoDay(a.createdAt)}</td>
                 <td className="status" data-status={a.disabled ? "off" : "ok"} data-testid="account-status">
                   {a.disabled ? t("admin.accounts.disabled") : t("admin.accounts.active")}
                 </td>
