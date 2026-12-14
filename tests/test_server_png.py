@@ -248,6 +248,13 @@ BIDI = [
     HEBREW + " (" + WORLD + ") ok",
     "x " + HEBREW + ", " + WORLD + "! y",
     HEBREW + " 12.5% ok",
+    "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd world",  # with vowel marks
+    HEBREW + " \N{LESS-THAN OR EQUAL TO} " + WORLD + " ok",
+    "ok "
+    + HEBREW
+    + " \N{MATHEMATICAL LEFT ANGLE BRACKET}"
+    + WORLD
+    + "\N{MATHEMATICAL RIGHT ANGLE BRACKET} ok",
 ]
 
 
@@ -321,3 +328,46 @@ def test_threads_that_ask_for_the_fonts_at_once_report_a_missing_font_once(
         for thread in threads:
             thread.join()
     assert len([r for r in caplog.records if r.name == textlayout.__name__]) == 1
+
+
+def test_vowel_marks_stay_with_their_letter() -> None:
+    pointed = "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd"
+    expected = ["\u05e9\u05b8\u05c1", "\u05dc", "\u05d5\u05b9", "\u05dd"]
+    assert textlayout.clusters(pointed) == expected
+    assert len(textlayout.runs(pointed, 20)) == 1
+
+
+def test_a_mark_after_an_arabic_letter_makes_the_digits_after_it_arabic() -> None:
+    """A mark takes the type of the letter before it (Arabic), so the digits after them are Arabic
+    numbers, and the percent sign after them stays neutral."""
+    assert textlayout.bidi_levels("\u0710\u064e 50%") == [1, 1, 1, 2, 2, 0]
+
+
+@pytest.mark.parametrize(
+    ("char", "mirror"),
+    [
+        ("\N{LESS-THAN OR EQUAL TO}", "\N{GREATER-THAN OR EQUAL TO}"),
+        ("\N{ELEMENT OF}", "\N{CONTAINS AS MEMBER}"),
+        ("\N{FULLWIDTH LEFT PARENTHESIS}", "\N{FULLWIDTH RIGHT PARENTHESIS}"),
+    ],
+)
+def test_signs_from_right_to_left_are_mirrored(char: str, mirror: str) -> None:
+    text = "".join(r.text for r in textlayout.runs(HEBREW + " " + char + " " + WORLD, 20))
+    assert mirror in text
+    assert char not in text
+
+
+def test_a_pair_of_brackets_takes_the_direction_of_what_it_encloses() -> None:
+    line = HEBREW + " \N{LEFT CORNER BRACKET}" + WORLD + "\N{RIGHT CORNER BRACKET} ok"
+    levels = textlayout.bidi_levels(line)
+    assert levels[line.index("\N{LEFT CORNER BRACKET}")] == 1
+    assert levels[line.index("\N{RIGHT CORNER BRACKET}")] == 1
+
+
+def test_a_tab_and_the_whitespace_before_it_go_from_left_to_right() -> None:
+    assert textlayout.bidi_levels("\u05d0 \t\u05d1 c") == [1, 0, 0, 1, 0, 0]
+
+
+def test_a_font_family_is_written_as_a_css_string() -> None:
+    assert render.css_string("Noto Sans") == "'Noto Sans'"
+    assert render.css_string("O'Brien \\ Sans") == "'O\\'Brien \\\\ Sans'"

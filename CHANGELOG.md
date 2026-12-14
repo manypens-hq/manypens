@@ -201,7 +201,8 @@ release may change.
 - **The width of text in PNG images of the server** no longer depends on
   the system library FriBiDi: the white area behind an arrow label fits the
   label also where Pillow finds no FriBiDi (macOS on Apple silicon, slim
-  containers).
+  containers). Lines that mix text from right to left (Hebrew, Arabic) with
+  other scripts or emoji are ordered as in the browser.
 - **Rendering a PNG** checks `scale` before anything else and refuses `true`
   and `false`; a missing font of ManyPens is logged as a warning instead of
   silently drawing boxes.

@@ -195,7 +195,8 @@ def font_files() -> list[str]:
 
 
 def clusters(line: str) -> list[str]:
-    """The line in clusters of characters a font may draw as one glyph (_EXTEND)."""
+    """The line in clusters of characters a font may draw as one glyph (_EXTEND and combining marks, such as the
+    vowel marks of Hebrew and Arabic)."""
     out: list[str] = []
     i = 0
     while i < len(line):
@@ -203,7 +204,7 @@ def clusters(line: str) -> list[str]:
         if _REGIONAL.match(line[i]) and j < len(line) and _REGIONAL.match(line[j]):
             j += 1
         while j < len(line):
-            if _EXTEND.match(line[j]):
+            if _EXTEND.match(line[j]) or unicodedata.category(line[j]) in ("Mn", "Mc", "Me"):
                 j += 1
             elif line[j] == "\u200d" and j + 1 < len(line):
                 j += 2
@@ -236,27 +237,45 @@ class Run:
 
 
 # Pairs of characters that are drawn as each other's mirror image from right to left (Bidi_Mirroring_Glyph)
-_MIRROR = dict(zip("()<>[]{}\u00ab\u00bb\u2039\u203a", ")(><][}{\u00bb\u00ab\u203a\u2039", strict=True))
-# The pairs of brackets of rule N0: opening and closing
-_OPENING = {"(": ")", "[": "]", "{": "}"}
+# The pairs of brackets of rule N0, opening and closing (Bidi_Paired_Bracket)
+_OPENING = dict(zip(
+    "([{\u0f3a\u0f3c\u169b\u2045\u207d\u208d\u2308\u230a\u2329\u2768\u276a\u276c\u276e\u2770\u2772"
+    "\u2774\u27c5\u27e6\u27e8\u27ea\u27ec\u27ee\u2983\u2985\u2987\u2989\u298b\u298d\u298f\u2991\u2993"
+    "\u2995\u2997\u29d8\u29da\u29fc\u2e22\u2e24\u2e26\u2e28\u3008\u300a\u300c\u300e\u3010\u3014\u3016"
+    "\u3018\u301a\ufe59\ufe5b\ufe5d\uff08\uff3b\uff5b\uff5f\uff62",
+    ")]}\u0f3b\u0f3d\u169c\u2046\u207e\u208e\u2309\u230b\u232a\u2769\u276b\u276d\u276f\u2771\u2773"
+    "\u2775\u27c6\u27e7\u27e9\u27eb\u27ed\u27ef\u2984\u2986\u2988\u298a\u298c\u2990\u298e\u2992\u2994"
+    "\u2996\u2998\u29d9\u29db\u29fd\u2e23\u2e25\u2e27\u2e29\u3009\u300b\u300d\u300f\u3011\u3015\u3017"
+    "\u3019\u301b\ufe5a\ufe5c\ufe5e\uff09\uff3d\uff5d\uff60\uff63", strict=True))
+# Pairs of characters that are drawn as each other's mirror image from right to left (Bidi_Mirroring_Glyph): the
+# brackets and the usual comparison, set, and quotation signs
+_PAIRS = [*_OPENING.items(), *zip(
+    "<\u00ab\u2039\u2208\u2209\u220a\u2264\u2266\u2268\u226a\u226e\u2270\u2272\u2276\u227a\u227c"
+    "\u2282\u2284\u2286\u2288\u228a\u228f\u2291\u22a2\u22c9\u22cb\u22d0\u22d6\u22d8\u22da\uff1c",
+    ">\u00bb\u203a\u220b\u220c\u220d\u2265\u2267\u2269\u226b\u226f\u2271\u2273\u2277\u227b\u227d"
+    "\u2283\u2285\u2287\u2289\u228b\u2290\u2292\u22a3\u22ca\u22cc\u22d1\u22d7\u22d9\u22db\uff1e",
+    strict=True)]
+_MIRROR = {**dict(_PAIRS), **{b: a for a, b in _PAIRS}}
 
 
 def bidi_levels(line: str) -> list[int]:
     """The direction level of each character of the line, after the Unicode bidirectional algorithm (UAX 9) without
     explicit embeddings, in a paragraph from left to right (as resvg and the browser set a text without a direction
     of its own): rules W1 to W7 for marks, digits, and their separators, N0 for pairs of brackets, N1 and N2 for
-    the other neutral characters, I1 for the levels; whitespace at the end of the line goes from left to right."""
+    the other neutral characters, I1 for the levels; tabs, and whitespace before a tab and at the end of the line, go
+    from left to right."""
     n = len(line)
     original = [unicodedata.bidirectional(c) or "L" for c in line]
     types: list[str] = []
-    strong = "L"
+    strong = previous = "L"
     for t in original:
-        if t == "NSM":  # W1
-            t = types[-1] if types else "L"
+        if t == "NSM":  # W1: a mark takes the type of the character before it, as W2 sees it
+            t = previous
         if t == "EN" and strong == "AL":  # W2
             t = "AN"
         if t in ("L", "R", "AL"):
             strong = t
+        previous = t
         types.append("R" if t == "AL" else t)  # W3
     for i in range(1, n - 1):  # W4: a single separator between two numbers of the same kind
         if types[i] == "ES" and types[i - 1] == types[i + 1] == "EN":
@@ -320,10 +339,13 @@ def bidi_levels(line: str) -> list[int]:
         types[i:j] = [before if before == after else "L"] * (j - i)
         i = j
     levels = [1 if t == "R" else 2 if t in ("EN", "AN") else 0 for t in types]  # I1
-    end = n
-    while end and original[end - 1] in ("WS", "S", "B", "BN"):  # whitespace at the end of the line
-        end -= 1
-        levels[end] = 0
+    for end in [i for i, t in enumerate(original) if t in ("S", "B")] + [n]:
+        # a tab, and the whitespace before it and at the end of the line, go from left to right
+        if end < n:
+            levels[end] = 0
+        while end and original[end - 1] in ("WS", "BN"):
+            end -= 1
+            levels[end] = 0
     return levels
 
 
