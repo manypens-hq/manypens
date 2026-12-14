@@ -313,6 +313,7 @@ DOCS_MODULES = {
 # when it collects a test whose module is in no group of its table.
 PYTHON_GROUPS: tuple[frozenset[str], ...] = (
     frozenset({  # 1
+        "test_api_client.py",
         "test_board_quota.py",
         "test_check_clean.py",
         "test_check_licenses.py",
