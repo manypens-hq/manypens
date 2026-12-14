@@ -229,7 +229,13 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
   10,000 points, a freehand stroke 20,000, a text 10,000 characters.
 - **Opening a very large board** delays live updates for everyone on the
   server for a moment. It becomes noticeable around 50,000 elements: up to
-  about 0.7 seconds when four people open it at once, while others edit.
+  about 0.5 seconds when the board is loaded and four people open it at
+  once, while others edit; people who open it later add hardly any delay.
+  Someone who opens a board gets the whole board as it was when the server
+  last built it for an opening, followed by the changes made since, so the
+  board can show an earlier state for a moment before it catches up. A
+  change made in that moment is merged like any change made at the same
+  time by two people.
 - **Importing** a file takes time in proportion to its size: seconds for
   ordinary boards, up to about 11 minutes for a file at the default limit of
   25 MB without its images. The request stays open that long, so the reverse
@@ -239,6 +245,10 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
 - **One import at a time** per server; a second one is refused at once ("Too
   many imports are running") and can be repeated a few seconds later. Two
   exports can run at a time.
+- **Exporting a board that nobody has open** loads it in the worker
+  processes that also read boards for agents, so it can wait behind their
+  reads. An export that takes longer than 180 seconds there is stopped and
+  the browser says that the export took too long; try again later.
 - **Importing large files without a reverse proxy** is not supported. The
   server refuses a file above the limit before the browser has sent all of
   it, and without a proxy in between some browsers lose the answer: Firefox,

@@ -9,7 +9,9 @@ Against real servers, read frame by frame by a client of its own:
 - without the expected internals of uvicorn the messages go out in one piece, and that is logged
   once.
 
-And in the test process: the answer with the whole board is built once per state of the room.
+And in the test process: the answer with the whole board is built once and shared; a change
+follows it as an update until the changes grow too large, and a room that is loaded takes its
+answer from the state it loaded.
 """
 
 from __future__ import annotations
@@ -243,13 +245,19 @@ def test_serve_sends_the_whole_board_in_fragments_and_an_update_whole(served):
         # The update arrived whole, as one message of its own
         (update_frames,) = [f for f, m in messages if is_the_update(m)]
         assert len(update_frames) == 1
-        # Asked for after the change, the whole board holds it: the shared answer was built anew
+        # Asked for after the change, the answer holds it: the whole board, and the update after it
+        # unless the board was built anew (the editor does not get its own update otherwise)
         editor.send(EMPTY_REQUEST)
-        answers = editor.wait_for(lambda ms: any(is_whole_state(m) for _, m in ms))
-        doc = Doc()
-        whole = next(m for _, m in answers if is_whole_state(m))
-        doc.apply_update(Decoder(whole[2:]).read_message())
-        assert added["id"] in doc.get("elements", type=Map)
+
+        def holds_the_change(ms: list[tuple[list[Frame], bytes]]) -> bool:
+            doc = Doc()
+            for _, m in ms:
+                update = m[:2] == bytes([YMessageType.SYNC, YSyncMessageType.SYNC_UPDATE])
+                if is_whole_state(m) or update:
+                    doc.apply_update(Decoder(m[2:]).read_message())
+            return "elements" in doc.keys() and added["id"] in doc.get("elements", type=Map)  # noqa: SIM118
+
+        editor.wait_for(holds_the_change)
     finally:
         reader.close()
         editor.close()
@@ -433,8 +441,9 @@ def test_without_the_expected_methods_uvicorn_keeps_its_protocol(monkeypatch, ca
     assert any("in one piece" in r.getMessage() for r in caplog.records)
 
 
-def test_the_answer_with_the_whole_board_is_built_once_per_state(monkeypatch):
-    built = []
+def counted_builds(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """The requests for which the answer with the whole board is built."""
+    built: list[bytes] = []
     real = realtime.handle_sync_message
 
     def counting(message: bytes, doc: Doc) -> bytes:
@@ -442,20 +451,103 @@ def test_the_answer_with_the_whole_board_is_built_once_per_state(monkeypatch):
         return real(message, doc)
 
     monkeypatch.setattr(realtime, "handle_sync_message", counting)
+    return built
+
+
+def applied(messages: list[bytes]) -> Doc:
+    """A client that applies the messages of an answer in their order."""
+    doc = Doc()
+    for message in messages:
+        assert message[:2] in (
+            bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP2]),
+            bytes([YMessageType.SYNC, YSyncMessageType.SYNC_UPDATE]),
+        )
+        doc.apply_update(Decoder(message[2:]).read_message())
+    return doc
+
+
+def change(room: realtime.Room, elements: list[dict]) -> None:
+    """A change of the room as the hub makes it: applied, then passed to the room (`changed`)."""
+    update = Doc()
+    update.apply_update(room.doc.get_update())
+    before = update.get_state()
+    with update.transaction():
+        write_elements(update, elements)
+    data = update.get_update(before)
+    room.doc.apply_update(data)
+    room.changed(data)
+
+
+def test_the_answer_with_the_whole_board_is_built_once_per_state(monkeypatch):
+    built = counted_builds(monkeypatch)
     room = realtime.Room(uuid.uuid4())
     with room.doc.transaction():
         write_elements(room.doc, [element(i) for i in range(3)])
     first = room.whole_state()
-    assert room.whole_state() is first
+    assert room.whole_state() == first
+    assert room.whole_state()[0] is first[0]
     assert len(built) == 1
     with room.doc.transaction():
         write_elements(room.doc, [element(3)])
-    room.changed()
+    room.changed()  # the document replaced
     again = room.whole_state()
     assert len(built) == 2
-    doc = Doc()
-    doc.apply_update(Decoder(again[2:]).read_message())
-    assert len(doc.get("elements", type=Map)) == 4
+    assert len(again) == 1
+    assert len(applied(again).get("elements", type=Map)) == 4
+
+
+def test_a_change_follows_the_answer_with_the_whole_board_instead_of_building_it_anew(monkeypatch):
+    """A change of a board that people edit does not make the shared answer stale: whoever opens
+    the board then gets the whole board as built, and after it the update of the change, and has
+    the present state."""
+    built = counted_builds(monkeypatch)
+    room = realtime.Room(uuid.uuid4())
+    with room.doc.transaction():
+        write_elements(room.doc, [element(i) for i in range(40)])
+    first = room.whole_state()
+    for i in range(40, 43):
+        change(room, [element(i)])
+    answer = room.whole_state()
+    assert len(built) == 1
+    assert answer[0] is first[0]
+    assert len(answer) == 4
+    assert (
+        applied(answer).get("elements", type=Map).to_py()
+        == room.doc.get("elements", type=Map).to_py()
+    )
+
+
+@pytest.mark.parametrize("limit", ["share", "messages"])
+def test_the_answer_is_built_anew_once_the_changes_after_it_grow_too_large(monkeypatch, limit):
+    built = counted_builds(monkeypatch)
+    if limit == "share":
+        monkeypatch.setattr(realtime, "WHOLE_FOLLOWING_SHARE", 0.0)
+    else:
+        monkeypatch.setattr(realtime, "WHOLE_FOLLOWING_MESSAGES", 2)
+    room = realtime.Room(uuid.uuid4())
+    with room.doc.transaction():
+        write_elements(room.doc, [element(i) for i in range(40)])
+    room.whole_state()
+    for i in range(40, 43):
+        change(room, [element(i)])
+    answer = room.whole_state()
+    assert len(built) == 2
+    assert len(answer) == 1
+    assert len(applied(answer).get("elements", type=Map)) == 43
+
+
+def test_a_room_loaded_takes_its_answer_from_the_state_it_loaded(monkeypatch):
+    """The answer with the whole board of a room just loaded is the state read from the database:
+    it is not read out of the document again (that held the event loop, 0.2 s for a large board)."""
+    built = counted_builds(monkeypatch)
+    room = realtime.Room(uuid.uuid4())
+    stored = Doc()
+    with stored.transaction():
+        write_elements(stored, [element(i) for i in range(5)])
+    realtime.Hub._install(room, (stored.get_update(), 1, 1))
+    answer = room.whole_state()
+    assert built == []
+    assert len(applied(answer).get("elements", type=Map)) == 5
 
 
 def test_a_room_loaded_anew_builds_the_answer_anew():
@@ -465,12 +557,13 @@ def test_a_room_loaded_anew_builds_the_answer_anew():
     with room.doc.transaction():
         write_elements(room.doc, [element(i) for i in range(3)])
     before = room.whole_state()
+    change(room, [element(3)])
     stored = Doc()
     with stored.transaction():
         write_elements(stored, [element(i) for i in range(5)])
     realtime.Hub._install(room, (stored.get_update(), 1, 1))
     again = room.whole_state()
-    assert again is not before
-    doc = Doc()
-    doc.apply_update(Decoder(again[2:]).read_message())
+    assert again[0] is not before[0]
+    assert len(again) == 1
+    doc = applied(again)
     assert len(doc.get("elements", type=Map)) == 5

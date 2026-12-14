@@ -112,6 +112,18 @@ release may change.
   once, the updates of others are delayed by up to about 0.7 s instead of
   1.8 s. A connection that stops reading while such a message goes out is
   ended once 16 MB wait for it, instead of keeping every update in memory.
+  Changes made after the whole board was built follow it as updates instead
+  of building it anew for every change, which brings the delay down to up to
+  about 0.5 s, and the opening right after a board is loaded no longer
+  builds it at all.
+- **Long freehand strokes and copies of large boards are checked faster.**
+  A freehand stroke of 20,000 points is stored in about 0.1 s instead of 7 s,
+  and a copy checks each element once: a copy of a board at the element
+  limit takes well under half the time it took, far from the 180 s an agent
+  call may take.
+- **Exporting a board that nobody has open** loads it in a worker process
+  instead of holding up the server for every board while it loads. An export
+  that takes longer than 180 s there answers 503 `export_timeout`.
 
 ### Security
 

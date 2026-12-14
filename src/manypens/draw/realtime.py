@@ -25,9 +25,14 @@ answered together with it (one answer for the last of them: a client's state onl
 and the updates of the others reach the connection meanwhile as usual.
 
 The answer with the whole board (to an empty state vector, what every client asks for when it opens a board) is built
-once per state of the room and shared by every connection that asks for it until the board changes: building it holds
-the event loop (pycrdt keeps the GIL), about 0.14 s for 50,000 elements. `manypens serve` then sends it in fragments
-(manypens.core.wsframes), so that compressing it for each connection does not hold the event loop either.
+once and shared by every connection that asks for it: building it holds the event loop (pycrdt keeps the GIL), about
+0.2 s for 50,000 elements, and on a board that people edit the state changes several times a second. A change does not
+make it stale: the answer is the whole board as it was when it was built, followed by the updates applied since, each
+as the message every participant got (Room.whole_state). Updates of Yjs can be applied in any order and more than once,
+so a client that applies them all has the present state. The answer is built anew once the updates that follow it
+grow beyond a part of it (WHOLE_FOLLOWING_SHARE, WHOLE_FOLLOWING_MESSAGES), and when the room is loaded anew.
+`manypens serve` sends the large message in fragments (manypens.core.wsframes), so that compressing it for each
+connection does not hold the event loop either.
 
 Guests of read links open a new connection without an account, and the first answer of every connection is the
 whole board. Their answers therefore also draw on an allowance per client address (as the other limits per address
@@ -55,6 +60,7 @@ from pycrdt import (
     create_sync_message,
     create_update_message,
     handle_sync_message,
+    write_message,
 )
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.orm import Session as DbSession
@@ -79,7 +85,7 @@ from manypens.core.realtime import (
 )
 
 from . import boards, readlinks, yupdate
-from .boardio import element_validator
+from .boardio import element_valid
 from .limits import limits, violations
 from .models import Board, BoardUpdate
 
@@ -92,6 +98,12 @@ EMPTY_UPDATE = b"\x00\x00"
 # the whole board (Room.whole_state).
 WHOLE_STATE_REQUEST = bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP1, 1, 0])
 ROOTS = frozenset({"elements"})  # the only root the editor creates (elementsMap in the web client)
+# The updates that follow the shared answer with the whole board (Room.whole_state) may take up to this part of its
+# size, and be at most this many messages; beyond that the answer is built anew. A client that opens the board gets
+# them after the whole board; a few small messages more cost it little, a long list would cost it more than the
+# whole board built anew costs the server.
+WHOLE_FOLLOWING_SHARE = 1 / 8
+WHOLE_FOLLOWING_MESSAGES = 256
 # Answers to SYNC_STEP1 per connection after the first (see the module): on average at most this many bytes a second,
 # with a burst of SYNC_ANSWER_BURST_BYTES. A whole board of 5,000 elements (2.9 MB, about 55 ms of the event loop with
 # its compression) can then be sent again about every 11 s; a request whose answer is small is answered at once.
@@ -173,18 +185,33 @@ class Room(foundation.Room):
         self.last_id = 0
         self.idle: asyncio.TimerHandle | None = None
         self.touched_at = 0.0
-        self.whole: bytes | None = None  # the answer with the whole board for the present state, once built
+        self.whole: bytes | None = None  # the shared answer with the whole board, once built
+        self.following: list[bytes] = []  # the update messages applied to the room since then
+        self.following_bytes = 0
 
-    def whole_state(self) -> bytes:
-        """The answer to a request for the whole state, built once until the document changes (`changed`)."""
+    def whole_state(self) -> list[bytes]:
+        """The answer to a request for the whole state, as messages in their order: the whole board as it was when
+        the answer was built, then the update messages applied since (see the module)."""
         if self.whole is None:
             self.whole = handle_sync_message(WHOLE_STATE_REQUEST[1:], self.doc)
-        return self.whole
+            self.following, self.following_bytes = [], 0
+        return [self.whole, *self.following]
 
-    def changed(self) -> None:
-        """The document changed or was replaced: the answer with the whole board is built anew when it is asked
-        for."""
+    def changed(self, update: bytes | None = None) -> None:
+        """The document changed by `update`, which was applied to it, or it was replaced (`update` None). The update
+        follows the shared answer with the whole board; once these grow too large, or when the document was replaced,
+        the answer is built anew when it is asked for."""
+        if self.whole is None:
+            return
+        if update is not None:
+            message = create_update_message(update)
+            if (len(self.following) < WHOLE_FOLLOWING_MESSAGES
+                    and self.following_bytes + len(message) <= len(self.whole) * WHOLE_FOLLOWING_SHARE):
+                self.following.append(message)
+                self.following_bytes += len(message)
+                return
         self.whole = None
+        self.following, self.following_bytes = [], 0
 
     def rebuild_shadow(self) -> None:
         self.shadow = Doc()
@@ -205,10 +232,11 @@ def _json(v) -> bool:
     return False
 
 
-def element_error(eid, m) -> str | None:
+def element_error(eid, m, checked: bool = False) -> str | None:
     """Why an entry under `elements` does not match the storage layout of the editor (toYMap in the web client) and
     the schema, or None. Layout: one Y.Map per element, `style` as a Y.Map of JSON values, all other fields JSON
-    values."""
+    values. `checked`: the element was written from values that passed the schema and the limits already; only the
+    layout and the id are checked."""
     if not isinstance(eid, str) or not isinstance(m, Map):
         return "element is not a Y.Map"
     plain: dict = {}
@@ -229,16 +257,19 @@ def element_error(eid, m) -> str | None:
             return f"{key} is not a JSON value"
     if plain.get("id") != eid:
         return "id does not match the key"
+    if checked:
+        return None
     if v := violations(plain):
         return f"limit {'.'.join(map(str, v[0][0]))}"
-    if not element_validator().is_valid(plain):
+    if not element_valid(plain):
         return "schema"
     return None
 
 
-def stage(shadow: Doc, write) -> None:
+def stage(shadow: Doc, write, checked: bool = False) -> None:
     """Run `write(shadow)` and check everything that changes in the process; raises on anything invalid. The shadow
-    copy is modified afterward and has to be rebuilt after an exception."""
+    copy is modified afterward and has to be rebuilt after an exception. `checked`: `write` writes only elements
+    whose values passed the schema and the limits already (element_error)."""
     elements = shadow.get("elements", type=Map)
     touched: set = set()
     problems: list[str] = []
@@ -271,7 +302,7 @@ def stage(shadow: Doc, write) -> None:
     if foreign := set(shadow.keys()) - ROOTS:
         raise yupdate.Invalid(f"root type {sorted(foreign)[0]!r}")
     for eid in touched:
-        if eid in elements and (error := element_error(eid, elements[eid])):
+        if eid in elements and (error := element_error(eid, elements[eid], checked)):
             raise yupdate.Invalid(error)
     if added and len(elements) > limits().elements:
         raise yupdate.Invalid("too many elements")
@@ -335,6 +366,9 @@ class Hub(foundation.Hub):
         room.doc = Doc()
         room.doc.apply_update(state)
         room.changed()
+        # The shared answer with the whole board, from the state just loaded: the answer to an empty state vector
+        # (Room.whole_state) is that state, so that it need not be read out of the document again
+        room.whole = bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP2]) + write_message(state)
         room.shadow = Doc()
         room.shadow.apply_update(state)
         room.last_id = last_id
@@ -460,7 +494,7 @@ class Hub(foundation.Hub):
         CLOSE_REJECTED so that they load the stored state. Result: applied."""
         try:
             room.doc.apply_update(update_bytes)
-            room.changed()
+            room.changed(update_bytes)
             return True
         except Exception:
             log.exception("Update could not be applied to the room, reloading the room (board %s)",
@@ -809,14 +843,17 @@ class SyncAnswers:
     async def _answer(self, message: bytes) -> None:
         self.first = False
         if message == WHOLE_STATE_REQUEST:
-            reply = self.room.whole_state()
+            replies = self.room.whole_state()
         else:
             reply = handle_sync_message(message[1:], self.room.doc)
-        if reply:
-            self.own.charge(len(reply))
+            replies = [reply] if reply else []
+        if replies:
+            size = sum(len(reply) for reply in replies)
+            self.own.charge(size)
             if self.shared is not None:
-                self.shared.charge(len(reply))
-            await self.ws.send_bytes(reply)
+                self.shared.charge(size)
+            for reply in replies:
+                await self.ws.send_bytes(reply)
 
     async def _later(self) -> None:
         shared = self.shared

@@ -13,8 +13,9 @@ soon as more arrives; the same while it arrives for the document without the dat
 quota draw.import_document_bytes); a body that stalls is ended after BODY_IDLE_S (BODY_TOTAL_S in all). Once parsed,
 the number of elements is compared with the board. Parsing, the check (exactly once per import), the images, and
 building the new elements in a copy of the board run in the thread pool, the elements reach the room in parts
-(Hub.add). The export reads and checks a copy of the board in the thread pool as well, at most EXPORT_SLOTS at a time
-(export_busy): the event loop stays free for the realtime channel of every board.
+(Hub.add). The export reads and checks a copy of the board in a worker process of the MCP tools
+(manypens.draw.mcp_jobs), at most EXPORT_SLOTS at a time (export_busy): the event loop stays free for the realtime
+channel of every board.
 """
 
 import asyncio
@@ -51,7 +52,7 @@ from manypens.core.permissions import Action, Forbidden, NotFound, check_workspa
 from manypens.core.quotas import Limit, exceeded
 from manypens.core.workspaces import NAME_MAX, Me, _name, _ws
 
-from . import images
+from . import images, mcp_jobs
 from .boards import (
     TooManyBoards,
     _board,
@@ -91,8 +92,94 @@ def validator() -> jsonschema.Draft202012Validator:
 
 @cache
 def element_validator() -> jsonschema.Draft202012Validator:
+    """The schema of one element, as written; its errors name the rules of the format (see element_valid for the
+    plain yes or no)."""
     s = schema()
     return jsonschema.Draft202012Validator({"$defs": s["$defs"], "$ref": "#/$defs/element"})
+
+
+def _inlined(node: Any, defs: dict, within: tuple[str, ...] = ()) -> Any:
+    """`node` with every reference to a definition replaced by the definition itself; a definition that refers to
+    itself (directly or through others) keeps its reference there."""
+    if isinstance(node, list):
+        return [_inlined(item, defs, within) for item in node]
+    if not isinstance(node, dict):
+        return node
+    ref = node.get("$ref")
+    if isinstance(ref, str) and len(node) == 1 and ref.startswith("#/$defs/"):
+        name = ref.removeprefix("#/$defs/")
+        if name in defs and name not in within:
+            return _inlined(defs[name], defs, (*within, name))
+    return {key: _inlined(value, defs, within) for key, value in node.items()}
+
+
+@cache
+def _element_check() -> jsonschema.Draft202012Validator:
+    """The same rules as element_validator with the references written out in place. Looking up a reference is the
+    larger part of checking a plain element; without it an element is checked in about half the time."""
+    defs = schema()["$defs"]
+    return jsonschema.Draft202012Validator({"$defs": defs, **_inlined(defs["element"], defs)})
+
+
+@dataclass(frozen=True)
+class _PointRule:
+    """What the schema asks of the points of one type of element: their number, the values of a point, and the
+    range of a coordinate and of the pressure."""
+
+    fewest: int
+    most: int
+    values: int
+    coordinate: tuple[float, float]
+    pressure: tuple[float, float]
+
+
+@cache
+def _point_rules() -> dict[str, _PointRule]:
+    defs = schema()["$defs"]
+    coordinate = (defs["coordinate"]["minimum"], defs["coordinate"]["maximum"])
+    rules = {}
+    for kind in ("line", "arrow", "freehand"):
+        points = defs[kind]["properties"]["points"]
+        point = defs[points["items"]["$ref"].removeprefix("#/$defs/")]
+        values = len(point["prefixItems"])
+        pressure = point["prefixItems"][2] if values > 2 else {"minimum": 0, "maximum": 0}
+        rules[kind] = _PointRule(points["minItems"], points["maxItems"], values, coordinate,
+                                 (pressure["minimum"], pressure["maximum"]))
+    return rules
+
+
+_NUMBER = (int, float)  # what the schema counts as a number (bool is not one)
+
+
+def _valid_points(el: dict) -> bool:
+    """Whether the points of a line, an arrow, or a freehand stroke follow the schema, checked directly. False also
+    where it cannot tell (any other element, a value of an unusual type); then the schema decides."""
+    rule = _point_rules().get(el.get("type"))  # type: ignore[arg-type]
+    points = el.get("points")
+    if rule is None or not isinstance(points, list) or not rule.fewest <= len(points) <= rule.most:
+        return False
+    low, high = rule.coordinate
+    least, most = rule.pressure
+    for point in points:
+        if type(point) is not list or len(point) != rule.values:
+            return False
+        x, y = point[0], point[1]
+        if type(x) not in _NUMBER or type(y) not in _NUMBER or not (low <= x <= high and low <= y <= high):
+            return False
+        if rule.values > 2 and (type(point[2]) not in _NUMBER or not least <= point[2] <= most):
+            return False
+    return True
+
+
+def element_valid(el: dict) -> bool:
+    """Whether `el` follows the schema of an element; the same answer as element_validator, in a fraction of the time
+    for long lists of points. Points that follow the schema (checked directly, a few microseconds each) are left to
+    the schema as the first two only: the type of an element decides which points it may have, so the rest of the
+    element is checked as before. Checked one by one through the schema, a freehand stroke with 20,000 points took
+    seconds."""
+    if _valid_points(el) and len(el["points"]) > 2:
+        el = {**el, "points": el["points"][:2]}
+    return _element_check().is_valid(el)
 
 
 # --- Errors with a position -------------------------------------------------------------------------------------
@@ -256,7 +343,7 @@ def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
             continue
         el = _clean(raw, element_id)
         # violations() also refuses non-finite numbers, which the schema validator would accept as numbers
-        if not violations(el) and element_validator().is_valid(el):
+        if not violations(el) and element_valid(el):
             out.append(el)
         else:
             skipped += 1
@@ -306,27 +393,30 @@ IMPORTED_NAME = "Imported board"
 async def export_board(board_id: uuid.UUID, request: Request, db: Db, sess: CurrentSession) -> JSONResponse:
     """The file; if elements are left out, their number is in the X-Manypens-Skipped header (the web client reports
     it). Everyone who can view the board may export it, including guests with a read link."""
-    # In the event loop only the state of the board is taken (hub.read, the room is held for that alone). Reading and
-    # checking every element (about 1 ms each, minutes for a large board), the database, the image files, and the JSON
-    # in the thread pool, on a copy of the board.
+    # In the event loop only the state of the board is taken (Hub.snapshot: of a board nobody has open, the stored
+    # updates as they are, without loading it). Building the document from it and reading and checking every
+    # element happen in a worker process (manypens.draw.mcp_jobs): pycrdt holds the GIL while it applies the state
+    # (about 0.7 s for 50,000 elements, in one call), which would stop the event loop from any thread of this
+    # process. The database, the image files, and the JSON in the thread pool.
     # At most EXPORT_SLOTS exports at a time (503, export_busy).
     board = await run_in_threadpool(board_for_viewing, request, db, sess, board_id)
     if not EXPORTS.take():
         raise export_busy()
-    try:
-        state = await request.app.state.hub.read(board_id, lambda ydoc: ydoc.get_update())
-    except BaseException:
-        EXPORTS.give_back()
-        raise
 
-    def build() -> JSONResponse:
-        copy = Doc()
-        copy.apply_update(state)
-        elements, skipped = export_elements(copy)
-        doc, missing_images = export_document(request, db, board, elements)
-        return JSONResponse(doc, headers={SKIPPED_HEADER: str(skipped + missing_images)})
+    async def build() -> JSONResponse:
+        state = await request.app.state.hub.snapshot(board_id)
+        try:
+            elements, skipped = await mcp_jobs.run(mcp_jobs.export_job, state)
+        except mcp_jobs.TimedOut:
+            raise HTTPException(status_code=503, detail={"code": "export_timeout"}) from None
 
-    return await _to_the_end(EXPORTS, run_in_threadpool(build))
+        def document() -> JSONResponse:
+            doc, missing_images = export_document(request, db, board, elements)
+            return JSONResponse(doc, headers={SKIPPED_HEADER: str(skipped + missing_images)})
+
+        return await run_in_threadpool(document)
+
+    return await _to_the_end(EXPORTS, build())
 
 
 # --- Import -----------------------------------------------------------------------------------------------------
@@ -372,9 +462,10 @@ class Slots:
 
 SLOTS = Slots(lambda: IMPORT_SLOTS)
 # Exports at a time in the process. Everyone who may view a board may export it, guests with a read link included; an
-# export holds a thread of the shared thread pool (40, for every synchronous route and the realtime channel) while it
-# checks the board, up to minutes, and about 0.4 GB for 50,000 elements. Two keep that to 0.8 GB and two threads; an
-# ordinary board is exported in well under a second, so two at a time are rarely both taken.
+# export takes a worker process of the MCP tools while it checks the board (shared with the reads of agents), then a
+# thread of the shared thread pool (40, for every synchronous route and the realtime channel) while it builds the file,
+# and about 0.4 GB for 50,000 elements. Two keep that to 0.8 GB; an ordinary board is exported in well under a second,
+# so two at a time are rarely both taken.
 EXPORT_SLOTS = 2
 EXPORTS = Slots(lambda: EXPORT_SLOTS)
 

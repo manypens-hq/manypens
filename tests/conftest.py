@@ -238,6 +238,7 @@ SERIAL_MODULES = {
     "test_ended_data.py",         # the removal at the start and after 0.3 s, waits up to 10 s
     "test_forgot_password_timing.py",  # compares the times of requests (Mann-Whitney)
     "test_forgot_password_later.py",  # waits up to 30 s for the thread of the delayed reset work
+    "test_element_check.py",      # a freehand stroke of 20,000 points is stored in < 2 s
     "test_worker_processes_end.py",  # starts `manypens serve`, waits up to 30 s for it and 10 s for its workers to end
     "test_worker_shutdown.py",      # the end of the workers < 10 s
     # starts `manypens serve` (up to 30 s each); a stop ends < 6 s, or < 9 s with a request that never ends (also on

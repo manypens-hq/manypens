@@ -59,6 +59,14 @@ describe("Message for a rejected import", () => {
     expect(errorText("export_busy")).toBe(de["error.export_busy"]);
     expect(de["error.export_busy"]).not.toBe(en["error.export_busy"]);
   });
+  it("says that an export took too long on the server, in the chosen language", () => {
+    const { de, en } = dictionaries;
+    setLanguage("en");
+    expect(errorText("export_timeout")).toBe("The export took too long on the server and was stopped. Please try again later.");
+    setLanguage("de");
+    expect(errorText("export_timeout")).toBe(de["error.export_timeout"]);
+    expect(de["error.export_timeout"]).not.toBe(en["error.export_timeout"]);
+  });
   it("falls back to the usual messages for other errors", () => {
     const { de, en } = shellDictionaries;
     setLanguage("de");
