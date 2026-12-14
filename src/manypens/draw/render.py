@@ -48,10 +48,10 @@ def esc(value) -> str:
     return re.sub(r"[&<>\"']", lambda m: _ESC[m.group()], _CONTROL.sub("", str(value)))
 
 
-def num(v) -> str:
+def num(v, places: int = 2) -> str:
     if not isinstance(v, (int, float)) or not math.isfinite(v):
         return "0"
-    r = round(v * 100) / 100
+    r = round(v * 10**places) / 10**places
     return str(int(r)) if float(r).is_integer() else str(r)
 
 
@@ -128,31 +128,37 @@ def label_background(text: str, cx: float, cy: float, font_size: float) -> str:
             'fill="#ffffff"/>')
 
 
+def css_string(value: str) -> str:
+    """A CSS string in single quotes (a font family name in font-family)."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
 def _text(content: str, x: float, y: float, font_size: float, color: str, anchor: str, font: textlayout.Font) -> str:
-    family = "" if font is textlayout.fonts()[0] else f' font-family="{esc(repr(font.family))}"'
-    return (f'<text x="{num(x)}" y="{num(y)}" font-size="{num(font_size)}"{family} fill="{esc(color)}" '
+    """One run of text. x to 4 places: the runs of a line meet without gaps or overlaps that a rounding would leave
+    (resvg places glyphs to a fraction of a pixel)."""
+    family = "" if font is textlayout.fonts()[0] else f' font-family="{esc(css_string(font.family))}"'
+    return (f'<text x="{num(x, 4)}" y="{num(y)}" font-size="{num(font_size)}"{family} fill="{esc(color)}" '
             f'text-anchor="{anchor}" xml:space="preserve">{esc(content)}</text>')
 
 
 def text_svg(text: str, cx: float, cy: float, font_size: float, color: str, anchor: str) -> str:
     """The lines of a text around (cx, cy), 1.25 font sizes apart, all on the baseline of Kalam. A line in one font
-    is one <text> with the anchor; a line in several fonts is one <text> per run, placed one after the other from
-    the measured widths, so that resvg never has to pick a fallback font itself (textlayout). A line written from
-    right to left stays one <text>, ordered by resvg."""
+    is one <text> with the anchor; a line in several fonts or directions is one <text> per run, placed from left to
+    right in the order of the bidirectional algorithm from the measured widths, so that resvg never has to pick a
+    fallback font itself (textlayout)."""
     lines = str(text).split("\n")
     lh = font_size * 1.25
     y0 = cy - (len(lines) - 1) * lh / 2 + textlayout.baseline_shift(font_size)
-    kalam = textlayout.fonts()[0]
     out = []
     for n, line in enumerate(lines):
         y = y0 + n * lh
         parts = textlayout.runs(line, font_size)
-        if len(parts) <= 1 or textlayout.right_to_left(line):
-            out.append(_text(line, cx, y, font_size, color, anchor, parts[0].font if len(parts) == 1 else kalam))
+        if len(parts) <= 1:
+            out.append(_text(line, cx, y, font_size, color, anchor, parts[0].font if parts else textlayout.fonts()[0]))
             continue
         total = sum(r.width for r in parts)
         x = cx - {"start": 0, "middle": total / 2, "end": total}.get(anchor, 0)
-        for r in parts:
+        for r in textlayout.visual_order(parts):
             out.append(_text(r.text, x, y, font_size, color, "start", r.font))
             x += r.width
     return "".join(out)

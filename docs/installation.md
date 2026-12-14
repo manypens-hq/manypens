@@ -21,9 +21,11 @@ nothing else to install. A [Docker image](#docker) holds the same package.
   PNG images the server renders for agents (no such font comes with
   ManyPens; without one these characters appear as empty boxes there, the
   browser is not affected). On Debian and Ubuntu:
-  `sudo apt install fonts-noto-cjk`. The server finds it through fontconfig
-  when it renders its first image; macOS and Windows have one already. The
-  Docker image comes without it.
+  `sudo apt install fonts-noto-cjk`. The server looks for it through
+  fontconfig (`fc-match`) and in the usual places of the font packages when
+  it renders its first image, so a font installed later is used after a
+  restart; macOS and Windows have one already. The Docker image comes
+  without it.
 
 ## Install and start
 

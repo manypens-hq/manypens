@@ -4,7 +4,8 @@ resvg draws a <text> in its font and replaces missing glyphs from other fonts on
 sequence that the fallback font draws as one glyph (a family, a skin tone, a flag, a keycap) within other text stays
 a row of boxes, and with it other characters of the line. So the renderer splits each line into runs of one font
 each, a font that has every character of its run, and draws every run as a <text> of its own, placed one after the
-other (render.text_svg).
+other (render.text_svg). Text from right to left (Hebrew, Arabic) is ordered with the bidirectional algorithm of
+Unicode before the runs are placed, as resvg orders a line itself.
 
 The widths come from HarfBuzz (uharfbuzz, which bundles it). resvg shapes text with harfrust, a port of HarfBuzz,
 so a run is exactly as wide here as resvg draws it, whatever text libraries the system has (Pillow measures emoji
@@ -26,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,9 +49,14 @@ FONT_FILES = [str(FONT), *(str(FALLBACK_DIR / name) for name in (*FALLBACK_FILES
 # A character of each CJK script: a font of the system serves as CJK fallback if it has one of them that the fonts
 # chosen before lack (Han, Kana, Hangul)
 CJK_SAMPLES = ("\u4e2d", "\u3042", "\ud55c")
-# fontconfig names the best font of the system for a language; without fontconfig (macOS, Windows), the usual files
+# fontconfig names the best font of the system for a language; besides, the usual files of the packages of Linux
+# distributions (Noto Sans CJK, WenQuanYi), of macOS, and of Windows
 CJK_LANGUAGES = ("zh-cn", "ja", "ko", "zh-tw")
 CJK_FILES = {
+    "linux": ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+              "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+              "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+              "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc"),
     "darwin": ("/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc",
                "/System/Library/Fonts/AppleSDGothicNeo.ttc", "/System/Library/Fonts/STHeiti Light.ttc"),
     "win32": ("msyh.ttc", "YuGothR.ttc", "msgothic.ttc", "malgun.ttf"),
@@ -67,9 +74,16 @@ _EXTEND = re.compile("[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe0
                      "\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f\U000e0100-\U000e01ef]")
 _REGIONAL = re.compile("[\U0001f1e6-\U0001f1ff]")
 # Marks of emoji presentation in a cluster: variation selector 16, the keycap, skin tones, regional indicators,
-# the joiner, tags; and pictographs, which have emoji presentation by default
+# the joiner, tags
 _EMOJI = re.compile("[\ufe0f\u20e3\u200d\U0001f1e6-\U0001f1ff\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]")
-_PICTOGRAPH = re.compile("[\U0001f000-\U0001faff]")
+# Characters with emoji presentation by default (Unicode, Emoji_Presentation): the pictographs from U+1F000, and
+# those of the older blocks of symbols, such as the watch, the coffee, the high voltage sign, and the star
+_PICTOGRAPH = re.compile("[\U0001f000-\U0001faff\u231a\u231b\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615"
+                         "\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be\u26c4\u26c5\u26ce\u26d4\u26ea"
+                         "\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757"
+                         "\u2795-\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55]")
+# Variation selector 15 asks for the text form of a character
+_TEXT_FORM = "\ufe0e"
 
 
 @dataclass(frozen=True, eq=False)
@@ -126,13 +140,14 @@ def _fc_match(language: str) -> tuple[str, int] | None:
 
 def cjk_candidates() -> list[tuple[str, int]]:
     """Font faces of the system that may have CJK characters: what fontconfig names for the CJK languages, then the
-    usual files of macOS and Windows."""
+    usual files of the system (on Linux also without fontconfig)."""
     found = [m for lang in CJK_LANGUAGES if (m := _fc_match(lang))]
     if sys.platform == "win32":
         windows = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
         found += [(str(windows / name), 0) for name in CJK_FILES["win32"]]
     else:
-        found += [(path, 0) for path in CJK_FILES.get(sys.platform, ())]
+        found += [(path, 0) for path in CJK_FILES.get("linux" if sys.platform.startswith("linux") else sys.platform,
+                                                      ())]
     return found
 
 
@@ -150,10 +165,19 @@ def _system_cjk(bundled: list[Font]) -> list[Font]:
     return chosen
 
 
-@functools.cache
+_fonts_lock = threading.Lock()
+
+
 def fonts() -> tuple[Font, ...]:
-    """The fonts for text in the PNG, in the order they are tried. A bundled font that is missing (an incomplete
-    installation) is reported once as a warning: its characters appear as boxes then."""
+    """The fonts for text in the PNG, in the order they are tried, worked out once per process (a font installed
+    later is used after a restart). A bundled font that is missing (an incomplete installation) is reported once as
+    a warning: its characters appear as boxes then. Threads that ask at the same time wait for the first one."""
+    with _fonts_lock:
+        return _find_fonts()
+
+
+@functools.cache
+def _find_fonts() -> tuple[Font, ...]:
     missing = [path for path in FONT_FILES if _load(path) is None]
     if missing:
         log.warning("PNG rendering: font files missing or unreadable, characters that need them appear as empty "
@@ -194,7 +218,8 @@ def _font_for(cluster: str, order: tuple[Font, ...]) -> Font:
     """The first font that has every character of the cluster; else the first that has its first character; else
     the first font (Kalam), which draws a box."""
     emoji = order[-1:] if order and order[-1].path.endswith(EMOJI_FILE) else ()
-    if emoji and (_EMOJI.search(cluster) or _PICTOGRAPH.match(cluster)):
+    wants_emoji = _EMOJI.search(cluster) or _PICTOGRAPH.match(cluster)
+    if emoji and wants_emoji and _TEXT_FORM not in cluster and not cluster[0].isspace():
         order = (*emoji, *order[:-1])
     return (next((f for f in order if all(f.has(c) for c in cluster)), None)
             or next((f for f in order if f.has(cluster[0])), None) or order[0])
@@ -202,22 +227,151 @@ def _font_for(cluster: str, order: tuple[Font, ...]) -> Font:
 
 @dataclass(frozen=True)
 class Run:
+    """Characters of one font and one direction level (even: left to right, odd: right to left)."""
+
     font: Font
     text: str
     width: float
+    level: int = 0
+
+
+# Pairs of characters that are drawn as each other's mirror image from right to left (Bidi_Mirroring_Glyph)
+_MIRROR = dict(zip("()<>[]{}\u00ab\u00bb\u2039\u203a", ")(><][}{\u00bb\u00ab\u203a\u2039", strict=True))
+# The pairs of brackets of rule N0: opening and closing
+_OPENING = {"(": ")", "[": "]", "{": "}"}
+
+
+def bidi_levels(line: str) -> list[int]:
+    """The direction level of each character of the line, after the Unicode bidirectional algorithm (UAX 9) without
+    explicit embeddings, in a paragraph from left to right (as resvg and the browser set a text without a direction
+    of its own): rules W1 to W7 for marks, digits, and their separators, N0 for pairs of brackets, N1 and N2 for
+    the other neutral characters, I1 for the levels; whitespace at the end of the line goes from left to right."""
+    n = len(line)
+    original = [unicodedata.bidirectional(c) or "L" for c in line]
+    types: list[str] = []
+    strong = "L"
+    for t in original:
+        if t == "NSM":  # W1
+            t = types[-1] if types else "L"
+        if t == "EN" and strong == "AL":  # W2
+            t = "AN"
+        if t in ("L", "R", "AL"):
+            strong = t
+        types.append("R" if t == "AL" else t)  # W3
+    for i in range(1, n - 1):  # W4: a single separator between two numbers of the same kind
+        if types[i] == "ES" and types[i - 1] == types[i + 1] == "EN":
+            types[i] = "EN"
+        elif types[i] == "CS" and types[i - 1] == types[i + 1] and types[i - 1] in ("EN", "AN"):
+            types[i] = types[i - 1]
+    i = 0
+    while i < n:  # W5: terminators (percent, currency) next to European digits
+        if types[i] == "ET":
+            j = i
+            while j < n and types[j] == "ET":
+                j += 1
+            if (i and types[i - 1] == "EN") or (j < n and types[j] == "EN"):
+                types[i:j] = ["EN"] * (j - i)
+            i = j
+        else:
+            i += 1
+    strong = "L"
+    for i, t in enumerate(types):  # W6 (other separators are neutral), W7
+        if t in ("L", "R"):
+            strong = t
+        elif t == "EN" and strong == "L":
+            types[i] = "L"
+        elif t not in ("EN", "AN"):
+            types[i] = "N"
+
+    def direction(k: int) -> str:  # a strong direction for the rules N0 to N2: numbers count as right to left
+        return "L" if types[k] == "L" else "R"
+
+    stack: list[tuple[str, int]] = []
+    for i, c in enumerate(line):  # N0: a pair of brackets takes a direction from what it encloses
+        if types[i] != "N":
+            continue
+        if c in _OPENING:
+            stack.append((_OPENING[c], i))
+        elif stack and c in _OPENING.values():
+            depth = next((d for d in range(len(stack) - 1, -1, -1) if stack[d][0] == c), None)
+            if depth is None:
+                continue
+            start = stack[depth][1]
+            del stack[depth:]
+            inside = {direction(k) for k in range(start + 1, i) if types[k] != "N"}
+            if "L" in inside:
+                pair = "L"
+            elif "R" in inside:
+                before = next((direction(k) for k in range(start - 1, -1, -1) if types[k] != "N"), "L")
+                pair = "R" if before == "R" else "L"
+            else:
+                continue
+            types[start] = types[i] = pair
+    i = 0
+    while i < n:  # N1, N2
+        if types[i] != "N":
+            i += 1
+            continue
+        j = i
+        while j < n and types[j] == "N":
+            j += 1
+        before = "L" if i == 0 else direction(i - 1)
+        after = "L" if j == n else direction(j)
+        types[i:j] = [before if before == after else "L"] * (j - i)
+        i = j
+    levels = [1 if t == "R" else 2 if t in ("EN", "AN") else 0 for t in types]  # I1
+    end = n
+    while end and original[end - 1] in ("WS", "S", "B", "BN"):  # whitespace at the end of the line
+        end -= 1
+        levels[end] = 0
+    return levels
 
 
 def runs(line: str, font_size: float) -> list[Run]:
-    """The line in runs of one font each, with their widths."""
+    """The line in runs of one font and one direction level each, with their widths, in the order of the text.
+    resvg sets every run as a text of its own from left to right; a run from right to left therefore holds only
+    letters written that way (which resvg reverses itself), and every other character at such a level is a run of
+    its own, mirrored where it has a mirror image (a bracket)."""
     order = fonts()
-    parts: list[tuple[Font, str]] = []
+    levels = bidi_levels(line)
+    parts: list[tuple[Font, str, int]] = []
+    alone = False  # whether the last run is a single character at a right-to-left level
+    at = 0
     for cluster in clusters(line):
-        font = _font_for(cluster, order)
-        if parts and parts[-1][0] is font:
-            parts[-1] = (font, parts[-1][1] + cluster)
+        font, level = _font_for(cluster, order), levels[at]
+        at += len(cluster)
+        single = level % 2 == 1 and unicodedata.bidirectional(cluster[0]) not in ("R", "AL")
+        if single:
+            cluster = _MIRROR.get(cluster[0], cluster[0]) + cluster[1:]
+        if parts and parts[-1][0] is font and parts[-1][2] == level and not single and not alone:
+            parts[-1] = (font, parts[-1][1] + cluster, level)
         else:
-            parts.append((font, cluster))
-    return [Run(font, text, font.width(text, font_size)) for font, text in parts]
+            parts.append((font, cluster, level))
+        alone = single
+    return [Run(font, text, font.width(text, font_size), level) for font, text, level in parts]
+
+
+def visual_order(parts: list[Run]) -> list[Run]:
+    """The runs from left to right: from the highest level down to the lowest odd one, every sequence of runs at
+    that level or higher is reversed (the reordering of UAX 9). Within a run, resvg orders the characters itself."""
+    out = list(parts)
+    if not out:
+        return out
+    lowest_odd = min((r.level for r in out if r.level % 2), default=None)
+    if lowest_odd is None:
+        return out
+    for level in range(max(r.level for r in out), lowest_odd - 1, -1):
+        i = 0
+        while i < len(out):
+            if out[i].level >= level:
+                j = i
+                while j < len(out) and out[j].level >= level:
+                    j += 1
+                out[i:j] = out[i:j][::-1]
+                i = j
+            else:
+                i += 1
+    return out
 
 
 def line_width(line: str, font_size: float) -> float:
@@ -231,9 +385,3 @@ def baseline_shift(font_size: float) -> float:
     kalam = fonts()[0]
     extents = kalam.hb_font.get_font_extents("ltr")
     return (extents.ascender + extents.descender) / 2 * font_size / kalam.upem
-
-
-def right_to_left(line: str) -> bool:
-    """Whether the line has characters written from right to left (Hebrew, Arabic …): such a line is drawn as one
-    <text>, so that resvg orders its parts."""
-    return any(unicodedata.bidirectional(c) in ("R", "AL") for c in line)

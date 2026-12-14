@@ -12,10 +12,13 @@ import json
 import logging
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
 import pytest
+import resvg_py
 from PIL import Image
 
 from manypens.draw import render, textlayout
@@ -132,9 +135,9 @@ def test_cjk_text_is_drawn_in_a_font_of_the_system() -> None:
 @pytest.fixture
 def fresh_fonts():
     """The font list worked out again for the test, and again after it."""
-    textlayout.fonts.cache_clear()
+    textlayout._find_fonts.cache_clear()
     yield
-    textlayout.fonts.cache_clear()
+    textlayout._find_fonts.cache_clear()
 
 
 def test_a_font_of_the_system_is_taken_only_for_characters_the_fonts_before_it_lack(
@@ -230,3 +233,91 @@ def test_a_scale_in_the_range_is_accepted() -> None:
     for scale in (0.1, 1, 2.5, 4):
         _, info = render.board_png([text_element("x")], {}, None, None, scale)
         assert info["width"] > 0
+
+
+HEBREW, WORLD = "\u05e9\u05dc\u05d5\u05dd", "\u05e2\u05d5\u05dc\u05dd"
+BIDI = [
+    HEBREW + " world",
+    "abc " + HEBREW + " def",
+    HEBREW + " 123 " + WORLD,
+    "ok (" + HEBREW + ") ok",
+    "123 " + HEBREW,
+    HEBREW + ", world!",
+    "a " + HEBREW + " 12 b",
+    " " + HEBREW + " ",
+    HEBREW + " (" + WORLD + ") ok",
+    "x " + HEBREW + ", " + WORLD + "! y",
+    HEBREW + " 12.5% ok",
+]
+
+
+def drawn(body: str) -> np.ndarray:
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200">'
+        f'<rect width="600" height="200" fill="#ffffff"/><g font-family="Kalam">{body}</g></svg>'
+    )
+    png = resvg_py.svg_to_bytes(
+        svg_string=svg, skip_system_fonts=True, font_files=textlayout.font_files()
+    )
+    return np.asarray(Image.open(io.BytesIO(bytes(png))).convert("RGB"))
+
+
+@pytest.mark.parametrize("anchor", ["start", "middle", "end"])
+@pytest.mark.parametrize("line", BIDI)
+def test_text_from_right_to_left_is_ordered_as_resvg_orders_it(line: str, anchor: str) -> None:
+    """Hebrew has no font here, so resvg draws each of these lines in Kalam (boxes for Hebrew) and
+    orders its parts itself (its bidirectional algorithm, brackets, digits, separators). The runs
+    the renderer places one by one give the very same pixels."""
+    y = render.num(100 + textlayout.baseline_shift(18))
+    whole = drawn(
+        f'<text x="300" y="{y}" font-size="18" text-anchor="{anchor}" '
+        f'xml:space="preserve">{render.esc(line)}</text>'
+    )
+    assert len(textlayout.runs(line, 18)) > 1
+    assert (drawn(render.text_svg(line, 300, 100, 18, "#000000", anchor)) == whole).all()
+
+
+def test_emoji_and_other_scripts_within_text_from_right_to_left_keep_their_fonts() -> None:
+    line = HEBREW + " " + FAMILY + " \N{CYRILLIC CAPITAL LETTER ZHE} \N{GRINNING FACE}"
+    names = [Path(r.font.path).name for r in textlayout.runs(line, 20)]
+    assert "NotoColorEmoji-Regular.ttf" in names
+    assert "NotoSans-Regular.ttf" in names
+    assert colored(png(line)) > 100
+
+
+@pytest.mark.parametrize(
+    "char", ["\N{HIGH VOLTAGE SIGN}", "\N{WHITE MEDIUM STAR}", "\N{HOT BEVERAGE}", "\N{WATCH}"]
+)
+def test_a_symbol_shown_as_emoji_by_default_is_drawn_in_color(char: str) -> None:
+    """Characters of the older blocks of symbols that have emoji presentation by default are drawn
+    by the emoji font, as in the browser; variation selector 15 asks for their text form."""
+    assert colored(png(char + " ok")) > 20  # the cup of coffee is mostly white
+    assert colored(png(char + "\N{VARIATION SELECTOR-15} ok")) == 0
+
+
+def test_a_space_before_a_lone_variation_selector_stays_a_space_of_kalam() -> None:
+    parts = textlayout.runs("a \N{VARIATION SELECTOR-16}b", 20)
+    assert [Path(r.font.path).name for r in parts] == ["Kalam-Regular.ttf"]
+
+
+def test_without_fontconfig_the_usual_files_of_linux_are_candidates(monkeypatch) -> None:
+    monkeypatch.setattr(textlayout.shutil, "which", lambda name: None)
+    monkeypatch.setattr(textlayout.sys, "platform", "linux")
+    assert textlayout.cjk_candidates() == [(path, 0) for path in textlayout.CJK_FILES["linux"]]
+
+
+def test_threads_that_ask_for_the_fonts_at_once_report_a_missing_font_once(
+    monkeypatch, fresh_fonts, caplog, tmp_path
+) -> None:
+    missing = str(tmp_path / textlayout.EMOJI_FILE)
+    monkeypatch.setattr(textlayout, "FONT_FILES", [*textlayout.FONT_FILES[:-1], missing])
+    looking = textlayout._system_cjk
+    # The search for fonts of the system takes a moment, so that the threads overlap
+    monkeypatch.setattr(textlayout, "_system_cjk", lambda b: (time.sleep(0.2), looking(b))[1])
+    with caplog.at_level(logging.WARNING, logger=textlayout.__name__):
+        threads = [threading.Thread(target=textlayout.fonts) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    assert len([r for r in caplog.records if r.name == textlayout.__name__]) == 1

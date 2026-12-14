@@ -46,6 +46,11 @@ LABELS = [
     "\N{CYRILLIC SMALL LETTER EM}\N{CYRILLIC SMALL LETTER I}\N{CYRILLIC SMALL LETTER ER}",
     "Step 1\N{VARIATION SELECTOR-16}\N{COMBINING ENCLOSING KEYCAP} done",
     "Pride \N{WAVING WHITE FLAG}\N{VARIATION SELECTOR-16}\N{ZERO WIDTH JOINER}\N{RAINBOW}",
+    # Right to left (Hebrew, Arabic) next to text, digits, and emoji from left to right
+    "\u05e9\u05dc\u05d5\u05dd world",
+    "\u0645\u0631\u062d\u0628\u0627 " + FAMILY + " ok",
+    "\u05e9\u05dc\u05d5\u05dd \u041f\u0440\u0438\u0432\u0435\u0442",
+    "ok (\u05e9\u05dc\u05d5\u05dd 12) ok",
 ]
 RECT = re.compile(
     r'<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)" fill="#ffffff"/>'
@@ -194,7 +199,7 @@ def test_each_run_is_as_wide_as_resvg_draws_it(text: str) -> None:
     only if both widths agree (0.3 px apart already change pixels)."""
     for line in text.split("\n"):
         for run in textlayout.runs(line, 18):
-            family = f' font-family="{render.esc(repr(run.font.family))}"'
+            family = f' font-family="{render.esc(render.css_string(run.font.family))}"'
             start, end = (
                 pixels(
                     f'<text x="{x}" y="100" font-size="18"{family} text-anchor="{anchor}" '
