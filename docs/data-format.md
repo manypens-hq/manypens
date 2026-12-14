@@ -238,9 +238,10 @@ image element names has to be in `images`.
 - Every element gets a new id. Groups and bindings are rewritten to the new
   ids; a binding to an element that is not in the file becomes null.
 - Imported as a new board, the elements keep their `z`, and the board gets
-  the `name` of the file (cut to 100 characters, the limit for names of
-  boards). Imported into an existing board, they are placed on top of what is
-  there, in their order, and the name of the file is ignored.
+  the `name` of the file. A board name has at most 100 characters, fewer than
+  the format allows (200): a longer name is refused at `$.name`, and nothing
+  is imported. Imported into an existing board, they are placed on top of
+  what is there, in their order, and the name of the file is ignored.
 
 So an export followed by an import gives a board with the same content: the
 same elements with the same fields, apart from the ids.

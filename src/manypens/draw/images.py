@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse, Response
 from PIL import Image as PilImage
 from PIL import ImageOps
 from pydantic import BaseModel
+from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
@@ -156,6 +157,21 @@ def store(request: Request) -> ImageStore:
     return request.app.state.images
 
 
+def keep_row(db: DbSession, image_id: str, mime: str, width: int, height: int, size: int) -> None:
+    """The row of an image, inserted or the one there already, held until the commit (INSERT ... ON CONFLICT DO
+    UPDATE locks it on PostgreSQL; SQLite has one writer at a time). Whoever stores an image calls this before it
+    saves the file: the removal of images that no board shows (manypens.draw.unused) passes over a row that is held,
+    and one it holds itself is removed with its file before this goes on and inserts it anew. So a file saved for a
+    board is never removed with a row it was saved for."""
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert  # type: ignore[assignment]
+    statement = insert(Image).values(id=image_id, mime_type=mime, width=width, height=height, size=size)
+    db.execute(statement.on_conflict_do_update(index_elements=[Image.id], set_={"size": statement.excluded.size}))
+
+
 @router.post("/boards/{board_id}/images", status_code=201, dependencies=[Depends(require_csrf)])
 async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
     """The image is the part `file` of a multipart form. The body is read only after the check of the role, and at
@@ -197,9 +213,9 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     def keep() -> str:
         _board(db, me, board_id, Action.EDIT_CONTENT)  # again: the permissions may have changed in the meantime
         image_id = hashlib.sha256(content).hexdigest()
-        store(request).save(file_name(image_id, mime), content)
-        insert_ignore(db, Image, id=image_id, mime_type=mime, width=width, height=height, size=len(content))
+        keep_row(db, image_id, mime, width, height, len(content))
         insert_ignore(db, BoardImage, board_id=board_id, image_id=image_id)
+        store(request).save(file_name(image_id, mime), content)
         db.commit()
         request.app.state.events.emitter("draw").emit(
             IMAGE_UPLOADED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name), workspace_id=str(workspace_id),
