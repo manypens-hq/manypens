@@ -81,7 +81,9 @@ release may change.
   their last board is deleted, by itself or with its workspace. So are files
   in `images/` without an image and unfinished `*.tmp` files once they are
   an hour old, which an import or upload cut off before its commit, or a
-  crash, left behind. Before, they stayed for good.
+  crash, left behind. Before, they stayed for good. A removal still running
+  when the application stops is waited for, up to 0.3 s, before the
+  database pool is closed.
 - **An import as a new board that fails leaves no board.** The board is
   created in the transaction that stores the elements and images of the
   import, not before it.

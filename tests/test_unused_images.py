@@ -11,6 +11,8 @@ while the removal takes an image away waits for it and then stores the image ane
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import io
 import os
 import threading
@@ -303,3 +305,100 @@ def test_a_file_saved_for_a_board_is_not_removed_before_its_row_is_committed(
     rows, files, links, _ = images_of(site)
     assert rows == files == {image}
     assert links == {(site.board, image)}
+
+
+class _State:
+    """Stands in for the state of an application: `running` only hands both on to the removal."""
+
+    sessionmaker = None
+    images = None
+
+
+class _App:
+    state = _State()
+
+
+def slow_removal(
+    monkeypatch: pytest.MonkeyPatch, seconds: float
+) -> tuple[threading.Event, threading.Event, list[bool]]:
+    """remove_unused takes `seconds` in its thread; the events tell when it has started and ended,
+    the list holds one entry per removal that started."""
+    started, ended = threading.Event(), threading.Event()
+    runs: list[bool] = []
+
+    def slow(*args: Any, **kwargs: Any) -> dict[str, int]:
+        runs.append(True)
+        started.set()
+        time.sleep(seconds)
+        ended.set()
+        return {}
+
+    monkeypatch.setattr(unused, "remove_unused", slow)
+    return started, ended, runs
+
+
+def test_the_stop_waits_for_a_removal_that_is_running(monkeypatch):
+    """A stop while the removal works in its thread: `running` ends only after the removal, so the
+    application disposes its pool after the connection of the removal went back into it (a
+    connection put back into a pool that is gone stays open until the process ends)."""
+    started, ended, _ = slow_removal(monkeypatch, 0.2)
+
+    async def stop_while_removing() -> bool:
+        async with unused.running(_App()):
+            assert await asyncio.to_thread(started.wait, 5)
+        return ended.is_set()
+
+    assert asyncio.run(stop_while_removing())
+
+
+def test_no_removal_starts_after_the_stop(monkeypatch):
+    """The interval ends with the stop: no further removal starts once the application stops."""
+    monkeypatch.setattr(unused, "INTERVAL_S", 0.0)
+    started, _, runs = slow_removal(monkeypatch, 0.2)
+
+    async def stop_while_removing() -> None:
+        async with unused.running(_App()):
+            assert await asyncio.to_thread(started.wait, 5)
+
+    asyncio.run(stop_while_removing())
+    time.sleep(0.3)
+    assert runs == [True]
+
+
+def test_a_cancelled_stop_leaves_no_task_of_the_removal(monkeypatch):
+    """The stop itself is cancelled while it waits for the removal: the task of the removal is
+    cancelled too, and nothing of it is left in the event loop."""
+    started, ended, _ = slow_removal(monkeypatch, 0.5)
+
+    async def cancel_the_stop() -> list[str]:
+        async def stop_while_removing() -> None:
+            async with unused.running(_App()):
+                assert await asyncio.to_thread(started.wait, 5)
+
+        stopping = asyncio.create_task(stop_while_removing())
+        await asyncio.to_thread(started.wait, 5)
+        await asyncio.sleep(0.05)  # the stop has begun to wait for the removal
+        stopping.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await stopping
+        return [t.get_name() for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+
+    assert asyncio.run(cancel_the_stop()) == []
+    assert ended.wait(5)
+
+
+def test_the_stop_waits_for_a_removal_only_for_a_short_time(monkeypatch):
+    """A removal that takes longer than STOP_WAIT_S does not hold up the stop of the application:
+    `running` ends after that time and leaves the thread to finish."""
+    monkeypatch.setattr(unused, "STOP_WAIT_S", 0.1)
+    started, ended, _ = slow_removal(monkeypatch, 3.0)
+
+    async def stop_while_removing() -> float:
+        async with unused.running(_App()):
+            assert await asyncio.to_thread(started.wait, 5)
+            begin = time.monotonic()
+        return time.monotonic() - begin
+
+    assert asyncio.run(stop_while_removing()) < 2.0
+    assert not ended.is_set()
+    assert ended.wait(5)
