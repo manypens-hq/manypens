@@ -573,6 +573,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # After SIGTERM uvicorn ends the process itself, with the signal (unless it runs as PID 1 in a container, where
     # it gets here as after SIGINT)
     _end_threads(server.stop_began)
+    if server.stop_began is not None:
+        # The process ends now, with the exit code of the stop. When the interpreter exits, it puts the default
+        # handler of SIGINT back, which would end the process with the signal (exit code -2) on a further Ctrl+C in
+        # the last moments, after a stop that took only a fraction of a second. An ignored signal stays ignored.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
     return 0
 
 
