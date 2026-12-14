@@ -55,7 +55,15 @@ The rule "embedded-metadata" looks for provenance data, in every file:
   also for PNG images inside ICO files;
 - JPEG application segments 1 (EXIF, XMP) and 11 (JUMBF) and comments, and
   EXIF and XMP chunks of WebP files;
-- in SVG and XML files the metadata element, RDF, and editor namespaces;
+- JPEG application segment 13 (the resources of Photoshop with IPTC data);
+- comments and XMP packets of GIF images;
+- the TIFF tags that name the software, the artist, or the host computer, or
+  that hold or point to XMP, IPTC, Photoshop, EXIF, or GPS data, in every
+  image file directory of the chain;
+- the entries /Author, /Creator, and /Producer of the document information
+  of a PDF file, where they are not compressed;
+- in SVG and XML files the metadata element, RDF, editor namespaces, and a
+  comment that starts with "Generator";
 - Base64 blocks of 64 characters or more in text files, which may continue
   over lines that hold nothing but Base64. A block is decoded and checked like
   a binary file, including embedded PNG images.
@@ -80,6 +88,27 @@ address in angle brackets and nothing else, and as the subject a merge
 "of ..." and "into ..."; a branch name has no white space). With
 --identity, every commit whose author or committer is someone else is
 reported as well.
+
+Known limits
+------------
+
+The rules find German by its words, not by its grammar, so a green run does
+not prove that everything is English:
+
+- German words that are on no list and have none of the shapes are not found,
+  in lines and in path components alike (rare nouns, verbs, and short
+  compounds). A line with one word that is also English ("Format der
+  Position") is not reported either.
+- Proper names can look German ("Schmidt" has a German shape) and are then
+  reported; such a file gets an entry in the allow list.
+- Words that are German and everyday English ("hinter", "mitten", "gift") only
+  count together with an ambiguous word.
+
+Provenance data is found where it is stored as plain bytes or in the
+structures listed above. Not found are compressed data (PDF object streams,
+compressed fonts, archives), the metadata of formats not listed here (for
+example HEIC, AVIF, or MP4), and generator notes in SVG files outside a
+comment of that form (for example in a desc element).
 
 Additional rules
 ----------------
@@ -196,7 +225,7 @@ _GERMAN_STRONG_WORDS = _words(
     dort drei durch duerfen ebenfalls ebenso eigene eigenen eigener eigenes eine einem einen
     einer eines einmal einige einigen erst erste ersten erster erstes etwa etwas euch
     fuenf fuer ganz ganze ganzen ganzes gegen genau genauso gerade gibt gilt habe haben
-    hatte hatten hinaus hinter hinzu ihm ihn ihnen ihr ihre ihrem ihren ihrer immer indem
+    hatte hatten hinaus hinzu ihm ihn ihnen ihr ihre ihrem ihren ihrer immer indem
     innerhalb inzwischen jede jedem jeden jeder jedes jedoch jetzt jeweils kann kannst kein
     keine keinem keinen keiner keines koennen koennte konnte mehr mehrere mehreren muss
     muessen musste nach nachdem nachher neben nein nicht nichts nie niemand nirgends noch
@@ -240,7 +269,7 @@ _GERMAN_STRONG_WORDS = _words(
     zeichnet zeiger zeile zeilen zeit ziel zufall zugriff zustand zweck
     abbrechen acht aktiv allein anfang beenden beginnt beides breit dich eins entweder
     erhalten erlauben familie geben genug grau gruen halbe hoch insgesamt kanal karten kaputt
-    lassen laut lesbar lokal maus mein melden mindestens mitten nahe nennen netz optionen
+    lassen laut lesbar lokal maus mein melden mindestens nahe nennen netz optionen
     papier passen personen profil quelle relativ schwarz siehe spaet summe tage telefon tief
     tippen tragen typen uhr unterschied variante verschiedene wege weit welt ziffer
     """
@@ -259,8 +288,8 @@ _GERMAN_WEAK_THRESHOLD = 2
 # count together with at least one word from the previous list ("der Tag").
 _GERMAN_LOOKALIKE_WORDS = _words(
     """
-    ab alt art bad da er es falls fast gift gut hat je lang mal nun ob ort rest rot stand
-    tag um
+    ab alt art bad da er es falls fast gift gut hat hinter je lang mal mitten nun ob ort rest
+    rot stand tag um
     """
 )
 
@@ -367,7 +396,11 @@ _MARK_PATTERN_SOURCE = "|".join(
 )
 _MARK_TEXT_PATTERN = re.compile(_MARK_PATTERN_SOURCE)
 _MARK_BYTES_PATTERN = re.compile(_MARK_PATTERN_SOURCE.encode())
-_SVG_MARK_PATTERN = re.compile("|".join(re.escape(mark) for mark in _SVG_MARKS))
+# The comment an editor writes at the top of the file ("<!-- Generator: Adobe Illustrator ... -->")
+_SVG_GENERATOR = r"<!--\s*[Gg]enerator\b"
+_SVG_MARK_PATTERN = re.compile(
+    "|".join([*(re.escape(mark) for mark in _SVG_MARKS), _SVG_GENERATOR])
+)
 _SVG_MARK_BYTES_PATTERN = re.compile(_SVG_MARK_PATTERN.pattern.encode())
 
 # A Base64 block: a long run, optionally continued on lines that hold nothing
@@ -388,8 +421,29 @@ _ICO_ENTRY_SIZE = 16
 _JPEG_START = b"\xff\xd8"
 _JPEG_STANDALONE_MARKERS = frozenset({0x01, 0xD8, *range(0xD0, 0xD8)})
 _JPEG_END_MARKERS = frozenset({0xD9, 0xDA})
-_JPEG_SEGMENTS = {0xE1: "APP1", 0xEB: "APP11", 0xFE: "comment"}
+# Application segment 13 holds the resources of Photoshop with the IPTC data
+_JPEG_SEGMENTS = {0xE1: "APP1", 0xEB: "APP11", 0xED: "APP13", 0xFE: "comment"}
 _WEBP_METADATA_CHUNKS = frozenset({b"EXIF", b"XMP "})
+_GIF_SIGNATURES = (b"GIF87a", b"GIF89a")
+_GIF_XMP_APPLICATION = b"XMP DataXMP"
+# The tags of a TIFF image that name the software, the person, or the machine that made it, or
+# that hold or point to another block of metadata (XMP, IPTC, the resources of Photoshop, EXIF,
+# GPS). The copyright notice stays, as in fonts.
+_TIFF_SIGNATURES = (b"II*\0", b"MM\0*")
+_TIFF_METADATA_TAGS = {
+    305: "Software",
+    315: "Artist",
+    316: "HostComputer",
+    700: "XMP",
+    33723: "IPTC",
+    34377: "Photoshop",
+    34665: "Exif",
+    34853: "GPS",
+}
+_TIFF_IFD_LIMIT = 16
+# The entries of the document information dictionary of a PDF file that name the people and the
+# software that made it, written uncompressed
+_PDF_INFO_PATTERN = re.compile(rb"/(Author|Creator|Producer)\s*[(<]")
 
 _SKIPPED_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})
 _FIELD_SEP = "\x1f"
@@ -861,14 +915,76 @@ def _webp_findings(data: bytes) -> Iterator[str]:
         position += 8 + length + (length & 1)
 
 
+def _gif_findings(data: bytes) -> Iterator[str]:
+    """Yield the comments and the XMP packets of a GIF image."""
+    position = 13
+    if len(data) < position:
+        return
+    flags = data[10]
+    if flags & 0x80:  # a global color table follows the screen descriptor
+        position += 3 * 2 ** ((flags & 0x07) + 1)
+    while position < len(data):
+        kind = data[position]
+        if kind == 0x3B:  # the end of the file
+            break
+        if kind == 0x2C:  # an image: its descriptor, color table, code size, then data blocks
+            if position + 10 > len(data):
+                break
+            local = data[position + 9]
+            position += 10
+            if local & 0x80:
+                position += 3 * 2 ** ((local & 0x07) + 1)
+            position += 1
+        elif kind == 0x21 and position + 1 < len(data):
+            label = data[position + 1]
+            position += 2
+            if label == 0xFE:
+                yield "GIF comment extension"
+            elif label == 0xFF and data[position + 1 : position + 12] == _GIF_XMP_APPLICATION:
+                yield "GIF application extension (XMP)"
+        else:
+            break
+        while position < len(data) and data[position]:  # the data blocks up to the empty one
+            position += data[position] + 1
+        position += 1
+
+
+def _tiff_findings(data: bytes) -> Iterator[str]:
+    """Yield the metadata tags of the image file directories of a TIFF image."""
+    order = "<" if data.startswith(b"II") else ">"
+    seen: set[int] = set()
+    offset = struct.unpack_from(f"{order}I", data, 4)[0]
+    while 8 <= offset < len(data) - 2 and offset not in seen and len(seen) < _TIFF_IFD_LIMIT:
+        seen.add(offset)
+        count = struct.unpack_from(f"{order}H", data, offset)[0]
+        for index in range(count):
+            entry = offset + 2 + 12 * index
+            if entry + 12 > len(data):
+                return
+            tag = struct.unpack_from(f"{order}H", data, entry)[0]
+            if tag in _TIFF_METADATA_TAGS:
+                yield f"TIFF tag {_TIFF_METADATA_TAGS[tag]}"
+        end = offset + 2 + 12 * count
+        if end + 4 > len(data):
+            return
+        offset = struct.unpack_from(f"{order}I", data, end)[0]
+
+
 def _structure_findings(data: bytes) -> Iterator[str]:
-    """Parse the image formats that are recognized by their first bytes."""
+    """Parse the image and document formats that are recognized by their first bytes."""
     if data.startswith(_PNG_SIGNATURE):
         yield from _png_findings(data)
     elif data.startswith(_JPEG_START):
         yield from _jpeg_findings(data)
     elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         yield from _webp_findings(data)
+    elif data.startswith(_GIF_SIGNATURES):
+        yield from _gif_findings(data)
+    elif data.startswith(_TIFF_SIGNATURES) and len(data) >= 8:
+        yield from _tiff_findings(data)
+    elif data.startswith(b"%PDF-"):
+        for name in dict.fromkeys(m.group(1).decode() for m in _PDF_INFO_PATTERN.finditer(data)):
+            yield f"PDF information entry /{name}"
     elif data.startswith((b"\0\0\1\0", b"\0\0\2\0")) and len(data) >= _ICO_HEADER_SIZE:
         yield from _ico_findings(data)
 
