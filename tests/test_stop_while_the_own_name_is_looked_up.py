@@ -11,9 +11,9 @@ Here the lookup that hangs is put in by the test only:
 - in this process (monkeypatch), socket.getfqdn or, for a name of the host without a domain,
   socket.gethostbyname: stop_sending ends the mail at once with MailError;
 - in the process of `manypens serve`, socket.getfqdn (a sitecustomize module in a folder of the
-  test, through PYTHONPATH): it hangs once a file of the test exists. An invitation whose lookup hangs when the
-  server stops is stopped within the time of the stop, with one warning without an address, and
-  the invitations are as they were before its request.
+  test, through PYTHONPATH): it hangs once a file of the test exists. An invitation whose lookup
+  hangs when the server stops is stopped within the time of the stop, with one warning without an
+  address, and the invitations are as they were before its request.
 
 Time limits: in SERIAL_MODULES of tests/conftest.py.
 """
