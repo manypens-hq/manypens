@@ -219,12 +219,17 @@ function BoardRow(props: { board: BoardItem; role: Role; nav: Nav; reload: () =>
   );
 }
 
-/** The pages of the workspace in the shell: the members for everyone, the access keys and the action log of the
- * agents for owners. */
+/** The pages of the workspace in the shell a role is offered: the members for everyone, the access keys and the
+ * action log of the agents for owners. The server refuses the keys and the log to everyone else either way. */
+export function workspacePages(role: Role): [string, DrawTextKey][] {
+  const pages: [string, DrawTextKey][] = [["members", "ws.members"]];
+  if (canManage(role)) pages.push(["keys", "ws.keys"], ["log", "ws.log"]);
+  return pages;
+}
+
 function WorkspaceLinks(props: { ws: WorkspaceDetail; openShell: (path: string) => void }) {
   const { ws } = props;
-  const pages: [string, DrawTextKey][] = [["members", "ws.members"]];
-  if (canManage(ws.role)) pages.push(["keys", "ws.keys"], ["log", "ws.log"]);
+  const pages = workspacePages(ws.role);
   return (
     <nav className="workspace-links" aria-label={t("ws.pages")} data-testid="workspace-links">
       {pages.map(([view, label]) => {

@@ -24,20 +24,11 @@ export type WorkspaceDetail = { id: string; name: string; role: Role; members: M
 export const WORKSPACE_VIEWS = ["members", "keys", "log"] as const;
 export type WorkspaceView = (typeof WORKSPACE_VIEWS)[number];
 
-/** The address of a page of a workspace. */
-export function workspacePath(id: string, view: WorkspaceView): string {
-  return `/w/${id}/${view}`;
-}
-
 /** The workspace and the page for an address of the form /w/<id>/<view>; null for any other address. */
 export function workspacePageAt(path: string): { id: string; view: WorkspaceView } | null {
-  const m = /^\/w\/([0-9a-f-]{36})\/(members|keys|log)$/.exec(path);
-  return m ? { id: m[1], view: m[2] as WorkspaceView } : null;
-}
-
-/** The pages a role is offered: every member sees the members, owners also the keys and the log. */
-export function workspaceViews(role: Role): WorkspaceView[] {
-  return role === "owner" ? [...WORKSPACE_VIEWS] : ["members"];
+  // The server accepts the ID in either case, so the shell does as well
+  const m = /^\/w\/([0-9a-f-]{36})\/(members|keys|log)$/i.exec(path);
+  return m ? { id: m[1].toLowerCase(), view: m[2].toLowerCase() as WorkspaceView } : null;
 }
 
 export function WorkspacePage(props: { id: string; view: WorkspaceView; navigate: (path: string) => void; setWorkspace: (id: string | null) => void }) {
@@ -83,6 +74,12 @@ export function WorkspacePage(props: { id: string; view: WorkspaceView; navigate
   if (!ws) return <Loading />;
   return (
     <section className="page" data-testid="workspace-page" data-view={view}>
+      {/* Loading the workspace again after a change failed: the page stays, with the reason above it */}
+      {failure && (
+        <p className="error" role="alert" data-testid="workspace-load-error">
+          {failure}
+        </p>
+      )}
       {view === "members" && <Members ws={ws} reload={load} />}
       {view === "keys" && <ApiKeys workspaceId={ws.id} />}
       {view === "log" && <AgentLog workspaceId={ws.id} />}

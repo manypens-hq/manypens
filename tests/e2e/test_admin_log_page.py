@@ -50,6 +50,7 @@ def test_the_admin_log_shows_the_actions_of_the_administrators(browser: Browser,
 
 
 def test_the_admin_log_says_when_entries_are_missing(browser: Browser, fresh_instance):
+    api_create_accounts(fresh_instance, [])
     page = browser.new_context().new_page()
     page.goto(f"{fresh_instance.url}/login")
     page.locator("#email").fill("admin@example.test")
@@ -73,7 +74,9 @@ def test_the_admin_log_says_when_entries_are_missing(browser: Browser, fresh_ins
     log.get_by_test_id("admin-log-reload").click()
     notice = log.get_by_test_id("admin-log-missed")
     expect(notice).to_have_attribute("role", "status")
-    expect(notice).to_contain_text("2 entries could not be written to the log since the server started, so it is incomplete.")
+    expect(notice).to_contain_text(
+        "2 entries could not be written to the log since the server started, so it is incomplete."
+    )
     expect(notice).to_contain_text("The last one was due at")
     expect(log).to_contain_text("No entries yet.")
     page.context.close()

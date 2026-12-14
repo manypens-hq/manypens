@@ -1,7 +1,7 @@
-// Access keys for MCP: owners only, on a page of the workspace. The plain text appears exactly once after
-// the key is created, in a dialog that only its own button closes; the list shows name, role, expiry, prefix, and status. The apps members connected to the
-// workspace (OAuth connections) are in the same list, marked as such with the person who connected them and the
-// host the app returns to; owners revoke them like keys.
+// Access keys for MCP: owners only, on a page of the workspace. The plain text appears exactly once after the key
+// is created, in a dialog that only its own button closes; the list shows name, role, expiry, prefix, and status.
+// The apps members connected to the workspace (OAuth connections) are in the same list, marked as such with the
+// person who connected them and the host the app returns to; owners revoke them like keys.
 
 import { useEffect, useState } from "react";
 import { api } from "./api";

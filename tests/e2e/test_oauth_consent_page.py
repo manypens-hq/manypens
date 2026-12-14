@@ -324,7 +324,7 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     expect(disconnect).to_have_accessible_name(f"Disconnect {name}")
     disconnect.click()
     confirm = anna.get_by_test_id("app-confirm")
-    expect(confirm).to_have_accessible_name(f"Disconnect {name}?")
+    expect(confirm).to_have_accessible_name(f"Disconnect {name}")
     expect(confirm).to_contain_text(f"Disconnect {name} from Team A?")
     confirm.get_by_role("button", name="Cancel").click()
     expect(confirm).to_have_count(0)

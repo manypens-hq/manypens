@@ -41,7 +41,9 @@ FORMER = [
 QUERY = "view=1&name=a%2Fb&empty="
 SHELL_PAGES = ["/", "/login", "/setup", "/register", "/forgot", "/reset", "/admin", "/settings"]
 # The pages of a workspace in the shell (web/src/workspace.tsx), with and without a trailing slash
-WORKSPACE_PAGES = [f"/w/{ID}/{page}{end}" for page in ("members", "keys", "log") for end in ("", "/")]
+WORKSPACE_PAGES = [
+    f"/w/{ID}/{page}{end}" for page in ("members", "keys", "log") for end in ("", "/")
+]
 
 
 def test_the_table_covers_every_former_first_part():

@@ -423,7 +423,7 @@ export function ConnectedApps() {
       )}
       {confirming && (
         <ConfirmDialog
-          title={t("keys.revokeAppTitle", { client: confirming.client })}
+          title={t("apps.disconnectOf", { name: confirming.client })}
           message={t("apps.confirm", { name: confirming.client, workspace: workspaceName(confirming) })}
           confirmLabel={t("apps.disconnect")}
           danger

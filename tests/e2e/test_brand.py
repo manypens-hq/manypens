@@ -33,7 +33,10 @@ def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
         "els => els.map(e => [e.rel, e.getAttribute('href')])",
     )
     assert ["icon", "/favicon.ico"] in icons and ["icon", "/favicon.svg"] in icons
-    assert ["apple-touch-icon", "/apple-touch-icon.png"] in icons and ["manifest", "/manifest.webmanifest"] in icons
+    assert ["apple-touch-icon", "/apple-touch-icon.png"] in icons and [
+        "manifest",
+        "/manifest.webmanifest",
+    ] in icons
     # Served as in the brand package (ICO and PNG byte for byte)
     for name, src, kind in [
         ("favicon.ico", "favicon/favicon.ico", "image/"),
@@ -89,8 +92,13 @@ def test_login_page_shows_the_mark_with_clear_space(page: Page, fresh_instance):
 
 def test_login_page_shows_the_light_mark_in_the_dark(browser, fresh_instance):
     api_create_accounts(fresh_instance, [])
-    page = browser.new_context(color_scheme="dark").new_page()
+    page = browser.new_context().new_page()
     page.goto(f"{fresh_instance.url}/login")
+    expect(page.get_by_test_id("login-logo")).to_have_attribute("src", "/logo-mark.svg")
+    # The dark scheme applies once it is chosen (it is kept in the browser)
+    page.evaluate("localStorage.setItem('manypens.theme', 'dark')")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     expect(page.get_by_test_id("login-logo")).to_have_attribute("src", "/logo-mark-reversed.svg")
     page.context.close()
 

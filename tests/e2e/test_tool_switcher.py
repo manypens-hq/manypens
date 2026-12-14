@@ -100,8 +100,9 @@ def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
     expect(page).to_have_url(f"{with_notes.url}/draw")
     expect(page.get_by_test_id("home")).to_be_visible()
     expect(page.get_by_test_id("tool-draw")).to_have_attribute("aria-current", "page")
+    page.get_by_test_id("create-workspace-open").click()
     page.locator("#ws-name").fill("Team")
-    page.get_by_test_id("home").locator("form button[type=submit]").click()
+    page.get_by_test_id("create-workspace").locator("button[type=submit]").click()
     expect(page).to_have_url(re.compile(r"/draw/w/[0-9a-f-]{36}$"))
     workspace = page.url.rsplit("/", 1)[1]
 

@@ -1,10 +1,10 @@
-// The pages of a workspace in the shell: their addresses, which of them a role is offered, and the questions before
+// The pages of a workspace in the shell: their addresses and the questions before
 // revoking a key or disconnecting an app.
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveRoute } from "./App";
 import { isoDay, revokeQuestion } from "./apikeys";
 import { DEFAULT_LANGUAGE, dictionaries, setLanguage } from "./i18n";
-import { workspacePageAt, workspacePath, workspaceViews } from "./workspace";
+import { workspacePageAt } from "./workspace";
 
 afterEach(() => setLanguage(DEFAULT_LANGUAGE));
 
@@ -15,9 +15,12 @@ const draw = { name: "draw", title: { en: "Draw", de: "Draw" }, path: "/draw", e
 describe("The addresses of the pages of a workspace", () => {
   it("are /w/<id>/members, /w/<id>/keys, and /w/<id>/log", () => {
     for (const view of ["members", "keys", "log"] as const) {
-      expect(workspacePath(ID, view)).toBe(`/w/${ID}/${view}`);
       expect(workspacePageAt(`/w/${ID}/${view}`)).toEqual({ id: ID, view });
     }
+  });
+
+  it("take the ID in either case, as the server does", () => {
+    expect(workspacePageAt(`/w/${ID.toUpperCase()}/keys`)).toEqual({ id: ID, view: "keys" });
   });
 
   it("are nothing else", () => {
@@ -35,14 +38,6 @@ describe("The addresses of the pages of a workspace", () => {
       page: "login",
       redirect: "/login",
     });
-  });
-});
-
-describe("The pages a role is offered", () => {
-  it("are all three for owners and the members alone for everyone else", () => {
-    expect(workspaceViews("owner")).toEqual(["members", "keys", "log"]);
-    expect(workspaceViews("editor")).toEqual(["members"]);
-    expect(workspaceViews("viewer")).toEqual(["members"]);
   });
 });
 

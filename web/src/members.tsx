@@ -89,6 +89,11 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
     await props.reload();
   }
 
+  /** A new addition starts empty, also after Cancel. */
+  function openAdd() {
+    setEmail("");
+    setAdding(true);
+  }
   return (
     <div className="workspace-view" data-testid="members">
       <PageHead
@@ -96,7 +101,7 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
         lead={tCount("members.count", ws.members.length)}
         action={
           manage && (
-            <button type="button" className="page-action" data-testid="add-member-open" onClick={() => setAdding(true)}>
+            <button type="button" className="page-action" data-testid="add-member-open" onClick={openAdd}>
               <Icon name="plus" size={15} />
               {t("members.addTitle")}
             </button>

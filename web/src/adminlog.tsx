@@ -6,7 +6,6 @@ import { api } from "./api";
 import { errorMessage, formatDate, t, tCount, type TextKey } from "./i18n";
 import { SectionHead } from "./pagehead";
 
-
 export type AdminAction = {
   id: number;
   createdAt: string;
