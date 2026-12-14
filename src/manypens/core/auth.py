@@ -99,6 +99,20 @@ def session_for_token(db: DbSession, token: str | None) -> Session | None:
 CurrentSession = Annotated[Session | None, Depends(current_session)]
 
 
+def forget_session(conn: HTTPConnection, token: str | None) -> None:
+    """The session of the cookie ended: the API limit forgets which account it belonged to."""
+    accounts = getattr(conn.app.state, "session_accounts", None)
+    if accounts is not None:
+        accounts.forget(token)
+
+
+def forget_sessions_of(conn: HTTPConnection, account_id: object) -> None:
+    """Every session of the account ended: the API limit forgets all of them."""
+    accounts = getattr(conn.app.state, "session_accounts", None)
+    if accounts is not None:
+        accounts.forget_account(account_id)
+
+
 def require_csrf(request: Request, sess: CurrentSession) -> None:
     """Every state-changing request carries the CSRF token in a header. With a session it must match the token of
     the session, without a session the CSRF cookie (double submit).
@@ -327,6 +341,8 @@ def logout(request: Request, response: Response, db: Db, sess: CurrentSession) -
     if sess is not None:
         db.delete(sess)
         db.commit()
+    # The API limit no longer counts requests with this cookie for the account (manypens.core.ratelimit)
+    forget_session(request, request.cookies.get(session_cookie_name(request)))
     _delete_cookie(request, response, session_cookie_name(request))
     return {"ok": True}
 

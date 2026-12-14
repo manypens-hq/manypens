@@ -82,7 +82,10 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
 
     app = FastAPI(title="ManyPens", version=__version__, docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)
-    app.add_middleware(ratelimit.ApiRateLimit, exempt=registry.exemptions(tools))
+    # The account of a session cookie, as the API limit remembers it; signing out forgets it (manypens.core.auth)
+    app.state.session_accounts = ratelimit.SessionAccounts()
+    app.add_middleware(ratelimit.ApiRateLimit, exempt=registry.exemptions(tools),
+                       accounts=app.state.session_accounts)
     app.add_middleware(headers.SecurityHeaders, https=settings.base_url.startswith("https://"))
     app.add_middleware(StripApiSlash)
     app.add_middleware(HeadLikeGet)

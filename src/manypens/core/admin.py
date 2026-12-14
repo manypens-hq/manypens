@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import apikeys, events, passwords
 from .adminlog import entry_json
-from .auth import Db, error, require_admin, require_csrf, require_password_sign_in
+from .auth import Db, error, forget_sessions_of, require_admin, require_csrf, require_password_sign_in
 from .mail import smtp_configured
 from .models import ACTOR_ACCOUNT, Account, AdminAction, Membership, Session, Workspace
 from .workspaces import members_json
@@ -93,6 +93,7 @@ async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Reque
     tools = request.app.state.registry  # the realtime channels of every tool (manypens.core.registry)
     apikeys.forget_agents(tools, revoked)
     if body.disabled:
+        forget_sessions_of(request, account_id)  # the API limit counts none of its ended sessions any more
         closed = await tools.disconnect_account(account_id)
         log.info("Account %s disabled, %d connections closed", account_id, closed)
     else:
