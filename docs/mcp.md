@@ -558,7 +558,7 @@ runs:
 | 401 | `{"error": "invalid_token", …}` | The key or access token is missing, unknown, expired, or revoked. With OAuth, the header `WWW-Authenticate` names the metadata of the protected resource ([Connecting other OAuth clients](#connecting-other-oauth-clients)). |
 | 400 | `{"error": "invalid_request", …}` | The request has more than one `Authorization` header. It counts as a request without a valid key; from an address that is at the limit below, the answer is 429 instead. |
 | 429 | `{"error": "rate_limited", "retryAfter": …}` | Too many requests without a valid key from this address (10 in 10 minutes by default). The header `Retry-After` says how long this lasts; requests refused this way are not counted again. A request with a valid key is not affected. |
-| 503 | `{"error": "temporarily_unavailable", …}` | The database could not be reached while the key was checked. The header `Retry-After` says when to try again (5 seconds); nothing was counted. |
+| 503 | `{"error": "temporarily_unavailable", …}` | The database could not be reached while the key was checked. The header `Retry-After` says when to try again (5 seconds); nothing was counted. The same answer comes while the server is starting or stopping, before the key is checked. |
 | 413 | a JSON-RPC error with `data.maxRequestBytes` | The request is larger than the server accepts from this key: 4 MiB, or more for an editor key so that an image of 10 MB fits. |
 | 421, 403 | `Invalid Host header`, `Invalid Origin header` | The request did not come under the address in `base_url` ([Configuration](configuration.md#server)). |
 

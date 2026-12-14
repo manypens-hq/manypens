@@ -800,6 +800,14 @@ class Endpoint:
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http":
             return
+        if not self.running_apps:
+            # No lifespan of the application runs (it has not started, or it ended): no session manager of the SDK
+            # runs either that could take the request.
+            await JSONResponse({"error": "temporarily_unavailable",
+                                "error_description": "The MCP server is not running. Try again in a few seconds."},
+                               status_code=503, headers={"Retry-After": str(self.RETRY_UNAVAILABLE)})(
+                scope, receive, send)
+            return
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         # One request, one key: with several Authorization headers this check and the frame of the tool (which reads
         # the first) could see different keys. Such a request is malformed (RFC 6750, invalid_request) and is treated
@@ -994,7 +1002,8 @@ async def running(app):
     taking it for this lifespan happen under a lock, so two starts never take the same manager. The newest start
     serves /mcp from then on; when an older lifespan ends, it stops its own manager only, and the newest one keeps
     serving. When the lifespan that serves ends (the inner one of two nested lifespans), /mcp goes back to the
-    newest of the lifespans that still run."""
+    newest of the lifespans that still run. When the last one ends, the endpoint gets a new SDK application whose
+    manager has not run, which the next start takes; until then /mcp answers 503."""
     endpoint = app.state.mcp_endpoint
     with endpoint.lifespan_lock:
         if endpoint.started:
@@ -1013,3 +1022,7 @@ async def running(app):
             if endpoint.sdk_app is mine and endpoint.running_apps:
                 endpoint.sdk_app = endpoint.running_apps[-1]
                 endpoint.renew()  # its semaphore may have waited in the event loop of this lifespan
+            elif not endpoint.running_apps:
+                # The manager of this lifespan has stopped and cannot run again: the next start takes a new one
+                endpoint.sdk_app = endpoint.factory()
+                endpoint.started = False

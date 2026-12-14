@@ -71,7 +71,8 @@ others see it.
 - **Events for slow receivers.** A [receiver of events](extending.md) gets
   the events after the request that reported them, from a queue. What it has
   not got when the time of the stop is over is not delivered; the log says
-  how many events that were.
+  how many events that were at most (the event a receiver was still busy
+  with counts among them).
 
 ## Mail and links without a mail server
 

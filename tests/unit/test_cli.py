@@ -234,6 +234,32 @@ def test_the_setup_address_of_init_has_the_configured_port_and_says_that_serve_m
     assert "--port" not in r.stdout
 
 
+def test_serve_writes_its_access_log_to_standard_output_as_it_is(monkeypatch):
+    """The output that turns a closed pipe into devnull is for the commands that print and end: the
+    access log of the server goes to standard output as it is, so that a closed one shows as an
+    error of the log."""
+    from manypens import cli
+
+    seen = {}
+
+    def record(name):
+        def command(args):
+            seen[name] = sys.stdout
+            return 0
+
+        return command
+
+    for name in ("serve", "migrate", "init"):
+        monkeypatch.setattr(cli, f"cmd_{name}", record(name))
+    stdout = sys.stdout
+    for name in ("serve", "migrate", "init"):
+        assert cli.main([name]) == 0
+    assert seen["serve"] is stdout
+    assert isinstance(seen["migrate"], cli.ReaderMayLeave)
+    assert isinstance(seen["init"], cli.ReaderMayLeave)
+    assert sys.stdout is stdout
+
+
 @pytest.mark.parametrize("unbuffered", ["", "1"])
 def test_init_whose_output_is_closed_by_its_reader_does_its_work_and_ends_without_a_traceback(
         env, tmp_path, unbuffered):

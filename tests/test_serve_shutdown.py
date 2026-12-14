@@ -623,7 +623,7 @@ def test_events_that_wait_for_a_slow_receiver_do_not_hold_the_stop_up_beyond_its
     assert took < STOP_LIMIT_S, (took, text[-3000:])
     assert code == -signal.SIGTERM
     assert re.search(
-        r"WARNING: +manypens\.events: \d+ event\(s\) not delivered to the receivers: the "
+        r"WARNING: +manypens\.events: At most \d+ event\(s\) not delivered to the receivers: the "
         r"application ended before they were",
         text,
     ), text[-3000:]
