@@ -280,22 +280,26 @@ class Board:
         return encode(entries) if entries else None
 
     def drop(self, owner) -> bool:
-        """Mark the entries of a connection that left as removed. True: there were some."""
+        """Mark the entry of a connection that left as removed. True: there was one.
+
+        A connection writes entries only through `receive`, and only under the one client ID it owns, so its entry
+        is found through that ID instead of going through all the entries of the board. The ID may meanwhile carry
+        the entry of an agent (put_agent): that one stays."""
         cid = self.owned.pop(id(owner), None)
-        if cid is not None:
-            group = self.groups.pop(cid, None)
-            if group is not None:
-                _uncount(self.group_counts, group)
-            outer = self.outers.pop(cid, None)
-            if outer is not None:
-                _uncount(self.outer_counts, outer)
-        found = False
-        for cid, e in self.p.entries.items():
-            if e.owner is owner and e.state != "null":
-                self.p.entries[cid] = Entry(e.clock + 1, "null", owner)
-                self.p.dirty.add(cid)
-                found = True
-        return found
+        if cid is None:
+            return False
+        group = self.groups.pop(cid, None)
+        if group is not None:
+            _uncount(self.group_counts, group)
+        outer = self.outers.pop(cid, None)
+        if outer is not None:
+            _uncount(self.outer_counts, outer)
+        e = self.p.entries.get(cid)
+        if e is None or e.owner is not owner or e.state == "null":
+            return False
+        self.p.entries[cid] = Entry(e.clock + 1, "null", owner)
+        self.p.dirty.add(cid)
+        return True
 
     def take_dirty(self) -> list[tuple[int, Entry]]:
         dirty = [(cid, self.p.entries[cid]) for cid in self.p.dirty if cid in self.p.entries]
