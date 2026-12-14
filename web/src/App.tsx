@@ -29,6 +29,7 @@ import {
   type ToolModule,
 } from "./tools";
 import { APP_NAME } from "./version";
+import { WorkspacePage, workspacePageAt, type WorkspaceView } from "./workspace";
 
 const AUTH_PAGES = ["login", "provider", "register", "forgot", "reset", "setup", "setup-closed"];
 
@@ -55,7 +56,7 @@ function usePath(): [string, (p: string, replace?: boolean) => void] {
   return [path, nav];
 }
 
-export type Route = { page: string; redirect?: string; tool?: ToolManifest; path?: string; handle?: string };
+export type Route = { page: string; redirect?: string; tool?: ToolManifest; path?: string; handle?: string; workspace?: { id: string; view: WorkspaceView } };
 
 /** What the shell loads before its first page: the session and the installed tools. A failed request is passed on as
  * it is, with the details of the error answer (the message of the quota policy, the waiting time). */
@@ -111,6 +112,9 @@ export function resolveRoute(session: SessionState, path: string, tools: ToolMan
   }
   if (path === "/admin") return { page: "admin" };
   if (path === "/settings") return { page: "settings" };
+  // The members, access keys, and action log of a workspace (workspace.tsx)
+  const workspace = workspacePageAt(path);
+  if (workspace) return { page: "workspace", workspace };
   // The consent page of an app that asks to connect (oauth.tsx); without an account it leads to the sign-in page and
   // back afterward (signInReturn, rememberConsent).
   const handle = consentHandle(path);
@@ -522,6 +526,9 @@ export function App() {
         break;
       case "consent":
         content = <ConsentPage key={route.handle} handle={route.handle!} />;
+        break;
+      case "workspace":
+        content = <WorkspacePage key={route.workspace!.id} {...route.workspace!} navigate={nav} setWorkspace={setWorkspace} />;
         break;
       case "tool":
         if (toolError?.name === route.tool!.name) {
