@@ -216,9 +216,13 @@ def cmd_init(args: argparse.Namespace) -> int:
         print("\nThe first admin account exists.\n"
               f"  Start the server ({serve}) and sign in at {settings.base_url.rstrip('/')}/")
         return 0
+    # Without a base_url, the address comes from host and port as configured now; `serve --host/--port` may name
+    # another one, which init cannot know.
+    elsewhere = "" if settings.base_url_given else \
+        "\n     (if you start the server with --host or --port, at that address instead)"
     print("\nNext: create the first admin account.\n"
           f"  1. Start the server: {serve}\n"
-          f"  2. Open {settings.base_url.rstrip('/')}/setup\n"
+          f"  2. Open {settings.base_url.rstrip('/')}/setup{elsewhere}\n"
           "  3. Enter the setup key that the server prints at startup.")
     return 0
 
@@ -423,6 +427,9 @@ def _server(config):
             state = getattr(self.config.app, "state", None)
             for stopping in getattr(state, "on_stop", ()):
                 stopping(began + SHUTDOWN_GRACE_S - SHUTDOWN_END_S)
+            # Work that may go on until the end of the process (the delivery of events) learns when that is
+            for limit in getattr(state, "on_stop_limit", ()):
+                limit(_end_deadline(began))
             # As uvicorn does first: no new connections (a client that connects again after the end of its stream
             # reaches the next server). Closing them twice does no harm.
             for server in self.servers:
@@ -451,7 +458,7 @@ def _working_threads() -> list:
             if t is not threading.main_thread() and not t.daemon and t.is_alive()]
 
 
-def _end_threads(began: float | None) -> None:
+def _end_threads(began: float | None, ignore_after: bool = False) -> None:
     """After the server and the application have ended: if threads of cancelled requests still work (the file of an
     export, the check of an import: Python cannot stop a thread), the interpreter would wait for them when it exits,
     as long as they take (minutes for a large board). They get the rest of SHUTDOWN_GRACE_S after the signal; what
@@ -470,7 +477,14 @@ def _end_threads(began: float | None) -> None:
     wait goes in steps of _WAIT_STEP_S, after each of which the note is looked at.
 
     Only after a stop signal (`began`): a server that ended without one (in a test that runs `serve` in its own
-    process) leaves the process as it is."""
+    process) leaves the process as it is.
+
+    With `ignore_after`, SIGINT is ignored from the end of the wait on instead of going back to its earlier handler:
+    the process ends right after, with the exit code of the stop. When the interpreter exits, it puts the default
+    handler of SIGINT back, which would end the process with the signal (exit code -2) on a further Ctrl+C in the
+    last moments, after a stop that took only a fraction of a second; an ignored signal stays ignored. Setting it
+    here, without going through the earlier handler, leaves no moment in which such a Ctrl+C raises
+    KeyboardInterrupt."""
     if began is None:
         return
     deadline = _end_deadline(began)
@@ -491,7 +505,7 @@ def _end_threads(began: float | None) -> None:
                     len(left), ", ".join(sorted(t.name for t in left)))
         _exit_now()
     finally:
-        signal.signal(signal.SIGINT, previous)
+        signal.signal(signal.SIGINT, signal.SIG_IGN if ignore_after else previous)
 
 
 # Further SIGINTs after the server has ended (noted by _note, also while _end_threads waits)
@@ -569,7 +583,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         sys.exit(STARTUP_FAILURE)
     # After SIGTERM uvicorn ends the process itself, with the signal (unless it runs as PID 1 in a container, where
     # it gets here as after SIGINT)
-    _end_threads(server.stop_began)
+    _end_threads(server.stop_began, ignore_after=True)
     return 0
 
 
@@ -605,17 +619,56 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+class ReaderMayLeave:
+    """Standard output whose reader may go away before the command is done (`manypens init | head -3`). The first
+    write or flush that finds the pipe closed sends the output to devnull from then on, so that the command still
+    finishes its work (a migration is not cut off in the middle) and ends without a traceback."""
+
+    def __init__(self, stream) -> None:
+        self.stream = stream
+
+    def __getattr__(self, name: str):
+        return getattr(self.stream, name)
+
+    def _gone(self) -> None:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, self.stream.fileno())
+        os.close(devnull)
+
+    def write(self, text: str) -> int:
+        try:
+            return self.stream.write(text)
+        except BrokenPipeError:
+            self._gone()
+            return len(text)
+
+    def flush(self) -> None:
+        try:
+            self.stream.flush()
+        except BrokenPipeError:
+            self._gone()
+            self.stream.flush()  # what was left in the buffer goes to devnull
+
+
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     args = p.parse_args(argv)
     if args.command is None:
         p.print_help(sys.stderr)
         return 2
+    stdout = sys.stdout
+    # Not for the server: its access log goes to stdout, and a closed one should show as an error of the log
+    if args.command != "serve":
+        sys.stdout = ReaderMayLeave(stdout)
     try:
-        return args.func(args)
+        code = args.func(args)
+        sys.stdout.flush()  # here, so that an output closed by its reader is handled before the exit
+        return code
     except ConfigError as exc:
         print(f"manypens {args.command}: {exc}", file=sys.stderr)
         return 2
+    finally:
+        sys.stdout = stdout
 
 
 if __name__ == "__main__":

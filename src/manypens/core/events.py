@@ -16,14 +16,25 @@ Receivers come from the configuration (`events`, manypens.core.providers); the b
 the admin log (manypens.core.adminlog), which keeps the events of `ADMIN_EVENTS`. Every receiver
 gets every event. A receiver that fails is logged; neither the request nor the other receivers
 notice it.
+
+The admin log gets an event within the request that reports it, so that an administrator sees the
+entry with the answer. Every other receiver gets it from a thread of the application that delivers
+the events one after the other, in the order they were reported: a slow receiver does not hold up
+a request. That thread keeps at most QUEUE_MAX events that wait for it; once they are that many, a
+further event is dropped, with a warning in the log. When the application ends, it waits up to
+DRAIN_S for the events that still wait, and logs how many it could not deliver.
 """
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 import math
+import queue
 import re
+import threading
+import time
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
@@ -34,6 +45,13 @@ from typing import Any
 from starlette.concurrency import run_in_threadpool
 
 log = logging.getLogger("manypens.events")
+
+# The most events that wait for the receivers outside the request; a further one is dropped.
+QUEUE_MAX = 10_000
+# How long the end of the application waits for the events that still wait for the receivers (s).
+DRAIN_S = 5.0
+# How often at most the log says that events were dropped (s); the first drop is logged at once.
+DROP_LOG_INTERVAL_S = 60.0
 
 # The name of an event: the name of its tool, then words of lower case letters, digits, and
 # underscores, separated by dots (core.account.signed_in).
@@ -114,9 +132,12 @@ class Event:
 
 
 class EventSink(ABC):
-    """A receiver of every event. `receive` runs in a thread of the thread pool, after the change
-    the event reports is stored; it should not take long (a receiver that sends the event elsewhere
-    hands it on to a queue of its own). An exception is logged and goes no further."""
+    """A receiver of every event. `receive` runs in the thread that delivers the events of the
+    application, after the change the event reports is stored and apart from the request that
+    reported it; it gets the events one at a time, in the order they were reported. It should not
+    take long all the same: the events of the whole application wait for it (a receiver that sends
+    the event elsewhere hands it on to a queue of its own). An exception is logged and goes no
+    further."""
 
     @abstractmethod
     def receive(self, event: Event) -> None: ...
@@ -161,11 +182,22 @@ def ref(item_id: object | None, name: str | None) -> dict[str, Any]:
     return {"id": None if item_id is None else str(item_id), "name": name}
 
 
+_STOP = object()  # tells the delivery thread to end
+
+
 class Bus:
     """The events of an application (app.state.events): the declared event types and the
-    receivers."""
+    receivers: `immediate` within the request that reports an event (the admin log), `sinks`
+    from the delivery thread of the bus."""
 
-    def __init__(self, types: Iterable[EventType], sinks: Sequence[EventSink]) -> None:
+    def __init__(
+        self,
+        types: Iterable[EventType],
+        sinks: Sequence[EventSink],
+        immediate: Sequence[EventSink] = (),
+        queue_max: int = QUEUE_MAX,
+        clock=time.monotonic,
+    ) -> None:
         self.types: dict[str, EventType] = {}
         for event_type in types:
             if (problem := type_problem(event_type)) is not None:
@@ -173,23 +205,148 @@ class Bus:
             if event_type.name in self.types:
                 raise ValueError(f"The event {event_type.name} is declared twice")
             self.types[event_type.name] = event_type
+        self.immediate = tuple(immediate)
         self.sinks = tuple(sinks)
+        self.queue_max = queue_max
+        self.clock = clock
+        # The events that wait for the delivery thread, and the thread; it starts with the first
+        # event, and again after the end of the application (close) with a queue of its own
+        self._lock = threading.Lock()
+        self._queue: queue.Queue = queue.Queue(maxsize=queue_max)
+        self._thread: threading.Thread | None = None
+        # Set by close: the thread of this queue delivers no further event
+        self._ended = threading.Event()
+        # Events dropped because the queue was full: since the start, since the last line in the
+        # log about it, and when that line was written
+        self.dropped = 0
+        self._dropped_unlogged = 0
+        self._drop_logged: float | None = None
+        # The latest time.monotonic() at which the process ends after a stop signal (stop_limit)
+        self._ends_by: float | None = None
+
+    @property
+    def receivers(self) -> tuple[EventSink, ...]:
+        """Every receiver: those within the request first."""
+        return (*self.immediate, *self.sinks)
 
     def emitter(self, owner: str) -> Emitter:
         """What the tool `owner` (`core` for the platform) reports its events with."""
         return Emitter(self, owner)
 
     def deliver(self, event: Event) -> None:
-        """Hand the event to every receiver; a failing one is logged, the others get it all the
-        same. Each receiver gets a copy of its data of its own: what one receiver changes in it,
-        the next one and the one who reported the event do not see."""
-        for sink in self.sinks:
+        """Hand the event to the receivers within the request, then put it in the queue of the
+        delivery thread for the others."""
+        self._hand(self.immediate, event)
+        if self.sinks:
+            self._put(replace(event, data=copy.deepcopy(dict(event.data))))
+
+    @staticmethod
+    def _hand(sinks: Iterable[EventSink], event: Event) -> None:
+        """Hand the event to every receiver of `sinks`; a failing one is logged, the others get it
+        all the same. Each receiver gets a copy of its data of its own: what one receiver changes in
+        it, the next one and the one who reported the event do not see."""
+        for sink in sinks:
             try:
                 sink.receive(replace(event, data=copy.deepcopy(dict(event.data))))
             except Exception:
                 log.exception(
                     "The receiver %s failed on the event %s", type(sink).__name__, event.name
                 )
+
+    def _put(self, event: Event) -> None:
+        with self._lock:
+            if self._thread is None:
+                self._thread = threading.Thread(
+                    target=self._run,
+                    args=(self._queue, self._ended),
+                    name="events",
+                    daemon=True,
+                )
+                self._thread.start()
+            try:
+                self._queue.put_nowait(event)
+                return
+            except queue.Full:
+                self.dropped += 1
+                self._dropped_unlogged += 1
+                now = self.clock()
+                if self._drop_logged is not None and now - self._drop_logged < DROP_LOG_INTERVAL_S:
+                    return
+                count, total = self._dropped_unlogged, self.dropped
+                self._dropped_unlogged, self._drop_logged = 0, now
+        log.warning(
+            "%d event(s) dropped: %d wait for the receivers already, which do not keep up (the "
+            "last dropped: %s %s; %d dropped since the start)",
+            count,
+            self.queue_max,
+            event.name,
+            event.id,
+            total,
+        )
+
+    def _run(self, events: queue.Queue, ended: threading.Event) -> None:
+        """The delivery thread: the events of its queue to the receivers, one after the other,
+        until it is told to end. Once `ended` is set, it delivers none of the events left in its
+        queue: they are counted as not delivered, and a thread of the next start of the
+        application may run already (two threads would hand events to the same receivers at once,
+        out of order)."""
+        while True:
+            event = events.get()
+            try:
+                if event is _STOP or ended.is_set():
+                    return
+                self._hand(self.sinks, event)
+            finally:
+                events.task_done()
+
+    def wait_delivered(self, timeout: float) -> int:
+        """Wait up to `timeout` seconds until the receivers got every event put in the queue so
+        far. The number of events that still wait (0: all delivered)."""
+        events = self._queue
+        deadline = time.monotonic() + timeout
+        with events.all_tasks_done:
+            while events.unfinished_tasks and (left := deadline - time.monotonic()) > 0:
+                events.all_tasks_done.wait(left)
+            return events.unfinished_tasks
+
+    def stop_limit(self, ends_by: float) -> None:
+        """The server begins to stop (`manypens serve`) and its process ends by `ends_by`
+        (time.monotonic()): the events keep going to the receivers meanwhile, and `close` waits for
+        the rest only until then."""
+        self._ends_by = ends_by
+
+    def close(self, timeout: float = DRAIN_S) -> int:
+        """At the end of the application: wait up to `timeout` seconds for the events that still
+        wait, but not beyond the end of the process after a stop signal (stop_limit); log how many
+        could not be delivered, and end the delivery thread. An event reported after that starts a
+        new one (an application may start again). The number not delivered."""
+        with self._lock:
+            ends_by, self._ends_by = self._ends_by, None
+        if ends_by is not None:
+            timeout = max(0.0, min(timeout, ends_by - time.monotonic()))
+        left = self.wait_delivered(timeout)
+        with self._lock:
+            events, thread, ended = self._queue, self._thread, self._ended
+            ended.set()
+            self._queue = queue.Queue(maxsize=self.queue_max)
+            self._thread = None
+            self._ended = threading.Event()
+        if left:
+            log.warning(
+                "%d event(s) not delivered to the receivers: the application ended before they "
+                "were",
+                left,
+            )
+        if thread is not None:
+            # A delivery thread that is still busy ends after the receiver it waits for (`ended`);
+            # the events behind it are not delivered any more (counted above). One that waits for
+            # an event gets _STOP; a full queue needs none, the thread finds `ended` at the next
+            # event. The thread is a daemon: the process does not wait for it.
+            with contextlib.suppress(queue.Full):
+                events.put_nowait(_STOP)
+            if not left:
+                thread.join(timeout)
+        return left
 
 
 class Emitter:

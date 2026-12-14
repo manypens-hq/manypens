@@ -9,10 +9,13 @@ role in a workspace, for administrators only (GET /api/admin/actions).
   entry.
 - Newest first; other accounts get 403, requests without a session 401.
 - An entry outlives the accounts it names, with their names at that time.
+- An entry that cannot be written is tried once more; if that fails too, the request goes on, the
+  log says so at the level ERROR, and the admin log counts it as missing (`missedEntries`).
 """
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -23,7 +26,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete
 from sqlalchemy.orm import Session as DbSession
 
-from manypens.core import security
+from manypens.core import adminlog, security
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.core.models import Account
@@ -79,7 +82,10 @@ def account_id(client: TestClient) -> str:
 def test_the_admin_actions_and_changes_of_roles_are_in_the_admin_log(app: FastAPI) -> None:
     ada, anna, ben = login(app, "Ada"), login(app, "Anna"), login(app, "Ben")
     ada_id, anna_id, ben_id = account_id(ada), account_id(anna), account_id(ben)
-    assert ada.get("/api/admin/actions").json() == {"actions": []}
+    assert ada.get("/api/admin/actions").json() == {
+        "actions": [],
+        "missedEntries": {"count": 0, "lastAt": None},
+    }
     before = datetime.now(UTC)
 
     link = ada.post(f"/api/admin/accounts/{ben_id}/reset-link").json()["link"]
@@ -175,3 +181,77 @@ def test_an_entry_outlives_the_accounts_it_names(app: FastAPI, clean_db: str) ->
     [entry] = ada.get("/api/admin/actions").json()["actions"]
     assert entry["target"] == {"id": ben_id, "name": "Ben"}
     assert entry["action"] == "core.account.disabled"
+
+
+class Unwritable:
+    """Stands in for AdminLog._write: the next `failures` attempts fail, the others write."""
+
+    def __init__(self, write, failures: int) -> None:
+        self.write = write
+        self.failures = failures
+        self.attempts = 0
+
+    def __call__(self, event) -> None:
+        self.attempts += 1
+        if self.failures:
+            self.failures -= 1
+            raise RuntimeError("the database is gone for a moment")
+        self.write(event)
+
+
+def test_an_entry_that_fails_once_is_written_by_the_second_attempt(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    ada, ben = login(app, "Ada"), login(app, "Ben")
+    log = app.state.admin_log
+    unwritable = Unwritable(log._write, failures=1)
+    monkeypatch.setattr(log, "_write", unwritable)
+    monkeypatch.setattr(adminlog, "RETRY_S", 0.01)
+    with caplog.at_level(logging.WARNING, logger="manypens.adminlog"):
+        r = ada.patch(f"/api/admin/accounts/{account_id(ben)}", json={"disabled": True})
+    assert r.status_code == 200
+    assert unwritable.attempts == 2
+    answer = ada.get("/api/admin/actions").json()
+    assert [a["action"] for a in answer["actions"]] == ["core.account.disabled"]
+    assert answer["missedEntries"] == {"count": 0, "lastAt": None}
+    [line] = [r for r in caplog.records if r.name == "manypens.adminlog"]
+    assert line.levelno == logging.WARNING
+    assert "could not keep the event core.account.disabled" in line.getMessage()
+    assert "trying once more" in line.getMessage()
+
+
+def test_an_entry_that_fails_twice_is_counted_as_missing(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    ada, ben = login(app, "Ada"), login(app, "Ben")
+    ben_id = account_id(ben)
+    log = app.state.admin_log
+    unwritable = Unwritable(log._write, failures=2)
+    monkeypatch.setattr(log, "_write", unwritable)
+    monkeypatch.setattr(adminlog, "RETRY_S", 0.01)
+    before = datetime.now(UTC)
+    with caplog.at_level(logging.WARNING, logger="manypens.adminlog"):
+        r = ada.patch(f"/api/admin/accounts/{ben_id}", json={"disabled": True})
+    # The change is made and answered all the same
+    assert r.status_code == 200
+    assert r.json()["disabled"] is True
+    assert unwritable.attempts == 2
+    answer = ada.get("/api/admin/actions").json()
+    assert answer["actions"] == []
+    missed = answer["missedEntries"]
+    assert missed["count"] == 1
+    assert before <= datetime.fromisoformat(missed["lastAt"]) <= datetime.now(UTC)
+    lines = [r for r in caplog.records if r.name == "manypens.adminlog"]
+    assert [r.levelno for r in lines] == [logging.WARNING, logging.ERROR]
+    assert (
+        lines[1]
+        .getMessage()
+        .startswith("The admin log could not keep the event core.account.disabled ")
+    )
+    assert lines[1].getMessage().endswith(": its entry is missing (1 missing since the start)")
+    assert lines[1].exc_info is not None
+    # The next entry is written again and the count stays
+    assert ada.patch(f"/api/admin/accounts/{ben_id}", json={"disabled": False}).status_code == 200
+    answer = ada.get("/api/admin/actions").json()
+    assert [a["action"] for a in answer["actions"]] == ["core.account.enabled"]
+    assert answer["missedEntries"] == missed

@@ -1,11 +1,13 @@
 """Receivers of events: `recorder` writes every event as a line of JSON to the file STANDIN_EVENTS,
-`broken` fails on every event (the others get it all the same)."""
+`broken` fails on every event (the others get it all the same), `slow` takes STANDIN_SLOW_S seconds
+for every event."""
 
 from __future__ import annotations
 
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -30,3 +32,11 @@ class Broken(EventSink):
 
     def receive(self, event: Event) -> None:
         raise RuntimeError(f"broken on purpose: {event.name}")
+
+
+class Slow(EventSink):
+    def __init__(self, settings: Any) -> None:
+        self.seconds = float(os.environ["STANDIN_SLOW_S"])
+
+    def receive(self, event: Event) -> None:
+        time.sleep(self.seconds)

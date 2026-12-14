@@ -138,7 +138,8 @@ def make(db_url: str, auth_name: str, **extra: Any) -> Instance:
     app = create_app(settings, announce_setup_key=False)
     _made.append(app)
     recorder = Recorder()
-    app.state.events.sinks = (*app.state.events.sinks, recorder)
+    # within the request, so that the events are there when its answer is
+    app.state.events.immediate = (*app.state.events.immediate, recorder)
     return Instance(app, db_url, recorder)
 
 

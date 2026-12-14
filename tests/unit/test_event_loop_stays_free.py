@@ -139,7 +139,7 @@ ENDPOINTS = ("set_disabled", "change_role", "remove_member", "upload_image", "im
              "revoke_link")
 
 
-@pytest.mark.parametrize("endpoint", (*ENDPOINTS, "export_board"))
+@pytest.mark.parametrize("endpoint", (*ENDPOINTS, "export_board", "board_preview"))
 def test_async_endpoints_do_not_access_the_database_in_the_event_loop(app, team, endpoint):  # noqa: F811
     ws, anna, ben, carla, dora = team
     engine = app.state.engine
@@ -174,6 +174,8 @@ def test_async_endpoints_do_not_access_the_database_in_the_event_loop(app, team,
         "revoke_link": [(lambda: anna.delete(f"/api/boards/{board}/read-links/{link}"), 200),
                         (lambda: anna.delete(f"/api/boards/{board}/read-links/{link}"), 404)],
         "export_board": [(lambda: anna.get(f"/api/boards/{board}/export"), 200)],
+        # Changed just now: being drawn once the board is quiet
+        "board_preview": [(lambda: anna.get(f"/api/boards/{board}/preview"), 202)],
     }
     for call, status in calls[endpoint]:
         with statements_in_event_loop(engine) as seen:

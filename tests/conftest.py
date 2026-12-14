@@ -238,6 +238,7 @@ SERIAL_MODULES = {
     "test_ended_data.py",         # the removal at the start and after 0.3 s, waits up to 10 s
     "test_forgot_password_timing.py",  # compares the times of requests (Mann-Whitney)
     "test_forgot_password_later.py",  # waits up to 30 s for the thread of the delayed reset work
+    "test_board_previews.py",     # a preview stopped after 3 s; an agent's PNG < 20 s beside a preview
     "test_element_check.py",      # a freehand stroke of 20,000 points is stored in < 2 s
     "test_worker_processes_end.py",  # starts `manypens serve`, waits up to 30 s for it and 10 s for its workers to end
     "test_worker_shutdown.py",      # the end of the workers < 10 s
@@ -251,6 +252,7 @@ SERIAL_MODULES = {
     "test_reset_work_threads.py",  # waits up to 10 s for the threads of the reset work
     "test_mail_time_limit.py",    # a mail fails 2 s after it began, not before, and within 1.5 s after that
     "test_counting_in_constant_time.py",  # 40,000 presence entries < 2 s, an update with 20,000 entries < 1 s
+    "test_event_delivery.py",     # a request with a slow receiver of events < 1 s, the end waits its time
     # starts manypens serve (up to 30 s); its stop with a mail whose lookup (DNS) hangs ends < 9 s; a stopped
     # lookup ends < 1 s
     "test_stop_with_a_name_server_that_hangs.py",
@@ -328,11 +330,14 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_language_default.py",
         "test_lint_areas.py",
         "test_mail_tls.py",
+        "test_mcp_lifespan.py",
+        "test_database_encoding.py",
         "test_mcp_request_size.py",
         "test_migration_checks.py",
         "test_package_description.py",
         "test_pytest_plugins.py",
         "test_python_versions.py",
+        "test_test_script.py",
         "unit/test_mcp_tools.py",
         "unit/test_password_reset.py",
         "unit/test_reset_ends_sessions.py",
@@ -437,6 +442,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_ci_workflow.py",
         "test_counting_in_constant_time.py",
         "test_disabled_account_login.py",
+        "test_event_delivery.py",
         "test_forgot_password_limits.py",
         "test_guest_sync_answers.py",
         "test_mcp_robust.py",
@@ -483,6 +489,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_app_log.py",
         "unit/test_board_content.py",
         "unit/test_board_import_export.py",
+        "unit/test_board_previews.py",
         "unit/test_editors_and_agent_at_once.py",
         "unit/test_invitation_mail_order.py",
         "unit/test_leftovers.py",

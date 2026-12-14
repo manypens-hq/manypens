@@ -504,19 +504,7 @@ class BoardTools(Tools):
     def _image_files(self, board_id: uuid.UUID, wanted: set[str]) -> dict:
         """The images of the board for a PNG: per imageId its file (from the built-in store) or its content (from
         another image store, manypens.core.images) and its type; an image the store does not have is left out."""
-        if not wanted:
-            return {}
-        store = self.app.state.images
-        with self.sessionmaker() as db:
-            rows = db.scalars(select(Image).join(BoardImage, BoardImage.image_id == Image.id)
-                              .where(BoardImage.board_id == board_id, Image.id.in_(wanted))).all()
-        found = {}
-        for i in rows:
-            name = images.file_name(i.id, i.mime_type)
-            source = store.file(name) or store.load(name)
-            if source is not None:
-                found[i.id] = (source, i.mime_type)
-        return found
+        return images.board_image_files(self.sessionmaker, self.app.state.images, board_id, wanted)
 
 
 # Without a configured base URL the answers name no address: the text says so, how the server gets links, and where

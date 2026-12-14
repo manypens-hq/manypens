@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse, Response
 from PIL import Image as PilImage
 from PIL import ImageOps
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -151,6 +152,24 @@ def file_name(image_id: str, mime: str) -> str:
     """The name of an image in the image store (manypens.core.images): `<imageId>.<extension>`, which is also the
     name of its file in `<data_dir>/images` with the built-in store."""
     return f"{image_id}.{EXTENSIONS[mime]}"
+
+
+def board_image_files(sessionmaker, image_store: ImageStore, board_id: uuid.UUID, wanted: set[str]) -> dict:
+    """The images of the board for a PNG: per imageId its file (from the built-in store) or its content (from
+    another image store, manypens.core.images) and its type; an image the store does not have, or one that does not
+    belong to the board, is left out. Runs in a thread."""
+    if not wanted:
+        return {}
+    with sessionmaker() as db:
+        rows = db.scalars(select(Image).join(BoardImage, BoardImage.image_id == Image.id)
+                          .where(BoardImage.board_id == board_id, Image.id.in_(wanted))).all()
+    found = {}
+    for i in rows:
+        name = file_name(i.id, i.mime_type)
+        source = image_store.file(name) or image_store.load(name)
+        if source is not None:
+            found[i.id] = (source, i.mime_type)
+    return found
 
 
 def store(request: Request) -> ImageStore:

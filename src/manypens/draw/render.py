@@ -438,3 +438,22 @@ def board_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], area
                     if factor < scale - 1e-9 else ""),
             "ids": [el["id"] for el in visible], "frame": frame, "width": width, "height": height}
     return base64.b64encode(bytes(png)).decode("ascii"), info
+
+
+def preview_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], max_width: int,
+                max_height: int) -> tuple[bytes, int, int]:
+    """PNG of the whole board, scaled down to fit into max_width × max_height pixels (never scaled up), on white;
+    the PNG, its width and its height. Unlike board_png the scale has no lower bound, so that a board of any extent
+    fits into a small picture. RenderError if the board is empty."""
+    box = union(els)
+    if box is None:
+        raise RenderError("the board is empty")
+    frame = padded(box)
+    factor = min(1.0, max_width / frame["width"], max_height / frame["height"])
+    width = max(1, min(max_width, round(frame["width"] * factor)))
+    height = max(1, min(max_height, round(frame["height"] * factor)))
+    wanted = {el["imageId"] for el in els if el["type"] == "image"}
+    svg = to_svg(els, frame, image_data_urls({k: v for k, v in images.items() if k in wanted}), factor)
+    png = resvg_py.svg_to_bytes(svg_string=svg, width=width, height=height, skip_system_fonts=True,
+                                font_files=FONT_FILES, font_family="Kalam", cursive_family="Kalam")
+    return bytes(png), width, height

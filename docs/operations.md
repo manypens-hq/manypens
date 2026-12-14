@@ -68,6 +68,10 @@ others see it.
   the stop. If the process is killed or crashes in that window, the link is
   never created; the person asks again.
 - **Long requests**, as described above.
+- **Events for slow receivers.** A [receiver of events](extending.md) gets
+  the events after the request that reported them, from a queue. What it has
+  not got when the time of the stop is over is not delivered; the log says
+  how many events that were.
 
 ## Mail and links without a mail server
 
@@ -203,6 +207,12 @@ a save that was cut off) are removed once they are older than an hour.
 Nothing else is removed automatically. The action log of the agents and the
 admin log grow with use. Boards stay until an owner deletes them.
 
+An entry of the admin log is written with the change it records. If the
+database refuses it, it is tried once more; if that fails too, the change
+stands, the log has a line at the level ERROR that names the event, and
+`GET /api/admin/actions` counts the missing entry in `missedEntries`
+(`count` and `lastAt`, since the server started).
+
 ## Sign-ins need CPU and memory
 
 Passwords are hashed with Argon2id (time cost 3, 64 MiB of memory, 4 lanes).
@@ -259,6 +269,17 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
   message arrives.
 - **PNG for agents** (`draw_render_png`): only a few renderings run at a
   time on the server, and further ones wait; see [MCP](mcp.md#time-limits).
+- **Board previews** (`GET /api/boards/{id}/preview`, a small picture of a
+  board for the members of its workspace) are drawn one at a time, in a
+  worker process of their own, so they never hold up the PNGs of agents. A
+  board is drawn when its preview is asked for, once nobody has changed it
+  for 30 seconds; until then the older picture is shown. A board that takes
+  longer than 30 seconds to draw (around 20,000 elements on a machine with
+  four cores) gets no preview until it changes. The worker process of the
+  previews starts with the first preview and stays; within the time limit
+  it needs up to about 0.7 GB of memory, beside the workers for agents. The
+  previews are stored in the database, so a backup of the database holds
+  them, and they are deleted with their board.
 - **Fonts in server-side PNGs**: the server draws text with the fonts that
   come with ManyPens. Characters they do not contain (Chinese, Japanese, or
   Korean text, for example) appear as empty boxes in a PNG rendered for an

@@ -148,6 +148,10 @@ def answer_without_end() -> Iterator[str]:
             connection.close()
         for thread in answering:
             thread.join(timeout=5)
+        # A thread that is still there would keep its socket and answer in a later test.
+        left = [thread for thread in (accepting, *answering) if thread.is_alive()]
+        if left:
+            raise AssertionError(f"{len(left)} thread(s) of the server without an end did not end")
 
 
 def test_start_page_shows_an_error_when_the_answer_is_cut_off(browser: Browser, fresh_instance):
