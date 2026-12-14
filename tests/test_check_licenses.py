@@ -1140,9 +1140,15 @@ def test_the_sections_and_the_job_run_the_check() -> None:
     assert "run uv run --no-sync python scripts/check_licenses.py" in script
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "- run: scripts/test.sh licenses" in workflow
-    # The section fails with the check: its last command is the check, and nothing catches its
-    # exit code
+    # The section fails with the check: the check is the last command of its subshell, which stops
+    # at a failing command, nothing catches its exit code, and section_ran counts it
+    # (tests/test_test_script.py runs the script with a failing check)
     start = script.index("if selected licenses; then\n")
     section = script[start : script.index("\nfi\n", start)].splitlines()
-    assert section[-1] == "    run uv run --no-sync python scripts/check_licenses.py"
-    assert not any("||" in line or "set +e" in line for line in section), section
+    assert section[-3:] == [
+        "        run uv run --no-sync python scripts/check_licenses.py",
+        "    )",
+        "    section_ran licenses",
+    ]
+    assert "        set -e" in section
+    assert not any("||" in line for line in section if "check_licenses" in line), section
