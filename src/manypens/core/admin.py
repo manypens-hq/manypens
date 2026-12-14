@@ -152,9 +152,11 @@ def create_reset_link(account_id: uuid.UUID, request: Request, db: Db, admin: Ad
 
 
 @router.get("/actions")
-def list_admin_actions(db: Db, admin: Admin) -> dict:
+def list_admin_actions(request: Request, db: Db, admin: Admin) -> dict:
     """The admin log, newest first (the newest LOG_ENTRIES entries): what administrators did to accounts and every
-    change of a role in a workspace (manypens.core.adminlog)."""
+    change of a role in a workspace (manypens.core.adminlog); `missedEntries`: the entries that could not be written
+    since the start of the server ({count, lastAt})."""
     rows = db.scalars(select(AdminAction).order_by(AdminAction.created_at.desc(), AdminAction.id.desc())
                       .limit(LOG_ENTRIES)).all()
-    return {"actions": [entry_json(entry) for entry in rows]}
+    return {"actions": [entry_json(entry) for entry in rows],
+            "missedEntries": request.app.state.admin_log.missed_json()}

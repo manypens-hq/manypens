@@ -423,6 +423,9 @@ def _server(config):
             state = getattr(self.config.app, "state", None)
             for stopping in getattr(state, "on_stop", ()):
                 stopping(began + SHUTDOWN_GRACE_S - SHUTDOWN_END_S)
+            # Work that may go on until the end of the process (the delivery of events) learns when that is
+            for limit in getattr(state, "on_stop_limit", ()):
+                limit(_end_deadline(began))
             # As uvicorn does first: no new connections (a client that connects again after the end of its stream
             # reaches the next server). Closing them twice does no harm.
             for server in self.servers:
