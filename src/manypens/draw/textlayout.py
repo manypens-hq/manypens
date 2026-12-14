@@ -236,24 +236,27 @@ class Run:
     level: int = 0
 
 
-# Pairs of characters that are drawn as each other's mirror image from right to left (Bidi_Mirroring_Glyph)
 # The pairs of brackets of rule N0, opening and closing (Bidi_Paired_Bracket)
 _OPENING = dict(zip(
     "([{\u0f3a\u0f3c\u169b\u2045\u207d\u208d\u2308\u230a\u2329\u2768\u276a\u276c\u276e\u2770\u2772"
     "\u2774\u27c5\u27e6\u27e8\u27ea\u27ec\u27ee\u2983\u2985\u2987\u2989\u298b\u298d\u298f\u2991\u2993"
     "\u2995\u2997\u29d8\u29da\u29fc\u2e22\u2e24\u2e26\u2e28\u3008\u300a\u300c\u300e\u3010\u3014\u3016"
-    "\u3018\u301a\ufe59\ufe5b\ufe5d\uff08\uff3b\uff5b\uff5f\uff62",
+    "\u2e55\u2e57\u2e59\u2e5b\u3018\u301a\ufe59\ufe5b\ufe5d\uff08\uff3b\uff5b\uff5f\uff62",
     ")]}\u0f3b\u0f3d\u169c\u2046\u207e\u208e\u2309\u230b\u232a\u2769\u276b\u276d\u276f\u2771\u2773"
     "\u2775\u27c6\u27e7\u27e9\u27eb\u27ed\u27ef\u2984\u2986\u2988\u298a\u298c\u2990\u298e\u2992\u2994"
     "\u2996\u2998\u29d9\u29db\u29fd\u2e23\u2e25\u2e27\u2e29\u3009\u300b\u300d\u300f\u3011\u3015\u3017"
-    "\u3019\u301b\ufe5a\ufe5c\ufe5e\uff09\uff3d\uff5d\uff60\uff63", strict=True))
+    "\u2e56\u2e58\u2e5a\u2e5c\u3019\u301b\ufe5a\ufe5c\ufe5e\uff09\uff3d\uff5d\uff60\uff63", strict=True))
+# Brackets that rule N0 pairs as the same character (canonical equivalents)
+_CANONICAL = {"\u2329": "\u3008", "\u232a": "\u3009"}
 # Pairs of characters that are drawn as each other's mirror image from right to left (Bidi_Mirroring_Glyph): the
 # brackets and the usual comparison, set, and quotation signs
 _PAIRS = [*_OPENING.items(), *zip(
     "<\u00ab\u2039\u2208\u2209\u220a\u2264\u2266\u2268\u226a\u226e\u2270\u2272\u2276\u227a\u227c"
-    "\u2282\u2284\u2286\u2288\u228a\u228f\u2291\u22a2\u22c9\u22cb\u22d0\u22d6\u22d8\u22da\uff1c",
+    "\u2282\u2284\u2286\u2288\u228a\u228f\u2291\u22a2\u22c9\u22cb\u22d0\u22d6\u22d8\u22da\uff1c"
+    "\u223c\u2243\u22b2\u22b4\u22dc",
     ">\u00bb\u203a\u220b\u220c\u220d\u2265\u2267\u2269\u226b\u226f\u2271\u2273\u2277\u227b\u227d"
-    "\u2283\u2285\u2287\u2289\u228b\u2290\u2292\u22a3\u22ca\u22cc\u22d1\u22d7\u22d9\u22db\uff1e",
+    "\u2283\u2285\u2287\u2289\u228b\u2290\u2292\u22a3\u22ca\u22cc\u22d1\u22d7\u22d9\u22db\uff1e"
+    "\u223d\u22cd\u22b3\u22b5\u22dd",
     strict=True)]
 _MIRROR = {**dict(_PAIRS), **{b: a for a, b in _PAIRS}}
 
@@ -310,9 +313,10 @@ def bidi_levels(line: str) -> list[int]:
         if types[i] != "N":
             continue
         if c in _OPENING:
-            stack.append((_OPENING[c], i))
+            stack.append((_CANONICAL.get(_OPENING[c], _OPENING[c]), i))
         elif stack and c in _OPENING.values():
-            depth = next((d for d in range(len(stack) - 1, -1, -1) if stack[d][0] == c), None)
+            closing = _CANONICAL.get(c, c)
+            depth = next((d for d in range(len(stack) - 1, -1, -1) if stack[d][0] == closing), None)
             if depth is None:
                 continue
             start = stack[depth][1]

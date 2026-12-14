@@ -349,6 +349,7 @@ def test_a_mark_after_an_arabic_letter_makes_the_digits_after_it_arabic() -> Non
         ("\N{LESS-THAN OR EQUAL TO}", "\N{GREATER-THAN OR EQUAL TO}"),
         ("\N{ELEMENT OF}", "\N{CONTAINS AS MEMBER}"),
         ("\N{FULLWIDTH LEFT PARENTHESIS}", "\N{FULLWIDTH RIGHT PARENTHESIS}"),
+        ("\N{NORMAL SUBGROUP OF}", "\N{CONTAINS AS NORMAL SUBGROUP}"),
     ],
 )
 def test_signs_from_right_to_left_are_mirrored(char: str, mirror: str) -> None:
@@ -362,6 +363,21 @@ def test_a_pair_of_brackets_takes_the_direction_of_what_it_encloses() -> None:
     levels = textlayout.bidi_levels(line)
     assert levels[line.index("\N{LEFT CORNER BRACKET}")] == 1
     assert levels[line.index("\N{RIGHT CORNER BRACKET}")] == 1
+
+
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [
+        ("\N{LEFT-POINTING ANGLE BRACKET}", "\N{RIGHT ANGLE BRACKET}"),
+        ("\N{LEFT ANGLE BRACKET}", "\N{RIGHT-POINTING ANGLE BRACKET}"),
+        ("\u2e55", "\u2e56"),
+    ],
+)
+def test_brackets_of_the_same_kind_form_a_pair(opening: str, closing: str) -> None:
+    """Angle brackets of the two canonically equivalent forms close each other, and the newer
+    square brackets of Unicode pair as well."""
+    line = HEBREW + " " + opening + WORLD + closing + " ok"
+    assert textlayout.bidi_levels(line)[line.index(closing)] == 1
 
 
 def test_a_tab_and_the_whitespace_before_it_go_from_left_to_right() -> None:
