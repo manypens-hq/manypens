@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -64,7 +65,7 @@ def settings(url: str) -> Settings:
 
 
 @pytest.fixture
-def app(clean_db: str) -> FastAPI:
+def app(clean_db: str) -> Iterator[FastAPI]:
     engine = make_engine(clean_db)
     with DbSession(engine) as db, db.begin():
         for name, email in EMAILS.items():
@@ -77,7 +78,10 @@ def app(clean_db: str) -> FastAPI:
                 )
             )
     engine.dispose()
-    return create_app(settings(clean_db), announce_setup_key=False)
+    app = create_app(settings(clean_db), announce_setup_key=False)
+    yield app
+    # The clients of the tests never start the lifespan, which would dispose the pool at its end
+    app.state.engine.dispose()
 
 
 def with_receivers(app: FastAPI, *sinks: EventSink) -> None:

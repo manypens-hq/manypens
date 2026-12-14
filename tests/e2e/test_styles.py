@@ -2,7 +2,18 @@
 
 import numpy as np
 import pytest
-from editor_helpers import by_type, canvas_pixels, create_board, drag, open_board, to_screen, tool, wait_synced
+from editor_helpers import (
+    by_type,
+    canvas_pixels,
+    create_board,
+    drag,
+    open_board,
+    to_screen,
+    tool,
+    wait_drawn,
+    wait_saved,
+    wait_synced,
+)
 from playwright.sync_api import Browser, Page, expect
 
 pytestmark = pytest.mark.e2e
@@ -24,7 +35,7 @@ def click_el(page: Page, bid: str, x: float, y: float, shift: bool = False) -> N
 def changes_pixels(page: Page, action) -> None:
     before = canvas_pixels(page)
     action()
-    page.wait_for_timeout(100)
+    wait_drawn(page)
     assert not np.array_equal(before, canvas_pixels(page)), "the change is not visible"
 
 
@@ -99,14 +110,14 @@ def test_style_every_property_per_type_multi_and_persist(browser: Browser, fresh
     click_el(page, bid, 380, 280)
     click_el(page, bid, 380, 360, shift=True)
     panel.get_by_test_id("style-stroke-1e1e1e").click()
-    els = setup.elements()
+    els = wait_saved(page, setup)
     assert els[ids["line"]]["style"]["strokeColor"] == els[ids["arrow"]]["style"]["strokeColor"] == "#1e1e1e"
     assert {k: els[ids[k]]["style"] for k in others_before} == others_before
 
     # Reload: all styles are unchanged
     page.keyboard.press("Escape")
-    page.wait_for_timeout(100)
-    before_els = setup.elements()
+    before_els = wait_saved(page, setup)
+    wait_drawn(page)
     before = canvas_pixels(page)
     page.reload()
     wait_synced(page)

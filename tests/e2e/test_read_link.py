@@ -58,6 +58,7 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
         expect(guest.get_by_test_id(f"tool-{kind}")).to_have_count(0)
     # Attempts to change something: delete, drag, duplicate; nothing changes for Anna. The guest can select the
     # element, but gets no style panel for it
+    shown = local(guest)
     box = guest.get_by_test_id("board-canvas").bounding_box()
     guest.mouse.click(box["x"] + 300, box["y"] + 140)
     expect(guest.get_by_test_id("board-canvas")).not_to_have_attribute("data-selected", "")
@@ -65,7 +66,9 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     guest.keyboard.press("Delete")
     drag(guest, (box["x"] + 300, box["y"] + 140), (box["x"] + 600, box["y"] + 400))
     guest.keyboard.press("Control+d")
-    guest.wait_for_timeout(500)
+    # The editor changes its own state in the handler of an input and sends the change from there: the state of the
+    # guest is unchanged right after the inputs, so nothing went to Anna either
+    assert local(guest) == shown
     assert len(local(anna)) == 1 and next(iter(local(anna).values()))["x"] == 300
     expect(guest.get_by_test_id("participants")).to_contain_text("Anna")
     # With Anna as the only other person the guest still gets the list (it was once hidden as "alone on the

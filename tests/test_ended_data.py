@@ -5,6 +5,7 @@ a while). The application removes it at its start and then regularly, in the thr
 session lasts is a setting (session_lifetime_days, 30 days by default)."""
 
 import asyncio
+import contextlib
 import os
 import subprocess
 import sys
@@ -242,6 +243,91 @@ def test_the_application_removes_ended_data_at_its_start_and_then_regularly(
         }
     assert len(threads) >= 2
     assert not any(in_loop for in_loop, _ in threads), threads
+
+
+def slow_removal(
+    monkeypatch: pytest.MonkeyPatch, seconds: float
+) -> tuple[threading.Event, threading.Event]:
+    """remove_ended takes `seconds` in its thread; the events tell when it has started and ended."""
+    started, ended = threading.Event(), threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> dict[str, int]:
+        started.set()
+        time.sleep(seconds)
+        ended.set()
+        return {}
+
+    monkeypatch.setattr(cleanup, "remove_ended", slow)
+    monkeypatch.setattr(cleanup, "remove_unused_oauth", lambda *args, **kwargs: {})
+    return started, ended
+
+
+def test_the_stop_waits_for_a_removal_that_is_running(monkeypatch):
+    """A stop while the removal works in its thread: `running` ends only after the removal, so the
+    application disposes its pool after the connection of the removal went back into it (a
+    connection put back into a pool that is gone stays open until the process ends)."""
+    started, ended = slow_removal(monkeypatch, 0.2)
+
+    async def stop_while_removing() -> bool:
+        async with cleanup.running(lambda: None):
+            assert await asyncio.to_thread(started.wait, 5)
+        return ended.is_set()
+
+    assert asyncio.run(stop_while_removing())
+
+
+def test_no_removal_starts_after_the_stop(monkeypatch):
+    """A stop while the removal of ended data works: the removal of unused OAuth clients that
+    would follow it does not start, so the stop does not wait for it or leave it working."""
+    started, _ = slow_removal(monkeypatch, 0.2)
+    oauth: list[bool] = []
+    monkeypatch.setattr(cleanup, "remove_unused_oauth", lambda *args, **kwargs: oauth.append(True))
+
+    async def stop_while_removing() -> None:
+        async with cleanup.running(lambda: None):
+            assert await asyncio.to_thread(started.wait, 5)
+
+    asyncio.run(stop_while_removing())
+    assert oauth == []
+
+
+def test_a_cancelled_stop_leaves_no_task_of_the_removal(monkeypatch):
+    """The stop itself is cancelled while it waits for the removal: the task of the removal is
+    cancelled too, and nothing of it is left in the event loop."""
+    started, ended = slow_removal(monkeypatch, 0.5)
+
+    async def cancel_the_stop() -> list[str]:
+        async def stop_while_removing() -> None:
+            async with cleanup.running(lambda: None):
+                assert await asyncio.to_thread(started.wait, 5)
+
+        stopping = asyncio.create_task(stop_while_removing())
+        await asyncio.to_thread(started.wait, 5)
+        await asyncio.sleep(0.05)  # the stop has begun to wait for the removal
+        stopping.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await stopping
+        return [t.get_name() for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+
+    assert asyncio.run(cancel_the_stop()) == []
+    assert ended.wait(5)
+
+
+def test_the_stop_waits_for_a_removal_only_for_a_short_time(monkeypatch):
+    """A removal that takes longer than STOP_WAIT_S does not hold up the stop of the application:
+    `running` ends after that time and leaves the thread to finish."""
+    monkeypatch.setattr(cleanup, "STOP_WAIT_S", 0.1)
+    started, ended = slow_removal(monkeypatch, 3.0)
+
+    async def stop_while_removing() -> float:
+        async with cleanup.running(lambda: None):
+            assert await asyncio.to_thread(started.wait, 5)
+            begin = time.monotonic()
+        return time.monotonic() - begin
+
+    assert asyncio.run(stop_while_removing()) < 2.0
+    assert not ended.is_set()
+    assert ended.wait(5)
 
 
 def test_without_the_password_sign_in_every_reset_link_has_ended(db):

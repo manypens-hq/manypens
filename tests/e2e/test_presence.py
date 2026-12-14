@@ -78,7 +78,7 @@ def test_names_and_pointers_of_all_participants(browser: Browser, fresh_instance
     start = time.monotonic()
     for i in range(1, 21):  # for one second, a bit further every 50 ms
         ben.mouse.move(box["x"] + 400 + i * 20, box["y"] + 300 + i * 5)
-        ben.wait_for_timeout(50)
+        ben.wait_for_timeout(50)  # a movement over time, as by hand: the pause between two steps is the point
         p = pointer_pos(anna, "Ben")
         if p and (not seen or p != seen[-1]):
             seen.append(p)
@@ -135,7 +135,7 @@ def test_waiting_tab_moves_up_when_a_tab_closes(browser: Browser, fresh_instance
     box = canvas_box(tabs[5])
     for k in range(3):
         tabs[5].mouse.move(box["x"] + 300 + k * 80, box["y"] + 500)
-        anna.wait_for_timeout(200)
+        anna.wait_for_timeout(200)  # moves over time, as by hand, each one after the editor may send again (50 ms)
     expect(pointers).to_have_count(5, timeout=5000)
     ctx.close()
     anna.context.close()

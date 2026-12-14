@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from editor_helpers import canvas_pixels, create_board, open_board
+from editor_helpers import canvas_pixels, create_board, open_board, wait_images
 from PIL import Image as PilImage
 from playwright.sync_api import Browser
 
@@ -135,7 +135,7 @@ def test_server_png_matches_browser(browser: Browser, fresh_instance, browser_na
         page = open_board(
             browser, setup, view={"x": origin[0], "y": origin[1], "zoom": 1}, viewport=VIEWPORT, grid=True
         )  # as a new user sees it: the grid is on
-        page.wait_for_timeout(500)
+        wait_images(page, setup.board_id)
         shot = canvas_pixels(page)
         page.context.close()
         assert shot.shape[0] >= h and shot.shape[1] >= w, (shot.shape, w, h)

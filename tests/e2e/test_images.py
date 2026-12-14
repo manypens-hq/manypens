@@ -7,7 +7,19 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from editor_helpers import by_type, canvas_pixels, create_board, drag, open_board, to_screen, tool, wait_synced
+from editor_helpers import (
+    by_type,
+    canvas_pixels,
+    create_board,
+    drag,
+    open_board,
+    to_screen,
+    tool,
+    wait_elements,
+    wait_images,
+    wait_saved,
+    wait_synced,
+)
 from PIL import ExifTags
 from PIL import Image as PilImage
 from playwright.sync_api import Browser, expect
@@ -61,12 +73,7 @@ def test_images_upload_drop_move_scale_persist(browser: Browser, fresh_instance,
     drop_at = to_screen(page, bid, 900, 150)
     page.dispatch_event(".canvas-wrap", "dragover", {"dataTransfer": dt, "clientX": drop_at[0], "clientY": drop_at[1]})
     page.dispatch_event(".canvas-wrap", "drop", {"dataTransfer": dt, "clientX": drop_at[0], "clientY": drop_at[1]})
-    for _ in range(50):
-        if len(by_type(setup.elements(), "image")) == 4:
-            break
-        page.wait_for_timeout(100)
-    images = by_type(setup.elements(), "image")
-    assert len(images) == 4
+    images = by_type(wait_elements(setup, lambda e: len(by_type(e, "image")) == 4), "image")
     dropped = next(e for e in images if abs(e["x"] + e["width"] / 2 - 900) < 1)
     assert (dropped["width"], dropped["height"]) == (160, 100)
 
@@ -74,21 +81,21 @@ def test_images_upload_drop_move_scale_persist(browser: Browser, fresh_instance,
     tool(page, "select")
     page.mouse.click(*to_screen(page, bid, 900, 150))
     drag(page, to_screen(page, bid, 900, 150), to_screen(page, bid, 1000, 400))
-    moved = next(e for e in by_type(setup.elements(), "image") if e["id"] == dropped["id"])
+    moved = wait_saved(page, setup)[dropped["id"]]
     assert (moved["x"], moved["y"]) == (dropped["x"] + 100, dropped["y"] + 250)
     corner = to_screen(page, bid, moved["x"] + moved["width"], moved["y"] + moved["height"])
     drag(page, corner, (corner[0] + 80, corner[1] + 50))
-    scaled = next(e for e in by_type(setup.elements(), "image") if e["id"] == dropped["id"])
+    scaled = wait_saved(page, setup)[dropped["id"]]
     assert (scaled["x"], scaled["y"]) == (moved["x"], moved["y"])
     assert (scaled["width"], scaled["height"]) == (240, 150)
 
     page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
-    before_els = setup.elements()
+    before_els = wait_saved(page, setup)
+    wait_images(page, bid)
     before = canvas_pixels(page)
     page.reload()
     wait_synced(page)
-    page.wait_for_timeout(500)  # the images load
+    wait_images(page, bid)
     assert setup.elements() == before_els
     assert np.array_equal(before, canvas_pixels(page))
 

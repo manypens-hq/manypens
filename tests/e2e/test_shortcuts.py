@@ -4,7 +4,18 @@ The list is read from tests/e2e/fixtures/shortcut_list.md; every row of it has a
 from pathlib import Path
 
 import pytest
-from editor_helpers import by_type, canvas_box, create_board, drag, open_board, to_screen, view
+from editor_helpers import (
+    by_type,
+    canvas_box,
+    create_board,
+    drag,
+    eventually,
+    local,
+    open_board,
+    to_screen,
+    view,
+    wait_saved,
+)
 from playwright.sync_api import Browser, Page, expect
 
 from board_tools import write_elements
@@ -157,17 +168,17 @@ def test_every_shortcut_of_the_list_does_its_action(board):
     def at(x, y):
         return to_screen(page, setup.board_id, x, y)
 
+    # The editor handles a key at once: its own state (selection, tool, view) is there right after the key, the
+    # change of an element reaches the server a moment later (els)
     def press(key: str, rows: str | tuple[str, ...] = ()) -> None:
         page.keyboard.press(key)
-        page.wait_for_timeout(200)
         covered.update((rows,) if isinstance(rows, str) else rows)
 
     def els() -> dict[str, dict]:
-        return {IDS.get(k, k): v for k, v in setup.elements().items()}
+        return {IDS.get(k, k): v for k, v in wait_saved(page, setup).items()}
 
     def click_empty():
         page.mouse.click(*at(900, 600))
-        page.wait_for_timeout(100)
 
     def pressed(name: str):
         expect(page.get_by_test_id(f"tool-{name}")).to_have_attribute("aria-pressed", "true")
@@ -368,8 +379,8 @@ def test_every_shortcut_of_the_list_does_its_action(board):
     fitted = view(page, setup.board_id)
     press("Minus")
     page.get_by_test_id("zoom-fit").click()
-    page.wait_for_timeout(200)
-    assert view(page, setup.board_id) == fitted and fitted != {**VIEW}
+    eventually(lambda: view(page, setup.board_id), lambda v: v == fitted)
+    assert fitted != {**VIEW}
     before = view(page, setup.board_id)
     page.keyboard.down("Space")
     drag(page, at(800, 300), at(700, 250))
@@ -383,9 +394,8 @@ def test_every_shortcut_of_the_list_does_its_action(board):
     page.keyboard.down("Control")
     page.mouse.wheel(0, -200)
     page.keyboard.up("Control")
-    page.wait_for_timeout(200)
     covered.add("Ctrl+mouse wheel")
-    assert zoom() > after["zoom"]
+    eventually(zoom, lambda z: z > after["zoom"])  # the wheel reaches the page a moment later
 
     # --- Help ---
     press("?", "?")
@@ -409,8 +419,7 @@ def test_letter_shortcuts_do_nothing_while_typing(board):
     page.keyboard.type(" vhrodlapti?+-=")
     page.keyboard.press("Delete")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(250)
-    assert setup.elements()[T["id"]]["text"] == "Note vhrodlapti?+-="
+    assert wait_saved(page, setup)[T["id"]]["text"] == "Note vhrodlapti?+-="
     expect(page.get_by_test_id("tool-select")).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_test_id("shortcut-help")).to_have_count(0)
     assert view(page, setup.board_id)["zoom"] == 1
@@ -420,14 +429,13 @@ def test_letter_shortcuts_do_nothing_while_typing(board):
     page.keyboard.type("Red")
     expect(page.get_by_test_id("tool-select")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(250)
-    assert setup.elements()[A["id"]]["label"]["text"] == "Red"
+    assert wait_saved(page, setup)[A["id"]]["label"]["text"] == "Red"
 
 
 def test_viewer_has_view_shortcuts_and_the_overview_only(board):
     setup, browser = board
     page = open_board(browser, setup, name="Carla", view=VIEW)
-    before = setup.elements()
+    before, shown = setup.elements(), local(page)
     page.keyboard.press("h")
     expect(page.get_by_test_id("tool-hand")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("v")
@@ -435,13 +443,14 @@ def test_viewer_has_view_shortcuts_and_the_overview_only(board):
     assert selection(page) == ["A"]  # the keys below would change this element, or open its label
     for key in ("r", "Delete", "ControlOrMeta+d", "ControlOrMeta+g", "ArrowRight", "Alt+ArrowUp", "Enter"):
         page.keyboard.press(key)
-    page.wait_for_timeout(250)
     expect(page.get_by_test_id("tool-select")).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_test_id("text-editor")).to_have_count(0)
+    # The editor changes its own state in the handler of a key and sends the change from there: the state of the
+    # page is unchanged right after the keys, so nothing was sent
+    assert local(page) == shown
     assert setup.elements() == before
     page.keyboard.press("Shift+Equal")
-    page.wait_for_timeout(150)
-    assert view(page, setup.board_id)["zoom"] == 1.5
+    eventually(lambda: view(page, setup.board_id)["zoom"], lambda zoom: zoom == 1.5)
     page.keyboard.press("?")
     expect(page.get_by_test_id("shortcut-help")).to_be_visible()
     assert "Open the shortcut overview" in page.get_by_test_id("shortcut-help").inner_text()
@@ -456,19 +465,15 @@ def test_shortcuts_still_work_after_using_the_opacity_slider(board):
     slider = page.get_by_test_id("style-opacity")
     sb = slider.bounding_box()
     page.mouse.click(sb["x"] + sb["width"] * 0.45, sb["y"] + sb["height"] / 2)
-    page.wait_for_timeout(250)
     expect(slider).to_be_focused()
-    changed = setup.elements()[E["id"]]["style"]["opacity"]
+    changed = wait_saved(page, setup)[E["id"]]["style"]["opacity"]
     assert changed < 1
     page.keyboard.press("ControlOrMeta+z")
-    page.wait_for_timeout(250)
-    assert setup.elements()[E["id"]]["style"]["opacity"] == 1
+    assert wait_saved(page, setup)[E["id"]]["style"]["opacity"] == 1
     page.keyboard.press("ControlOrMeta+d")
-    page.wait_for_timeout(250)
-    assert len(by_type(setup.elements(), "ellipse")) == 2
+    assert len(by_type(wait_saved(page, setup), "ellipse")) == 2
     page.keyboard.press("Delete")
-    page.wait_for_timeout(250)
-    assert len(by_type(setup.elements(), "ellipse")) == 1
+    assert len(by_type(wait_saved(page, setup), "ellipse")) == 1
     page.keyboard.press("?")
     expect(page.get_by_test_id("shortcut-help")).to_be_visible()
     page.keyboard.press("Escape")

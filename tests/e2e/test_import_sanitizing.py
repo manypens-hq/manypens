@@ -13,7 +13,18 @@ from pathlib import Path
 
 import jsonschema
 import pytest
-from editor_helpers import EXAMPLE, SCHEMA, create_board, export_file, import_file, open_board, to_screen, wait_count
+from editor_helpers import (
+    EXAMPLE,
+    SCHEMA,
+    create_board,
+    export_file,
+    import_file,
+    open_board,
+    to_screen,
+    wait_count,
+    wait_saved,
+    wait_synced,
+)
 from playwright.sync_api import Browser, Page, expect
 
 pytestmark = pytest.mark.e2e
@@ -122,6 +133,8 @@ def test_hostile_file_is_refused_and_runs_nothing(browser: Browser, fresh_instan
         expect(message).to_contain_text(where)
         assert setup.elements() == {}, name
 
+    # Nothing may happen here: injected code would run a moment after the refused import, through a handler such as
+    # the one of an image that does not load, and when none runs there is no event to wait for
     page.wait_for_timeout(500)
     assert seen == {"dialogs": [], "errors": []}
     assert injected(page) == 0
@@ -163,13 +176,12 @@ def test_markup_in_texts_stays_literal_text(browser: Browser, fresh_instance, tm
     page.keyboard.type("<b>x</b>")
     page.keyboard.press("Escape")
     expect(editor).to_have_count(0)
-    page.wait_for_timeout(300)
-    assert setup.elements()[text["id"]]["text"] == "\n".join(MARKUP) + "<b>x</b>"
+    assert wait_saved(page, setup)[text["id"]]["text"] == "\n".join(MARKUP) + "<b>x</b>"
     assert page.locator("b").count() == 0
 
     # Reload and export again: literally in the file, valid against the schema
     page.reload()
-    page.wait_for_timeout(500)
+    wait_synced(page)
     exported = export_file(page, tmp_path)
     jsonschema.Draft202012Validator(SCHEMA).validate(exported)
     out = [el.get("text") or el.get("label", {}).get("text") for el in exported["elements"]]

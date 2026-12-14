@@ -84,6 +84,11 @@ release may change.
 - **An import as a new board refuses a name longer than 100 characters**
   (422 at `$.name`) instead of shortening it. The format allows 200, a board
   name 100.
+- **The stop of the application no longer leaves a connection to the
+  database open behind it.** A removal of ended data that was still running
+  when the application stopped put its connection back after the pool was
+  closed, and it stayed open until the process ended. The stop now waits up
+  to 0.3 s for it, and no further removal starts.
 
 ### Security
 

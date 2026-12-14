@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from editor_helpers import create_board, open_board, to_screen
+from editor_helpers import create_board, open_board, to_screen, wait_drawn
 from PIL import Image as PilImage
 from playwright.sync_api import Browser, Page
 
@@ -94,9 +94,8 @@ def test_svg_export_opens_with_every_element_embedded_and_loads_nothing(browser:
     viewer = browser.new_context(viewport={"width": 1600, "height": 1000}, device_scale_factor=1).new_page()
     requests: list[str] = []
     viewer.on("request", lambda r: requests.append(r.url))
-    viewer.goto(path.as_uri())
-    viewer.evaluate("document.fonts.ready.then(() => true)")
-    viewer.wait_for_timeout(300)
+    viewer.goto(path.as_uri())  # waits for the load event, which comes after the embedded images
+    wait_drawn(viewer)
     assert [u for u in requests if not u.startswith(("file:", "data:"))] == [], requests
     kinds = viewer.evaluate("[...document.querySelectorAll('g[data-type]')].map(g => g.dataset.type)")
     assert set(kinds) == TYPES and len(kinds) == len(board["elements"])

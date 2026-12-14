@@ -513,6 +513,67 @@ def test_threads_that_end_in_time_are_waited_for(exits: list[int]) -> None:
     assert not thread.is_alive()
 
 
+def test_every_thread_that_works_is_waited_for(
+    exits: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two threads that end in time, the second one later than the first: the process waits for
+    both. A wait for the first one alone would find the second one still working and end the
+    process. The threads are listed in the order they end, so that the wait for the first one does
+    not cover the second one by chance (threading.enumerate() promises no order)."""
+    from manypens import cli
+
+    threads = [
+        threading.Thread(target=time.sleep, args=(seconds,), name=f"busy-{n}")
+        for n, seconds in enumerate((0.1, 0.4))
+    ]
+    for thread in threads:
+        thread.start()
+    monkeypatch.setattr(cli, "_working_threads", lambda: [t for t in threads if t.is_alive()])
+    cli._end_threads(time.monotonic())
+    assert exits == []
+    assert [t.is_alive() for t in threads] == [False, False]
+
+
+class Ending:
+    """A thread that ends at a given time of the clock of the test. Its join() lets the time pass
+    that it waits, up to that end; once it has ended, a join() returns after a moment (as a real
+    one returns at once), so a wait that goes on calling it still moves the clock."""
+
+    def __init__(self, name: str, clock: list[float], ends_at: float) -> None:
+        self.name = name
+        self.clock = clock
+        self.ends_at = ends_at
+
+    def join(self, timeout: float | None = None) -> None:
+        assert timeout is not None, "a wait without an end"
+        if self.clock[0] < self.ends_at:
+            self.clock[0] = min(self.clock[0] + timeout, self.ends_at)
+        else:
+            self.clock[0] += 0.001
+
+    def is_alive(self) -> bool:
+        return self.clock[0] < self.ends_at
+
+
+def test_the_wait_ends_as_soon_as_the_threads_have_ended(
+    exits: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without measuring a time: on a clock of its own, a thread that ends 0.3 s after the
+    application is waited for exactly that long, not until the deadline of the hard end."""
+    import types
+
+    from manypens import cli
+
+    began = 1000.0
+    clock = [began + 1.0]  # the application has ended 1 s after the signal
+    threads = [Ending("busy-worker", clock, ends_at=began + 1.3)]
+    monkeypatch.setattr(cli, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(cli, "_working_threads", lambda: [t for t in threads if t.is_alive()])
+    cli._end_threads(began)
+    assert exits == []
+    assert clock[0] == pytest.approx(began + 1.3, abs=1e-9)
+
+
 def test_a_further_sigint_while_the_process_waits_ends_it_at_once(
     exits: list[int], working: threading.Thread, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -15,7 +15,7 @@ import re
 
 import httpx
 import pytest
-from editor_helpers import create_board, open_board, tool
+from editor_helpers import create_board, eventually, open_board, tool
 from PIL import Image as PilImage
 from playwright.sync_api import Browser, Page, Route, expect
 
@@ -56,10 +56,7 @@ def test_a_late_answer_after_the_sign_out_keeps_the_page_without_an_account(page
     page.route(f"{url}/api/workspaces*", lambda route: held.append(route))
     with page.expect_request(f"{url}/api/workspaces*"):
         page.goto(f"{url}/")
-    for _ in range(100):  # its route follows right after the request
-        if held:
-            break
-        page.wait_for_timeout(50)
+    eventually(lambda: held, bool, timeout=5.0, page=page)  # its route follows right after the request
     assert len(held) == 1
     page.get_by_test_id("logout").click()
     expect(page).to_have_url(f"{url}/login")

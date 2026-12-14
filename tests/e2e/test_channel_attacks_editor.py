@@ -2,7 +2,7 @@
 stays untouched, keeps saving, and after a reload it shows the same state as the room and the database."""
 
 import pytest
-from editor_helpers import create_board, drag, open_board, to_screen, tool, wait_synced
+from editor_helpers import create_board, drag, eventually, open_board, to_screen, tool, wait_synced
 from playwright.sync_api import Browser, expect
 
 from board_tools import read_elements, write_elements
@@ -36,8 +36,8 @@ def test_open_editor_stays_untouched_by_attacks_and_shows_the_stored_state(brows
     expect(page.get_by_test_id("editor-message")).to_have_count(0)
     tool(page, "rectangle")
     drag(page, to_screen(page, setup.board_id, 300, 300), to_screen(page, setup.board_id, 420, 380))
-    page.wait_for_timeout(500)
-    stored, roots = db_state(fresh_instance.database_url)
+    # The new shape reaches the database a moment later
+    stored, roots = eventually(lambda: db_state(fresh_instance.database_url), lambda state: len(state[0]) >= 5)
     assert roots == ["elements"] and len(stored) == 5
 
     # Reloaded: editor, room and database show the same state

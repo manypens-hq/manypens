@@ -45,7 +45,7 @@ def move_and_stop(ben: Page, box: dict, start: tuple[int, int], step: tuple[int,
     """Ben moves the mouse in ten steps, one every 30 ms, and stops; returns where it stopped on the canvas."""
     for i in range(1, 11):
         ben.mouse.move(box["x"] + start[0] + i * step[0], box["y"] + start[1] + i * step[1])
-        ben.wait_for_timeout(30)
+        ben.wait_for_timeout(30)  # a movement over time, as by hand: the pause between two steps is the point
     return start[0] + 10 * step[0], start[1] + 10 * step[1]
 
 

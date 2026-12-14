@@ -352,6 +352,18 @@ def test_boards_created_at_the_same_time_do_not_pass_the_limit(site: Site) -> No
 # --- In this process: the standard answer, the built-in policy, an account without a password -
 
 
+# The applications made by the tests, whose pools are disposed after each test: a client that is
+# not entered never starts the lifespan, which would dispose the pool at its end.
+_made: list[FastAPI] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_the_pools() -> Iterator[None]:
+    yield
+    while _made:
+        _made.pop().state.engine.dispose()
+
+
 def in_process(db_url: str, **settings: Any) -> FastAPI:
     base = {
         "database_url": db_url,
@@ -359,7 +371,9 @@ def in_process(db_url: str, **settings: Any) -> FastAPI:
         "base_url": "http://testserver",
         "smtp_host": "",
     }
-    return create_app(Settings(**{**base, **settings}), announce_setup_key=False)
+    app = create_app(Settings(**{**base, **settings}), announce_setup_key=False)
+    _made.append(app)
+    return app
 
 
 def client(app: FastAPI) -> TestClient:

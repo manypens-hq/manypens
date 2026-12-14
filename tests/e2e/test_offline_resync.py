@@ -69,7 +69,7 @@ def test_sixty_seconds_offline_then_same_state_without_action(browser: Browser, 
     assert local(anna) != local(ben)
     left = OFFLINE_S - (time.monotonic() - start)
     assert left > 0, "the changes took longer than the interruption"
-    ben.wait_for_timeout(left * 1000)
+    ben.wait_for_timeout(left * 1000)  # the interruption lasts OFFLINE_S: its length is what is tested
     expect(hint).to_be_visible()
 
     # 3. The connection is back, nothing is clicked: the same state after at most 5 s, the hint is gone

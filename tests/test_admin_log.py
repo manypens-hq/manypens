@@ -14,6 +14,7 @@ role in a workspace, for administrators only (GET /api/admin/actions).
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import pytest
@@ -33,7 +34,7 @@ EMAILS = {"Ada": "ada@example.test", "Anna": "anna@example.test", "Ben": "ben@ex
 
 
 @pytest.fixture
-def app(clean_db: str) -> FastAPI:
+def app(clean_db: str) -> Iterator[FastAPI]:
     engine = make_engine(clean_db)
     with DbSession(engine) as db, db.begin():
         for name, email in EMAILS.items():
@@ -52,7 +53,10 @@ def app(clean_db: str) -> FastAPI:
         base_url="http://testserver",
         smtp_host="",
     )
-    return create_app(settings, announce_setup_key=False)
+    app = create_app(settings, announce_setup_key=False)
+    yield app
+    # The clients of the tests never start the lifespan, which would dispose the pool at its end
+    app.state.engine.dispose()
 
 
 def login(app: FastAPI, name: str) -> TestClient:

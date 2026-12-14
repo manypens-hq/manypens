@@ -153,8 +153,15 @@ def test_agent_creates_updates_deletes_live(browser: Browser, instance):
         },
     )
     assert res.is_error and "opacity" in text_of(res)
-    anna.wait_for_timeout(500)
-    assert local(anna) == before
+    # A valid change afterward arrives after anything the refused one could have changed; it is the only change
+    (added,) = ok(
+        agent.call(
+            "draw_create_elements",
+            {"board_id": bid, "elements": [{"type": "rectangle", "x": 0, "y": 0, "width": 10, "height": 10}]},
+        )
+    )["ids"]
+    wait_local(anna, lambda s: added in s)
+    assert {k: v for k, v in local(anna).items() if k != added} == before
     anna.context.close()
 
 

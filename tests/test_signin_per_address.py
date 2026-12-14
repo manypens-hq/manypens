@@ -30,6 +30,7 @@ import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,18 @@ PROXY = "10.0.0.1"
 OUTSIDE = "198.51.100.7"
 A, B = "203.0.113.1", "203.0.113.2"
 LIMIT = 30
+
+
+# The applications made by the tests, whose pools are disposed after each test: a client that is
+# not entered never starts the lifespan, which would dispose the pool at its end.
+_made: list[FastAPI] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_the_pools() -> Iterator[None]:
+    yield
+    while _made:
+        _made.pop().state.engine.dispose()
 
 
 def make_app(db_url: str, **given: object) -> FastAPI:
@@ -81,7 +94,9 @@ def make_app(db_url: str, **given: object) -> FastAPI:
             )
     finally:
         engine.dispose()
-    return create_app(settings, announce_setup_key=False)
+    app = create_app(settings, announce_setup_key=False)
+    _made.append(app)
+    return app
 
 
 def post(c: TestClient, path: str, body: dict, headers: dict | None = None):

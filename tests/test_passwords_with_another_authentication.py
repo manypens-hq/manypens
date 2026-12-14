@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -111,6 +112,18 @@ class Instance:
             engine.dispose()
 
 
+# The applications made by the tests, whose pools are disposed after each test: their clients
+# never start the lifespan, which would dispose the pool at its end.
+_made: list[FastAPI] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_the_pools() -> Iterator[None]:
+    yield
+    while _made:
+        _made.pop().state.engine.dispose()
+
+
 def make(db_url: str, auth_name: str, **extra: Any) -> Instance:
     settings = Settings(
         **{
@@ -123,6 +136,7 @@ def make(db_url: str, auth_name: str, **extra: Any) -> Instance:
         }
     )
     app = create_app(settings, announce_setup_key=False)
+    _made.append(app)
     recorder = Recorder()
     app.state.events.sinks = (*app.state.events.sinks, recorder)
     return Instance(app, db_url, recorder)

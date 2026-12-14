@@ -3,7 +3,7 @@ move with the arrow keys, delete and restore, reach the tool bar with Tab and tr
 visible focus. No step uses the mouse."""
 
 import pytest
-from editor_helpers import by_type, canvas_box, create_board, open_board, view
+from editor_helpers import by_type, canvas_box, create_board, eventually, open_board, view, wait_saved
 from playwright.sync_api import Browser, Page, expect
 
 pytestmark = pytest.mark.e2e
@@ -32,10 +32,6 @@ def outline(page: Page, testid: str) -> tuple[str, float]:
     )
 
 
-def settle(page: Page) -> None:
-    page.wait_for_timeout(250)
-
-
 def test_basic_operation_with_the_keyboard_only(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
     page = open_board(browser, setup, view=VIEW)
@@ -44,12 +40,10 @@ def test_basic_operation_with_the_keyboard_only(browser: Browser, fresh_instance
     # 1 Tool by shortcut, create an element in the center of the view (two shapes, so that Tab has something to change)
     page.keyboard.press("r")
     page.keyboard.press("Enter")
-    settle(page)
     page.keyboard.press("Escape")
     page.keyboard.press("o")
     page.keyboard.press("Enter")
-    settle(page)
-    els = setup.elements()
+    els = wait_saved(page, setup)
     rect, ell = by_type(els, "rectangle"), by_type(els, "ellipse")
     assert len(rect) == 1 and len(ell) == 1
     v = view(page, setup.board_id)
@@ -61,7 +55,6 @@ def test_basic_operation_with_the_keyboard_only(browser: Browser, fresh_instance
     for _ in range(20):
         page.keyboard.press("Shift+ArrowRight")
     page.keyboard.press("Escape")
-    settle(page)
 
     # 2 With Tab to the canvas, then change between the elements with Tab / Shift+Tab
     tab_to(page, "board-canvas")
@@ -79,22 +72,18 @@ def test_basic_operation_with_the_keyboard_only(browser: Browser, fresh_instance
     x0, y0 = rect[0]["x"], rect[0]["y"]
     page.keyboard.press("ArrowRight")
     page.keyboard.press("ArrowDown")
-    settle(page)
-    r = setup.elements()[rect[0]["id"]]
+    r = wait_saved(page, setup)[rect[0]["id"]]
     assert (r["x"], r["y"]) == (x0 + 1, y0 + 1)
     page.keyboard.press("Shift+ArrowLeft")
     page.keyboard.press("Shift+ArrowUp")
-    settle(page)
-    r = setup.elements()[rect[0]["id"]]
+    r = wait_saved(page, setup)[rect[0]["id"]]
     assert (r["x"], r["y"]) == (x0 - 9, y0 - 9)
 
     # 4 Delete deletes, Ctrl+Z restores
     page.keyboard.press("Delete")
-    settle(page)
-    assert rect[0]["id"] not in setup.elements()
+    assert rect[0]["id"] not in wait_saved(page, setup)
     page.keyboard.press("ControlOrMeta+z")
-    settle(page)
-    restored = setup.elements()[rect[0]["id"]]
+    restored = wait_saved(page, setup)[rect[0]["id"]]
     assert (restored["x"], restored["y"]) == (x0 - 9, y0 - 9)
 
     # 5 The tool bar can be reached with Tab and triggered with Enter or Space, the focus is visible
@@ -109,8 +98,7 @@ def test_basic_operation_with_the_keyboard_only(browser: Browser, fresh_instance
     # the view controls and the menus as well
     tab_to(page, "zoom-in")
     page.keyboard.press("Enter")
-    settle(page)
-    assert view(page, setup.board_id)["zoom"] == 1.5
+    eventually(lambda: view(page, setup.board_id)["zoom"], lambda zoom: zoom == 1.5)
     tab_to(page, "menu-edit", back=True)
     page.keyboard.press("Enter")
     expect(page.get_by_test_id("menu-undo")).to_be_focused()
@@ -151,8 +139,7 @@ def test_tab_selection_is_not_hidden_under_the_style_panel(browser: Browser, fre
     page = open_board(browser, setup, view={"x": 0, "y": 0, "zoom": 1})
     tab_to(page, "board-canvas")
     page.keyboard.press("Tab")
-    settle(page)
-    assert selection(page) == [rect["id"]]
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", rect["id"])
     panel = page.locator(".style-panel").bounding_box()
     toolbar = page.get_by_test_id("tool-select").bounding_box()
     v = view(page, setup.board_id)
