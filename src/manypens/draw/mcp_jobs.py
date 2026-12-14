@@ -536,7 +536,8 @@ def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
     rewritten, z kept), written the way the editor stores them and checked like an update of the realtime channel.
     Each element passes the schema once, when it is read: new ids and groups (UUIDs) and bindings to the new ids or
     null leave it valid, so the check of the written copy covers only the layout and the number of elements (the
-    schema is the larger part of a copy; at the element limit it took most of JOB_TIMEOUT_S).
+    schema is the larger part of a copy; checking each element twice at the element limit would take most of
+    JOB_TIMEOUT_S).
     `images` are the images that belong to the board; an image element whose image does not is left out, as in the
     export. Result: `update` (the new board as one Yjs update), `elements`, `skipped` (elements left out), `images`
     (the images the copy shows), and `document` (the size in bytes of the board as a manypens-board/v1 file without

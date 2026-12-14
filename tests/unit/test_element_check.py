@@ -1,8 +1,8 @@
 """The check of one element against the schema (manypens.draw.boardio.element_valid) answers like the
 schema itself and takes little time for long lists of points and for large copies.
 
-The check checks the references of the schema written out in place and checks points directly,
-leaving only the first two to the schema; it must come to the same answer as the schema for every
+It uses the schema with its references written out in place and checks points directly, passing
+only the first two of them to the schema; it must come to the same answer as the schema for every
 element, also where a point beyond the first two breaks a rule.
 
 Time limits: in SERIAL_MODULES of tests/conftest.py."""
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = [ROOT / "schema" / "examples" / name for name in ("example-board.json", "reference-board.json")]
 LIM = limits()
 POINTS = 20_000  # a long freehand stroke, at the limit of the format
-STROKE_S = 2.0  # the longest that creating it may take (about 7 s with every point checked by the schema)
+STROKE_S = 2.0  # the longest that creating it may take (checking every point through the schema takes about 7 s)
 
 
 def elements() -> list[dict]:
@@ -118,6 +118,12 @@ def variants() -> list[tuple[str, dict]]:
     rectangle = of_type("rectangle")
     rectangle["points"] = stroke(6, "line")
     cases.append(("rectangle with points", rectangle))
+    for name, value in (("a list", ["freehand"]), ("an object", {"name": "line"}), ("missing", None)):
+        el = with_points("freehand", stroke(6, "freehand"))
+        el["type"] = value
+        if value is None:
+            del el["type"]
+        cases.append((f"freehand stroke whose type is {name}", el))
     # Other fields still count where the points are long and valid
     for kind in ("line", "freehand"):
         el = with_points(kind, stroke(6, kind))
@@ -145,6 +151,22 @@ def test_the_cases_hold_valid_and_invalid_elements_beyond_the_first_two_points()
     assert not answers["freehand: point 4 value 0 above"]
     assert not answers["line: point 4 too many values"]
     assert answers["freehand: point 4 value 0 at the top"]
+
+
+@pytest.mark.parametrize("kind", [["freehand"], {"name": "line"}], ids=["a list", "an object"])
+@pytest.mark.parametrize("points", [True, False], ids=["with points", "without points"])
+def test_a_stored_element_whose_type_is_not_a_name_is_left_out_of_a_copy(kind: object, points: bool) -> None:
+    """A board written by another client may hold any value as the type of an element; reading it
+    for an export or a copy leaves that element out instead of failing."""
+    good = with_points("freehand", stroke(6, "freehand"))
+    bad = with_points("freehand", stroke(6, "freehand"))
+    bad["id"] = "other"
+    bad["type"] = kind
+    if not points:
+        del bad["points"]
+    out, skipped = boardio.clean_raw({good["id"]: good, bad["id"]: bad})
+    assert [el["id"] for el in out] == [good["id"]]
+    assert skipped == 1
 
 
 def test_a_long_freehand_stroke_is_stored_in_little_time() -> None:

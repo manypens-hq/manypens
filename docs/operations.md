@@ -245,9 +245,8 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
 - **One import at a time** per server; a second one is refused at once ("Too
   many imports are running") and can be repeated a few seconds later. Two
   exports can run at a time.
-- **Exporting a board that nobody has open** loads it in the worker
-  processes that also read boards for agents, so it can wait behind their
-  reads. An export that takes longer than 180 seconds there is stopped and
+- **Exporting a board** reads and checks it in the worker processes that
+  also read boards for agents, so it can wait behind their reads. An export that takes longer than 180 seconds there is stopped and
   the browser says that the export took too long; try again later.
 - **Importing large files without a reverse proxy** is not supported. The
   server refuses a file above the limit before the browser has sent all of

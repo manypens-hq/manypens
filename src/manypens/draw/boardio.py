@@ -154,7 +154,8 @@ _NUMBER = (int, float)  # what the schema counts as a number (bool is not one)
 def _valid_points(el: dict) -> bool:
     """Whether the points of a line, an arrow, or a freehand stroke follow the schema, checked directly. False also
     where it cannot tell (any other element, a value of an unusual type); then the schema decides."""
-    rule = _point_rules().get(el.get("type"))  # type: ignore[arg-type]
+    kind = el.get("type")
+    rule = _point_rules().get(kind) if isinstance(kind, str) else None  # a stored type may be any value
     points = el.get("points")
     if rule is None or not isinstance(points, list) or not rule.fewest <= len(points) <= rule.most:
         return False
@@ -173,9 +174,9 @@ def _valid_points(el: dict) -> bool:
 
 def element_valid(el: dict) -> bool:
     """Whether `el` follows the schema of an element; the same answer as element_validator, in a fraction of the time
-    for long lists of points. Points that follow the schema (checked directly, a few microseconds each) are left to
-    the schema as the first two only: the type of an element decides which points it may have, so the rest of the
-    element is checked as before. Checked one by one through the schema, a freehand stroke with 20,000 points took
+    for long lists of points. Points that follow the schema (checked directly, a few microseconds each) are passed to
+    the schema with only the first two of them, so that the schema still checks the rest of the element and the
+    points its type may have. Checked one by one through the schema, a freehand stroke with 20,000 points takes
     seconds."""
     if _valid_points(el) and len(el["points"]) > 2:
         el = {**el, "points": el["points"][:2]}

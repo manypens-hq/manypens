@@ -117,13 +117,14 @@ release may change.
   about 0.5 s, and the opening right after a board is loaded no longer
   builds it at all.
 - **Long freehand strokes and copies of large boards are checked faster.**
-  A freehand stroke of 20,000 points is stored in about 0.1 s instead of 7 s,
+  A freehand stroke of 20,000 points is stored in about 0.15 s instead of 7 s,
   and a copy checks each element once: a copy of a board at the element
   limit takes well under half the time it took, far from the 180 s an agent
   call may take.
-- **Exporting a board that nobody has open** loads it in a worker process
-  instead of holding up the server for every board while it loads. An export
-  that takes longer than 180 s there answers 503 `export_timeout`.
+- **Exporting a large board no longer holds up the server.** The board is
+  read and checked in a worker process; one nobody has open is no longer
+  loaded for it. An export that takes longer than 180 s there answers 503
+  `export_timeout`.
 
 ### Security
 

@@ -1048,7 +1048,7 @@ def test_an_export_whose_client_is_gone_keeps_its_slot_until_it_is_done(served, 
 
 # The longest the event loop may stand still while a board at the element limit that nobody has
 # open is exported. Measured: about 0.2 s (the result of the worker process comes back, the file is
-# written); 1.5 s before, when the board was loaded into a room in the event loop.
+# written); loading the board into a room in the event loop instead stops it for about 1.5 s.
 EXPORT_STALL_S = 0.5
 
 
