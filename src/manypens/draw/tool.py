@@ -30,6 +30,7 @@ INTERFACE = Interface(
     entry="static/draw.js",
     css=("static/draw.css",),
     public=("/r",),
+    icon="pen",
 )
 
 # The page of a board below the path of the whiteboard: <path>/b/<id>, the address the web

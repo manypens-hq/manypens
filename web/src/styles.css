@@ -16,25 +16,35 @@
   font-weight: 400 900;
   font-display: swap;
 }
+/* Geist Mono: identifiers, key prefixes, times, and counts (--mono; OFL-1.1, assets/fonts/OFL-GeistMono.txt). The
+   server sends it like every other font of the pages, none comes from elsewhere. */
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../../assets/fonts/GeistMono-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
 
 :root {
   color-scheme: light;
   /* Gray scale, slightly warm like paper */
-  --bg: var(--mp-paper);
-  --surface: #fffefb;
-  --surface-2: #f9f7f3;
+  --bg: #f3f2ef;
+  --surface: #ffffff;
+  --surface-2: #fbfaf8;
   --surface-3: #f0ede6;
-  --field: #fffefb;
-  --well: #f0ede6;
-  --chip: #fffefb;
-  --line: rgba(27, 26, 24, 0.09);
+  --field: #ffffff;
+  /* Columns and segmented controls lie a step below the page */
+  --well: #ebe9e4;
+  --chip: #ffffff;
+  --line: rgba(27, 26, 24, 0.07);
   --line-strong: rgba(27, 26, 24, 0.16);
   --line-hover: rgba(27, 26, 24, 0.3);
   --text: var(--mp-ink);
   --text-2: #5d5953;
-  --text-3: #767067;
+  /* Muted text: at least 4.5:1 on the page, on cards, and in columns (styles.test.ts) */
+  --text-3: #6e685f;
   /* Islands above the canvas, menus, dialogs */
-  --island: #fffefb;
+  --island: #ffffff;
   --island-hover: #f6f3ee;
   --island-active: #ece8e1;
   --canvas: #ffffff;
@@ -62,6 +72,12 @@
   --warning: #a35a0f;
   --warning-wash: #fdf3e5;
   --warning-line: rgba(163, 90, 15, 0.25);
+  /* Agents (access keys, connected apps, runs): a neutral square behind their initials */
+  --agent: #e7e4dd;
+  --agent-ink: #3b3833;
+  /* What waits for a person: a quiet wash with coral-red text, never a filled red badge */
+  --needs-wash: #fdecea;
+  --needs-ink: #a83224;
   /* Shape */
   --r-control: 8px;
   --r-panel: 12px;
@@ -71,9 +87,12 @@
   --shadow-float: 0 1px 2px rgba(27, 26, 24, 0.05), 0 4px 14px rgba(27, 26, 24, 0.06);
   --shadow-pop: 0 2px 4px rgba(27, 26, 24, 0.05), 0 12px 32px rgba(27, 26, 24, 0.12);
   --backdrop: rgba(27, 26, 24, 0.32);
+  --shadow-dialog: 0 2px 4px rgba(27, 26, 24, 0.06), 0 18px 44px rgba(27, 26, 24, 0.22);
+  /* Text on the filled red button of a confirmation */
+  --on-danger: #ffffff;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --fast: 120ms;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   font-family: "Schibsted Grotesk", system-ui, sans-serif;
   font-size: 15px;
@@ -93,14 +112,14 @@
   --surface-2: #242220;
   --surface-3: #2e2c29;
   --field: #141312;
-  --well: #121110;
+  --well: #0d0c0c;
   --chip: #302e2b;
   --line: rgba(246, 244, 239, 0.08);
   --line-strong: rgba(246, 244, 239, 0.15);
   --line-hover: rgba(246, 244, 239, 0.32);
   --text: #f1eee8;
   --text-2: #b3ada3;
-  --text-3: #8f897f;
+  --text-3: #a49e94;
   --island: #211f1d;
   --island-hover: #2c2a27;
   --island-active: #383532;
@@ -124,11 +143,17 @@
   --warning: #e3a550;
   --warning-wash: #2a2217;
   --warning-line: rgba(227, 165, 80, 0.3);
+  --agent: #383532;
+  --agent-ink: #d8d3ca;
+  --needs-wash: #3a211d;
+  --needs-ink: #f5a195;
   --shadow-card: none;
   --shadow-chip: 0 0 0 1px rgba(246, 244, 239, 0.07);
   --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 6px 20px rgba(0, 0, 0, 0.4);
   --shadow-pop: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.55);
   --backdrop: rgba(0, 0, 0, 0.6);
+  --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 18px 44px rgba(0, 0, 0, 0.55);
+  --on-danger: var(--mp-ink);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -469,6 +494,61 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; font-family: var
   border-radius: var(--r-card); padding: 16px 24px 4px; box-shadow: var(--shadow-card); }
 .page > form.card { max-width: none; }
 .page > form.card .field { max-width: 480px; }
+
+/* ── Dialogs, menus, tabs, avatars (dialog.tsx, menu.tsx, tabs.tsx, avatar.tsx) ─────────────────────────────── */
+/* A dialog lies above everything, the page behind it is dimmed and inert */
+.modal-open { overflow: hidden; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: var(--backdrop); animation: fade-in 140ms var(--ease); }
+.modal { display: flex; flex-direction: column; gap: 14px; width: 440px; max-width: 100%; max-height: calc(100% - 32px);
+  overflow: auto; padding: 20px; background: var(--island); color: var(--text); border-radius: 16px;
+  box-shadow: var(--shadow-dialog); animation: pop-in 160ms var(--ease); }
+.modal:focus { outline: none; }
+.modal-title { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; }
+.modal-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.modal-body > .field { margin-bottom: 0; }
+.modal-text { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text-2); }
+.modal-body .error { margin: 0; }
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.modal-actions button { height: 36px; padding: 0 14px; border-radius: 9px; font-size: 13.5px; }
+/* The step of a confirmation that cannot be undone: filled red */
+button.destructive { background: var(--danger); border-color: var(--danger); color: var(--on-danger); box-shadow: none; }
+button.destructive:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); filter: brightness(0.92); }
+
+/* The menu of a "···" button */
+.action-menu { position: relative; display: inline-flex; }
+.action-menu-button { height: 32px; padding: 0 10px; background: transparent; color: var(--text-2); border-color: transparent;
+  box-shadow: none; font-weight: 500; }
+.action-menu-button.icon-only { width: 28px; height: 28px; padding: 0; border-radius: 7px; }
+.action-menu-button:hover:not(:disabled), .action-menu-button[aria-expanded="true"] { background: var(--surface-3); color: var(--text);
+  border-color: transparent; }
+.action-menu-list { position: absolute; top: calc(100% + 6px); z-index: 30; min-width: 180px; display: flex; flex-direction: column;
+  padding: 6px; background: var(--island); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
+  animation: pop-in 140ms var(--ease); }
+.action-menu.align-end .action-menu-list { right: 0; transform-origin: top right; }
+.action-menu.align-start .action-menu-list { left: 0; transform-origin: top left; }
+.action-menu-list [role="menuitem"] { justify-content: flex-start; height: 32px; padding: 0 10px; background: transparent; color: var(--text);
+  border: none; border-radius: 6px; text-align: left; font-size: 13.5px; font-weight: 400; box-shadow: none; }
+.action-menu-list [role="menuitem"]:hover:not(:disabled), .action-menu-list [role="menuitem"]:focus-visible { background: var(--island-hover); }
+.action-menu-list [role="menuitem"]:focus-visible { outline-offset: -2px; }
+.action-menu-list [role="menuitem"]:active:not(:disabled) { transform: none; }
+.action-menu-list [role="menuitem"].danger-entry { color: var(--danger); }
+.action-menu-list hr { border: none; border-top: 1px solid var(--line); margin: 6px -6px; }
+
+/* Views of a page with an address each: a segmented row of links */
+.view-tabs { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; background: var(--well); border-radius: 10px; }
+.view-tabs a { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 7px; font-size: 13px;
+  color: var(--text-2); text-decoration: none; white-space: nowrap; transition: color var(--fast) var(--ease); }
+.view-tabs a:hover { color: var(--text); }
+.view-tabs a[aria-current="page"] { background: var(--chip); color: var(--text); font-weight: 500; box-shadow: var(--shadow-chip); }
+
+/* Avatars: people round, agents square and neutral, the initials of agents in the monospace font */
+.avatar[data-size="sm"] { width: 24px; height: 24px; font-size: 10px; }
+.avatar[data-size="lg"] { width: 32px; height: 32px; font-size: 12px; }
+.avatar[data-kind] { flex: none; }
+.avatar[data-kind="agent"] { border-radius: 8px; background: var(--agent); color: var(--agent-ink); font-family: var(--mono);
+  font-weight: 400; letter-spacing: 0; }
+.avatar[data-kind="agent"][data-size="sm"] { border-radius: 7px; }
 
 /* ── Motion ────────────────────────────────────────────────────────────────────────────────────── */
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }

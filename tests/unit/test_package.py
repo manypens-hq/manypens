@@ -164,7 +164,7 @@ def test_the_wheel_carries_the_web_interface_schema_fonts_and_migrations(package
     for package, version in bundled.items():
         assert f"\n### {package} {version}\n" in notices.decode(), package
     # The fonts travel with their license texts, which the notices repeat
-    for text in ("OFL.txt", "OFL-SchibstedGrotesk.txt", "fallback/OFL.txt"):
+    for text in ("OFL.txt", "OFL-SchibstedGrotesk.txt", "OFL-GeistMono.txt", "fallback/OFL.txt"):
         license_text = files[f"manypens/draw/fonts/{text}"].decode()
         assert "SIL OPEN FONT LICENSE Version 1.1" in license_text, text
         assert license_text.strip().splitlines()[0] in notices.decode(), text
@@ -189,7 +189,7 @@ def test_the_sdist_carries_the_web_sources_and_the_built_interface(packages):
     assert {"pyproject.toml", "hatch_build.py", "LICENSE", "PKG-INFO"} <= names
     # The notices for third-party parts and the license texts of the fonts
     assert {"THIRD_PARTY_NOTICES.md", "assets/fonts/OFL.txt", "assets/fonts/OFL-SchibstedGrotesk.txt",
-            "assets/fonts/fallback/OFL.txt"} <= names
+            "assets/fonts/OFL-GeistMono.txt", "assets/fonts/fallback/OFL.txt"} <= names
     with tarfile.open(packages["sdist"]) as archive:
         notices = archive.extractfile(f"{NAME}/THIRD_PARTY_NOTICES.md").read()
         trademarks = archive.extractfile(f"{NAME}/TRADEMARKS.md").read()
