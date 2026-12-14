@@ -117,7 +117,8 @@ def stop_sending() -> int:
     """Stop every mail being sent now (when the server stops): its connection to the SMTP server is shut down, and
     send_mail raises MailError. One warning per mail, without its address. The number of mails stopped."""
     with _sending_lock:
-        stopping = [(mail, mail.halt()) for mail in _sending]
+        # A mail whose time is up (expire) is stopped already: no warning, and not counted
+        stopping = [(mail, mail.halt()) for mail in _sending if not mail.stopped]
     for mail, sock in stopping:
         log.warning("Mail %d stopped because the server stops: it is not sent, and not sent again after the restart",
                     mail.number)
@@ -278,7 +279,9 @@ def send_mail(settings: Settings, to: str, subject: str, body: str) -> None:
     timer = threading.Timer(timeout, mail.expire)
     timer.daemon = True
     try:
-        timer.start()
+        # When the interpreter ends no new thread starts: the mail is then limited by the timeout of its socket
+        with contextlib.suppress(RuntimeError):
+            timer.start()
         # The name of this host in EHLO/HELO, as smtplib finds it (`_own_name`), but reachable by stop_sending:
         # without local_hostname smtplib looks it up itself, which waits for a name server when the name of the
         # host is not in /etc/hosts

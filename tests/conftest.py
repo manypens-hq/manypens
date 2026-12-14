@@ -249,7 +249,7 @@ SERIAL_MODULES = {
     "test_stop_with_a_mail_server_that_hangs.py",
     "test_reset_work_threads.py",  # waits up to 10 s for the threads of the reset work
     "test_mail_time_limit.py",    # a mail fails 2 s after it began, not before, and within 1.5 s after that
-    "test_counting_in_constant_time.py",  # 20,000 presence entries < 2 s, an update with 20,000 entries < 1 s
+    "test_counting_in_constant_time.py",  # 40,000 presence entries < 2 s, an update with 20,000 entries < 1 s
     # starts manypens serve (up to 30 s); its stop with a mail whose lookup (DNS) hangs ends < 9 s; a stopped
     # lookup ends < 1 s
     "test_stop_with_a_name_server_that_hangs.py",

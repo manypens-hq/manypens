@@ -184,3 +184,17 @@ def test_forgetting_a_cookie_or_an_account():
     assert accounts.get("b1") == (False, None)
     accounts.forget_account("a")
     assert accounts.entries == {}
+
+
+def test_a_lookup_that_began_before_a_session_ended_is_not_remembered():
+    accounts, _clock = small(10)
+    before = accounts.generation  # a request starts to look the cookie up
+    accounts.forget("a1")  # meanwhile the session is signed out
+    accounts.put("a1", "a", before)
+    assert accounts.get("a1") == (False, None)
+    before = accounts.generation
+    accounts.forget_account("a")
+    accounts.put("a2", "a", before)
+    assert accounts.get("a2") == (False, None)
+    accounts.put("a3", "a", accounts.generation)  # nothing forgotten since: remembered
+    assert accounts.get("a3") == (True, "a")

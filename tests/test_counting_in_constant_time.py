@@ -21,11 +21,14 @@ from manypens.core import presence
 from manypens.draw import yupdate
 
 MANY = 20_000
+# More guests than entries elsewhere: a count that is linear in only one place (the choice of a
+# color) still takes several times LIMIT_S
+GUESTS = 40_000
 LIMIT_S = 2.0
 ELEMENT = "6f1c2a3e-1111-4222-8333-944455566677"
 
 
-def guest(i: int, address: str, link: str = "link:1", per_link: int = MANY) -> presence.Identity:
+def guest(i: int, address: str, link: str = "link:1", per_link: int = GUESTS) -> presence.Identity:
     """A guest as the realtime channel makes one: limits per read link and address, and per link."""
     return presence.Identity(
         f"guest:{i}",
@@ -44,16 +47,16 @@ def pointer(cid: int, clock: int = 1) -> bytes:
 
 def test_many_guests_of_one_read_link_are_taken_in_within_the_time():
     board = presence.Board()
-    connections = [object() for _ in range(MANY)]
+    connections = [object() for _ in range(GUESTS)]
     began = time.perf_counter()
     for i, connection in enumerate(connections):
         assert board.receive(connection, guest(i, f"10.{i // 250}.{i % 250}.1"), pointer(i + 1))
     took = time.perf_counter() - began
-    assert len(board.p.entries) == MANY
+    assert len(board.p.entries) == GUESTS
     assert took < LIMIT_S, took
     # The limits still hold: one more guest of the full link gets no entry
-    assert board.receive(object(), guest(MANY, "10.99.99.1"), pointer(MANY + 1))
-    assert MANY + 1 not in board.p.entries
+    assert board.receive(object(), guest(GUESTS, "10.250.99.1"), pointer(GUESTS + 1))
+    assert GUESTS + 1 not in board.p.entries
 
 
 def recount(board: presence.Board) -> tuple[dict, dict, dict, dict]:

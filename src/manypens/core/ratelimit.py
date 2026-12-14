@@ -280,8 +280,9 @@ class SessionAccounts:
     """Which account a session cookie belongs to, as the API limit (ApiRateLimit) remembers it for a short time
     (TTL_S), so that not every request looks the session up in the database. At most MAX_ENTRIES cookies: a new one
     beyond that pushes out the one used longest ago, not the others. Signing out forgets the cookie of the session
-    (`forget`); ending every session of an account forgets all of its cookies (`forget_account`). Used from the
-    threads of the thread pool, under a lock."""
+    (`forget`); ending every session of an account forgets all of its cookies (`forget_account`). A lookup that
+    began before one of them (`generation`) is not remembered (`put`), as it may name a session that has ended since.
+    Used from the threads of the thread pool, under a lock."""
 
     TTL_S = 30.0
     MAX_ENTRIES = 10_000
@@ -291,6 +292,7 @@ class SessionAccounts:
         self.lock = threading.Lock()
         # cookie -> (account or None for no valid session, valid until); the order of last use, oldest first
         self.entries: collections.OrderedDict[str, tuple[str | None, float]] = collections.OrderedDict()
+        self.generation = 0  # grows with every forget and forget_account
 
     def get(self, token: str) -> tuple[bool, str | None]:
         """(True, account) if the cookie is known and recent; (False, None) if it must be looked up."""
@@ -304,8 +306,11 @@ class SessionAccounts:
             self.entries.move_to_end(token)
             return True, hit[0]
 
-    def put(self, token: str, account: str | None) -> None:
+    def put(self, token: str, account: str | None, generation: int | None = None) -> None:
+        """Remember the account of the cookie, unless sessions were forgotten since `generation` (when given)."""
         with self.lock:
+            if generation is not None and generation != self.generation:
+                return
             self.entries[token] = (account, self.clock() + self.TTL_S)
             self.entries.move_to_end(token)
             while len(self.entries) > self.MAX_ENTRIES:
@@ -315,12 +320,14 @@ class SessionAccounts:
         """The session of the cookie ended (signing out)."""
         if token:
             with self.lock:
+                self.generation += 1
                 self.entries.pop(token, None)
 
     def forget_account(self, account_id: object) -> None:
         """Every session of the account ended (disabled, password reset)."""
         account = str(account_id)
         with self.lock:
+            self.generation += 1
             for token in [t for t, (a, _) in self.entries.items() if a == account]:
                 del self.entries[token]
 
@@ -344,10 +351,11 @@ class ApiRateLimit:
         known, account = self.accounts.get(token)
         if known:
             return account
+        generation = self.accounts.generation  # before the lookup: a session ended meanwhile is not remembered
         with state.sessionmaker() as db:
             sess = auth.session_for_token(db, token)
             account = str(sess.account_id) if sess else None
-        self.accounts.put(token, account)
+        self.accounts.put(token, account, generation)
         return account
 
     async def __call__(self, scope, receive, send) -> None:

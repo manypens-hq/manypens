@@ -186,3 +186,32 @@ def test_a_slow_mail_server_within_the_time_gets_the_mail(clean_db):
         assert "DATA" in server.commands
         assert took < TIMEOUT_S
         assert invitations(db) == 1
+
+
+def test_a_mail_whose_time_is_up_is_not_stopped_again_when_the_server_stops(caplog):
+    """stop_sending warns about and counts only the mails it stops itself."""
+    expired = mail._Sending()
+    with mail._sending_lock:
+        mail._sending.add(expired)
+    try:
+        expired.expire()
+        with caplog.at_level(logging.WARNING, logger=mail.log.name):
+            assert mail.stop_sending() == 0
+        assert "stopped because the server stops" not in caplog.text
+    finally:
+        with mail._sending_lock:
+            mail._sending.discard(expired)
+
+
+def test_a_mail_is_sent_when_no_timer_can_start(clean_db, monkeypatch):
+    """When the interpreter ends no thread starts: the mail is sent anyway (socket timeout)."""
+
+    def refuse(self) -> None:
+        raise RuntimeError("can't create new thread at interpreter shutdown")
+
+    with mail_server(0.1) as server, admin_client(clean_db, server.port) as (client, db):
+        monkeypatch.setattr(threading.Timer, "start", refuse)
+        r, _took = invite(client)
+        assert r.status_code == 201, r.text
+        assert r.json()["mailSent"] is True
+        assert invitations(db) == 1
