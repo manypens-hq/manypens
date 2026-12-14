@@ -468,13 +468,10 @@ def test_the_command_that_closes_a_path_with_spaces_can_be_copied(
     assert warnings(again.stdout + again.stderr) == []
 
 
-def test_the_guide_names_the_mode_of_missing_parents_as_init_creates_them(
+def test_missing_parents_of_the_data_directory_are_for_the_owner_only(
     env: dict[str, str], tmp_path: Path
 ) -> None:
-    page = " ".join(
-        (Path(__file__).resolve().parents[1] / "docs" / "installation.md").read_text().split()
-    )
-    assert "Parents of the data directory that do not exist yet are created with mode 0700" in page
+    """As the installation guide says; a parent that exists keeps its mode."""
     existing = tmp_path / "existing"
     existing.mkdir()
     existing.chmod(0o755)

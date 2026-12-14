@@ -30,6 +30,14 @@ release may change.
   is served as outdated. Previews are drawn one at a time in a worker process
   of their own with a limit of 30 seconds, apart from the PNGs of agents.
   Read links get none.
+- **`manypens migrate --to REVISION`** takes one chain of migrations
+  (`--chain core`, `draw`, or an extension) to a given revision, also back
+  to an earlier one or to `base`. Going back lists what each downgrade
+  deletes, asks for the name of the chain (`--yes` for scripts), and is
+  refused when data would be lost (`--discard` accepts that) or a migration
+  does not say what it deletes. Migrations declare that with
+  `downgrade_loses(connection)`. See
+  [docs/operations.md](docs/operations.md#going-back-to-an-earlier-version).
 
 ### Changed
 
@@ -189,6 +197,23 @@ release may change.
   traceback when the reader closes the output. Its hint to the setup names
   the configured port, and that `serve --host` or `--port` changes the
   address.
+- **Presence limits** count each connection once under its own account or
+  read link: a client ID that one connection removed and a connection of
+  another account took again left a count behind, so the first account
+  reached its limit of pointers earlier.
+- **Events at the end of the application**: an event reported while the end
+  waited for the others was neither delivered nor counted; it is counted
+  now, and the warning says at most how many events were not delivered.
+- **`/mcp` while no lifespan runs** answers 503 with `Retry-After` instead
+  of failing in a session manager that has stopped; the next start takes a
+  new one.
+- **Images on Windows** are written in binary mode (`os.O_BINARY`), byte for
+  byte.
+- **The warning about an open data directory** quotes the path in the
+  `chmod` command it proposes, so that a path with spaces can be copied.
+- **`manypens init` below a directory it may not enter** ends with a message
+  and exit code 2 instead of a traceback. The installation guide names the
+  mode (0700) of the parents of the data directory that `init` creates.
 
 ### Security
 
