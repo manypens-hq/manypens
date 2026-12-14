@@ -42,12 +42,6 @@ rules = ["german-chars", "german-words"]
 reason = "The German mail texts; German is a supported language for mails."
 
 [[allow]]
-path = "src/manypens/core/config.py"
-rules = ["german-words"]
-pattern = '^PLACEHOLDER = '
-reason = "The placeholder check also rejects German placeholder words in secrets."
-
-[[allow]]
 path = "web/src/locales/de.ts"
 rules = ["german-chars", "german-words"]
 reason = "The German interface texts; German is a supported language of the interface."

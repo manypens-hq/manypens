@@ -11,8 +11,11 @@ with the source of its text, describes acceptance without asking for it and with
 signing, and names the confidential contact, as CONTRIBUTING.md does; the template of the
 acceptance statement in CONTRIBUTING.md says that it is not yet in use and writes Contributions as
 the agreement defines the term;
-and every workflow that uses the action of the agreement or asks for a signature or acceptance
-stays switched off unless the repository variable CLA_ENABLED is set.
+every workflow that uses the action of the agreement or asks for a signature or acceptance
+stays switched off unless the repository variable CLA_ENABLED is set; and the other statements the
+project made on purpose stay as they are: the open source promise of README.md (its three
+sentences and its two points) and TRADEMARKS.md (by its checksum), which README.md names under
+its license.
 
 The patterns find the usual ways to invite code, a signature, or acceptance, not every wording.
 They miss:
@@ -94,6 +97,28 @@ SIGNING_WORD = r"\bsign(?:s|ed|ing|atures?)?\b"
 # together with the version.
 TERMS_SHA256 = "de3ac8187130cfe4b3f2cd1360a595f37699a1c14515408655194839749bcfc0"
 
+# The open source promise in README.md, the three sentences and the two points under its heading,
+# with every run of white space as one space
+PROMISE_HEADING = "## Open source promise"
+PROMISE = (
+    "Features released in the open-source edition will remain available for self-hosting under "
+    "AGPL-3.0-or-later. We may also offer those features in paid services or under separate "
+    "commercial licences. We will not make an existing open-source feature available only to "
+    "paying customers.",
+    "- **Your data is yours.** Every board can be exported at any time in the open, documented "
+    "format [`manypens-board/v1`](docs/data-format.md) and imported into any ManyPens "
+    "installation.",
+    "- **You can always self-host.** Whatever you run with ManyPens can [move to an installation "
+    "of your own](docs/operations.md#moving-to-another-installation).",
+)
+# The SHA-256 checksum of TRADEMARKS.md, taken over the text with every run of white space as one
+# space; a change of the notice is made on purpose, together with this value
+TRADEMARKS_SHA256 = "6d73597ae4b706e3af44d296cd46987cb9cfb2ef7c7ec09fe2a8a4d532f5c0ef"
+TRADEMARKS_REFERENCE = (
+    'For the use of the name "ManyPens", the logo, and the icons, see '
+    "[TRADEMARKS.md](TRADEMARKS.md)."
+)
+
 # A request for a signature
 SIGNING = (
     r"\bsign(?:s|ing)? (?:the |this |that |our |a |an |your )?(?:draft )?"
@@ -145,7 +170,9 @@ INVITING = re.compile(
     rf"|{OPEN}"
     r"|\b(?:feel free to|you can|you may|invited to|want to|would like to) contribute\b"
     r"|\b(?:we|I) (?:are|am|'re) (?!not\b|no longer\b)(?:\w+ )?accepting\b"
-    r"|\b(?:submit|open|send|create|file|make|rais)(?:s|es|e|ing)? "
+    # "open" as the verb of opening a pull request: "open to pull requests" says that someone is
+    # open to them, which OPEN decides together with the condition before it
+    r"|\b(?:submit|open(?!(?:s|ing)? to\b)|send|create|file|make|rais)(?:s|es|e|ing)? "
     r"(?:us |me )?(?:a |an |your |the |their )?(?:\w+ )?(?:pull requests?|patch(?:es)?|PRs?)\b"
     r"|\byour (?:\w+ )?(?:pull requests?|patch(?:es)?|PRs?)\b"
     r"|\bfork (?:the |this |our )?(?:repository|repo|project)\b[^.!?]*?"
@@ -258,6 +285,9 @@ def test_the_patterns_find_invitations_and_leave_the_interim_wording() -> None:
         "Contributions are open, not only for code.",
         "We are open to contributions.",
         "We're open to pull requests.",
+        "We're open to patches.",
+        "Open a pull request.",
+        "Opening a pull request starts the review.",
         "We're open to contributions.",
         "We\u2019re open to contributions.",
         "I'm open to contributions.",
@@ -301,6 +331,9 @@ def test_the_patterns_find_invitations_and_leave_the_interim_wording() -> None:
         "The issue tracker is open for bug reports.",
         "Once the project is open to contributions, the template changes.",
         "When we are open to contributions, the template changes.",
+        "When we are open to pull requests, the template changes.",
+        "Once we are open to patches, we say so.",
+        "If the project is open to PRs, this page says so.",
         "Whether ManyPens is open to contributions is decided later.",
         "Once external contributions open, the request on a pull request changes.",
         "Once contributions are open, the template is used.",
@@ -330,6 +363,42 @@ def agreement() -> tuple[str, str]:
     terms, rule, note = read("CLA.md").rpartition("\n---\n")
     assert rule, "CLA.md ends with a horizontal rule and the note on its source"
     return terms, note
+
+
+def promise_problems(readme: str) -> list[str]:
+    """What is missing of the open source promise in README.md, or out of its place."""
+    if f"\n{PROMISE_HEADING}\n" not in readme:
+        return ["no section of the promise"]
+    start = readme.index(f"\n{PROMISE_HEADING}\n") + len(PROMISE_HEADING) + 2
+    end = readme.find("\n## ", start)
+    found = []
+    for part in PROMISE:
+        section = squeezed(readme[start : end if end >= 0 else len(readme)])
+        if section.count(part) != 1:
+            found.append(f"not in the section once: {part[:40]}")
+    return found
+
+
+def test_the_open_source_promise_stays_as_it_is() -> None:
+    readme = visible(read("README.md"))
+    assert promise_problems(readme) == []
+    changed = readme.replace("commercial licences", "commercial licenses")
+    assert promise_problems(changed) == [f"not in the section once: {PROMISE[0][:40]}"]
+    point = "- **You can always self-host.**"
+    assert promise_problems(readme.replace(point, "- **You can self-host.**")) == [
+        f"not in the section once: {PROMISE[2][:40]}"
+    ]
+    moved = readme.replace(f"\n{PROMISE_HEADING}\n", "\n## Promise\n")
+    assert promise_problems(moved) == ["no section of the promise"]
+
+
+def test_the_notice_on_the_trademarks_changes_only_on_purpose() -> None:
+    text = squeezed(read("TRADEMARKS.md"))
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == TRADEMARKS_SHA256
+    readme = squeezed(visible(read("README.md")))
+    assert readme.count(TRADEMARKS_REFERENCE) == 1
+    license_section = readme[readme.index("## License ") :]
+    assert TRADEMARKS_REFERENCE in license_section
 
 
 def test_the_agreement_is_final() -> None:

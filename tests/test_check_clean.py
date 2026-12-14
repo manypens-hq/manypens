@@ -12,7 +12,7 @@ import struct
 import subprocess
 import sys
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import check_clean
@@ -143,6 +143,29 @@ def test_detects_german_identifier_parts() -> None:
 )
 def test_detects_german_without_umlauts(line: str) -> None:
     assert check_clean.RULE_GERMAN_WORDS in rules_for(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "# a mitten for the cold hand",
+        "hinter = 'a hinter gives hints'",
+        "# The Format of the Position",
+    ],
+)
+def test_words_that_are_english_as_well_are_not_german_alone(line: str) -> None:
+    assert rules_for(line) == set()
+
+
+def test_words_that_are_english_as_well_count_with_an_ambiguous_word() -> None:
+    assert check_clean.RULE_GERMAN_WORDS in rules_for("# hinter der Linie")
+    assert check_clean.RULE_GERMAN_WORDS in rules_for("# mitten in der Zeile")
+
+
+def test_a_line_with_one_ambiguous_word_is_a_known_limit() -> None:
+    """German that uses a single word shared with English is not reported (see "Known limits")."""
+    assert rules_for("Format der Position") == set()
+    assert check_clean.RULE_GERMAN_WORDS in rules_for("Format der Position im Rahmen")
 
 
 def test_german_words_ignore_case_and_split_identifiers() -> None:
@@ -1326,6 +1349,38 @@ def make_jpeg(*segments: bytes) -> bytes:
     return start + b"".join(segments) + scan
 
 
+def gif_block(label: int, data: bytes) -> bytes:
+    """An extension of a GIF image with its data in blocks of up to 255 bytes."""
+    blocks = b"".join(
+        bytes([len(data[i : i + 255])]) + data[i : i + 255] for i in range(0, len(data), 255)
+    )
+    return bytes([0x21, label]) + blocks + b"\x00"
+
+
+def make_gif(*extensions: bytes) -> bytes:
+    screen = b"GIF89a" + struct.pack("<HH", 1, 1) + bytes([0x80, 0, 0]) + b"\x00" * 6
+    image = b"\x2c" + struct.pack("<HHHH", 0, 0, 1, 1) + b"\x00" + b"\x02\x02\x44\x01\x00"
+    return screen + b"".join(extensions) + image + b"\x3b"
+
+
+def make_tiff(*tags: int, second: Sequence[int] = (256,), big_endian: bool = False) -> bytes:
+    """A TIFF image with two image file directories: the first holds its size and the given tags,
+    the second, which the first points to, the tags of `second`; each tag has a value of four
+    bytes."""
+    order = ">" if big_endian else "<"
+    head = (b"MM\x00*" if big_endian else b"II*\x00") + struct.pack(f"{order}I", 8)
+
+    def directory(numbers: Sequence[int], following: int) -> bytes:
+        entries = b"".join(struct.pack(f"{order}HHII", tag, 4, 1, 0) for tag in numbers)
+        return (
+            struct.pack(f"{order}H", len(numbers)) + entries + struct.pack(f"{order}I", following)
+        )
+
+    first = (256, 257, *tags)
+    second_offset = 8 + 2 + 12 * len(first) + 4
+    return head + directory(first, second_offset) + directory(second, 0)
+
+
 def make_webp(*chunks: tuple[bytes, bytes]) -> bytes:
     body = b"WEBP" + b"".join(
         kind + struct.pack("<I", len(payload)) + payload + b"\x00" * (len(payload) & 1)
@@ -1422,6 +1477,50 @@ def test_detects_jpeg_metadata_segments(tmp_path: Path) -> None:
     ]
 
 
+def test_detects_iptc_data_in_jpeg(tmp_path: Path) -> None:
+    photo = make_jpeg(jpeg_segment(0xED, b"Photoshop 3.0\x008BIM\x04\x04\x00\x00"))
+    assert binary_findings(tmp_path, "photo.jpg", photo) == ["JPEG APP13 segment"]
+
+
+def test_detects_comments_and_xmp_in_gif(tmp_path: Path) -> None:
+    loop = gif_block(0xFF, b"NETSCAPE2.0")  # an animation that loops: no metadata
+    assert binary_findings(tmp_path, "clean.gif", make_gif(loop)) == []
+    xmp = gif_block(0xFF, b"XMP DataXMP" + b"x" * 300)
+    tagged = make_gif(gif_block(0xFE, b"made with an editor"), xmp)
+    assert binary_findings(tmp_path, "anim.gif", tagged) == [
+        "GIF comment extension",
+        "GIF application extension (XMP)",
+    ]
+
+
+@pytest.mark.parametrize("big_endian", [False, True])
+def test_detects_metadata_tags_in_every_directory_of_tiff(tmp_path: Path, big_endian: bool) -> None:
+    assert binary_findings(tmp_path, "plain.tif", make_tiff(259, big_endian=big_endian)) == []
+    scan = make_tiff(305, 315, 34665, big_endian=big_endian)
+    assert binary_findings(tmp_path, "scan.tiff", scan) == [
+        "TIFF tag Software",
+        "TIFF tag Artist",
+        "TIFF tag Exif",
+    ]
+    # The second directory of the chain is read as well
+    pages = make_tiff(259, second=(256, 700), big_endian=big_endian)
+    assert binary_findings(tmp_path, "pages.tif", pages) == ["TIFF tag XMP"]
+
+
+def test_detects_the_document_information_of_pdf(tmp_path: Path) -> None:
+    body = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+    assert binary_findings(tmp_path, "plain.pdf", body + b"%%EOF\n") == []
+    info = b"2 0 obj\n<< /Producer (An Editor 4.2) /Author <FEFF0041> /Title (Board) >>\nendobj\n"
+    assert binary_findings(tmp_path, "made.pdf", body + info + b"%%EOF\n") == [
+        "PDF information entry /Producer",
+        "PDF information entry /Author",
+    ]
+    referenced = b"2 0 obj\n<< /Creator 3 0 R >>\nendobj\n3 0 obj\n(An Editor)\nendobj\n"
+    assert binary_findings(tmp_path, "ref.pdf", body + referenced + b"%%EOF\n") == [
+        "PDF information entry /Creator"
+    ]
+
+
 def test_detects_webp_metadata_chunks(tmp_path: Path) -> None:
     assert binary_findings(tmp_path, "clean.webp", make_webp()) == []
     assert binary_findings(tmp_path, "photo.webp", make_webp((b"EXIF", b"MM\x00"))) == [
@@ -1482,6 +1581,15 @@ def test_detects_svg_metadata_and_editor_namespaces() -> None:
     # Recognized by content as well, but not in files that only mention the element.
     assert metadata_hits("drawing.txt", edited)[-1] == (5, "rdf:RDF")
     assert metadata_hits("strip.py", 'TAGS = ["<metadata", "rdf:RDF"]  # inkscape\n') == []
+
+
+def test_detects_the_comment_of_a_generator_in_svg() -> None:
+    made = (
+        '<?xml version="1.0"?>\n<!-- Generator: An Editor 27.0, SVG Export Plug-In -->\n'
+        '<svg xmlns="http://www.w3.org/2000/svg"><!-- the frame --><rect width="1"/></svg>\n'
+    )
+    assert metadata_hits("logo.svg", made) == [(2, "<!-- Generator")]
+    assert metadata_hits("logo.svg", made.replace("Generator:", "Exported:")) == []
 
 
 def test_detects_manifest_in_base64_inside_svg_metadata(tmp_path: Path) -> None:

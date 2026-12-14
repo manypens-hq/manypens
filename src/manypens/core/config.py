@@ -39,7 +39,7 @@ from . import proxy
 from .resources import static_dir
 
 SECRETS = ("database_url", "secret_key", "smtp_password")
-PLACEHOLDER = re.compile(r"<[^>]*>|change.?me|zufallswert|platzhalter", re.I)
+PLACEHOLDER = re.compile(r"<[^>]*>|change.?me", re.I)
 SECRET_KEY_MIN = 32
 DEFAULT_DATABASE_FILE = "manypens.sqlite3"  # in the data directory, used when no database URL is given
 CONFIG_FILE = "manypens.toml"  # in the data directory
