@@ -119,7 +119,10 @@ access keys, and the content of every board. Everything ManyPens creates
 there is for its owner only, whatever the umask of the process is: the
 directory itself if it does not exist yet (mode 0700), `manypens.toml`, the
 database file with the two files next to it (0600), the directory `images/`
-(0700), and the images (0600).
+(0700), and the images (0600). Parents of the data directory that do not
+exist yet are created with mode 0700 as well: for `--data-dir
+/srv/new/manypens`, `/srv/new` too. Create a parent yourself first if other
+users have to enter it.
 
 The two files next to the database file (`-wal` and `-shm`) are created by
 SQLite with the mode of the database file. Next to a database file that

@@ -320,6 +320,37 @@ def test_init_in_a_data_directory_of_another_user_says_who_has_to_own_it(tmp_pat
                    f"as the user {os.getuid()}).\n")
 
 
+def test_init_below_a_directory_this_user_may_not_enter_says_so(env, tmp_path):
+    """A data directory below a directory that the user of the process may not enter: init can neither see nor
+    create it and ends with a message and exit code 2, not with a traceback. As root, who may enter every directory,
+    the command runs as another user."""
+    as_root = os.geteuid() == 0
+    work = Path(tempfile.mkdtemp(prefix="manypens-closed-", dir="/tmp")) if as_root else tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    work.chmod(0o755)
+    closed = work / "closed"
+    closed.mkdir(mode=0o700)
+    closed.chmod(0o700 if as_root else 0o000)
+    uid, gid = (10001, 10001) if as_root else (os.getuid(), os.getgid())
+    home = work / "home"
+    home.mkdir()
+    if as_root:
+        os.chown(home, uid, gid)
+    data = closed / "data"
+    try:
+        r = subprocess.run([str(MANYPENS_COMMAND), "init", "--data-dir", str(data)], cwd=work,
+                           env={**env, "HOME": str(home)}, capture_output=True, text=True, timeout=120,
+                           **({"user": uid, "group": gid, "extra_groups": []} if as_root else {}))
+    finally:
+        closed.chmod(0o700)
+        if as_root:
+            shutil.rmtree(work, ignore_errors=True)
+    assert r.returncode == 2, (r.stdout, r.stderr)
+    assert r.stderr == (f"manypens init: The data directory {data} cannot be reached (Permission denied). Every "
+                        f"directory on the way to it has to let the user who runs ManyPens enter it (this process "
+                        f"runs as the user {uid}).\n"), r.stderr
+
+
 def sqlite_refuses(monkeypatch, *refused: Path) -> None:
     """Makes the database of the next command fail as SQLite fails on a file of another user, and tells this process
     that it may not access the paths `refused`. Simulated, since the tests may run as root, who may open every file."""

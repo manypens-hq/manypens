@@ -184,7 +184,14 @@ def cmd_init(args: argparse.Namespace) -> int:
     # An installed tool that cannot be used stops init before it creates anything, so that its message is not
     # preceded by the lines of a setup that seems to have worked.
     registry.installed()
-    if data_dir.exists() and not data_dir.is_dir():
+    try:
+        in_the_way = data_dir.exists() and not data_dir.is_dir()
+    except OSError as exc:
+        # A directory on the way to it that this process may not enter: it can neither see nor create the directory
+        user = f" (this process runs as the user {os.getuid()})" if hasattr(os, "getuid") else ""
+        raise ConfigError(f"The data directory {data_dir} cannot be reached ({exc.strerror}). Every directory on the "
+                          f"way to it has to let the user who runs ManyPens enter it{user}.") from None
+    if in_the_way:
         raise ConfigError(f"The data directory {data_dir} cannot be created: a file is in the way")
     try:
         private.make_dir(data_dir)  # for the owner only; a directory that exists keeps its mode (see below)
