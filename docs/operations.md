@@ -24,7 +24,11 @@ the signal to the end of the process:
   When that happens uvicorn writes one line at the level ERROR,
   `Cancel N running task(s), timeout graceful shutdown exceeded`. It is
   expected and means that the requests named in the lines after it were cut
-  off. An import that was cut off is either stored completely or not at all.
+  off. An import that was cut off before it was being stored answers 503 and
+  stores nothing, so it can simply be repeated. One that was already
+  committing is stored completely and still gets its normal answer, unless
+  the database takes longer than a fraction of a second to commit; then the
+  connection ends without an answer.
 - Mail that is still being sent is cut off and not sent again after the
   restart; see [below](#what-a-stop-or-crash-loses).
 
@@ -190,9 +194,14 @@ an hour:
   hours; and clients without a valid connection that were not used for 90
   days.
 
+Images go once no board shows them any more, after their last board was
+deleted: their rows and their files in `images/`, checked at the same times.
+Files in `images/` that belong to no image (an import or upload that was cut
+off between saving a file and storing it) and unfinished files (`*.tmp`, from
+a save that was cut off) are removed once they are older than an hour.
+
 Nothing else is removed automatically. The action log of the agents and the
-admin log grow with use. Boards stay until an owner deletes them; the files
-of their images stay in `images/` after that.
+admin log grow with use. Boards stay until an owner deletes them.
 
 ## Sign-ins need CPU and memory
 
@@ -256,8 +265,9 @@ other ManyPens installation.
   every element and, embedded, the images they show. Everyone who can view
   the board can export it, including guests of a read link.
 - **Import as a new board**: on the page of a workspace, "Import board from
-  JSON file …". The new board gets the name stored in the file. Needs the
-  editor or owner role.
+  JSON file …". The new board gets the name stored in the file. A name longer
+  than a board name may be (100 characters) is refused, not shortened: edit
+  it in the file. Needs the editor or owner role.
 - **Import into an open board**: File → "Import JSON …". The elements
   are added on top of what is there.
 
