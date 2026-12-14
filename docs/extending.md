@@ -69,8 +69,9 @@ Each revision of `migrations` has an `upgrade()` and a `downgrade()`. So that `m
 revision also says what its downgrade would delete: a function `downgrade_loses(connection)` in its
 module returns a list of what the database holds that the earlier revision cannot keep, such as
 `["3 notes"]`, and an empty list if nothing (or only what the tool rebuilds by itself). It gets a
-SQLAlchemy connection to the database as it is and changes nothing. Going back over a revision
-without it is refused.
+SQLAlchemy connection to the database as it is, before any downgrade runs (so with the tables
+of the newest revision of the chain), and changes nothing. Going back over a revision without it is
+refused, and so is going back when it fails.
 
 ```python
 def downgrade_loses(connection):

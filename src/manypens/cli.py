@@ -14,6 +14,7 @@ import secrets
 import shlex
 import signal
 import sqlite3
+import stat
 import sys
 import time
 from importlib.metadata import version
@@ -185,7 +186,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     # preceded by the lines of a setup that seems to have worked.
     registry.installed()
     try:
-        in_the_way = data_dir.exists() and not data_dir.is_dir()
+        # os.stat and not Path.exists, which says False for a path it may not look at from Python 3.14 on
+        in_the_way = not stat.S_ISDIR(os.stat(data_dir).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        in_the_way = False  # missing, or a file on the way to it, which make_dir names
     except OSError as exc:
         # A directory on the way to it that this process may not enter: it can neither see nor create the directory
         user = f" (this process runs as the user {os.getuid()})" if hasattr(os, "getuid") else ""

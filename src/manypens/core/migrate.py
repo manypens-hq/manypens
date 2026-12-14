@@ -21,6 +21,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from sqlalchemy import func, inspect, select, table
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
@@ -172,18 +173,24 @@ class Migration:
         return "\n".join(self.lines())
 
 
-def failed(settings: Settings, chain: Chain, revision: str | None, exc: Exception) -> str:
-    """Message for a chain whose migrations failed although the database could be reached: which chain, from which
-    revision, and the first line of the reason, without the URL and its password."""
-    what = "the platform" if chain.name == CORE else f"the tool {chain.name}"
+def reason_of(settings: Settings, exc: Exception) -> str:
+    """The type and the first line of an error, without the URL of the database and its password."""
     orig = getattr(exc, "orig", None)
     lines = str(orig if orig is not None else exc).strip().splitlines()
     reason = f"{type(orig if orig is not None else exc).__name__}: {lines[0] if lines else ''}".rstrip(": .")
     for secret in (settings.database_url, make_url(settings.database_url).password):
         if secret:
             reason = reason.replace(str(secret), "***")
+    return reason
+
+
+def failed(settings: Settings, chain: Chain, revision: str | None, exc: Exception, alone: bool = False) -> str:
+    """Message for a chain whose migrations failed although the database could be reached: which chain, from which
+    revision, and the first line of the reason, without the URL and its password. `alone`: only this chain ran."""
+    what = "the platform" if chain.name == CORE else f"the tool {chain.name}"
+    reason = reason_of(settings, exc)
     start = f"revision {revision}" if revision else "no tables yet"
-    earlier = " The chains before it are migrated." if chain.name != CORE else ""
+    earlier = " The chains before it are migrated." if chain.name != CORE and not alone else ""
     return (f"The migrations of {what} failed (chain {chain.name}, version table {chain.version_table}, at "
             f"{start}): {reason}.{earlier}")
 
@@ -309,14 +316,35 @@ def revision_list(found: list[Chain]) -> str:
     return "; ".join(f"{c.name}: {', '.join(revisions_of(c))}" for c in found)
 
 
-def downgrade_loses(chain: Chain, revision: str, connection) -> list[str] | None:
-    """What the downgrade of a migration would delete from the database as it is (`downgrade_loses` of its module),
-    or None if the migration does not say."""
+def downgrade_loses(settings: Settings, chain: Chain, revision: str, connection) -> list[str] | None:
+    """What the downgrade of a migration would delete from the database as it is, with the newest schema of its
+    chain (`downgrade_loses` of its module), or None if the migration does not say. Raises ConfigError if the check
+    fails."""
     script = ScriptDirectory.from_config(alembic_config(chain=chain))
     check = getattr(script.get_revision(revision).module, "downgrade_loses", None)
     if check is None:
         return None
-    return [str(item) for item in check(connection)]
+    try:
+        return [str(item) for item in check(connection)]
+    except Exception as exc:
+        log.debug("downgrade_loses of %s failed", revision, exc_info=True)
+        raise ConfigError(f"The migration {revision} of the chain {chain.name} could not say what its downgrade "
+                          f"deletes ({reason_of(settings, exc)}). Nothing changed.") from None
+
+
+def later_chains(settings: Settings, found: list[Chain]) -> list[str]:
+    """The names of the chains other than the platform that have tables in the database, also those of tools that
+    are not installed any more (found by their version tables)."""
+    engine = make_engine(settings.database_url, poolclass=NullPool)
+    try:
+        with engine.connect() as connection:
+            names = inspect(connection).get_table_names()
+            tables = [n for n in names if n.endswith(f"_{VERSION_TABLE}")]
+            having = [t for t in tables if connection.execute(select(func.count()).select_from(table(t))).scalar()]
+    finally:
+        engine.dispose()
+    known = {c.version_table: c.name for c in found}
+    return sorted(known.get(t, t.removesuffix(f"_{VERSION_TABLE}")) for t in having)
 
 
 def plan(settings: Settings, target: str, chain_name: str | None = None) -> Plan:
@@ -334,16 +362,19 @@ def plan(settings: Settings, target: str, chain_name: str | None = None) -> Plan
     current = current_revision(settings, chain)
     at, to = (order.index(current) if current else -1), (order.index(goal) if goal else -1)
     if to >= at:
+        if to > at and chain.name != CORE and current_revision(settings, core_chain()) is None:
+            raise ConfigError(f"The tables of the tool {chain.name} refer to those of the platform, which has none: "
+                              "migrate the platform first (manypens migrate). Nothing changed.")
         return Plan(chain, current, goal, up=order[at + 1:to + 1], down=[])
     if goal is None and chain.name == CORE:
-        others = [c.name for c in found if c.name != CORE and current_revision(settings, c) is not None]
+        others = later_chains(settings, found)
         if others:
             raise ConfigError(f"The tables of the tools refer to those of the platform: take the chain of "
                               f"{', '.join(others)} to {BASE} first. Nothing changed.")
     engine = make_engine(settings.database_url, poolclass=NullPool)
     try:
         with engine.connect() as connection:
-            down = [Undo(revision, downgrade_loses(chain, revision, connection))
+            down = [Undo(revision, downgrade_loses(settings, chain, revision, connection))
                     for revision in reversed(order[to + 1:at + 1])]
     finally:
         engine.dispose()
@@ -363,4 +394,4 @@ def go(settings: Settings, chosen: Plan) -> None:
         raise
     except Exception as exc:
         log.debug("The migrations of the chain %s failed", chosen.chain.name, exc_info=True)
-        raise ConfigError(failed(settings, chosen.chain, chosen.current, exc)) from None
+        raise ConfigError(failed(settings, chosen.chain, chosen.current, exc, alone=True)) from None

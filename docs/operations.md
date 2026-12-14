@@ -326,11 +326,12 @@ sudo -u manypens /opt/manypens/venv/bin/manypens migrate --data-dir /var/lib/man
 
 `--to` takes a revision of the chain; a revision that no chain has is
 refused with the list of the revisions of every chain, and the changelog
-names the migrations of each release. `--chain` is needed only for `--to
-base`, which
-removes every table of the chain (the platform only after the tools, whose
-tables refer to its own). A later revision than the current one migrates
-forward, like `manypens migrate`.
+names the migrations of each release. `--chain` is needed only for
+`--to base`, which removes every table of the chain (the platform only after
+the tools, whose tables refer to its own, also those of a tool that is not
+installed any more). A later revision than the current one migrates forward,
+like `manypens migrate`; the chain of a tool only once the platform has
+tables.
 
 Going back lists the migrations it undoes and what each one deletes, names
 the command for a backup of the database, and asks for the name of the

@@ -398,3 +398,90 @@ def test_an_extension_that_says_what_it_deletes_goes_back(database, tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert versions(database)["notes_alembic_version"] == []
     assert "notes_notes" not in versions(database)["tables"]
+
+
+def test_a_chain_without_tables_and_a_revision_between_from_base(database, tmp_path):
+    for args in (("--chain", "draw"), ("--chain", "core")):
+        assert manypens(database, tmp_path, "--to", "base", *args, "--yes").returncode == 0
+    same = manypens(database, tmp_path, "--to", "base", "--chain", "draw")
+    assert (
+        same.stdout.splitlines()[-1] == "The chain draw is without tables already. Nothing changed."
+    )
+    between = manypens(database, tmp_path, "--to", "core_0002")
+    assert between.returncode == 0, between.stdout + between.stderr
+    assert between.stdout.splitlines()[-1] == (
+        "The database went from no tables to revision core_0002 (2 migrations)."
+    )
+    assert versions(database)["alembic_version"] == ["core_0002"]
+
+
+def test_a_tool_is_not_migrated_before_the_platform_has_tables(database, tmp_path):
+    for args in (("--chain", "draw"), ("--chain", "core")):
+        assert manypens(database, tmp_path, "--to", "base", *args, "--yes").returncode == 0
+    proc = manypens(database, tmp_path, "--to", "draw_0001")
+    assert proc.returncode == 2
+    assert proc.stderr == (
+        "manypens migrate: The tables of the tool draw refer to those of the platform, which has "
+        "none: migrate the platform first (manypens migrate). Nothing changed.\n"
+    )
+    assert versions(database)["tables"] == []
+
+
+def test_the_platform_stays_while_a_tool_that_is_not_installed_has_tables(database, tmp_path):
+    site = str(notes_site(tmp_path, declared=True))
+    assert manypens(database, tmp_path, PYTHONPATH=site).returncode == 0
+    assert manypens(database, tmp_path, "--to", "base", "--chain", "draw", "--yes").returncode == 0
+    proc = manypens(
+        database, tmp_path, "--to", "base", "--chain", "core", "--yes"
+    )  # without the notes
+    assert proc.returncode == 2
+    assert proc.stderr == (
+        "manypens migrate: The tables of the tools refer to those of the platform: take the chain "
+        "of notes to base first. Nothing changed.\n"
+    )
+    assert versions(database)["alembic_version"] == ["core_0003"]
+
+
+BROKEN_DOWNGRADE = """
+
+def downgrade():
+    raise RuntimeError("broken downgrade")
+"""
+BROKEN_CHECK = """
+
+def downgrade_loses(connection):
+    raise ValueError("broken check")
+"""
+
+
+@pytest.mark.parametrize(
+    ("added", "message"),
+    [
+        (
+            NOTES_LOSES + BROKEN_DOWNGRADE,
+            "The migrations of the tool notes failed (chain notes, version table "
+            "notes_alembic_version, at revision notes_0001): RuntimeError: broken downgrade.",
+        ),
+        (
+            BROKEN_CHECK,
+            "The migration notes_0001 of the chain notes could not say what its downgrade deletes "
+            "(ValueError: broken check). Nothing changed.",
+        ),
+    ],
+    ids=["downgrade", "check"],
+)
+def test_a_failing_downgrade_or_check_changes_nothing_and_says_why(
+    database, tmp_path, added, message
+):
+    site = str(notes_site(tmp_path, declared=False))
+    migration = Path(site) / "notes" / "migrations" / "notes_0001.py"
+    migration.write_text(migration.read_text() + added)
+    assert manypens(database, tmp_path, PYTHONPATH=site).returncode == 0
+    before = versions(database)
+    proc = manypens(
+        database, tmp_path, "--to", "base", "--chain", "notes", "--yes", PYTHONPATH=site
+    )
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert proc.stderr == f"manypens migrate: {message}\n"
+    assert "Traceback" not in proc.stdout + proc.stderr
+    assert versions(database) == before

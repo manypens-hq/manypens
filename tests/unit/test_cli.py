@@ -377,6 +377,27 @@ def test_init_below_a_directory_this_user_may_not_enter_says_so(env, tmp_path):
                         f"runs as the user {uid}).\n"), r.stderr
 
 
+def test_init_below_a_closed_directory_says_so_where_exists_answers_false(tmp_path, monkeypatch, capsys):
+    """From Python 3.14 on, Path.exists answers False for a path it may not look at instead of raising; the message
+    stays the same. Simulated in this process: the path cannot be looked at, and Path.exists says False."""
+    from manypens import cli
+
+    data = tmp_path / "closed" / "data"
+    real_stat = os.stat
+
+    def refused(path, *args, **kwargs):
+        if Path(path) == data:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", refused)
+    monkeypatch.setattr(Path, "exists", lambda self, **kwargs: False)
+    assert cli.main(["init", "--data-dir", str(data)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"manypens init: The data directory {data} cannot be reached (Permission denied). Every "
+                          "directory on the way to it has to let the user who runs ManyPens enter it"), err
+
+
 def sqlite_refuses(monkeypatch, *refused: Path) -> None:
     """Makes the database of the next command fail as SQLite fails on a file of another user, and tells this process
     that it may not access the paths `refused`. Simulated, since the tests may run as root, who may open every file."""
