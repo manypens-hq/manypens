@@ -10,11 +10,11 @@
 //
 // - mount: the tool renders its page for context.path into the element (an element with `display: contents`
 //   in <main>). It gets a new context with update() whenever the address, the session, the language, the
-//   workspace, or the slot in the top bar changes, and unmount() once when its pages are left (outside a render
+//   or the workspace changes, and unmount() once when its pages are left (outside a render
 //   of the shell; the element is removed afterward).
 // - layout: how the shell frames the page at a path, decided before the page renders: `full` gives the page
-//   all of <main> without padding (a canvas), `head` gives it the slot in the top bar (context.head) in place of
-//   the navigation.
+//   the whole window without the sidebar and without padding (a canvas). `head` is still accepted, but the shell
+//   has no top bar any more and gives no slot for it (context.head stays null).
 // - The libraries that exist only once (React, ReactDOM, Yjs, y-protocols, lib0) and the parts of the shell a
 //   tool may use (sdk.ts) come from the shell: modules.ts.
 // - This interface has a version (TOOL_INTERFACE in shared-modules.ts). A tool names the version it is built for in
@@ -64,7 +64,7 @@ export type ToolContext = {
   workspace: string | null;
   /** Name the workspace a page shows, so that another tool opens in it. */
   setWorkspace: (id: string | null) => void;
-  /** The slot in the top bar, while layout() asked for it (head); null otherwise. */
+  /** Always null: the shell has no top bar any more. Kept so that tools built against it still type-check. */
   head: HTMLElement | null;
 };
 

@@ -1,4 +1,4 @@
-"""The ManyPens brand in the interface: favicon, logo on the sign-in page and in the header, colors."""
+"""The ManyPens brand in the interface: favicon, logo on the sign-in page, the mark in the sidebar, colors."""
 
 import re
 from pathlib import Path
@@ -86,18 +86,16 @@ def test_login_page_shows_stacked_logo_with_clear_space(page: Page, fresh_instan
     assert box["left"] - card["x"] >= clear and card["x"] + card["width"] - box["right"] >= clear
 
 
-def test_header_shows_horizontal_logo_and_brand_colors(page: Page, fresh_instance):
+def test_sidebar_shows_the_mark_and_brand_colors(page: Page, fresh_instance):
     browser_setup_admin(page, fresh_instance)
     link = page.get_by_test_id("header-logo")
     expect(link).to_be_visible()
-    box = image_box(page, "header-logo")
-    assert box["complete"] and box["natural"] > 0 and box["src"] == "/logo-horizontal.svg"
-    assert box["width"] >= 140  # minimum width of the horizontal logo
-    clear = box["height"] / 2  # radius of the disc = half the height of the combination
-    header = page.locator("header.topbar").bounding_box()
-    nav = page.locator("header.topbar nav").bounding_box()
-    assert box["top"] - header["y"] >= clear - 0.5 and header["y"] + header["height"] - box["bottom"] >= clear - 0.5
-    assert box["left"] - header["x"] >= clear and nav["x"] - box["right"] >= clear
+    expect(link).to_have_text("ManyPens")
+    mark = link.locator("svg").bounding_box()
+    assert mark["width"] == pytest.approx(22, abs=0.5) and mark["height"] == pytest.approx(22, abs=0.5)
+    # The mark stands inside the sidebar, clear of its edges
+    side = page.get_by_test_id("sidebar").bounding_box()
+    assert mark["x"] - side["x"] >= 14 and mark["y"] - side["y"] >= 14
     # The logo leads to the start page
     link.click()
     expect(page).to_have_url(re.compile(r"/draw$"))

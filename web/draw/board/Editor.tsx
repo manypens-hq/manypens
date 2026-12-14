@@ -1,7 +1,6 @@
 // Canvas of a board: unbounded canvas, tools for all element types, text and labels, images. The board is a Yjs
 // document, synchronized over /ws/boards/{id}.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { api, apiWithHeaders, sessionEnded, uploadFile, Icon, type IconName, nightColor, NIGHT_CANVAS, useDark, KALAM_URL } from "@manypens/shell";
@@ -43,7 +42,7 @@ import { mergeStyle, StylePanel, type StylePatch } from "./StylePanel";
 import { align, expandToGroups, group, reorder, ungroup, outerGroup, type Align, type Layer } from "./arrange";
 import { gridStored, storeGrid } from "./grid";
 import {
-  DEFAULT_LAYOUT, dockAt, dockOrigin, freeSpot, loadLayout, loadSaved, NOMINAL, panelBoxes, PANELS, sameDock, storeLayout,
+  DEFAULT_LAYOUT, dockAt, dockOrigin, EDGE, freeSpot, HEAD, loadLayout, loadSaved, NOMINAL, panelBoxes, PANELS, sameDock, storeLayout,
   storeSaved,
   toolbarVertical,
   withSaved, type Layout, type PanelId, type SavedLayout,
@@ -219,8 +218,12 @@ export function Editor(props: {
   /** Access gone (read link revoked, or the realtime channel refused): the page shows a notice instead of the board
    * or opens the link again. `code` is the close code of the channel. */
   onAccessLost?: (code: number) => void;
-  /** Place in the head of the board for the choice of the arrangement (LayoutMenu) */
-  toolsSlot?: Element | null;
+  /** The way back from the head of the board (to its workspace); none through a read link. */
+  back?: { href: string; label: string; onClick: (e: React.MouseEvent<HTMLAnchorElement>) => void };
+  /** What the head says in place of Edit and Arrange when the board cannot be changed ("View only"). */
+  roleText?: string;
+  /** Controls next to the participants at the top right (the read links of an owner). */
+  side?: ReactNode;
 }) {
   const { boardId, boardName, canEdit } = props;
   const accessLostRef = useRef(props.onAccessLost);
@@ -241,7 +244,7 @@ export function Editor(props: {
     const c = canvasRef.current?.getBoundingClientRect();
     if (!c) return false;
     const [x, y] = [top[0] + c.left, top[1] + c.top];
-    const bars = [toolbarRef.current, viewbarRef.current, wrapRef.current?.querySelector(".style-panel"), wrapRef.current?.parentElement?.querySelector(".menubar")];
+    const bars = [toolbarRef.current, viewbarRef.current, wrapRef.current?.querySelector(".style-panel"), headRef.current];
     const covered = bars.some((b) => {
       const r = b?.getBoundingClientRect();
       return !!r && x >= r.left - HANDLE && x <= r.right + HANDLE && y >= r.top - HANDLE && y <= r.bottom + HANDLE;
@@ -280,10 +283,15 @@ export function Editor(props: {
   const [barDrag, setBarDrag] = useState<{ id: PanelId; left: number; top: number } | null>(null);
   // at: spot of the bar under the pointer as soon as it is dragged (null: still a click)
   const barGrab = useRef<{ id: PanelId; px: number; py: number; left: number; top: number; at: { left: number; top: number } | null } | null>(null);
-  const menubarRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
   const participantsRef = useRef<HTMLDivElement>(null);
   const panelEl = (id: PanelId): HTMLDivElement | null =>
-    ({ menubar: menubarRef, toolbar: toolbarRef, viewbar: viewbarRef, participants: participantsRef })[id].current;
+    ({ toolbar: toolbarRef, viewbar: viewbarRef, participants: participantsRef })[id].current;
+  /** The head of the board on the area: it stays at the top left, and no bar may cover it. */
+  const headBox = () => {
+    const el = headRef.current;
+    return el && el.offsetWidth > 0 ? { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight } : { ...HEAD };
+  };
   const applyLayout = (next: Layout) => {
     setLayoutState(next);
     storeLayout(next);
@@ -314,6 +322,7 @@ export function Editor(props: {
       .map((p) => panelGeometry(p))
       .filter((o): o is NonNullable<typeof o> => !!o && o.bar.width > 0 && o.bar.height > 0)
       .map((o) => ({ left: o.left, top: o.top, width: o.bar.width, height: o.bar.height }));
+    others.unshift(headBox());
     const spot = freeSpot({ ...want, ...g.bar }, others, g.area);
     applyLayout({ ...layout, [id]: dockAt(spot.left, spot.top, g.bar, g.area) });
   };
@@ -388,15 +397,6 @@ export function Editor(props: {
     return { left: at.left, top: at.top, right: "auto", bottom: "auto", transform: "none" };
   };
   const panelClass = (id: PanelId, more = "") => `${id}${more}${barDrag?.id === id ? " dragging" : ""}`;
-  /** Menus open toward the free side: upward when the menu bar is in the lower half, and to the left when it is
-   * in the right half. In the usual place at the top left they open to the bottom right. */
-  const menuDrop = (): string => {
-    if (compact || sameDock(layout.menubar, DEFAULT_LAYOUT.menubar)) return "";
-    const el = menubarRef.current;
-    const bar = el ? { width: el.offsetWidth, height: el.offsetHeight } : NOMINAL.menubar;
-    const at = dockOrigin(layout.menubar, bar, size);
-    return `${at.top + bar.height / 2 > size.height / 2 ? " drop-up" : ""}${at.left + bar.width / 2 > size.width / 2 ? " drop-left" : ""}`;
-  };
   // Other participants with name and pointer; the own pointer goes out through awarenessRef
   const [peers, setPeers] = useState<Peer[]>([]);
   const awarenessRef = useRef<WebsocketProvider["awareness"] | null>(null);
@@ -427,7 +427,7 @@ export function Editor(props: {
   const compact = size.width <= 720;
   // Upright only if the toolbar then fits into the area; otherwise flat (in low windows it would reach out at the
   // bottom)
-  const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= NOMINAL.toolbar.width + 2 * 12;
+  const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= NOMINAL.toolbar.width + 2 * EDGE;
   // Draw once more after a change of the arrangement: only then are the bars measured in their new shape
   // (at the edge the toolbar changes between flat and upright)
   const [measured, setMeasured] = useState(0);
@@ -449,7 +449,8 @@ export function Editor(props: {
         // shape (in low windows it stays flat), which is why it is rotated back here in advance
         sizes[id] = id === "toolbar" && toolbarVertical(layout.toolbar) ? { width: h, height: w } : { width: w, height: h };
       }
-      const placed: { left: number; top: number; width: number; height: number }[] = [];
+      // The head is placed first and never moves
+      const placed: { left: number; top: number; width: number; height: number }[] = [headBox()];
       for (const b of panelBoxes(layout, sizes, size)) {
         if (!b.width || !b.height) continue;
         const want = { left: b.x, top: b.y, width: b.width, height: b.height };
@@ -461,8 +462,6 @@ export function Editor(props: {
     setNudge((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     // measure only on changes of the arrangement, the area, or the number of participants, not on every frame
   }, [layout, size.width, size.height, compact, toolbarUpright, barDrag, peerCount, measured]);
-  // Place in the head of the board for the choice of the arrangement (BoardPage and ReadLinkPage pass it in)
-  const headSlot = props.toolsSlot ?? null;
   const [view, setViewState] = useState<View>(() => loadView(boardId) ?? { x: 0, y: 0, zoom: 1 });
 
   const viewRef = useRef(view);
@@ -1851,12 +1850,21 @@ export function Editor(props: {
 
   return (
     <div className="editor" data-testid="editor">
-      {headSlot && !compact && createPortal(
-        <LayoutMenu layout={layout} saved={savedLayouts} onApply={applyLayout} onSave={saveLayout} onDelete={deleteLayout} />,
-        headSlot,
-      )}
-      <div className={panelClass("menubar", menuDrop())} ref={menubarRef} style={panelStyle("menubar")} role="menubar" aria-label={t("editor.menu")}>
-        {grip("menubar")}
+      {/* The head of the board: the first island at the top left. The way back to the workspace, the name of the
+          board, and the menus; it stays in its place. */}
+      <div className="board-head" ref={headRef} data-testid="board-head">
+        {props.back && (
+          <>
+            <a href={props.back.href} className="board-back" onClick={props.back.onClick} data-testid="board-back">
+              <Icon name="arrowLeft" size={15} />
+              <span className="board-back-name">{props.back.label}</span>
+            </a>
+            <span className="board-head-rule" aria-hidden="true" />
+          </>
+        )}
+        <h1 className="board-name" data-testid="board-name">{boardName}</h1>
+        <span className="board-head-rule" aria-hidden="true" />
+        <div className="menubar" role="menubar" aria-label={t("editor.menu")}>
         <Menu
           label="file.menu"
           testId="menu-file"
@@ -1900,7 +1908,13 @@ export function Editor(props: {
           <Menu label="arrange.menu" testId="menu-arrange" items={arrangeItems} onSelect={arrange} />
           </>
         )}
+        {!canEdit && props.roleText && (
+          <span className="board-role" data-testid="board-role">
+            {props.roleText}
+          </span>
+        )}
         <Menu label="help.menu" testId="menu-help" items={[{ id: "shortcuts", label: "help.shortcuts", hint: "?" }]} onSelect={() => setHelpOpen(true)} />
+        </div>
       </div>
       <div className={panelClass("toolbar", toolbarUpright ? " upright" : "")} ref={toolbarRef} style={panelStyle("toolbar")} role="toolbar" aria-label={t("editor.tools")}
         aria-orientation={toolbarUpright ? "vertical" : "horizontal"}>
@@ -2037,7 +2051,10 @@ export function Editor(props: {
           </div>
         )}
         <Pointers peers={peers} view={view} width={size.width} height={size.height} />
-        <Participants me={props.me ?? null} peers={peers} className={panelClass("participants")} panelRef={participantsRef} style={panelStyle("participants")} grip={grip("participants")} />
+        <Participants me={props.me ?? null} peers={peers} className={panelClass("participants")} panelRef={participantsRef} style={panelStyle("participants")} grip={grip("participants")}>
+          {!compact && <LayoutMenu layout={layout} saved={savedLayouts} onApply={applyLayout} onSave={saveLayout} onDelete={deleteLayout} />}
+          {props.side}
+        </Participants>
         {offline && !closed && (
           <p className="editor-offline" role="status" data-testid="offline-hint">
             {t("editor.offline")}

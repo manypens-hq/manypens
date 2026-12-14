@@ -130,7 +130,6 @@ export function ReadLinkPage() {
   const [failure, setFailure] = useState("");
   // Trying again after a failed attempt sends the request once more
   const { attempt, retry } = useLoadAttempts();
-  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
   // The editor is mounted anew (a new connection) after the link was opened again
   const [opened, setOpened] = useState(0);
   const reopenedAt = useRef(0);
@@ -186,16 +185,10 @@ export function ReadLinkPage() {
         </p>
       </section>
     );
+  // The head names the board and that it is a read link; no workspace and no way into it (a guest may have no account)
   return (
     <section className="board-page" data-testid="board">
-      <header className="board-head">
-        <h1>{board.name}</h1>
-        <span className="muted" data-testid="board-role">
-          {t("readlink.role")}
-        </span>
-        <span className="board-tools" ref={setToolsSlot} />
-      </header>
-      <Editor key={opened} boardId={board.boardId} boardName={board.name} canEdit={false} me={board.guestId ? { id: board.guestId, name: t("presence.guestSelf") } : null} onAccessLost={accessLost} toolsSlot={toolsSlot} />
+      <Editor key={opened} boardId={board.boardId} boardName={board.name} canEdit={false} me={board.guestId ? { id: board.guestId, name: t("presence.guestSelf") } : null} onAccessLost={accessLost} roleText={t("readlink.role")} />
     </section>
   );
 }
