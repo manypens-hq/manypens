@@ -19,8 +19,16 @@ stand on the line after its text. A finding names the line the link starts on.
     scripts/check_docs.py             check, without any network access
     scripts/check_docs.py --external  also request every external link
 
-Links and headings inside code blocks and code spans are not Markdown and are
-left alone.
+Links and headings inside code blocks (fenced or indented) and code spans are
+not Markdown and are left alone. Anchors come from ATX headings (`## Title`),
+setext headings (a paragraph underlined with `=` or `-`), and the id and name
+attributes of HTML tags.
+
+Not checked: Markdown files outside the root and docs/ (for example under
+.github/ or in the sources), and the targets of HTML tags other than a and
+img. The block structure is followed only as far as these rules need: an
+indented code block inside a block quote, for example, counts as text, so a
+link in it is checked.
 
 MP_DOCS_PENDING names files that do not exist yet, separated by commas (for
 example MP_DOCS_PENDING=docs/later.md): a link to one of them is reported as
@@ -55,6 +63,9 @@ EXAMPLE_HOSTS = re.compile(
 
 _FENCE = re.compile(r"^ *(`{3,}|~{3,})")
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
+_SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+# The start of a list item: its marker, then the blanks before its content (none on an empty item)
+_LIST_ITEM = re.compile(r"^( *)([-*+]|\d{1,9}[.)])([ \t]+|$)")
 # A link or an image. Its text and the blanks around its target may go over line ends (the pages
 # are wrapped), never over an empty line.
 _INLINE = re.compile(
@@ -68,8 +79,13 @@ _DEFINITION = re.compile(
 _REFERENCE = re.compile(r"\[(?:(?!\n[ \t]*\n)[^\[\]])+\]\[([^\[\]\n]+)\]")
 _CODE_SPAN = re.compile(r"(`+)(?:(?!\1)(?!\n[ \t]*\n)[\s\S])+?\1(?!`)")
 _AUTOLINK = re.compile(r"<((?:https?|mailto):[^>\s]*)>")
-_HTML_TARGET = re.compile(r"<(?:a|img)\b[^>]*?\b(?:href|src)=[\"']([^\"']*)[\"']", re.I)
-_HTML_ANCHOR = re.compile(r"<[a-z][^>]*?\b(?:id|name)=[\"']([^\"']+)[\"']", re.I)
+# The attributes before the one looked for: quoted values are taken whole, so a ">" in one of them
+# does not end the tag, and an attribute name inside a value does not count.
+_ATTRIBUTES = r"(?:\"[^\"]*\"|'[^']*'|[^>\"'])*?"
+_HTML_TARGET = re.compile(
+    rf"<(?:a|img)\b{_ATTRIBUTES}(?<![\w-])(?:href|src)=[\"']([^\"']*)[\"']", re.I
+)
+_HTML_ANCHOR = re.compile(rf"<[a-z]\w*{_ATTRIBUTES}(?<![\w-])(?:id|name)=[\"']([^\"']+)[\"']", re.I)
 _BARE_URL = re.compile(r"(?<![\w(<\[])https?://[^\s<>)\]]+")
 
 
@@ -106,10 +122,19 @@ def _blank(match: re.Match[str]) -> str:
 
 def _prose(text: str) -> tuple[str, list[tuple[int, str]]]:
     """(the text with every code block and code span blanked out, the headings with their lines).
-    The length and the lines of the text stay."""
+    The length and the lines of the text stay.
+
+    Code blocks are fenced ones and indented ones: lines indented by four columns more than the
+    content of the list item they belong to, which do not continue a paragraph. Headings are ATX
+    headings (`## Title`) and setext headings, a paragraph underlined with `=` or `-`."""
     lines: list[str] = []
     headings: list[tuple[int, str]] = []
     fence = ""
+    # The columns where the content of the open list items starts, innermost last
+    items: list[int] = []
+    # The lines of the paragraph that is open: (line number, its text)
+    paragraph: list[tuple[int, str]] = []
+    after_blank = True
     for number, raw in enumerate(text.splitlines(), 1):
         opened = _FENCE.match(raw)
         if fence:
@@ -117,14 +142,47 @@ def _prose(text: str) -> tuple[str, list[tuple[int, str]]]:
                 fence = ""
             lines.append("")
             continue
+        expanded = raw.expandtabs(4)
+        content = expanded.lstrip(" ")
+        if not content.strip():
+            lines.append(raw)
+            paragraph, after_blank = [], True
+            continue
+        indent = len(expanded) - len(content)
+        if after_blank or not paragraph:
+            while items and indent < items[-1]:
+                items.pop()
+        base = items[-1] if items else 0
+        blank_before, after_blank = after_blank, False
+        if not paragraph and indent >= base + 4:
+            lines.append("")  # a line of an indented code block
+            continue
         if opened:
             fence = opened.group(1)
+            paragraph = []
             lines.append("")
             continue
+        lines.append(raw)
         heading = _HEADING.match(raw)
         if heading:
             headings.append((number, heading.group(2)))
-        lines.append(raw)
+            paragraph = []
+            continue
+        underline = _SETEXT.match(expanded)
+        if underline and paragraph and indent >= base and not paragraph[0][1].startswith(">"):
+            headings.append((paragraph[0][0], " ".join(text for _, text in paragraph)))
+            paragraph = []
+            continue
+        item = _LIST_ITEM.match(expanded)
+        if item and (blank_before or not paragraph or indent < base + 4):
+            while items and items[-1] > indent:
+                items.pop()
+            gap = len(item.group(3))
+            start = item.end(2) + (gap if 0 < gap <= 4 else 1)
+            items.append(start)
+            paragraph = [(number, expanded[start:].strip())] if expanded[start:].strip() else []
+            continue
+        paragraph.append((number, content.strip()))
     return _CODE_SPAN.sub(_blank, "\n".join(lines)), headings
 
 
