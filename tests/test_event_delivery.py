@@ -186,6 +186,29 @@ def test_the_end_waits_for_the_rest_up_to_its_time_and_logs_what_is_left(
     bus.close()
 
 
+def test_after_the_end_the_events_left_are_not_delivered_by_the_old_thread() -> None:
+    gate = Gate()
+    recorder = Recorder()
+    bus = Bus([THING], [gate, recorder])
+    report(bus, *range(10))
+    assert gate.waiting.wait(10)
+    assert bus.close(timeout=0.1) == 10
+    # the application starts again while the old thread still waits in a receiver
+    report(bus, 100, 101)
+    gate.open.set()
+    assert bus.wait_delivered(10) == 0
+    # the old thread hands on the event it held when the end came; then it would go on with the
+    # next ones, which it is given time for
+    deadline = time.monotonic() + 10
+    while 0 not in recorder.counts and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.3)
+    # the event the old thread was handing on when the end came, and the new ones; none of the
+    # events that waited behind it
+    assert sorted(recorder.counts) == [0, 100, 101], recorder.counts
+    bus.close()
+
+
 def test_the_end_waits_up_to_drain_s_by_default() -> None:
     gate = Gate()
     bus = Bus([THING], [gate])

@@ -755,9 +755,11 @@ class Endpoint:
         self.sdk_app = sdk_app
         self.factory = None
         self.started = False
-        # The lock under which a lifespan picks its session manager (`running`): lifespans may start in threads of
-        # their own, each with an event loop of its own
+        # The lock under which a lifespan picks its session manager and hands /mcp on at its end (`running`):
+        # lifespans may start in threads of their own, each with an event loop of its own. The SDK applications of
+        # the lifespans that run, the newest last.
         self.lifespan_lock = threading.Lock()
+        self.running_apps: list = []
         self.clock = clock
         self.locks: dict[str, asyncio.Lock] = {}
         # Per address the number of requests that hold its lock or wait for it; at 0 the lock is removed.
@@ -991,13 +993,23 @@ async def running(app):
     started at the same moment in threads of their own, each with its own event loop. The choice of the manager and
     taking it for this lifespan happen under a lock, so two starts never take the same manager. The newest start
     serves /mcp from then on; when an older lifespan ends, it stops its own manager only, and the newest one keeps
-    serving."""
+    serving. When the lifespan that serves ends (the inner one of two nested lifespans), /mcp goes back to the
+    newest of the lifespans that still run."""
     endpoint = app.state.mcp_endpoint
     with endpoint.lifespan_lock:
         if endpoint.started:
             endpoint.sdk_app = endpoint.factory()
         endpoint.started = True
+        mine = endpoint.sdk_app
         manager = app.state.mcp.session_manager
-    endpoint.renew()
-    async with manager.run():
-        yield
+        endpoint.running_apps.append(mine)
+    try:
+        endpoint.renew()
+        async with manager.run():
+            yield
+    finally:
+        with endpoint.lifespan_lock:
+            endpoint.running_apps.remove(mine)
+            if endpoint.sdk_app is mine and endpoint.running_apps:
+                endpoint.sdk_app = endpoint.running_apps[-1]
+                endpoint.renew()  # its semaphore may have waited in the event loop of this lifespan

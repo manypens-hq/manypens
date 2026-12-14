@@ -1,8 +1,8 @@
 """Lifespans of one application that overlap.
 
 A session manager of the MCP SDK runs only once. Every lifespan takes a manager of its own, also
-when two start at the same moment in threads of their own; the newest one serves /mcp, and an
-older one that ends does not stop it."""
+when two start at the same moment in threads of their own; the newest one serves /mcp, an older
+one that ends does not stop it, and when the newest ends, the newest of the others serves."""
 
 import contextlib
 import os
@@ -94,6 +94,14 @@ def test_the_newest_lifespan_serves_and_an_older_one_that_ends_does_not_stop_it(
         second.__exit__(None, None, None)
     with TestClient(app) as again:
         assert tools(again, key)
+
+
+def test_when_the_inner_of_two_nested_lifespans_ends_the_outer_one_serves_again(site):
+    app, key = site
+    with TestClient(app) as outer:
+        with TestClient(app) as inner:
+            assert tools(inner, key)
+        assert tools(outer, key)
 
 
 def test_two_lifespans_that_start_at_the_same_moment_both_run(site):

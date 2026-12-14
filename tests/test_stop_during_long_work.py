@@ -727,9 +727,9 @@ from manypens import cli
 done = pathlib.Path(sys.argv[1])
 waiting = threading.Event()
 end_threads = cli._end_threads
-def watched(began):
+def watched(began, **options):
     waiting.set()
-    return end_threads(began)
+    return end_threads(began, **options)
 cli._end_threads = watched
 def work():
     if waiting.wait(60):

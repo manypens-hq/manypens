@@ -458,7 +458,7 @@ def _working_threads() -> list:
             if t is not threading.main_thread() and not t.daemon and t.is_alive()]
 
 
-def _end_threads(began: float | None) -> None:
+def _end_threads(began: float | None, ignore_after: bool = False) -> None:
     """After the server and the application have ended: if threads of cancelled requests still work (the file of an
     export, the check of an import: Python cannot stop a thread), the interpreter would wait for them when it exits,
     as long as they take (minutes for a large board). They get the rest of SHUTDOWN_GRACE_S after the signal; what
@@ -477,7 +477,14 @@ def _end_threads(began: float | None) -> None:
     wait goes in steps of _WAIT_STEP_S, after each of which the note is looked at.
 
     Only after a stop signal (`began`): a server that ended without one (in a test that runs `serve` in its own
-    process) leaves the process as it is."""
+    process) leaves the process as it is.
+
+    With `ignore_after`, SIGINT is ignored from the end of the wait on instead of going back to its earlier handler:
+    the process ends right after, with the exit code of the stop. When the interpreter exits, it puts the default
+    handler of SIGINT back, which would end the process with the signal (exit code -2) on a further Ctrl+C in the
+    last moments, after a stop that took only a fraction of a second; an ignored signal stays ignored. Setting it
+    here, without going through the earlier handler, leaves no moment in which such a Ctrl+C raises
+    KeyboardInterrupt."""
     if began is None:
         return
     deadline = _end_deadline(began)
@@ -498,7 +505,7 @@ def _end_threads(began: float | None) -> None:
                     len(left), ", ".join(sorted(t.name for t in left)))
         _exit_now()
     finally:
-        signal.signal(signal.SIGINT, previous)
+        signal.signal(signal.SIGINT, signal.SIG_IGN if ignore_after else previous)
 
 
 # Further SIGINTs after the server has ended (noted by _note, also while _end_threads waits)
@@ -576,12 +583,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         sys.exit(STARTUP_FAILURE)
     # After SIGTERM uvicorn ends the process itself, with the signal (unless it runs as PID 1 in a container, where
     # it gets here as after SIGINT)
-    _end_threads(server.stop_began)
-    if server.stop_began is not None:
-        # The process ends now, with the exit code of the stop. When the interpreter exits, it puts the default
-        # handler of SIGINT back, which would end the process with the signal (exit code -2) on a further Ctrl+C in
-        # the last moments, after a stop that took only a fraction of a second. An ignored signal stays ignored.
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    _end_threads(server.stop_began, ignore_after=True)
     return 0
 
 
@@ -655,7 +657,9 @@ def main(argv: list[str] | None = None) -> int:
         p.print_help(sys.stderr)
         return 2
     stdout = sys.stdout
-    sys.stdout = ReaderMayLeave(stdout)
+    # Not for the server: its access log goes to stdout, and a closed one should show as an error of the log
+    if args.command != "serve":
+        sys.stdout = ReaderMayLeave(stdout)
     try:
         code = args.func(args)
         sys.stdout.flush()  # here, so that an output closed by its reader is handled before the exit

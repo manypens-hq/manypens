@@ -152,6 +152,24 @@ release may change.
   read and checked in a worker process; one nobody has open is no longer
   loaded for it. An export that takes longer than 180 s there answers 503
   `export_timeout`.
+- **Lifespans of one application that overlap** each run a session manager
+  of the MCP SDK of their own; two that started at the same time could take
+  the same one, and the second failed to start. When the inner of two nested
+  lifespans ends, `/mcp` is served by the outer one again.
+- **A body that a route does not read** is no longer read after the answer
+  has begun: the server answers with `Connection: close` and closes the
+  connection, instead of taking in the rest of a large or endless body.
+- **Ctrl+C again while the server stops** ends it with exit code 0 also when
+  it had no work, instead of -2.
+- **A PostgreSQL database whose encoding is not UTF8** is refused by `init`,
+  `migrate`, and `serve` with a message and exit code 2. SQL_ASCII ended with
+  a traceback, LATIN1 with errors 500 once a text did not fit.
+- **The fields of an element in a JSON export** come in a fixed order: two
+  exports of an unchanged board are the same, byte for byte.
+- **`manypens init | head -3`** finishes its work and ends without a
+  traceback when the reader closes the output. Its hint to the setup names
+  the configured port, and that `serve --host` or `--port` changes the
+  address.
 
 ### Security
 
@@ -193,23 +211,6 @@ release may change.
 - **Ended sessions, revoked access keys, and revoked read links are
   forgotten after an hour.** The realtime channel kept each of them until
   the server stopped.
-- **Lifespans of one application that start at the same time** each run a
-  session manager of the MCP SDK of their own; two could take the same one,
-  and the second failed to start.
-- **A body that a route does not read** is no longer read after the answer
-  has begun: the server answers with `Connection: close` and closes the
-  connection, instead of taking in the rest of a large or endless body.
-- **Ctrl+C again while the server stops** ends it with exit code 0 also when
-  it had no work, instead of -2.
-- **A PostgreSQL database whose encoding is not UTF8** is refused by `init`,
-  `migrate`, and `serve` with a message and exit code 2. SQL_ASCII ended with
-  a traceback, LATIN1 with errors 500 once a text did not fit.
-- **The fields of an element in a JSON export** come in a fixed order: two
-  exports of an unchanged board are the same, byte for byte.
-- **`manypens init | head -3`** finishes its work and ends without a
-  traceback when the reader closes the output. Its hint to the setup names
-  the configured port, and that `serve --host` or `--port` changes the
-  address.
 
 ## 0.2.0 - 2026-12-11
 

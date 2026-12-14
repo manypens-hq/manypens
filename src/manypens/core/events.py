@@ -214,6 +214,8 @@ class Bus:
         self._lock = threading.Lock()
         self._queue: queue.Queue = queue.Queue(maxsize=queue_max)
         self._thread: threading.Thread | None = None
+        # Set by close: the thread of this queue delivers no further event
+        self._ended = threading.Event()
         # Events dropped because the queue was full: since the start, since the last line in the
         # log about it, and when that line was written
         self.dropped = 0
@@ -255,7 +257,10 @@ class Bus:
         with self._lock:
             if self._thread is None:
                 self._thread = threading.Thread(
-                    target=self._run, args=(self._queue,), name="events", daemon=True
+                    target=self._run,
+                    args=(self._queue, self._ended),
+                    name="events",
+                    daemon=True,
                 )
                 self._thread.start()
             try:
@@ -279,13 +284,16 @@ class Bus:
             total,
         )
 
-    def _run(self, events: queue.Queue) -> None:
+    def _run(self, events: queue.Queue, ended: threading.Event) -> None:
         """The delivery thread: the events of its queue to the receivers, one after the other,
-        until it is told to end."""
+        until it is told to end. Once `ended` is set, it delivers none of the events left in its
+        queue: they are counted as not delivered, and a thread of the next start of the
+        application may run already (two threads would hand events to the same receivers at once,
+        out of order)."""
         while True:
             event = events.get()
             try:
-                if event is _STOP:
+                if event is _STOP or ended.is_set():
                     return
                 self._hand(self.sinks, event)
             finally:
@@ -318,9 +326,11 @@ class Bus:
             timeout = max(0.0, min(timeout, ends_by - time.monotonic()))
         left = self.wait_delivered(timeout)
         with self._lock:
-            events, thread = self._queue, self._thread
+            events, thread, ended = self._queue, self._thread, self._ended
+            ended.set()
             self._queue = queue.Queue(maxsize=self.queue_max)
             self._thread = None
+            self._ended = threading.Event()
         if left:
             log.warning(
                 "%d event(s) not delivered to the receivers: the application ended before they "
@@ -328,9 +338,10 @@ class Bus:
                 left,
             )
         if thread is not None:
-            # A delivery thread that is still busy ends after the receiver it waits for; the
-            # events behind it are not delivered any more (counted above). The thread is a daemon:
-            # the process does not wait for it.
+            # A delivery thread that is still busy ends after the receiver it waits for (`ended`);
+            # the events behind it are not delivered any more (counted above). One that waits for
+            # an event gets _STOP; a full queue needs none, the thread finds `ended` at the next
+            # event. The thread is a daemon: the process does not wait for it.
             with contextlib.suppress(queue.Full):
                 events.put_nowait(_STOP)
             if not left:
