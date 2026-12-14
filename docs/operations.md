@@ -68,6 +68,10 @@ others see it.
   the stop. If the process is killed or crashes in that window, the link is
   never created; the person asks again.
 - **Long requests**, as described above.
+- **Events for slow receivers.** A [receiver of events](extending.md) gets
+  the events after the request that reported them, from a queue. What it has
+  not got when the time of the stop is over is not delivered; the log says
+  how many events that were.
 
 ## Mail and links without a mail server
 
@@ -202,6 +206,12 @@ a save that was cut off) are removed once they are older than an hour.
 
 Nothing else is removed automatically. The action log of the agents and the
 admin log grow with use. Boards stay until an owner deletes them.
+
+An entry of the admin log is written with the change it records. If the
+database refuses it, it is tried once more; if that fails too, the change
+stands, the log has a line at the level ERROR that names the event, and
+`GET /api/admin/actions` counts the missing entry in `missedEntries`
+(`count` and `lastAt`, since the server started).
 
 ## Sign-ins need CPU and memory
 

@@ -24,6 +24,7 @@ STANDIN_ENTRY_POINTS = {
     "quota.tight": "standin.quota:Tight",
     "events.recorder": "standin.sinks:Recorder",
     "events.broken": "standin.sinks:Broken",
+    "events.slow": "standin.sinks:Slow",
 }
 
 

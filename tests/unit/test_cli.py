@@ -221,6 +221,36 @@ def test_init_after_the_setup_names_no_setup_key(env, tmp_path):
     assert f"Start the server (manypens serve --data-dir {data}) and sign in at http://127.0.0.1:8100/" in again.stdout
 
 
+def test_the_setup_address_of_init_has_the_configured_port_and_says_that_serve_may_use_another(env, tmp_path):
+    r = manypens("init", "--data-dir", str(tmp_path / "data"), env={**env, "MP_PORT": "8200"}, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "2. Open http://127.0.0.1:8200/setup" in r.stdout
+    assert "if you start the server with --host or --port, at that address instead" in r.stdout
+    # A base_url that is set is the address, whatever port the server listens on
+    given = {**env, "MP_BASE_URL": "https://board.example.org"}
+    r = manypens("init", "--data-dir", str(tmp_path / "other"), env=given, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "2. Open https://board.example.org/setup" in r.stdout
+    assert "--port" not in r.stdout
+
+
+@pytest.mark.parametrize("unbuffered", ["", "1"])
+def test_init_whose_output_is_closed_by_its_reader_does_its_work_and_ends_without_a_traceback(
+        env, tmp_path, unbuffered):
+    """`manypens init | head -3`: the reader closes the pipe before init has written everything. With
+    PYTHONUNBUFFERED (as in many containers) already the first line finds it closed."""
+    data = tmp_path / "data"
+    env = {**env, "PYTHONUNBUFFERED": unbuffered}
+    with subprocess.Popen([str(MANYPENS_COMMAND), "init", "--data-dir", str(data)], cwd=tmp_path, env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        proc.stdout.close()
+        errors = proc.stderr.read().decode()
+        code = proc.wait(120)
+    assert "Traceback" not in errors and "BrokenPipeError" not in errors, errors
+    assert code == 0, errors
+    assert sqlite_revision(data / "manypens.sqlite3") == [(HEAD,)]
+
+
 def test_init_keeps_an_existing_configuration_as_it_is(env, tmp_path):
     data = tmp_path / "data"
     data.mkdir(mode=0o700)  # for its owner only, as `manypens init` creates both
