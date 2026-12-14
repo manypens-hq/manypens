@@ -67,6 +67,7 @@ export const en = {
   "avatar.person": "{name}, person",
   "avatar.agent": "{name}, agent",
   "nav.label": "Navigation",
+  "nav.sidebar": "Sidebar",
   "nav.tools": "Pens",
   "nav.workspace": "Workspace",
   "nav.workspaces": "Workspaces",

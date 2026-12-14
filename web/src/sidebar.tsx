@@ -119,9 +119,10 @@ function Count(props: { count: number | undefined }) {
   const count = props.count ?? 0;
   if (count <= 0) return null;
   return (
-    <span className="side-count" role="status" aria-label={tCount("nav.count", count)} data-testid="side-count">
+    <span className="side-count" data-testid="side-count">
       <span className="side-count-dot" aria-hidden="true" />
       <span className="side-count-number" aria-hidden="true">{count}</span>
+      <span className="visually-hidden">{tCount("nav.count", count)}</span>
     </span>
   );
 }
@@ -261,18 +262,25 @@ export function Sidebar(props: SidebarProps) {
   const views = workspaceViews(current?.role);
   const shownView = workspaceViewAt(path);
   const aside = useRef<HTMLElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const foldButton = useRef<HTMLButtonElement>(null);
   const overlay = form !== "wide" && props.open;
   // A choice in the sidebar folds it again where it lies over the page
   const go = (to: string) => {
     if (form !== "wide") props.onOpen(false);
     props.nav(to);
   };
+  // Closed with Escape or a click next to it, the focus returns to the button that opened it
+  const dismiss = () => {
+    props.onOpen(false);
+    requestAnimationFrame(() => (form === "small" ? openButton : foldButton).current?.focus());
+  };
   // Over the page: Escape closes it, and the focus goes into it when it opens
   useEffect(() => {
     if (!overlay) return;
     aside.current?.querySelector<HTMLElement>("a, button")?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) props.onOpen(false);
+      if (e.key === "Escape" && !e.defaultPrevented) dismiss();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -280,12 +288,12 @@ export function Sidebar(props: SidebarProps) {
   const foldLabel = t(rail ? "nav.expand" : "nav.collapse");
   const fold = form === "wide" ? (
     <button type="button" className="side-fold ghost" aria-label={foldLabel} aria-expanded={!rail} data-tip={foldLabel}
-      data-testid="sidebar-fold" onClick={() => props.onRail(!props.rail)}>
+      data-testid="sidebar-fold" ref={foldButton} onClick={() => props.onRail(!props.rail)}>
       <Icon name="sidebar" size={16} />
     </button>
   ) : form === "medium" ? (
     <button type="button" className="side-fold ghost" aria-label={foldLabel} aria-expanded={props.open} data-tip={rail ? foldLabel : undefined}
-      data-testid="sidebar-fold" onClick={() => props.onOpen(!props.open)}>
+      data-testid="sidebar-fold" ref={foldButton} onClick={() => props.onOpen(!props.open)}>
       <Icon name="sidebar" size={16} />
     </button>
   ) : null;
@@ -303,7 +311,7 @@ export function Sidebar(props: SidebarProps) {
     <aside
       ref={aside}
       className={`sidebar${rail ? " rail" : ""}${overlay ? " overlay" : ""}`}
-      aria-label={t("nav.label")}
+      aria-label={t("nav.sidebar")}
       data-testid="sidebar"
       data-form={form}
       id="sidebar"
@@ -403,7 +411,7 @@ export function Sidebar(props: SidebarProps) {
       {form === "small" && (
         <header className="side-topbar" data-testid="side-topbar">
           <button type="button" className="ghost side-open" aria-label={t("nav.open")} aria-expanded={props.open} aria-controls="sidebar"
-            data-testid="sidebar-open" onClick={() => props.onOpen(true)}>
+            data-testid="sidebar-open" ref={openButton} onClick={() => props.onOpen(true)}>
             <Icon name="menu" size={18} />
           </button>
           <a href="/" className="side-topbar-mark" onClick={(e) => { e.preventDefault(); go("/"); }}>
@@ -413,7 +421,7 @@ export function Sidebar(props: SidebarProps) {
         </header>
       )}
       {(form !== "small" || props.open) && sidebar}
-      {overlay && <div className="side-backdrop" aria-hidden="true" data-testid="sidebar-backdrop" onPointerDown={() => props.onOpen(false)} />}
+      {overlay && <div className="side-backdrop" aria-hidden="true" data-testid="sidebar-backdrop" onPointerDown={dismiss} />}
     </>
   );
 }

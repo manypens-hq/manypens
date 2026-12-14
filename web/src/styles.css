@@ -272,6 +272,10 @@ main { flex: 1; display: flex; justify-content: center; align-items: flex-start;
 .sidebar.rail .side-count { position: absolute; top: 5px; right: 5px; padding: 0; }
 .sidebar.rail .side-count-number { display: none; }
 .sidebar.rail .side-account { justify-content: center; padding: 10px 0 2px; }
+/* The rail has no room for a message: it stands next to it, above the account (fixed, so that the scrolling column
+   does not cut it off) */
+.sidebar.rail .side-error { position: fixed; left: 72px; bottom: 64px; width: 240px; padding: 10px 12px; border-radius: 10px;
+  background: var(--surface); box-shadow: var(--shadow-pop); z-index: 32; }
 /* The rail needs room for its popups: they lie over the page */
 .sidebar.rail { overflow: visible; }
 

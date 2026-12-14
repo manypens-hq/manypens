@@ -9,7 +9,7 @@
 //   export function layout(path: string): Layout              (optional)
 //
 // - mount: the tool renders its page for context.path into the element (an element with `display: contents`
-//   in <main>). It gets a new context with update() whenever the address, the session, the language, the
+//   in <main>). It gets a new context with update() whenever the address, the session, the language,
 //   or the workspace changes, and unmount() once when its pages are left (outside a render
 //   of the shell; the element is removed afterward).
 // - layout: how the shell frames the page at a path, decided before the page renders: `full` gives the page

@@ -42,6 +42,7 @@ export const en = {
   "members.confirmRemoveBothButton": "Remove, revoke keys, and disconnect apps",
   "members.confirmDemoteBothButton": "Change role, revoke keys, and disconnect apps",
   "board.noAccess": "Board not found or no access.",
+  "board.backTo": "Back to {name}",
   "tool.select": "Select",
   "tool.hand": "Hand (move the view)",
   "tool.rectangle": "Rectangle",

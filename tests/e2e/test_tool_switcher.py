@@ -218,8 +218,8 @@ def test_the_sidebar_shows_what_waits_in_a_tool(browser: Browser, with_notes):
     notes = page.get_by_test_id("tool-notes")
     page.goto(f"{with_notes.url}/draw/w/{full}")
     count = notes.get_by_test_id("side-count")
-    expect(count).to_have_text("2")
-    expect(count).to_have_attribute("aria-label", "2 waiting for you")
+    expect(count.locator(".side-count-number")).to_have_text("2")
+    expect(notes).to_have_accessible_name(re.compile(r"Notes\s*2 waiting for you"))
     expect(page.get_by_test_id("tool-draw").get_by_test_id("side-count")).to_have_count(0)  # Draw counts nothing
     page.get_by_test_id("sidebar-fold").click()
     expect(count.locator(".side-count-dot")).to_be_visible()

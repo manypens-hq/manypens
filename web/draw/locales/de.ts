@@ -43,6 +43,7 @@ export const de: Record<DrawTextKey, string> = {
   "members.confirmRemoveBothButton": "Entfernen, Schlüssel widerrufen und Apps trennen",
   "members.confirmDemoteBothButton": "Rolle ändern, Schlüssel widerrufen und Apps trennen",
   "board.noAccess": "Board nicht gefunden oder kein Zugriff.",
+  "board.backTo": "Zurück zu {name}",
   "tool.select": "Auswahl",
   "tool.hand": "Hand (Ansicht verschieben)",
   "tool.rectangle": "Rechteck",

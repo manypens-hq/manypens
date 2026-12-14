@@ -1855,7 +1855,7 @@ export function Editor(props: {
       <div className="board-head" ref={headRef} data-testid="board-head">
         {props.back && (
           <>
-            <a href={props.back.href} className="board-back" onClick={props.back.onClick} data-testid="board-back">
+            <a href={props.back.href} className="board-back" onClick={props.back.onClick} aria-label={t("board.backTo", { name: props.back.label })} data-testid="board-back">
               <Icon name="arrowLeft" size={15} />
               <span className="board-back-name">{props.back.label}</span>
             </a>

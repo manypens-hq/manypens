@@ -644,7 +644,8 @@ export function App() {
           logoutError={logoutError}
         />
       )}
-      <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}>
+      <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}
+        inert={sidebar && sidebarOpen && form !== "wide" ? true : undefined}>
         {auth ? (
           <div className="auth-layout">
             <div className="auth-form">{content}</div>

@@ -70,6 +70,7 @@ export const de: Record<TextKey, string> = {
   "avatar.person": "{name}, Person",
   "avatar.agent": "{name}, Agent",
   "nav.label": "Navigation",
+  "nav.sidebar": "Seitenleiste",
   "nav.tools": "Stifte",
   "nav.workspace": "Arbeitsbereich",
   "nav.workspaces": "Arbeitsbereiche",

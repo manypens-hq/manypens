@@ -198,8 +198,15 @@ def test_in_a_medium_window_the_rail_unfolds_over_the_page(browser: Browser, fre
     expect(sidebar).to_have_class(re.compile(r"\boverlay\b"))
     assert sidebar.bounding_box()["width"] == pytest.approx(240, abs=0.5)
     assert page.locator("main").first.bounding_box()["x"] == pytest.approx(main["x"], abs=0.5)  # over the page
+    # The page behind it is out of reach while it is open: Tab stays in the sidebar
+    expect(page.locator("main").first).to_have_attribute("inert", "")
+    for _ in range(20):
+        page.keyboard.press("Tab")
+        assert page.evaluate("!document.activeElement.closest('main')")
     page.keyboard.press("Escape")
     expect(sidebar).not_to_have_class(re.compile(r"\boverlay\b"))
+    expect(page.get_by_test_id("sidebar-fold")).to_be_focused()
+    expect(page.locator("main").first).not_to_have_attribute("inert", "")
     page.get_by_test_id("sidebar-fold").click()
     page.get_by_test_id("sidebar-backdrop").click(position={"x": 700, "y": 400})
     expect(sidebar).not_to_have_class(re.compile(r"\boverlay\b"))
@@ -227,9 +234,11 @@ def test_in_a_small_window_the_sidebar_is_a_drawer_below_a_top_bar(browser: Brow
     assert page.evaluate("!!document.activeElement.closest('[data-testid=sidebar]')")
     page.keyboard.press("Escape")
     expect(drawer).to_have_count(0)
+    expect(opener).to_be_focused()
     opener.click()
     page.get_by_test_id("sidebar-backdrop").click(position={"x": 370, "y": 400})
     expect(drawer).to_have_count(0)
+    expect(opener).to_be_focused()
     opener.click()
     page.get_by_test_id("nav-settings").click()
     expect(page).to_have_url(f"{fresh_instance.url}/settings")
@@ -256,6 +265,7 @@ def test_a_board_has_its_head_instead_of_the_sidebar(browser: Browser, fresh_ins
     head = anna.get_by_test_id("board-head")
     expect(head.get_by_test_id("board-back")).to_have_attribute("href", f"/draw/w/{setup.workspace_id}")
     expect(head.get_by_test_id("board-back")).to_contain_text("Team A")
+    expect(head.get_by_role("link", name="Back to Team A")).to_be_visible()
     expect(head.get_by_test_id("menu-edit")).to_be_visible()
     expect(head.get_by_test_id("board-role")).to_have_count(0)
     expect(anna.get_by_test_id("board-share")).to_be_visible()
@@ -276,3 +286,26 @@ def test_a_board_has_its_head_instead_of_the_sidebar(browser: Browser, fresh_ins
     expect(ben.get_by_test_id("workspace-name")).to_have_text("Team A")
     for p in (anna, ben):
         p.context.close()
+
+
+@pytest.mark.parametrize("rail", [False, True])
+def test_a_failed_sign_out_says_so_above_the_account(browser: Browser, fresh_instance, rail):
+    page = browser.new_context(viewport=WIDE).new_page()
+    browser_setup_admin(page, fresh_instance)
+    expect(page.get_by_role("complementary", name="Sidebar")).to_be_visible()
+    page.route("**/api/auth/logout", lambda route: route.fulfill(status=500, body="{}"))
+    if rail:
+        page.get_by_test_id("sidebar-fold").click()
+        page.get_by_test_id("account-menu").click()
+        page.get_by_role("menuitem", name="Sign out").click()
+    else:
+        page.get_by_test_id("logout").click()
+    error = page.get_by_test_id("logout-error")
+    expect(error).to_be_visible()
+    box = error.bounding_box()
+    # Whole on the page and readable, above the account
+    assert box["x"] >= 0 and box["width"] >= 150, box
+    account = page.locator(".side-account .side-initials").bounding_box()
+    assert box["y"] + box["height"] <= account["y"] + 1, (box, account)
+    expect(page).not_to_have_url(re.compile(r"/login$"))
+    page.context.close()
