@@ -50,7 +50,7 @@ EMAIL = "anna@example.test"
 DISABLED = "dora@example.test"
 PROXY = "10.0.0.1"
 OUTSIDE = "198.51.100.7"
-A, B = "203.0.113.1", "203.0.113.2"
+A, B, C = "203.0.113.1", "203.0.113.2", "203.0.113.3"
 LIMIT = 30
 
 
@@ -697,9 +697,9 @@ def test_a_full_table_of_invalid_keys_refuses_the_failures_of_new_addresses_not_
 ) -> None:
     """The invalid access keys per address: with the table full of addresses at their limit, a new
     address was not counted (`record` skipped it), so its invalid keys had no limit. Now a failure
-    that cannot be counted is refused (429 instead of 401); a valid key of a new address works (the
-    limit is on failures: refusing a valid key of 256 bits protects nothing, and anyone could
-    cause it by filling the table)."""
+    that cannot be counted is refused (429 instead of 401, or instead of 400 for a request with two
+    Authorization headers); a valid key of a new address works (the limit is on failures: refusing
+    a valid key of 256 bits protects nothing, and anyone could cause it by filling the table)."""
     monkeypatch.setattr(Limiter, "MAX_KEYS", 10)
     app = make_app(clean_db)
     body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
@@ -723,6 +723,17 @@ def test_a_full_table_of_invalid_keys_refuses_the_failures_of_new_addresses_not_
         assert r.status_code == 429, r.text
         assert int(r.headers["Retry-After"]) >= 1
         assert B not in invalid.events
+        # Two Authorization headers (one of them the valid key) are no valid key: from a new
+        # address too, the failure cannot be counted and is refused the same way, not with 400
+        two = [
+            ("Accept", headers["Accept"]),
+            ("Authorization", "Bearer mp_wrong"),
+            ("Authorization", f"Bearer {key}"),
+        ]
+        r = TestClient(app, client=(C, 4711)).post("/mcp", json=body, headers=two)
+        assert r.status_code == 429, r.text
+        assert int(r.headers["Retry-After"]) >= 1
+        assert C not in invalid.events
         valid = {**headers, "Authorization": f"Bearer {key}"}
         initialize = {
             **body,
