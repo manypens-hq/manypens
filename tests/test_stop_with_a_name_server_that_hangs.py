@@ -141,6 +141,8 @@ def test_an_invitation_whose_lookup_hangs_is_stopped_within_the_time(
         "MP_SMTP_HOST": HANGING_NAME,
         "MP_SMTP_PORT": str(server.port),
         "MP_SMTP_TLS": "none",
+        # Longer than the stop: the mails still wait for the server when it stops
+        "MP_SMTP_TIMEOUT_SECONDS": "60",
     }
     data = tmp_path / "data"
     init = subprocess.run(

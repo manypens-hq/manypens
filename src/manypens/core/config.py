@@ -280,6 +280,9 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = "manypens@localhost"
     smtp_tls: Literal["none", "starttls", "tls"] = "none"
+    # The time one mail may take in all (lookups, connection, TLS, every exchange with the server); then it fails, and
+    # an invitation answers 502 (manypens.core.mail.send_mail).
+    smtp_timeout_seconds: float = Field(10, ge=1, le=120)
     # Rate limits: failed logins, HTTP API requests per account, MCP calls per access key, requests with invalid
     # access keys, and requests for a password reset link; each as a maximum count within a time window.
     login_max_failures: int = Field(10, ge=1)

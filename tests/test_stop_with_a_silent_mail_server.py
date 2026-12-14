@@ -1,11 +1,11 @@
 """`manypens serve` stops within its time also when the mail server does not answer.
 
 A mail server that accepts the connection and then never answers (here a TCP server that only
-accepts) holds every mail up to the timeout of the SMTP client (20 s per step). Two mails are on
-their way when the server stops: an invitation, sent in its request, and the mail of a password
-reset, sent in the background some seconds after its request (manypens.core.passwords). The
-request of the invitation is cancelled like every request still running at
-cli.SHUTDOWN_GRACE_S - SHUTDOWN_END_S after the signal, and both mails are stopped then
+accepts) holds every mail up to its time (smtp_timeout_seconds, here longer than the stop). Two
+mails are on their way when the server stops: an invitation, sent in its request, and the mail of
+a password reset, sent in the background some seconds after its request
+(manypens.core.passwords). The request of the invitation is cancelled like every request still
+running at cli.SHUTDOWN_GRACE_S - SHUTDOWN_END_S after the signal, and both mails are stopped then
 (manypens.core.mail.stop_sending): the whole stop takes less than STOP_LIMIT_S, also after Ctrl+C
 (SIGINT, after which Python waits for the threads that still run), each stopped mail and the
 stopped reset are one warning in the log, and no line of the stop names an address.
@@ -99,6 +99,8 @@ def test_mails_that_hang_are_stopped_within_the_time_of_the_stop(
         "MP_SMTP_HOST": "127.0.0.1",
         "MP_SMTP_PORT": str(silent_mail_server.port),
         "MP_SMTP_TLS": "none",
+        # Longer than the stop: the mails still wait for the server when it stops
+        "MP_SMTP_TIMEOUT_SECONDS": "60",
     }
     data = tmp_path / "data"
     init = subprocess.run(

@@ -310,7 +310,7 @@ class Hub(foundation.Hub):
     def __init__(self, sessionmaker) -> None:
         super().__init__(sessionmaker)
         # revoked read links: likewise for a connection between the check and joining
-        self.revoked_links: set[uuid.UUID] = set()
+        self.revoked_links = foundation.RecentEnds()
         self.guest_allowances = GuestAllowances()
 
     # --- Database (synchronous, in the thread pool) -------------------------------------------------------------

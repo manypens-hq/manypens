@@ -38,6 +38,45 @@ CLOSE_LINK_REVOKED = 4410  # read link revoked: the view loses access and shows 
 CLOSE_ROLE_CHANGED = 4409  # role in the workspace changed: the editor reloads and continues with the new role
 
 
+class RecentEnds:
+    """What ended a short while ago (the sessions of an account, an access key, a read link), with the time it ended
+    (`clock`, time.monotonic()). It is needed for a connection or a call that was checked before the end and acts only
+    afterward (joins its room, shows its agent): such a gap lasts seconds, a call of an agent at most minutes. An entry
+    is kept for KEPT_S, far beyond that, and then forgotten, so that the table does not grow with every account, key,
+    and link that ever ended while the server runs. What a later end can still do: a call of an agent that ran longer
+    than KEPT_S and began before its key was revoked shows the agent once more, until it is idle (no rights come with
+    that; the next call is refused)."""
+
+    KEPT_S = 3600.0
+
+    def __init__(self, clock=time.monotonic) -> None:
+        self.clock = clock
+        self.ended: dict = {}  # item → time it ended; in the order of the ends, the oldest first
+
+    def add(self, item) -> None:
+        now = self.clock()
+        self.ended.pop(item, None)  # ended again: it moves to the end of the order
+        self.ended[item] = now
+        while self.ended:  # the oldest entries whose time has passed go
+            first = next(iter(self.ended))
+            if now - self.ended[first] < self.KEPT_S:
+                break
+            del self.ended[first]
+
+    def at(self, item) -> float | None:
+        """When the item ended, or None (it did not end, or so long ago that it is forgotten)."""
+        ended = self.ended.get(item)
+        if ended is None or self.clock() - ended >= self.KEPT_S:
+            return None
+        return ended
+
+    def __contains__(self, item) -> bool:
+        return self.at(item) is not None
+
+    def __len__(self) -> int:
+        return len(self.ended)
+
+
 class AgentPresence:
     """An agent in a board: identity, pointer, timer until it disappears."""
 
@@ -66,9 +105,9 @@ class Hub:
         self.rooms: dict[uuid.UUID, Room] = {}
         # Accounts whose sessions ended (disabled, new password set), with the time (time.monotonic()) it happened.
         # Also closes a connection that was between the check of its session and joining (session_ended_since).
-        self.sessions_ended: dict[uuid.UUID, float] = {}
+        self.sessions_ended = RecentEnds()
         # revoked API keys: a call that is still running does not enter the agent again
-        self.revoked_keys: set[str] = set()
+        self.revoked_keys = RecentEnds()
         # active agents per board: key ID → (identity, pointer, expiry timer)
         self.agents: dict[uuid.UUID, dict[str, AgentPresence]] = {}
         self.agent_idle_s = presence.AGENT_IDLE_S
@@ -85,7 +124,7 @@ class Hub:
 
         Without a gap: a connection already in a room is closed here; one whose session was checked before this call
         but that joins only afterward is closed by board_channel after joining (session_ended_since)."""
-        self.sessions_ended[account_id] = time.monotonic()
+        self.sessions_ended.add(account_id)
         affected = [c for room in list(self.rooms.values()) for c in list(room.clients)
                     if getattr(c.state, "account_id", None) == account_id]
         # Before the first await, as in role_changed: an update that already waits for the lock or sits in the
@@ -99,7 +138,7 @@ class Hub:
 
     def session_ended_since(self, account_id: uuid.UUID, checked_at: float) -> bool:
         """Whether the sessions of the account ended at or after `checked_at` (time.monotonic())."""
-        ended = self.sessions_ended.get(account_id)
+        ended = self.sessions_ended.at(account_id)
         return ended is not None and ended >= checked_at
 
     async def role_changed(self, account_id: uuid.UUID, workspace_id: uuid.UUID, role: Role | None) -> int:

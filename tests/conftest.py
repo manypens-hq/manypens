@@ -248,6 +248,8 @@ SERIAL_MODULES = {
     # starts manypens serve (up to 30 s); its stop with a mail in a handshake or connect that hangs ends < 9 s
     "test_stop_with_a_mail_server_that_hangs.py",
     "test_reset_work_threads.py",  # waits up to 10 s for the threads of the reset work
+    "test_mail_time_limit.py",    # a mail fails 2 s after it began, not before, and within 1.5 s after that
+    "test_counting_in_constant_time.py",  # 40,000 presence entries < 2 s, an update with 20,000 entries < 1 s
     # starts manypens serve (up to 30 s); its stop with a mail whose lookup (DNS) hangs ends < 9 s; a stopped
     # lookup ends < 1 s
     "test_stop_with_a_name_server_that_hangs.py",
@@ -346,6 +348,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_hash_outside_the_lock.py",
         "test_head_requests.py",
         "test_large_imports.py",
+        "test_list_queries.py",
         "test_mcp_local_addresses.py",
         "test_member_lookup.py",
         "test_oauth_discovery.py",
@@ -379,6 +382,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_public_interface.py",
         "test_release_notes.py",
         "test_second_tool.py",
+        "test_session_accounts.py",
         "test_stop_of_a_pool.py",
         "test_tool_interfaces.py",
         "unit/test_admin_api.py",
@@ -402,6 +406,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_check_docs.py",
         "test_control_characters_in_fields.py",
         "test_draw_mcp_board_links.py",
+        "test_mail_time_limit.py",
         "test_mcp_pool_start.py",
         "test_migration_chains.py",
         "test_providers.py",
@@ -428,6 +433,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
     frozenset({  # 5
         "test_agent_texts.py",
         "test_ci_workflow.py",
+        "test_counting_in_constant_time.py",
         "test_disabled_account_login.py",
         "test_forgot_password_limits.py",
         "test_guest_sync_answers.py",
@@ -484,6 +490,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_optional_postgres_driver.py",
         "unit/test_presence_colors.py",
         "unit/test_realtime_stress.py",
+        "unit/test_recent_ends.py",
         "unit/test_reset_keys_hint.py",
         "unit/test_schema.py",
         "unit/test_schema_v1.py",

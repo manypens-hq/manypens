@@ -14,6 +14,7 @@
 import re
 import secrets
 import uuid
+from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -23,7 +24,16 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 
 from manypens.core import security
-from manypens.core.auth import Db, _delete_cookie, _set_cookie, error, require_account, require_csrf, secure_cookies
+from manypens.core.auth import (
+    Db,
+    _delete_cookie,
+    _set_cookie,
+    account_names,
+    error,
+    require_account,
+    require_csrf,
+    secure_cookies,
+)
 from manypens.core.guests import GUEST_COOKIE_RE, guest_cookie_name, guest_id
 from manypens.core.models import Account, utcnow
 from manypens.core.permissions import Action, Forbidden, NotFound
@@ -123,9 +133,15 @@ def _owner(db: Db, me: Account, board_id: uuid.UUID) -> Board:
 
 
 def link_json(link: ReadLink, db: DbSession) -> dict:
-    creator = db.get(Account, link.created_by) if link.created_by else None
-    return {"id": str(link.id), "prefix": link.prefix, "createdAt": link.created_at.isoformat(),
-            "createdBy": creator.name if creator else None}
+    return links_json(db, [link])[0]
+
+
+def links_json(db: DbSession, links: Sequence[ReadLink]) -> list[dict]:
+    """The links as link_json gives them; the names of their creators come with one query, however many links there
+    are."""
+    creators = account_names(db, (link.created_by for link in links))
+    return [{"id": str(link.id), "prefix": link.prefix, "createdAt": link.created_at.isoformat(),
+             "createdBy": creators.get(link.created_by) if link.created_by else None} for link in links]
 
 
 @router.get("/boards/{board_id}/read-links")
@@ -133,7 +149,7 @@ def list_links(board_id: uuid.UUID, db: Db, me: Me) -> dict:
     _owner(db, me, board_id)
     links = db.scalars(select(ReadLink).where(ReadLink.board_id == board_id, ReadLink.revoked_at.is_(None))
                        .order_by(ReadLink.created_at)).all()
-    return {"links": [link_json(link, db) for link in links]}
+    return {"links": links_json(db, links)}
 
 
 @router.post("/boards/{board_id}/read-links", status_code=201, dependencies=[Depends(require_csrf)])

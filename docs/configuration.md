@@ -117,6 +117,7 @@ ManyPens sends two kinds of mail: invitations and links to reset a password.
 | `smtp_user` | `MP_SMTP_USER` | empty | The user name for the SMTP server. Empty: no sign-in. |
 | `smtp_password` | `MP_SMTP_PASSWORD` | empty | Its password. |
 | `smtp_from` | `MP_SMTP_FROM` | `manypens@localhost` | The sender address of the mails. |
+| `smtp_timeout_seconds` | `MP_SMTP_TIMEOUT_SECONDS` | `10` | The time one mail may take in all, 1 to 120 seconds: looking up the server, connecting, TLS, and every exchange with it. A mail that takes longer fails; an invitation then answers that its mail could not be sent. |
 
 ```toml
 smtp_host = "smtp.example.org"

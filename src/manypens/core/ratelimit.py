@@ -36,6 +36,7 @@ drop out.
 from __future__ import annotations
 
 import bisect
+import collections
 import ipaddress
 import itertools
 import logging
@@ -275,33 +276,86 @@ def client_ip(scope) -> str:
     return client[0] if client else "unknown"
 
 
+class SessionAccounts:
+    """Which account a session cookie belongs to, as the API limit (ApiRateLimit) remembers it for a short time
+    (TTL_S), so that not every request looks the session up in the database. At most MAX_ENTRIES cookies: a new one
+    beyond that pushes out the one used longest ago, not the others. Signing out forgets the cookie of the session
+    (`forget`); ending every session of an account forgets all of its cookies (`forget_account`). A lookup that
+    began before one of them (`generation`) is not remembered (`put`), as it may name a session that has ended since.
+    Used from the threads of the thread pool, under a lock."""
+
+    TTL_S = 30.0
+    MAX_ENTRIES = 10_000
+
+    def __init__(self, clock=time.monotonic) -> None:
+        self.clock = clock
+        self.lock = threading.Lock()
+        # cookie -> (account or None for no valid session, valid until); the order of last use, oldest first
+        self.entries: collections.OrderedDict[str, tuple[str | None, float]] = collections.OrderedDict()
+        self.generation = 0  # grows with every forget and forget_account
+
+    def get(self, token: str) -> tuple[bool, str | None]:
+        """(True, account) if the cookie is known and recent; (False, None) if it must be looked up."""
+        with self.lock:
+            hit = self.entries.get(token)
+            if hit is None:
+                return False, None
+            if hit[1] <= self.clock():
+                del self.entries[token]
+                return False, None
+            self.entries.move_to_end(token)
+            return True, hit[0]
+
+    def put(self, token: str, account: str | None, generation: int | None = None) -> None:
+        """Remember the account of the cookie, unless sessions were forgotten since `generation` (when given)."""
+        with self.lock:
+            if generation is not None and generation != self.generation:
+                return
+            self.entries[token] = (account, self.clock() + self.TTL_S)
+            self.entries.move_to_end(token)
+            while len(self.entries) > self.MAX_ENTRIES:
+                self.entries.popitem(last=False)
+
+    def forget(self, token: str | None) -> None:
+        """The session of the cookie ended (signing out)."""
+        if token:
+            with self.lock:
+                self.generation += 1
+                self.entries.pop(token, None)
+
+    def forget_account(self, account_id: object) -> None:
+        """Every session of the account ended (disabled, password reset)."""
+        account = str(account_id)
+        with self.lock:
+            self.generation += 1
+            for token in [t for t, (a, _) in self.entries.items() if a == account]:
+                del self.entries[token]
+
+
 class ApiRateLimit:
     """ASGI middleware: counts the requests of a signed-in account to /api/; above the limit it answers HTTP 429.
     Without a valid session nothing is counted here (sign-in has its own limit on failed attempts).
 
     GET requests to the paths in `exempt` (regular expressions of the tools, manypens.core.registry.Tool.exempt) do
-    not count, for example the images of a board, which the editor loads one by one."""
+    not count, for example the images of a board, which the editor loads one by one. The account of a session cookie
+    comes from `accounts` (SessionAccounts, app.state.session_accounts)."""
 
-    CACHE_S = 30.0
-
-    def __init__(self, app, exempt: Sequence[str] = ()) -> None:
+    def __init__(self, app, exempt: Sequence[str] = (), accounts: SessionAccounts | None = None) -> None:
         self.app = app
         self.exempt = re.compile("|".join(f"(?:{pattern})" for pattern in exempt)) if exempt else None
-        self.cache: dict[str, tuple[str | None, float]] = {}
+        self.accounts = accounts if accounts is not None else SessionAccounts()
 
     def _account(self, state, token: str) -> str | None:
         from . import auth
 
-        now = time.monotonic()
-        hit = self.cache.get(token)
-        if hit and hit[1] > now:
-            return hit[0]
+        known, account = self.accounts.get(token)
+        if known:
+            return account
+        generation = self.accounts.generation  # before the lookup: a session ended meanwhile is not remembered
         with state.sessionmaker() as db:
             sess = auth.session_for_token(db, token)
             account = str(sess.account_id) if sess else None
-        if len(self.cache) > 10_000:
-            self.cache.clear()
-        self.cache[token] = (account, now + self.CACHE_S)
+        self.accounts.put(token, account, generation)
         return account
 
     async def __call__(self, scope, receive, send) -> None:

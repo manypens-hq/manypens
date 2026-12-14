@@ -160,8 +160,10 @@ def parse(update: bytes) -> Parsed:
                 raise Invalid("list content")
     if multi:
         deleted = _ranges(out.deletes)
+        # The beginnings of the ranges of each client, built once for all the checks of this update
+        starts = {client: [a for a, _ in spans] for client, spans in deleted.items()}
         for client, clock, length in multi:
-            if not _covered(deleted.get(client, []), clock, clock + length - 1):
+            if not _covered(deleted.get(client, []), starts.get(client, []), clock, clock + length - 1):
                 raise Invalid("item with several values")
     return out
 
@@ -178,11 +180,12 @@ def _ranges(deletes: list[tuple[int, int, int]]) -> dict[int, list[tuple[int, in
     return out
 
 
-def _covered(spans: list[tuple[int, int]], start: int, end: int) -> bool:
-    """Is [start, end) completely inside one of the ranges? (An empty range counts as covered.)"""
+def _covered(spans: list[tuple[int, int]], starts: list[int], start: int, end: int) -> bool:
+    """Is [start, end) completely inside one of the ranges? (An empty range counts as covered.) `starts` holds the
+    beginnings of the ranges, in their order."""
     if start >= end:
         return True
-    i = bisect_right([a for a, _ in spans], start) - 1
+    i = bisect_right(starts, start) - 1
     return i >= 0 and spans[i][1] >= end
 
 

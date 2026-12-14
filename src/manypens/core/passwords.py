@@ -30,7 +30,7 @@ from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 
 from . import apikeys, ratelimit, security
-from .auth import Db, check_email, error, require_csrf, require_password_sign_in
+from .auth import Db, check_email, error, forget_sessions_of, require_csrf, require_password_sign_in
 from .config import Settings
 from .mail import MailError, log_unsent_mail, send_mail, smtp_configured
 from .models import Account, PasswordReset, Session, utcnow
@@ -370,6 +370,7 @@ async def reset_password(body: ResetIn, request: Request, db: Db) -> dict:
 
     account, keys, revoked = await run_in_threadpool(store)
     apikeys.forget_agents(request.app.state.registry, revoked)
+    forget_sessions_of(request, account.id)  # the API limit counts none of its ended sessions any more
     closed = await request.app.state.registry.end_sessions(account.id)
     log.info("Password set through reset link, %d connections closed", closed)
     return {"ok": True, "accessKeysRemainValid": keys, "revokedConnections": len(revoked)}

@@ -14,6 +14,7 @@ their account drops below the role of a connection; and when its password is res
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -21,11 +22,11 @@ from urllib.parse import urlsplit
 from anyio import from_thread
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from . import security
-from .auth import Db, error, require_account, require_csrf
+from .auth import Db, account_names, error, require_account, require_csrf
 from .models import (
     ACTOR_ACCOUNT,
     ACTOR_SYSTEM,
@@ -84,15 +85,30 @@ def key_json(key: ApiKey, db: DbSession) -> dict:
     """A key as the owners of its workspace see it. An OAuth connection also has the name of its client (`client`,
     as the client gave it) and the host its client gets its codes at (`redirectHost`); `createdBy` is the person who
     connected it."""
-    creator = db.get(Account, key.created_by) if key.created_by else None
+    return keys_json(db, [key])[0]
+
+
+def keys_json(db: DbSession, keys: Sequence[ApiKey]) -> list[dict]:
+    """The keys as key_json gives them. The names of their creators and the clients of the OAuth connections are
+    loaded with one query each, however many keys there are."""
+    creators = account_names(db, (key.created_by for key in keys))
+    client_ids = {key.client_id for key in keys if key.client_id and is_connection(key)}
+    clients = {}
+    if client_ids:
+        clients = {c.id: c for c in db.scalars(select(OAuthClient).where(OAuthClient.id.in_(client_ids)))}
+    return [_key_json(key, creators.get(key.created_by) if key.created_by else None,
+                      clients.get(key.client_id) if key.client_id else None) for key in keys]
+
+
+def _key_json(key: ApiKey, creator: str | None, client: OAuthClient | None) -> dict:
     out = {"id": str(key.id), "name": key.name, "role": key.role, "prefix": key.prefix,
            "createdAt": key.created_at.isoformat(), "expiresAt": key.expires_at.isoformat(),
            "revokedAt": key.revoked_at.isoformat() if key.revoked_at else None,
-           "createdBy": creator.name if creator else None, "status": status(key),
+           "createdBy": creator, "status": status(key),
            "kind": KIND_OAUTH if is_connection(key) else KIND_KEY}
     if is_connection(key):
         out["client"] = key.name
-        out["redirectHost"] = redirect_hosts(db.get(OAuthClient, key.client_id) if key.client_id else None)
+        out["redirectHost"] = redirect_hosts(client)
     return out
 
 
@@ -126,7 +142,7 @@ def _active_of(account_id: uuid.UUID, workspace_id: uuid.UUID | None, connection
 def active_key_count(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID | None = None) -> int:
     """Number of valid access keys the account created (in one workspace or everywhere), OAuth connections not
     counted; the web client shows it before an account is disabled, removed, or demoted."""
-    return len(db.scalars(_active_of(account_id, workspace_id)).all())
+    return db.scalar(_active_of(account_id, workspace_id).with_only_columns(func.count())) or 0
 
 
 def active_connections(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID | None = None) -> dict[str, int]:
@@ -217,7 +233,7 @@ def list_keys(workspace_id: uuid.UUID, db: Db, me: Me) -> dict:
     _owner(db, me, workspace_id)
     keys = db.scalars(select(ApiKey).where(ApiKey.workspace_id == workspace_id)
                       .order_by(ApiKey.created_at.desc())).all()
-    return {"keys": [key_json(k, db) for k in keys]}
+    return {"keys": keys_json(db, keys)}
 
 
 class KeyIn(BaseModel):
