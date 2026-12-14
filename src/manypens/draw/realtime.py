@@ -23,6 +23,19 @@ SYNC_ANSWER_BYTES_PER_S, with a burst of SYNC_ANSWER_BURST_BYTES (each answer co
 that is answered as soon as the allowance permits, with the state of the board then; requests arriving meanwhile are
 answered together with it (one answer for the last of them: a client's state only grows). No request goes unanswered,
 and the updates of the others reach the connection meanwhile as usual.
+
+The answer with the whole board (to an empty state vector, what every client asks for when it opens a board) is built
+once per state of the room and shared by every connection that asks for it until the board changes: building it holds
+the event loop (pycrdt keeps the GIL), about 0.14 s for 50,000 elements. `manypens serve` then sends it in fragments
+(manypens.core.wsframes), so that compressing it for each connection does not hold the event loop either.
+
+Guests of read links open a new connection without an account, and the first answer of every connection is the
+whole board. Their answers therefore also draw on an allowance per client address (as the other limits per address
+count it: manypens.core.ratelimit.client_key, the forwarded address only from a trusted proxy), the first answer of
+each connection included: GUEST_SYNC_BURST_BYTES at once, enough for a room of guests behind one address opening a
+board together, then on average GUEST_SYNC_BYTES_PER_S. An answer above that waits; the guests of an address wait
+in turn. A connection is closed with CLOSE_TRY_AGAIN instead when more than GUEST_SYNC_WAITING of its address
+already wait, or when its turn does not come within GUEST_SYNC_MAX_WAIT_S. Members are not counted here.
 """
 
 import asyncio
@@ -75,14 +88,79 @@ log = logging.getLogger("manypens.realtime")
 COMPACT_AFTER_UPDATES = 500
 COMPACT_AFTER_IDLE_S = 60.0
 EMPTY_UPDATE = b"\x00\x00"
+# A request for the state with an empty state vector: sync, step 1, a state vector without any client. The answer is
+# the whole board (Room.whole_state).
+WHOLE_STATE_REQUEST = bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP1, 1, 0])
 ROOTS = frozenset({"elements"})  # the only root the editor creates (elementsMap in the web client)
 # Answers to SYNC_STEP1 per connection after the first (see the module): on average at most this many bytes a second,
 # with a burst of SYNC_ANSWER_BURST_BYTES. A whole board of 5,000 elements (2.9 MB, about 55 ms of the event loop with
 # its compression) can then be sent again about every 11 s; a request whose answer is small is answered at once.
 SYNC_ANSWER_BYTES_PER_S = 256 * 1024
 SYNC_ANSWER_BURST_BYTES = 1024 * 1024
+# Answers to the guests of one client address together (see the module). The burst holds the whole board of 5,000
+# elements (2.9 MB) about twenty times; after it, about one such board every 6 s (some 10 ms of the event loop a
+# second).
+GUEST_SYNC_BYTES_PER_S = 512 * 1024
+GUEST_SYNC_BURST_BYTES = 64 * 1024 * 1024
+GUEST_SYNC_WAITING = 32  # connections of one address that may wait for their answer at the same time
+GUEST_SYNC_MAX_WAIT_S = 60.0  # longest wait for the turn of a connection; then it is closed
+GUEST_SYNC_ADDRESSES = 10_000  # addresses whose allowance is kept; the one used longest ago goes first
+# Close code for a guest whose answer would wait too long: the standard code "try again later"; the editor connects
+# again by itself, as after any connection that ended.
+CLOSE_TRY_AGAIN = 1013
 
 router = APIRouter()
+
+
+class Allowance:
+    """Bytes that may be sent: on average `rate` a second, with a burst of `burst`. `due` is the time
+    (time.monotonic()) from which everything charged so far would be used up at the average rate."""
+
+    def __init__(self, rate: float, burst: float) -> None:
+        self.rate = rate
+        self.burst = burst
+        self.due = 0.0
+
+    def allowed_at(self) -> float:
+        """From when the next answer may be sent."""
+        return self.due - self.burst / self.rate
+
+    def charge(self, size: int) -> None:
+        self.due = max(self.due, time.monotonic()) + size / self.rate
+
+
+class AddressAllowance(Allowance):
+    """The allowance shared by the guests of one client address, and the turn in which their answers wait."""
+
+    def __init__(self) -> None:
+        super().__init__(GUEST_SYNC_BYTES_PER_S, GUEST_SYNC_BURST_BYTES)
+        self.turn = asyncio.Lock()  # waits in the order of arrival
+        self.waiting = 0
+
+    def idle(self) -> bool:
+        return self.waiting == 0 and not self.turn.locked()
+
+
+class GuestAllowances:
+    """The allowances per client address, at most GUEST_SYNC_ADDRESSES. Above that, room is made from the entries
+    used longest ago that nobody waits for: first those below their limit (their next answer would be sent at
+    once), only then others, so that flooding the table with addresses does not lift the limit of an address."""
+
+    def __init__(self) -> None:
+        self.by_address: dict[str, AddressAllowance] = {}  # in the order of their last use
+
+    def get(self, address: str) -> AddressAllowance:
+        allowance = self.by_address.pop(address, None) or AddressAllowance()
+        self.by_address[address] = allowance
+        if len(self.by_address) > GUEST_SYNC_ADDRESSES:
+            now = time.monotonic()
+            for below_only in (True, False):
+                for key, other in list(self.by_address.items()):
+                    if len(self.by_address) <= GUEST_SYNC_ADDRESSES:
+                        return allowance
+                    if other is not allowance and other.idle() and (not below_only or other.allowed_at() <= now):
+                        del self.by_address[key]
+        return allowance
 
 
 class Room(foundation.Room):
@@ -95,6 +173,18 @@ class Room(foundation.Room):
         self.last_id = 0
         self.idle: asyncio.TimerHandle | None = None
         self.touched_at = 0.0
+        self.whole: bytes | None = None  # the answer with the whole board for the present state, once built
+
+    def whole_state(self) -> bytes:
+        """The answer to a request for the whole state, built once until the document changes (`changed`)."""
+        if self.whole is None:
+            self.whole = handle_sync_message(WHOLE_STATE_REQUEST[1:], self.doc)
+        return self.whole
+
+    def changed(self) -> None:
+        """The document changed or was replaced: the answer with the whole board is built anew when it is asked
+        for."""
+        self.whole = None
 
     def rebuild_shadow(self) -> None:
         self.shadow = Doc()
@@ -221,6 +311,7 @@ class Hub(foundation.Hub):
         super().__init__(sessionmaker)
         # revoked read links: likewise for a connection between the check and joining
         self.revoked_links: set[uuid.UUID] = set()
+        self.guest_allowances = GuestAllowances()
 
     # --- Database (synchronous, in the thread pool) -------------------------------------------------------------
 
@@ -243,6 +334,7 @@ class Hub(foundation.Hub):
         state, last_id, count = fetched
         room.doc = Doc()
         room.doc.apply_update(state)
+        room.changed()
         room.shadow = Doc()
         room.shadow.apply_update(state)
         room.last_id = last_id
@@ -368,6 +460,7 @@ class Hub(foundation.Hub):
         CLOSE_REJECTED so that they load the stored state. Result: applied."""
         try:
             room.doc.apply_update(update_bytes)
+            room.changed()
             return True
         except Exception:
             log.exception("Update could not be applied to the room, reloading the room (board %s)",
@@ -652,11 +745,16 @@ def _role_for(ws: WebSocket, board_id: uuid.UUID) -> Role | int:
                 code = CLOSE_FORBIDDEN
         link = readlinks.link_from_cookie(db, ws.cookies, secure, board_id)
         if link is None:
+            # A guest whose cookie holds read links, but not one for this board (any more): told with a close code
+            # after the handshake, so that its view can open its link again (a refused handshake looks to a browser
+            # like a lost connection, which it tries again and again)
+            ws.state.guest_refused = sess is None and readlinks.has_cookie(ws.cookies, secure)
             return code
         ws.state.read_link_id = link.id
         # The guests of a read link count per client address as the other limits per address do: an IPv6 client by
         # its /64 network, which it can fill with addresses of its own (manypens.core.ratelimit.client_key)
         address = ratelimit.client_key(ratelimit.client_ip(ws.scope))
+        ws.state.guest_address = address
         ident = guests.guest_id(settings.secret_key, ws.cookies.get(guests.guest_cookie_name(secure)))
         ws.state.identity = presence.Identity(id=ident or f"guest:{uuid.uuid4()}", name="Guest", guest=True,
                                               group=f"link:{link.id}:{address}",
@@ -675,23 +773,34 @@ def _current_role(ws: WebSocket, board_id: uuid.UUID) -> Role | None:
 
 
 class SyncAnswers:
-    """The answers to the requests for the state (SYNC_STEP1) of one connection, limited as the module describes."""
+    """The answers to the requests for the state (SYNC_STEP1) of one connection, limited as the module describes:
+    by the allowance of the connection (from its second answer on) and, for a guest, by that of its address."""
 
-    def __init__(self, ws: WebSocket, room: Room) -> None:
+    def __init__(self, ws: WebSocket, room: Room, shared: AddressAllowance | None = None) -> None:
         self.ws = ws
         self.room = room
         self.first = True
-        self.due = 0.0  # time.monotonic() from which the allowance is used up (the answers sent, at the average rate)
+        self.own = Allowance(SYNC_ANSWER_BYTES_PER_S, SYNC_ANSWER_BURST_BYTES)
+        self.shared = shared
         self.pending: bytes | None = None  # the last request not answered yet
         self.task: asyncio.Task | None = None
 
-    def _allowed_at(self) -> float:
-        return self.due - SYNC_ANSWER_BURST_BYTES / SYNC_ANSWER_BYTES_PER_S
+    def _own_allowed_at(self) -> float:
+        return 0.0 if self.first else self.own.allowed_at()
+
+    def _shared_free(self, now: float) -> bool:
+        return self.shared is None or (self.shared.idle() and now >= self.shared.allowed_at())
 
     async def request(self, message: bytes) -> None:
         """A request of the connection (the whole message, with its type)."""
-        if self.task is None and (self.first or time.monotonic() >= self._allowed_at()):
+        now = time.monotonic()
+        if self.task is None and now >= self._own_allowed_at() and self._shared_free(now):
             await self._answer(message)
+            return
+        if self.task is None and self.shared is not None and self.shared.waiting >= GUEST_SYNC_WAITING:
+            log.info("Too many guests of one address wait for the state, connection closed (board %s)",
+                     self.room.board_id)
+            await self.ws.close(code=CLOSE_TRY_AGAIN)
             return
         self.pending = message  # answered later, together with those arriving until then
         if self.task is None:
@@ -699,23 +808,57 @@ class SyncAnswers:
 
     async def _answer(self, message: bytes) -> None:
         self.first = False
-        reply = handle_sync_message(message[1:], self.room.doc)
+        if message == WHOLE_STATE_REQUEST:
+            reply = self.room.whole_state()
+        else:
+            reply = handle_sync_message(message[1:], self.room.doc)
         if reply:
-            self.due = max(self.due, time.monotonic()) + len(reply) / SYNC_ANSWER_BYTES_PER_S
+            self.own.charge(len(reply))
+            if self.shared is not None:
+                self.shared.charge(len(reply))
             await self.ws.send_bytes(reply)
 
     async def _later(self) -> None:
+        shared = self.shared
+        if shared is not None:
+            shared.waiting += 1
         try:
             while self.pending is not None:
-                await asyncio.sleep(max(0.0, self._allowed_at() - time.monotonic()))
-                message, self.pending = self.pending, None
-                await self._answer(message)
+                await asyncio.sleep(max(0.0, self._own_allowed_at() - time.monotonic()))
+                if shared is None:
+                    message, self.pending = self.pending, None
+                    await self._answer(message)
+                    continue
+                # In turn with the other guests of the address, and not past GUEST_SYNC_MAX_WAIT_S
+                deadline = time.monotonic() + GUEST_SYNC_MAX_WAIT_S
+                try:
+                    await asyncio.wait_for(shared.turn.acquire(), GUEST_SYNC_MAX_WAIT_S)
+                except TimeoutError:
+                    await self._too_late()
+                    return
+                try:
+                    allowed_at = shared.allowed_at()
+                    if allowed_at > deadline:
+                        await self._too_late()
+                        return
+                    await asyncio.sleep(max(0.0, allowed_at - time.monotonic()))
+                    message, self.pending = self.pending, None
+                    await self._answer(message)
+                finally:
+                    shared.turn.release()
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001  (closed meanwhile: the connection ends in board_channel)
             log.debug("Delayed answer to a request for the state not sent (board %s)", self.room.board_id)
         finally:
+            if shared is not None:
+                shared.waiting -= 1
             self.task = None
+
+    async def _too_late(self) -> None:
+        log.info("A guest waited too long for the state, connection closed (board %s)", self.room.board_id)
+        self.pending = None
+        await self.ws.close(code=CLOSE_TRY_AGAIN)
 
     def close(self) -> None:
         if self.task is not None:
@@ -742,6 +885,8 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
         return
     role = await run_in_threadpool(_role_for, ws, board_id)
     if not isinstance(role, Role):
+        if getattr(ws.state, "guest_refused", False):
+            await ws.accept()
         await ws.close(code=role)
         return
     # The right to edit is kept on the connection: role_changed resets it at once, and every update checks it.
@@ -776,7 +921,8 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
                 await ws.close(code=CLOSE_ROLE_CHANGED if now is not None else CLOSE_FORBIDDEN)
                 return
         heartbeat = asyncio.ensure_future(_heartbeat(ws))
-        answers = SyncAnswers(ws, room)
+        address = getattr(ws.state, "guest_address", None)
+        answers = SyncAnswers(ws, room, hub.guest_allowances.get(address) if address is not None else None)
         while True:
             frame = await ws.receive()
             if frame["type"] == "websocket.disconnect":

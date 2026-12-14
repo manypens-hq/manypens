@@ -222,6 +222,7 @@ SERIAL_MODULES = {
     "test_reset_ends_sessions.py",  # open boards are closed in < 5 s; quiet connections for 1 s
     "test_event_loop_stays_free.py",  # answers < 0.5 s while another party holds the lock for 2.5 s
     "test_sync_requests.py",      # answers to requests for the state within 1.5 to 5 s
+    "test_guest_sync_answers.py",  # answers of guests per address within 0.3 to 5 s
     "test_stop_during_long_work.py",  # starts `manypens serve`; a stop ends in < 9 s during an export
     "test_signin_per_address.py",  # times of answers; cost of an event < 1 ms
     "test_mcp_read_queue.py",     # read jobs of 0.3 to 0.6 s wait in turn; a refusal comes at once
@@ -254,6 +255,7 @@ SERIAL_MODULES = {
     "test_stop_while_the_own_name_is_looked_up.py",
     "test_moving_between_instances.py",  # starts `manypens serve` twice and waits up to 30 s for each
     "test_data_directory_access.py",  # starts `manypens serve` and waits up to 30 s for it
+    "test_ws_fragments.py",  # starts `manypens serve` and waits up to 30 s for it
     # Browser tests
     "test_concurrent_editing.py",  # changes reach both sides in < 1 s
     "test_login_throttle.py",      # time window of 15 s (a shorter one failed under load)
@@ -388,6 +390,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_mcp_access.py",
         "unit/test_mcp_field_run.py",
         "unit/test_presence_channel.py",
+        "unit/test_read_link_cookie.py",
         "unit/test_read_links.py",
         "unit/test_secrets_config.py",
         "unit/test_serve_forwarded_headers.py",
@@ -426,6 +429,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_ci_workflow.py",
         "test_disabled_account_login.py",
         "test_forgot_password_limits.py",
+        "test_guest_sync_answers.py",
         "test_mcp_robust.py",
         "test_names_stored_before.py",
         "test_oauth_authorize.py",
@@ -440,6 +444,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_tool_names.py",
         "test_web_boundary.py",
         "test_worker_shutdown.py",
+        "test_ws_fragments.py",
         "unit/test_account_disable_api.py",
         "unit/test_database_guarantees.py",
         "unit/test_docs_example_board.py",

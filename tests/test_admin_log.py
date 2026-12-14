@@ -116,6 +116,12 @@ def test_the_admin_actions_and_changes_of_roles_are_in_the_admin_log(app: FastAP
                 "role": "viewer",
             },
         },
+        {
+            "actor": admin,
+            "action": "core.member.removed",
+            "target": {"id": ada_id, "name": "Ada"},
+            "details": {"workspace": {"id": ws, "name": "Team"}, "role_before": "owner"},
+        },
         {"actor": admin, "action": "core.account.enabled", "target": target, "details": {}},
         {
             "actor": admin,
@@ -131,6 +137,25 @@ def test_the_admin_actions_and_changes_of_roles_are_in_the_admin_log(app: FastAP
         },
     ]
     assert link.split("#")[-1] not in ada.get("/api/admin/actions").text
+
+
+def test_a_member_removed_by_an_owner_is_in_the_admin_log(app: FastAPI) -> None:
+    """With the workspace and the role the member had; an owner who is no administrator removes."""
+    ada, anna, ben = login(app, "Ada"), login(app, "Anna"), login(app, "Ben")
+    anna_id, ben_id = account_id(anna), account_id(ben)
+    ws = ada.post("/api/workspaces", json={"name": "Team"}).json()["id"]
+    for email, role in ((EMAILS["Anna"], "owner"), (EMAILS["Ben"], "editor")):
+        member = {"email": email, "role": role}
+        assert ada.post(f"/api/workspaces/{ws}/members", json=member).status_code == 201
+    assert anna.delete(f"/api/workspaces/{ws}/members/{ben_id}").status_code == 200
+    assert anna.delete(f"/api/workspaces/{ws}/members/{ben_id}").status_code == 404
+    [entry] = ada.get("/api/admin/actions").json()["actions"]
+    assert {k: entry[k] for k in ("actor", "action", "target", "details")} == {
+        "actor": {"kind": "account", "id": anna_id, "name": "Anna"},
+        "action": "core.member.removed",
+        "target": {"id": ben_id, "name": "Ben"},
+        "details": {"workspace": {"id": ws, "name": "Team"}, "role_before": "editor"},
+    }
 
 
 def test_only_administrators_read_the_admin_log(app: FastAPI) -> None:

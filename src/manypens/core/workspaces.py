@@ -209,18 +209,25 @@ async def change_role(workspace_id: uuid.UUID, account_id: uuid.UUID, body: Role
 @router.delete("/workspaces/{workspace_id}/members/{account_id}", dependencies=[Depends(require_csrf)])
 async def remove_member(workspace_id: uuid.UUID, account_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
     # Database work in the thread pool, the realtime channel is told from the event loop (as in change_role).
-    def store() -> list[str]:
+    def store() -> tuple[Role, list[str], dict, dict]:
         _ws(db, me, workspace_id, Action.MANAGE)
         owners = _lock_owners(db, workspace_id)
         m = _membership(db, workspace_id, account_id)
         if m.role == Role.OWNER and owners <= 1:
             raise error(409, "last_owner")
+        before = Role(m.role)
+        member = db.get(Account, account_id)
+        # The names as they are at the removal, for the event
+        reported = _workspace_ref(db, workspace_id), events.ref(account_id, member.name if member else None)
         revoked = apikeys.revoke_keys_of(db, account_id, workspace_id, apikeys.REASON_REMOVED_FROM_WORKSPACE)
         db.delete(m)
         db.commit()
-        return revoked
+        return before, revoked, *reported
 
-    revoked = await run_in_threadpool(store)
+    before, revoked, workspace, member = await run_in_threadpool(store)
     apikeys.forget_agents(request.app.state.registry, revoked)
     await request.app.state.registry.role_changed(account_id, workspace_id, None)  # access ends at once
+    await request.app.state.events.emitter("core").publish(
+        events.MEMBER_REMOVED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name), workspace=workspace,
+        account=member, role_before=str(before))
     return {"members": await run_in_threadpool(members_json, db, workspace_id)}

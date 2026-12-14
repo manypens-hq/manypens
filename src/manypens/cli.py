@@ -23,7 +23,7 @@ from typing import Any
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
-from .core import images, private, registry
+from .core import images, private, registry, wsframes
 from .core.config import (
     CONFIG_FILE,
     EMPTY_DATA_DIR,
@@ -553,8 +553,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
         log.warning("%s", warning)
     # The application reads the forwarding headers itself, only from trusted_proxies (manypens.core.proxy). uvicorn's
     # own handling stays off: it would believe them from this machine, or from the addresses in FORWARDED_ALLOW_IPS.
+    # Large messages of the realtime channel go out in fragments, with the event loop free in between
+    # (manypens.core.wsframes); uvicorn's own protocol if that is not possible with this version of uvicorn.
     config = uvicorn.Config(app, host=settings.host, port=settings.port, log_config=log_config, proxy_headers=False,
-                            timeout_graceful_shutdown=SHUTDOWN_GRACE_S - SHUTDOWN_END_S)
+                            timeout_graceful_shutdown=SHUTDOWN_GRACE_S - SHUTDOWN_END_S,
+                            ws=wsframes.protocol_class() or "auto")
     server = _server(config)
     _noted.clear()
     # As uvicorn.run: Ctrl+C ends with 0, and a server that did not start with 3

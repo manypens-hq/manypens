@@ -197,7 +197,8 @@ With these settings ManyPens:
 - uses the address of the client for the limits on failed sign-ins, on
   sign-ins and reset requests per address (`signin_ip_rate_limit`, 30 in
   `signin_ip_rate_window_seconds`, 60), on requests with an invalid access
-  key, and on guests of a read link per address (all of them count an IPv6
+  key, and on guests of a read link per address, for their places on the
+  board and for the answers with the whole board (all of them count an IPv6
   client per /64 network, an IPv4 client per address, also as
   `::ffff:a.b.c.d`), and shows it in its access log;
 - sets its cookies with `Secure` (and the `__Host-` prefix) when the base URL

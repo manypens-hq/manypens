@@ -1,8 +1,8 @@
 // Read links: owners create and revoke them in the board; guests open /draw/r#<token> without an account.
 
 import { Loading, useTitle, api, refused } from "@manypens/shell";
-import { useEffect, useState } from "react";
-import { Editor } from "./board/Editor";
+import { useEffect, useRef, useState } from "react";
+import { CLOSE_LINK_REVOKED, Editor } from "./board/Editor";
 import { errorMessage, locale, t } from "./i18n";
 import { LoadError, useLoadAttempts } from "./loaderror";
 
@@ -118,6 +118,9 @@ export function ShareDialog(props: { boardId: string; readLinkPage: string; onCl
   );
 }
 
+// A channel refused again within this time after the link was opened anew: the link is gone, no further attempt
+const REOPEN_AGAIN_MS = 10_000;
+
 /** View through a read link: without an account, read-only, live. */
 export function ReadLinkPage() {
   const token = window.location.hash.slice(1);
@@ -128,6 +131,9 @@ export function ReadLinkPage() {
   // Trying again after a failed attempt sends the request once more
   const { attempt, retry } = useLoadAttempts();
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
+  // The editor is mounted anew (a new connection) after the link was opened again
+  const [opened, setOpened] = useState(0);
+  const reopenedAt = useRef(0);
   useTitle(board?.name);
   useEffect(() => {
     if (!token) {
@@ -141,6 +147,21 @@ export function ReadLinkPage() {
       })
       .catch((e: unknown) => (refused(e) ? setState("invalid") : setFailure(errorMessage(e))));
   }, [token, attempt]);
+
+  // The channel refused the connection although the link was open: the cookie of the browser may no longer hold the
+  // link (several links opened at the same time in other tabs, each answer setting the cookie with its own links, or
+  // more links opened since than the cookie keeps). The page opens the link once more and connects again; refused
+  // then, or refused again soon after, the link is gone. A revoked link is gone at once.
+  const accessLost = (code: number) => {
+    if (code === CLOSE_LINK_REVOKED || Date.now() - reopenedAt.current < REOPEN_AGAIN_MS) {
+      setState("revoked");
+      return;
+    }
+    reopenedAt.current = Date.now();
+    api("POST", "/api/read-links/open", { token })
+      .then(() => setOpened((n) => n + 1))
+      .catch((e: unknown) => (refused(e) ? setState("revoked") : setFailure(errorMessage(e))));
+  };
 
   // Without a way to the start page: a guest may have no account
   if (failure)
@@ -174,7 +195,7 @@ export function ReadLinkPage() {
         </span>
         <span className="board-tools" ref={setToolsSlot} />
       </header>
-      <Editor boardId={board.boardId} boardName={board.name} canEdit={false} me={board.guestId ? { id: board.guestId, name: t("presence.guestSelf") } : null} onAccessLost={() => setState("revoked")} toolsSlot={toolsSlot} />
+      <Editor key={opened} boardId={board.boardId} boardName={board.name} canEdit={false} me={board.guestId ? { id: board.guestId, name: t("presence.guestSelf") } : null} onAccessLost={accessLost} toolsSlot={toolsSlot} />
     </section>
   );
 }

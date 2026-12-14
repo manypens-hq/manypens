@@ -1,5 +1,5 @@
 // Admin log in the administration area: what administrators did to accounts and every change of a role in a
-// workspace, newest first (GET /api/admin/actions). Administrators only.
+// workspace, the removal of a member included, newest first (GET /api/admin/actions). Administrators only.
 
 import { useEffect, useState } from "react";
 import { api } from "./api";
@@ -21,6 +21,7 @@ export const ADMIN_ACTIONS = [
   "core.account.disabled",
   "core.account.enabled",
   "core.member.role_changed",
+  "core.member.removed",
 ] as const;
 export const ADMIN_LOG_COLUMNS = ["admin.log.time", "admin.log.actor", "admin.log.action", "admin.log.target", "admin.log.details"] as const;
 // The newest entries the server sends
@@ -38,13 +39,17 @@ const roleText = (role: unknown) =>
 
 const positive = (n: unknown): n is number => typeof n === "number" && n > 0;
 
-/** The details of an entry: the workspace and the roles of a change of roles, the numbers of revoked keys and
- * disconnected apps of a disabled account. */
+/** The details of an entry: the workspace and the roles of a change of roles, the workspace and the former role of
+ * a removed member, the numbers of revoked keys and disconnected apps of a disabled account. */
 export function adminDetailsText(entry: Pick<AdminAction, "action" | "details">): string {
   const d = entry.details;
   if (entry.action === "core.member.role_changed") {
     const workspace = (d.workspace as { name?: string } | undefined)?.name ?? "";
     return t("admin.log.roleChange", { workspace, before: roleText(d.role_before), role: roleText(d.role) });
+  }
+  if (entry.action === "core.member.removed") {
+    const workspace = (d.workspace as { name?: string } | undefined)?.name ?? "";
+    return t("admin.log.removal", { workspace, before: roleText(d.role_before) });
   }
   if (entry.action === "core.account.disabled") {
     return [

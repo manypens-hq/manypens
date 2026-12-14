@@ -7,6 +7,14 @@ release may change.
 
 ## Unreleased
 
+### Added
+
+- **Events for a removed member and a deleted board.** `core.member.removed`
+  (actor, workspace, account, role_before) is reported when an owner
+  removes a member or a member leaves a workspace, and the admin log keeps
+  it. `draw.board.deleted` (actor, workspace_id, board) is reported when a
+  board is deleted. See [docs/extending.md](docs/extending.md).
+
 ### Changed
 
 - **Migration `core_0003`** adds the column `by_admin` to `password_resets`,
@@ -89,6 +97,19 @@ release may change.
   when the application stopped put its connection back after the pool was
   closed, and it stayed open until the process ended. The stop now waits up
   to 0.3 s for it, and no further removal starts.
+- **One cookie for read links instead of one per board.** Every link a
+  guest opened set a cookie of its own, so the cookie header grew with every
+  link until a server or proxy refused the requests. One cookie now holds the
+  links a browser opened last, at most 20, one per board. A view whose link
+  dropped out of the cookie (for example after links were opened in other
+  tabs at the same time) opens its link again and stays live.
+- **Opening a very large board holds up the live updates of others less.**
+  The whole board is built once for everyone who opens it, and
+  `manypens serve` sends it in parts, so that compressing it no longer holds
+  the server: with 50,000 elements and four people opening the board at
+  once, the updates of others are delayed by up to about 0.7 s instead of
+  1.8 s. A connection that stops reading while such a message goes out is
+  ended once 16 MB wait for it, instead of keeping every update in memory.
 
 ### Security
 
@@ -114,6 +135,14 @@ release may change.
   disabled between the last check of an import and its commit was not seen,
   and the import was stored. The check now holds what it read until the
   commit, and the change waits for it.
+- **Guests of a read link share one limit per address for the whole
+  board.** Every new connection got the whole board at once, so a guest
+  could have it computed and sent again and again by opening new
+  connections. The answers to the guests of one client address now draw on
+  one allowance: 64 MB at once, then 512 KB a second on average. Further
+  answers wait in turn, and a guest who would wait longer than a minute is
+  closed with 1013 "try again later". See
+  [docs/security.md](docs/security.md#known-limits).
 
 ## 0.2.0 - 2026-12-11
 

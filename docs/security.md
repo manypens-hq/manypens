@@ -237,7 +237,9 @@ Guests of a read link appear on the board with a pointer, at most 20 of one
 link per client address and 200 per link; further guests see the board
 without a pointer until there is room. A client address is an IPv4 address
 or the /64 network of an IPv6 address, as for the limits on sign-ins, so a
-client cannot take more places by using more addresses of its network.
+client cannot take more places by using more addresses of its network. The
+same client address counts for the answers a guest gets when it connects
+(see [Known limits](#known-limits)).
 
 ### Uploads, imports, and images
 
@@ -320,8 +322,15 @@ This is deliberate:
   for the others there.
 - **Reset requests can be used against someone**: five requests for another
   person's address stop further links to that address for an hour.
-- **A guest of a read link** can make the server send a large board again and
-  again by reconnecting; the limit on that is per connection. Revoke the link
+- **Guests of a read link share their limit per address.** Every new
+  connection gets the whole board. The guests of one client address get
+  64 MB of such answers at once, enough for a room of people behind one
+  router opening a large board together. After that they get 512 KB a
+  second on average, and further answers wait in turn. A guest who would
+  wait longer than a minute, or who comes when 32 guests of the address
+  already wait, is closed with "try again later" (1013), and the browser
+  connects again by itself. Guests behind a proxy that is not in
+  `trusted_proxies` share the limit of the proxy's address. Revoke the link
   if it is abused.
 - **Limits are per process and in memory.** A restart clears them.
 - **No two-factor authentication** in the built-in sign-in. A sign-in

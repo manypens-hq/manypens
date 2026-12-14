@@ -216,6 +216,9 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     for disabled in (True, False):
         r = admin.patch(f"/api/admin/accounts/{ben_account}", json={"disabled": disabled})
         assert r.status_code == 200, r.text
+    # The board is deleted and Ben leaves the workspace
+    assert admin.delete(f"/api/boards/{board}").status_code == 200
+    assert admin.delete(f"/api/workspaces/{ws}/members/{ben_account}").status_code == 200
 
     # Quota of the platform: after two invalid access keys from this address the next request
     # without a valid key waits, with the message of the policy.
@@ -310,6 +313,12 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
         {"actor": admin_actor, "account": ben_ref, "revoked_keys": 0}
     ]
     assert data("core.account.enabled") == [{"actor": admin_actor, "account": ben_ref}]
+    assert data("draw.board.deleted") == [
+        {"actor": admin_actor, "workspace_id": ws, "board": {"id": board, "name": "Plan"}}
+    ]
+    assert data("core.member.removed") == [
+        {"actor": admin_actor, "workspace": team, "account": ben_ref, "role_before": "editor"}
+    ]
     # No secret in any event: neither the password, the link, the key, nor a session.
     text = plugged.events.read_text(encoding="utf-8")
     for secret in (ADMIN_PASSWORD, token, key, *admin.cookies.values()):
@@ -351,6 +360,7 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     # The admin log is there with any receivers.
     actions = [a["action"] for a in admin.get("/api/admin/actions").json()["actions"]]
     assert actions == [
+        "core.member.removed",
         "core.account.enabled",
         "core.account.disabled",
         "core.member.role_changed",

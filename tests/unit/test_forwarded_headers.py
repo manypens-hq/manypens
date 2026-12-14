@@ -415,7 +415,7 @@ def test_read_link_cookies_are_secure_over_https_through_a_trusted_proxy(make_ap
                                     "Cookie": f"__Host-mp_csrf={csrf}"})
             assert r.status_code == 200, r.text
             cookies = set_cookies(r)
-            names = {f"__Host-mp_read_{board.replace('-', '')}", "__Host-mp_guest"}
+            names = {"__Host-mp_read", "__Host-mp_guest"}
             assert set(cookies) == names and all("Secure" in cookies[n] for n in names), cookies
             sent = "; ".join(f"{n}={cookie_value(cookies[n])}" for n in names)
             with guest.websocket_connect(f"/ws/boards/{board}",

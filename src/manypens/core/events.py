@@ -266,6 +266,12 @@ ROLE_CHANGED = EventType(
     ("actor", "workspace", "account", "role_before", "role"),
     "The role of a member in a workspace changed.",
 )
+MEMBER_REMOVED = EventType(
+    "core.member.removed",
+    1,
+    ("actor", "workspace", "account", "role_before"),
+    "A member was removed from a workspace, also one who left it; role_before is the role it had.",
+)
 MCP_CALLED = EventType(
     "core.mcp.called",
     1,
@@ -300,11 +306,12 @@ CORE_EVENTS = (
     SIGNED_IN,
     MEMBER_ADDED,
     ROLE_CHANGED,
+    MEMBER_REMOVED,
     MCP_CALLED,
     RESET_LINK_CREATED,
     ACCOUNT_DISABLED,
     ACCOUNT_ENABLED,
 )
 # The events the admin log keeps (manypens.core.adminlog): what an administrator did to an
-# account, and every change of a role in a workspace.
-ADMIN_EVENTS = (RESET_LINK_CREATED, ACCOUNT_DISABLED, ACCOUNT_ENABLED, ROLE_CHANGED)
+# account, and every change of a role in a workspace, the end of a membership included.
+ADMIN_EVENTS = (RESET_LINK_CREATED, ACCOUNT_DISABLED, ACCOUNT_ENABLED, ROLE_CHANGED, MEMBER_REMOVED)
