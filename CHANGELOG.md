@@ -26,6 +26,12 @@ release may change.
   which marks the reset links an administrator created. Existing links
   count as links of a request. An older version does not open the database
   afterward.
+- **Less work per row and per entry.** The lists of access keys and read
+  links load the accounts that created them with one query, however many
+  rows they have, and the number of valid keys of an account is counted in
+  the database. A new presence entry of a board is counted against its
+  limits without going through all entries, and the check of an update with
+  many entries of several values no longer grows with their square.
 
 ### Fixed
 
@@ -148,6 +154,14 @@ release may change.
   answers wait in turn, and a guest who would wait longer than a minute is
   closed with 1013 "try again later". See
   [docs/security.md](docs/security.md#known-limits).
+- **An ended session no longer counts for the API limit of its account.**
+  Signing out, disabling an account, and a password reset forget the
+  sessions at once; before, requests with the cookie counted for 30 more
+  seconds. A full table of sessions pushes out the one used longest ago
+  instead of emptying itself.
+- **Ended sessions, revoked access keys, and revoked read links are
+  forgotten after an hour.** The realtime channel kept each of them until
+  the server stopped.
 
 ## 0.2.0 - 2026-12-11
 
