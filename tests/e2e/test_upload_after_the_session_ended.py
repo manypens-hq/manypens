@@ -51,21 +51,22 @@ def test_an_upload_after_the_session_ended_leads_to_the_sign_in(browser: Browser
 def test_a_late_answer_after_the_sign_out_keeps_the_page_without_an_account(page: Page, fresh_instance):
     url = fresh_instance.url
     browser_setup_admin(page, fresh_instance, "ada@example.test")
-    # The first request of the start page waits in the browser until the person is signed out
+    # The requests of the start page for the workspaces (the page and the sidebar ask) wait in the browser until
+    # the person is signed out
     held: list[Route] = []
     page.route(f"{url}/api/workspaces*", lambda route: held.append(route))
     with page.expect_request(f"{url}/api/workspaces*"):
         page.goto(f"{url}/")
     eventually(lambda: held, bool, timeout=5.0, page=page)  # its route follows right after the request
-    assert len(held) == 1
     page.get_by_test_id("logout").click()
     expect(page).to_have_url(f"{url}/login")
     page.get_by_test_id("forgot-link").click()
     expect(page).to_have_url(f"{url}/forgot")
 
-    with page.expect_response(f"{url}/api/workspaces*") as answer:
-        held[0].continue_()
-    assert answer.value.status == 401
+    for route in list(held):
+        with page.expect_response(f"{url}/api/workspaces*") as answer:
+            route.continue_()
+        assert answer.value.status == 401
     page.wait_for_load_state()
     page.locator("#email").fill("ada@example.test")
     page.locator("button[type=submit]").click()
