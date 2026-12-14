@@ -5,7 +5,8 @@ image ID (the SHA-256 of the content) as its entity tag. A request whose If-None
 tag (also weak, in a list, or `*`) gets 304 without the content, but only after the permissions
 are checked: whoever has lost access to the board (removed from the workspace, read link revoked)
 gets the refusal, with a matching If-None-Match too. The same for the built-in image store, which
-sends the file, and for another store, whose content comes from `load`.
+sends the file (with the time of the file), and for another store, whose content comes from
+`load`.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import io
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass
+from email.utils import formatdate
 from pathlib import Path
 
 import pytest
@@ -130,6 +132,33 @@ def test_an_image_is_checked_again_on_every_use_with_its_id_as_the_entity_tag(
     # Pages of other origins cannot embed it
     assert r.headers["cross-origin-resource-policy"] == "same-origin"
     assert r.content == board.content
+
+
+def test_the_built_in_store_sends_the_file_and_another_store_the_content_of_load(
+    board: Board, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The built-in store keeps the image in a file, which is sent as it is: with the time of the
+    file as Last-Modified, and without reading the image through `load`. Another store has no
+    file; its content comes from `load`, and the answer has no time."""
+    store = board.member.app.state.images
+    file = store.file(f"{board.image}.png")
+    if isinstance(store, MemoryImages):
+        assert file is None
+    else:
+        assert file is not None
+
+        def load(name: str) -> bytes | None:
+            raise AssertionError(f"the image {name} was read with load instead of sent as a file")
+
+        monkeypatch.setattr(store, "load", load)
+    r = board.member.get(board.path)
+    assert r.status_code == 200
+    assert r.content == board.content
+    assert r.headers["etag"] == f'"{board.image}"'
+    if file is None:
+        assert "last-modified" not in r.headers
+    else:
+        assert r.headers["last-modified"] == formatdate(file.stat().st_mtime, usegmt=True)
 
 
 @pytest.mark.parametrize(

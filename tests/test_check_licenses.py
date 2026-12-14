@@ -1063,6 +1063,27 @@ def test_documents_that_are_not_current(
     assert repo.problems() == []
 
 
+@pytest.mark.parametrize("linux_x86_64", [True, False], ids=["on Linux x86-64", "elsewhere"])
+def test_off_linux_x86_64_a_document_that_is_not_current_names_where_it_is_compared(
+    repo: Repository, monkeypatch: pytest.MonkeyPatch, linux_x86_64: bool
+) -> None:
+    """The license texts of the installed packages can differ between platforms: outside Linux
+    x86-64, the message says that the documents are written and compared there."""
+    monkeypatch.setattr(check_licenses, "on_linux_x86_64", lambda: linux_x86_64)
+    _edited_by_hand(repo)
+    hint = (
+        " (This is not Linux x86-64: the license texts of the packages installed here can "
+        "differ, and the documents are written and compared on Linux x86-64.)"
+    )
+    problems = repo.problems()
+    one(problems, f"{dependencies.LIST} is not current")
+    problem = problems[0]
+    if linux_x86_64:
+        assert problem.endswith(f"write it with {dependencies.COMMAND}"), problem
+    else:
+        assert problem.endswith(f"write it with {dependencies.COMMAND}{hint}"), problem
+
+
 def test_a_document_that_is_missing(repo: Repository) -> None:
     (repo.root / dependencies.NOTICES).unlink()
     one(repo.problems(), "THIRD_PARTY_NOTICES.md is missing")

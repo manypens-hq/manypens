@@ -8,7 +8,7 @@
   database is touched.
 - The registry hands the events of the platform on to every tool and puts their answers together;
   two tools cannot have an MCP tool of the same name; the instructions of the whiteboard alone are
-  those of the whiteboard.
+  those of the whiteboard. The API routes of the tools answer before those of the access keys.
 - GET requests to the paths a tool exempts (the images of a board) do not count toward the rate
   limit of the API, other requests do.
 """
@@ -29,6 +29,7 @@ from typing import Any
 
 import pytest
 from conftest import MANYPENS_COMMAND, cli_environment
+from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session as DbSession
 from tool_site import distribution
@@ -412,6 +413,39 @@ def test_the_instructions_of_several_tools_follow_each_other():
     server = running.mcp_server(SimpleNamespace(version="0.0.0", state=SimpleNamespace()))
     assert server.instructions == "First.\n\nSecond."
     assert asyncio.run(server.list_tools()) == []
+
+
+def test_a_route_of_a_tool_answers_before_the_routes_of_the_access_keys(
+    clean_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API routes of the tools come before those of the access keys (manypens.core.apikeys):
+    a tool with a route of the same method and path as one of the access keys answers it. The
+    route of the access keys would refuse the request without a session (401)."""
+    from manypens.app import create_app
+
+    router = APIRouter(prefix="/api")
+
+    @router.get("/workspaces/{workspace_id}/keys")
+    def keys_of_the_tool(workspace_id: uuid.UUID) -> dict[str, str]:
+        return {"answeredBy": "probe"}
+
+    probe = Tool(
+        name="probe",
+        tool_interface=1,
+        files=Path(),
+        start=lambda app: Parts(routers=(router,)),
+    )
+    installed = registry.installed()
+    monkeypatch.setattr(registry, "installed", lambda: [*installed, probe])
+    settings = Settings(
+        database_url=clean_db,
+        base_url="http://testserver",
+        secret_key=os.environ.get("MP_SECRET_KEY", "x" * 32),
+    )
+    with TestClient(create_app(settings, announce_setup_key=False)) as client:
+        r = client.get(f"/api/workspaces/{uuid.uuid4()}/keys")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"answeredBy": "probe"}
 
 
 # --- Exemptions from the rate limit of the API ---------------------------------------------------
