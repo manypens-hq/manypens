@@ -64,6 +64,11 @@ release may change.
   lookups that run at a time (`invalid_key_lookups`), and for the wrong keys
   of the address itself. A key that was valid within the last 10 minutes is
   now looked up at once; it is still looked up, so a revoked key is refused.
+- **The stop of the application no longer leaves a connection to the
+  database open behind it.** A removal of ended data that was still running
+  when the application stopped put its connection back after the pool was
+  closed, and it stayed open until the process ended. The stop now waits up
+  to 0.3 s for it, and no further removal starts.
 
 ### Security
 
