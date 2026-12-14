@@ -787,7 +787,14 @@ def test_exactly_the_markdown_files_none_of_its_tests_reads_start_no_run() -> No
     assert "docs/reverse-proxy.md" in read
     assert {"docs/dependencies.md", "THIRD_PARTY_NOTICES.md"} <= read  # the license check
     assert {"README.md", "CLA.md", "TRADEMARKS.md", "docs/extending.md"} <= set(markdown) - read
-    assert started == read
+    # Every mention of a path counts as reading, also in a comment or a docstring: the safe side,
+    # since a file taken for read costs a run of ci.yml at most. A mention that reads nothing goes
+    # into NOT_READ, with its reason.
+    assert started == read, (
+        "Markdown files whose readers (outside the checks of the documentation and NOT_READ) do "
+        "not match the filter of ci.yml: "
+        f"{ {path: sorted(heavy_readers(path, texts)) for path in sorted(started ^ read)} }"
+    )
 
 
 def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:

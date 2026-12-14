@@ -143,3 +143,16 @@ def test_a_step_that_hangs_ends_with_the_time_limit_and_the_cleanup(
 def test_the_time_limit_has_to_be_positive(capsys: pytest.CaptureFixture[str]) -> None:
     assert install_test.main(["--time-limit", "0"]) == 2
     assert "--time-limit must be more than 0 seconds" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_the_tests_and_the_installation_test_expect_the_same_data_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str
+) -> None:
+    """Both write the default data directory out on their own, so that neither takes it from the
+    package it checks (the test above compares the installation test with the package); they
+    have to agree with each other."""
+    from conftest import platform_data_dir
+
+    monkeypatch.setattr(sys, "platform", platform)
+    assert platform_data_dir(tmp_path) == install_test.default_data_dir(platform, tmp_path, None)

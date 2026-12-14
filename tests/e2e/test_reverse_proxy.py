@@ -52,8 +52,9 @@ from smtp_test_server import CertificateAuthority
 pytestmark = pytest.mark.proxy
 
 INVALID_KEY_MAX = 3
-# Addresses of the test clients: any address of 127.0.0.0/8 reaches 127.0.0.1, and nginx sees each as its own
-# client; the browsers and nginx itself use 127.0.0.1.
+# Addresses of the test clients, and nginx sees each as its own client; the browsers and nginx itself use
+# 127.0.0.1. On Linux every address of 127.0.0.0/8 is on the loopback interface; macOS has only those that were
+# added to it (require_client_addresses).
 CLIENT_A, CLIENT_B = "127.0.0.2", "127.0.0.3"
 
 
