@@ -101,8 +101,9 @@ exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 
-# The source distribution: the sources, web/ with package-lock.json, and the built web interface as
-# src/manypens/static and src/manypens/draw/static (added by hatch_build.py).
+# The source distribution is the complete source: every file that Git tracks (the workflows, tests, scripts, and
+# uv.lock too, so that the tests and checks run from it), and the built web interface as src/manypens/static and
+# src/manypens/draw/static (added by hatch_build.py). tests/unit/test_package.py pins its top-level entries.
 [tool.hatch.build.targets.sdist]
 exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
 

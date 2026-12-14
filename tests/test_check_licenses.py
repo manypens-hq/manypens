@@ -128,6 +128,12 @@ APACHE = "License :: OSI Approved :: Apache Software License"
 BSD = "License :: OSI Approved :: BSD License"
 PROPRIETARY = "License :: Other/Proprietary License"
 GPL3 = "License :: OSI Approved :: GNU General Public License v3 (GPLv3)"
+GPL = "License :: OSI Approved :: GNU General Public License (GPL)"
+LGPL3_PLUS = "License :: OSI Approved :: GNU Lesser General Public License v3 or later (LGPLv3+)"
+PSF = "License :: OSI Approved :: Python Software Foundation License"
+ZERO_BSD = "License :: OSI Approved :: Zero-Clause BSD (0BSD)"
+CC0 = "License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication"
+PUBLIC_DOMAIN = "License :: Public Domain"
 
 
 @pytest.mark.parametrize(
@@ -163,8 +169,36 @@ GPL3 = "License :: OSI Approved :: GNU General Public License v3 (GPLv3)"
         ({"License-Expression": ["MIT"], "Classifier": [PROPRIETARY]}, True, None),
         ({"License-Expression": ["MIT"], "Classifier": [GPL3]}, True, None),
         ({"Classifier": [MIT, PROPRIETARY]}, True, None),
-        ({"Classifier": [MIT, GPL3]}, False, None),
-        ({"Classifier": [GPL3]}, True, None),
+        ({"Classifier": [MIT, PROPRIETARY]}, False, None),
+        ({"Classifier": [PROPRIETARY]}, True, None),
+        ({"Classifier": [PUBLIC_DOMAIN]}, True, None),
+        # A known classifier names its license, allowed or not (the list decides that)
+        ({"Classifier": [GPL3]}, True, "GPL-3.0-only"),
+        ({"Classifier": [MIT, GPL3]}, True, None),
+        ({"Classifier": [MIT, GPL3]}, False, "GPL-3.0-only OR MIT"),
+        (
+            {"License-Expression": ["LGPL-3.0-or-later"], "Classifier": [LGPL3_PLUS]},
+            True,
+            ("LGPL-3.0-or-later"),
+        ),
+        ({"License-Expression": ["MIT"], "Classifier": [LGPL3_PLUS]}, True, None),
+        ({"Classifier": [ZERO_BSD]}, True, "0BSD"),
+        ({"Classifier": [CC0]}, True, "CC0-1.0"),
+        ({"Classifier": [GPL]}, True, None),  # which version?
+        ({"License": ["GPL-2.0-or-later"], "Classifier": [GPL]}, True, "GPL-2.0-or-later"),
+        ({"License": ["MIT"], "Classifier": [GPL]}, True, None),
+        # A single word that is no SPDX identifier, as old metadata write it, is free text: it
+        # neither settles the license nor contradicts a classifier
+        ({"License": ["UNKNOWN"], "Classifier": [MIT]}, True, "MIT"),
+        ({"License": ["PSF"], "Classifier": [PSF]}, True, "PSF-2.0"),
+        ({"License": ["Apache"], "Classifier": [APACHE]}, True, "Apache-2.0"),
+        ({"License": ["BSD"], "Classifier": [BSD]}, True, None),  # two or three clauses?
+        ({"License": ["UNKNOWN"]}, True, None),
+        ({"License": ["UNKNOWN"], "Classifier": [MIT, APACHE]}, True, None),
+        # A single word that is an SPDX identifier is an expression and still counts
+        ({"License": ["GPL-3.0-only"], "Classifier": [MIT]}, True, None),
+        ({"License": ["SSPL-1.0"], "Classifier": [MIT]}, True, None),
+        ({"License": ["mit"], "Classifier": [APACHE]}, True, None),
         ({"Classifier": [MIT]}, True, "MIT"),
         ({"Classifier": [MIT, "License :: OSI Approved"]}, True, "MIT"),
         ({"Classifier": [MIT], "License": ["MIT License"]}, True, "MIT"),
@@ -191,6 +225,32 @@ def test_the_license_of_the_metadata(
     assert found == expected
     assert bool(problem) == (expected is None)
     assert bool(source) == (expected is not None)
+
+
+def test_every_known_classifier_names_a_license_by_its_spdx_identifier() -> None:
+    from packaging.licenses import canonicalize_license_expression
+
+    known = {**check_licenses.CLASSIFIERS, **check_licenses.VAGUE_CLASSIFIERS}
+    for classifier, licenses in known.items():
+        assert classifier.startswith("License :: "), classifier
+        assert classifier not in check_licenses.NEUTRAL_CLASSIFIERS, classifier
+        for spdx in [licenses] if isinstance(licenses, str) else sorted(licenses):
+            assert canonicalize_license_expression(spdx) == spdx, (classifier, spdx)
+
+
+def test_a_single_word_is_an_expression_only_if_it_is_an_spdx_identifier() -> None:
+    for word in ("UNKNOWN", "PSF", "Apache", "BSD", "GPL", "Proprietary"):
+        assert check_licenses.unknown_word(word), word
+    for text in (
+        "MIT",
+        "mit",
+        "GPL-3.0-only",
+        "SSPL-1.0",
+        "GPL-2.0+",
+        "MIT OR UNKNOWN",
+        "MIT License",
+    ):
+        assert not check_licenses.unknown_word(text), text
 
 
 # --- A small repository -----------------------------------------------------------------------
@@ -674,6 +734,34 @@ def test_a_new_package_with_compiled_parts_needs_an_assessment(repo: Repository)
     one(repo.problems(), "python package tool 6.0 (dev)", "no assessment")
 
 
+def test_a_package_with_only_a_source_distribution_needs_an_assessment(repo: Repository) -> None:
+    # Without a wheel the package is built when it is installed, and that build can compile code
+    sdist = 'sdist = { url = "https://example.org/beta-2.0.tar.gz" }'
+    repo.replace(
+        "uv.lock", 'wheels = [{ url = "https://example.org/beta-2.0-py3-none-any.whl" }]', sdist
+    )
+    one(
+        repo.problems(),
+        "python package beta 2.0 (runtime)",
+        "only a source distribution",
+        "no assessment",
+    )
+    # An assessment settles it, and the documents say that there is no wheel
+    with (repo.root / check_licenses.BINARY_FILE).open("a", encoding="utf-8") as file:
+        file.write(
+            '\n[[package]]\nname = "beta"\nexamined = "2.0"\ncontains = "Pure Python code."\n'
+            'assessment = "A build of it compiles nothing."\n'
+        )
+    problems = repo.problems()
+    assert problems, "the documents are outdated now"
+    assert all("not current" in problem or "outdated" in problem for problem in problems), problems
+    repo.write_documents()
+    assert repo.problems() == []
+    document = (repo.root / "docs" / "dependencies.md").read_text(encoding="utf-8")
+    assert "### beta 2.0\n" in document
+    assert "no wheel, only a source distribution" in document
+
+
 def test_an_update_of_a_runtime_package_needs_a_new_look_at_its_wheels(repo: Repository) -> None:
     repo.replace("uv.lock", 'name = "native"\nversion = "3.0"', 'name = "native"\nversion = "3.1"')
     repo.installed["native"] = ("3.1", INSTALLED["native"][1])
@@ -687,7 +775,7 @@ def test_an_assessment_of_a_package_that_is_gone_or_has_no_compiled_parts(repo: 
     path.write_text(ASSESSMENTS + extra.format("removed-long-ago"), encoding="utf-8")
     one(repo.problems(), "removed-long-ago is not in uv.lock")
     path.write_text(ASSESSMENTS + extra.format("alpha"), encoding="utf-8")
-    one(repo.problems(), "alpha has no platform-specific wheel")
+    one(repo.problems(), "alpha has only wheels without compiled parts")
     path.write_text(ASSESSMENTS + extra.format("native"), encoding="utf-8")
     one(repo.problems(), "native is assessed twice")
 
