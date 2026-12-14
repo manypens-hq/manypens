@@ -147,10 +147,11 @@ With pipx or uv, name the extra when you install:
 pipx leaves an existing installation as it is; add the driver to one with
 `pipx install --force "manypens[postgres]"`.
 
-Create the database with the encoding UTF8, exactly as below. ManyPens
-does not start with the encoding SQL_ASCII. It does not notice any other
-encoding: with LATIN1, for example, it starts, and storing text with a
-character outside that encoding fails later, in the middle of use.
+Create the database with the encoding UTF8, exactly as below. `manypens
+init`, `migrate`, and `serve` refuse a database with any other encoding
+(SQL_ASCII, LATIN1, ...) before they change anything: they say so and end
+with exit code 2. With LATIN1, for example, storing a character outside that
+encoding would fail later, in the middle of use.
 
 ```sql
 CREATE USER manypens PASSWORD 'choose-a-password';
