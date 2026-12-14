@@ -10,7 +10,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -50,7 +50,7 @@ def until(condition: Callable[[], bool], timeout: float = 30) -> bool:
 
 
 @pytest.fixture
-def make_app(clean_db, monkeypatch) -> Callable[[], tuple[Any, list[tuple[str, str]]]]:
+def make_app(clean_db, monkeypatch) -> Iterator[Callable[[], tuple[Any, list[tuple[str, str]]]]]:
     """Anna and Ben (both active); an application with an SMTP server whose mails are collected
     as (address, body)."""
     engine = make_engine(clean_db)
@@ -76,9 +76,16 @@ def make_app(clean_db, monkeypatch) -> Callable[[], tuple[Any, list[tuple[str, s
             base_url="http://testserver",
             smtp_host="smtp.example.test",
         )
-        return create_app(settings, announce_setup_key=False), sent
+        app = create_app(settings, announce_setup_key=False)
+        made.append(app)
+        return app, sent
 
-    return make
+    made: list[Any] = []
+    yield make
+    # A test reads the database through the pool of its application also after the lifespan ended
+    # (which disposed it); the pool opened again then is closed here
+    for app in made:
+        app.state.engine.dispose()
 
 
 def ask(client: TestClient, email: str) -> None:

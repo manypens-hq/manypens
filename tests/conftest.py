@@ -1,3 +1,4 @@
+import gc
 import os
 import re
 import secrets
@@ -163,6 +164,30 @@ def no_delayed_reset_work_left() -> Iterator[None]:
         later.ready.notify_all()
         ended = later.ready.wait_for(lambda: not later.busy and later.idle == later.workers, timeout=30)
     assert ended, "delayed reset work still runs 30 s after the test"
+
+
+def open_database_connections() -> int:
+    """The connections to PostgreSQL that this process holds open, after a garbage collection (which closes a
+    connection that nothing refers to any more). A pool that is never disposed keeps its connections open."""
+    psycopg = sys.modules.get("psycopg")
+    if psycopg is None:  # not imported: no connection was made
+        return 0
+    gc.collect()
+    return sum(1 for o in gc.get_objects() if isinstance(o, psycopg.Connection) and not o.closed)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_database_connections_left(request) -> Iterator[None]:
+    """After each module, the connections to PostgreSQL it opened are closed again. Every test process (each worker
+    of pytest-xdist) runs many modules one after the other; pools left open add up across them until PostgreSQL
+    refuses further clients ("too many clients already"). An application of a test closes its pool when its
+    lifespan ends (TestClient in a with block) or with app.state.engine.dispose()."""
+    before = open_database_connections()
+    yield
+    left = open_database_connections() - before
+    if left > 0:
+        pytest.fail(f"{request.module.__name__} leaves {left} connection(s) to PostgreSQL open: close the pools "
+                    "of its applications (TestClient in a with block, or app.state.engine.dispose())")
 
 
 # Tests with time limits (response time, time windows, fairness, load): scripts/test.sh runs them in a separate run

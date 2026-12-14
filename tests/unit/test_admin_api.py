@@ -2,8 +2,10 @@
 get 403, requests without a session get 401."""
 
 import os
+from collections.abc import Iterator
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session as DbSession
 from test_workspaces import put_in
@@ -16,11 +18,13 @@ from manypens.core.permissions import Role
 from manypens.main import create_app
 
 PASSWORD = "a-long-password"
+# The clients of login(), which started the lifespan of the application
+_signed_in: list[TestClient] = []
 ADMIN_GETS = ["/api/admin/workspaces", "/api/admin/accounts", "/api/admin/invitations", "/api/admin/status"]
 
 
 @pytest.fixture
-def app(clean_db):
+def app(clean_db) -> Iterator[FastAPI]:
     settings = Settings(database_url=clean_db, secret_key=os.environ.get("MP_SECRET_KEY", "x" * 32),
                         base_url="http://testserver")
     engine = make_engine(clean_db)
@@ -31,12 +35,18 @@ def app(clean_db):
             db.add(Account(email=f"{name.lower()}@example.test", name=name,
                            password_hash=security.hash_password(PASSWORD)))
     engine.dispose()
-    return create_app(settings, announce_setup_key=False)
+    app = create_app(settings, announce_setup_key=False)
+    yield app
+    # The lifespans the signed-in clients started end, and with them the pool; the other clients never start it
+    while _signed_in:
+        _signed_in.pop().__exit__(None, None, None)
+    app.state.engine.dispose()
 
 
 def login(app, name: str) -> TestClient:
     c = TestClient(app)
     c.__enter__()
+    _signed_in.append(c)
     r = c.post("/api/auth/login", json={"email": f"{name.lower()}@example.test", "password": PASSWORD},
                headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]})
     assert r.status_code == 200, r.text
