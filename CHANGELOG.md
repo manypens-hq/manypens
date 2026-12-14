@@ -34,6 +34,11 @@ release may change.
   the database. A new presence entry of a board is counted against its
   limits without going through all entries, and the check of an update with
   many entries of several values no longer grows with their square.
+- **`scripts/test.sh` runs every section** and names every section that
+  failed at the end, instead of stopping at the first failure. The sections
+  that open a browser first check that the browsers of the locked Playwright
+  version are installed (`scripts/check_browsers.py`). The end of the log
+  names the Python version of the run.
 
 ### Fixed
 
