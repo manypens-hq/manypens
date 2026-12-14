@@ -313,3 +313,47 @@ def test_foreign_image_key_is_named_in_the_message(boards):
     detail = do_import(anna, a, doc).json()["detail"]
     assert detail["path"] == '$.images["javascript:alert(1)"]' and detail["kind"] == "invalid_value"
     assert export(anna, a).json()["elements"] == []
+
+
+def reversed_keys(value):
+    """`value` with the keys of every object in it in the opposite order."""
+    if isinstance(value, dict):
+        return {key: reversed_keys(value[key]) for key in reversed(list(value))}
+    if isinstance(value, list):
+        return [reversed_keys(item) for item in value]
+    return value
+
+
+def test_the_fields_of_an_element_come_in_a_fixed_order_whatever_order_the_board_keeps():
+    """The board keeps the fields of an element in no fixed order (after a restart it may be
+    another one): the export puts them in one, id and type first, then by name, also inside the
+    fields, so that two exports of an unchanged board are the same, byte for byte."""
+    from manypens.draw.boardio import clean_raw
+
+    elements = example()["elements"]
+    raw = {el["id"]: {k: v for k, v in el.items() if k != "id"} for el in elements}
+    first, _ = clean_raw(raw)
+    second, _ = clean_raw({key: reversed_keys(value) for key, value in reversed(raw.items())})
+    assert json.dumps(first) == json.dumps(second)
+    for el in first:
+        keys = list(el)
+        assert keys[:2] == ["id", "type"]
+        assert keys[2:] == sorted(keys[2:])
+        assert list(el["style"]) == sorted(el["style"])
+
+
+def test_an_export_has_the_fields_in_the_fixed_order_however_the_file_had_them(boards):
+    _, new, anna, *_ = boards
+    plain, turned = new("Plain"), new("Turned")
+    source = example()
+    assert do_import(anna, plain, source).status_code == 200
+    reordered = {**source, "elements": [reversed_keys(el) for el in source["elements"]]}
+    assert do_import(anna, turned, reordered).status_code == 200
+    exports = [export(anna, board).json() for board in (plain, turned)]
+    for doc in exports:
+        for el in doc["elements"]:
+            keys = list(el)
+            assert keys[:2] == ["id", "type"]
+            assert keys[2:] == sorted(keys[2:])
+            assert list(el["style"]) == sorted(el["style"])
+    assert [list(el) for el in exports[0]["elements"]] == [list(el) for el in exports[1]["elements"]]

@@ -6,8 +6,9 @@ nothing else to install. A [Docker image](#docker) holds the same package.
 
 ## Requirements
 
-- Python 3.12, 3.13, 3.14, or 3.15. Debian 13, Ubuntu 24.04 or newer; on older
-  systems install a newer Python, e.g. with `uv python install 3.12`, and use
+- Python 3.12, 3.13, 3.14, or 3.15, a released version: with a pre-release
+  (such as 3.15.0b4) some packages ManyPens needs may not install or run.
+  Debian 13, Ubuntu 24.04 or newer; on older systems install a newer Python, e.g. with `uv python install 3.12`, and use
   `python3.12` in place of `python3` below (if the shell does not find it,
   `uv python find 3.12` prints its path).
 - Linux or macOS. These are the systems ManyPens is tested on; Windows is not
@@ -55,6 +56,7 @@ The tables of the tool draw were created at revision draw_0001 (1 migration).
 Next: create the first admin account.
   1. Start the server: manypens serve
   2. Open http://127.0.0.1:8100/setup
+     (if you start the server with --host or --port, at that address instead)
   3. Enter the setup key that the server prints at startup.
 ```
 
@@ -245,6 +247,9 @@ each other's changes live.
 source ~/manypens-venv/bin/activate
 pip install --upgrade manypens
 ```
+
+`manypens --version` (or `python -m manypens --version`) prints the installed
+version, before and after the update.
 
 The installation of [Running as a service](#running-as-a-service) is updated
 with `sudo /opt/manypens/venv/bin/pip install --upgrade manypens`, one made

@@ -216,9 +216,13 @@ def cmd_init(args: argparse.Namespace) -> int:
         print("\nThe first admin account exists.\n"
               f"  Start the server ({serve}) and sign in at {settings.base_url.rstrip('/')}/")
         return 0
+    # Without a base_url, the address comes from host and port as configured now; `serve --host/--port` may name
+    # another one, which init cannot know.
+    elsewhere = "" if settings.base_url_given else \
+        "\n     (if you start the server with --host or --port, at that address instead)"
     print("\nNext: create the first admin account.\n"
           f"  1. Start the server: {serve}\n"
-          f"  2. Open {settings.base_url.rstrip('/')}/setup\n"
+          f"  2. Open {settings.base_url.rstrip('/')}/setup{elsewhere}\n"
           "  3. Enter the setup key that the server prints at startup.")
     return 0
 
@@ -613,17 +617,54 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+class ReaderMayLeave:
+    """Standard output whose reader may go away before the command is done (`manypens init | head -3`). The first
+    write or flush that finds the pipe closed sends the output to devnull from then on, so that the command still
+    finishes its work (a migration is not cut off in the middle) and ends without a traceback."""
+
+    def __init__(self, stream) -> None:
+        self.stream = stream
+
+    def __getattr__(self, name: str):
+        return getattr(self.stream, name)
+
+    def _gone(self) -> None:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, self.stream.fileno())
+        os.close(devnull)
+
+    def write(self, text: str) -> int:
+        try:
+            return self.stream.write(text)
+        except BrokenPipeError:
+            self._gone()
+            return len(text)
+
+    def flush(self) -> None:
+        try:
+            self.stream.flush()
+        except BrokenPipeError:
+            self._gone()
+            self.stream.flush()  # what was left in the buffer goes to devnull
+
+
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     args = p.parse_args(argv)
     if args.command is None:
         p.print_help(sys.stderr)
         return 2
+    stdout = sys.stdout
+    sys.stdout = ReaderMayLeave(stdout)
     try:
-        return args.func(args)
+        code = args.func(args)
+        sys.stdout.flush()  # here, so that an output closed by its reader is handled before the exit
+        return code
     except ConfigError as exc:
         print(f"manypens {args.command}: {exc}", file=sys.stderr)
         return 2
+    finally:
+        sys.stdout = stdout
 
 
 if __name__ == "__main__":
