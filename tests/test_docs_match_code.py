@@ -1,7 +1,8 @@
 """The documentation names what the code has, no less and no more: every setting is in
-docs/configuration.md and every setting named there exists, every MCP tool and prompt is in
-docs/mcp.md and every `draw_...` name in the documentation is one of them, and the example of
-docs/data-format.md is the example file, which is a valid board."""
+docs/configuration.md with the default the code has, and every setting named there exists, every
+MCP tool and prompt is in docs/mcp.md, each tool with the role it needs, and every `draw_...` name
+in the documentation is one of them, and the example of docs/data-format.md is the example file,
+which is a valid board."""
 
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from test_check_package import RELEASE_CHECK
 
 from manypens.core.config import REQUEST_THREADS, SECRETS, Settings
 from manypens.core.db import POOL_OVERFLOW, POOL_SIZE
+from manypens.core.permissions import REQUIRED
 from manypens.draw import guide, mcp_tools
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +143,115 @@ def test_settings_named_in_backticks_with_a_value_exist() -> None:
         assert named <= SETTINGS, (path.name, named - SETTINGS)
 
 
+# The settings whose default the page describes in words instead of giving it as a value, with
+# the value the code has for it; COMPUTED for a default the code derives from the system or the
+# installation at the start.
+COMPUTED = object()
+DESCRIBED_DEFAULTS: dict[str, object] = {
+    "secret_key": "",
+    "base_url": "",
+    "data_dir": COMPUTED,
+    "database_url": "",
+    "smtp_port": None,
+    "web_dist": COMPUTED,
+}
+
+
+def code_defaults() -> dict[str, object]:
+    return {
+        name: field.get_default(call_default_factory=True)
+        for name, field in Settings.model_fields.items()
+    }
+
+
+def shown(value: object) -> str:
+    """A default as the page writes it: true and false in lower case, a whole number without a
+    decimal point."""
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def default_problems(
+    text: str, defaults: dict[str, object], described: dict[str, object]
+) -> list[str]:
+    """What the page on configuration gets wrong about the defaults: a value in backticks (a list
+    as values separated by commas) or "empty" that is not the default of the code, a default in
+    words for a setting that is not known to have one, and a setting known to have one whose
+    default in the code is no longer the value the words were checked for."""
+    problems = []
+    rows = re.findall(r"^\| `([a-z0-9_]+)` \| `MP_[A-Z\d_]+` \| (.*?) \|", text, re.M)
+    for name, cell in rows:
+        if name not in defaults:
+            continue
+        value = defaults[name]
+        if name in described:
+            if described[name] is not COMPUTED and described[name] != value:
+                problems.append(
+                    f"{name}: described for {described[name]!r}, the default is {value!r}"
+                )
+        elif cell == "empty":
+            if value not in ("", [], ()):
+                problems.append(f"{name}: documented as empty, the default is {value!r}")
+        elif re.fullmatch(r"`[^`]+`(?:, `[^`]+`)*", cell):
+            said = re.findall(r"`([^`]+)`", cell)
+            actual = (
+                [shown(v) for v in value] if isinstance(value, list | tuple) else [shown(value)]
+            )
+            if said != actual:
+                problems.append(
+                    f"{name}: documented as {', '.join(said)}, the default is {value!r}"
+                )
+        else:
+            problems.append(f"{name}: the default is described in words, not given: {cell}")
+    return problems
+
+
+def test_the_documented_defaults_are_those_of_the_code() -> None:
+    defaults = code_defaults()
+    rows = re.findall(
+        r"^\| `([a-z0-9_]+)` \| `MP_[A-Z\d_]+` \| (.*?) \|", read("configuration.md"), re.M
+    )
+    assert {name for name, _ in rows} == SETTINGS
+    assert default_problems(read("configuration.md"), defaults, DESCRIBED_DEFAULTS) == []
+
+
+def test_the_check_of_the_defaults_finds_a_changed_value() -> None:
+    page = read("configuration.md")
+    defaults = code_defaults()
+    assert default_problems(page, {**defaults, "port": 8200}, DESCRIBED_DEFAULTS) == [
+        "port: documented as 8100, the default is 8200"
+    ]
+    assert default_problems(
+        page, {**defaults, "import_max_bytes": 50_000_000}, DESCRIBED_DEFAULTS
+    ) == ["import_max_bytes: documented as 100000000, the default is 50000000"]
+    assert default_problems(page, {**defaults, "oauth": False}, DESCRIBED_DEFAULTS) == [
+        "oauth: documented as true, the default is False"
+    ]
+    assert default_problems(page, {**defaults, "events": ["hooks"]}, DESCRIBED_DEFAULTS) == [
+        "events: documented as empty, the default is ['hooks']"
+    ]
+    uris = [*defaults["oauth_redirect_uris"], "https://example.org/callback"]  # type: ignore[misc]
+    found = default_problems(page, {**defaults, "oauth_redirect_uris": uris}, DESCRIBED_DEFAULTS)
+    assert [problem.split(":", 1)[0] for problem in found] == ["oauth_redirect_uris"]
+    assert default_problems(page, {**defaults, "smtp_port": 25}, DESCRIBED_DEFAULTS) == [
+        "smtp_port: described for None, the default is 25"
+    ]
+    described = {k: v for k, v in DESCRIBED_DEFAULTS.items() if k not in ("base_url", "data_dir")}
+    assert default_problems(page, defaults, described) == [
+        "base_url: documented as http://<host>:<port>, the default is ''",
+        "data_dir: the default is described in words, not given: depends on the system",
+    ]
+    changed = page.replace(
+        "| `MP_LOGIN_MAX_FAILURES` | `10` |", "| `MP_LOGIN_MAX_FAILURES` | `20` |"
+    )
+    assert default_problems(changed, defaults, DESCRIBED_DEFAULTS) == [
+        "login_max_failures: documented as 20, the default is 10"
+    ]
+
+
 # --- docs/mcp.md ---------------------------------------------------------------
 
 
@@ -248,6 +359,65 @@ def test_the_check_of_the_mcp_tools_finds_what_is_missing_and_what_is_too_much()
     invented = {**pages, "operations.md": pages["operations.md"] + "\nUse `draw_delete_board`.\n"}
     assert mcp_problems(page, invented, tools, prompts) == [
         "operations.md: draw_delete_board is neither a tool nor a prompt"
+    ]
+
+
+def required_roles() -> dict[str, str]:
+    """The role each MCP tool needs, as the tools ask for it: every tool calls the frame of the
+    board tools with the action it does, which is recorded here before anything else happens."""
+    required: dict[str, str] = {}
+
+    class Recorded(Exception):
+        pass
+
+    async def run(self, ctx, tool, action, board_id, work):  # type: ignore[no-untyped-def]
+        required[tool] = REQUIRED[action].value
+        raise Recorded
+
+    async def call_every_tool() -> None:
+        server = mcp_tools.build(SimpleNamespace(version="0.0.0", state=SimpleNamespace()))
+        examples = {"string": "x", "array": [], "object": {}, "integer": 1, "number": 1}
+        for tool in await server.list_tools():
+            schema = tool.input_schema
+            arguments = {
+                name: examples[schema["properties"][name].get("type", "string")]
+                for name in schema.get("required", [])
+            }
+            with pytest.raises(Exception):  # noqa: B017, PT011 - the recorder stops every call
+                await server.call_tool(tool.name, arguments)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(mcp_tools.BoardTools, "run", run)
+        asyncio.run(call_every_tool())
+    return required
+
+
+def role_problems(page: str, required: dict[str, str]) -> list[str]:
+    """Rows of the table of tools in docs/mcp.md whose role is not the one the tool needs."""
+    rows = re.findall(r"^\| `([a-z0-9_]+)` \| (viewer|editor|owner) \|", page, re.M)
+    return [
+        f"{name}: documented for the role {role}, the tool needs {required[name]}"
+        for name, role in rows
+        if name in required and required[name] != role
+    ]
+
+
+def test_the_roles_in_the_table_of_tools_are_those_the_tools_need() -> None:
+    required = required_roles()
+    assert set(required) == registered()[0]
+    assert set(required.values()) == {"viewer", "editor"}
+    assert role_problems(read("mcp.md"), required) == []
+
+
+def test_the_check_of_the_roles_finds_a_wrong_role() -> None:
+    required = required_roles()
+    page = read("mcp.md")
+    wrong = page.replace("| `draw_copy_board` | editor |", "| `draw_copy_board` | viewer |")
+    assert role_problems(wrong, required) == [
+        "draw_copy_board: documented for the role viewer, the tool needs editor"
+    ]
+    assert role_problems(page, {**required, "draw_render_png": "editor"}) == [
+        "draw_render_png: documented for the role viewer, the tool needs editor"
     ]
 
 
@@ -489,7 +659,8 @@ def upload_problems(text: str) -> list[str]:
             r"--(?:publish|repository)-url[= ]https://test\.pypi\.org/legacy/(?:\s|$)", line
         ):
             found.append(f"line {number}: an upload that is not one to the test instance")
-        if re.search(r"(?:\s-[tpu]\b|--token|--password|--username)", line):
+        # -t, -p, -u with the value apart or attached (-tVALUE), also after other short flags (-vt)
+        if re.search(r"(?:\s-(?!-)[A-Za-z]*[tpu]|--token|--password|--username)", line):
             found.append(f"line {number}: credentials on the command line")
     return found
 
@@ -556,12 +727,28 @@ CREDENTIAL_VARIABLE = re.compile(
 
 def credential_problems(text: str) -> list[str]:
     """The lines of `text` that put the credentials of an upload into a variable of the shell (a
-    command that only removes variables puts nothing there)."""
-    return [
-        f"line {number}: credentials in a variable"
-        for number, line in commands(text)
-        if CREDENTIAL_VARIABLE.search(line) and not re.fullmatch(r"\s*unset(?:\s+\w+)+\s*", line)
-    ]
+    command that only removes variables puts nothing there): a line of a code block, or a code span
+    in the text around them that holds more than the name of a variable. Words in a sentence
+    ("read the token", "do not set `UV_PUBLISH_TOKEN`") are no command."""
+    found, in_block = [], False
+    for number, line in commands(text):
+        if CODE_FENCE.match(line):
+            in_block = not in_block
+            continue
+        if in_block:
+            parts = [line]
+        else:
+            parts = [span for span in re.findall(r"`([^`]+)`", line) if not NAME.fullmatch(span)]
+        if any(
+            CREDENTIAL_VARIABLE.search(part) and not re.fullmatch(r"\s*unset(?:\s+\w+)+\s*", part)
+            for part in parts
+        ):
+            found.append(f"line {number}: credentials in a variable")
+    return found
+
+
+# The name of a variable alone, as a sentence names it in a code span
+NAME = re.compile(r"\$?\{?[A-Za-z_][A-Za-z0-9_]*\}?")
 
 
 def test_the_documentation_uploads_checked_files_only() -> None:
@@ -648,11 +835,25 @@ def test_the_documentation_uploads_checked_files_only() -> None:
         "read -rs PYPI_PASSWORD",
         "IFS= read -r secret_token < token.txt",
     ):
-        assert credential_problems(line) == ["line 1: credentials in a variable"], line
+        assert credential_problems(f"```bash\n{line}\n```\n") == [
+            "line 2: credentials in a variable"
+        ], line
+        assert credential_problems(f"Run `{line}`.\n") == ["line 1: credentials in a variable"], (
+            line
+        )
+        assert credential_problems(f"{line}\n") == [], line  # not code: words of a sentence
     for line in (DRY_RUN, UPLOAD, RELEASE_DRY_RUN, RELEASE_UPLOAD, "read the token", UNSET):
-        assert credential_problems(line) == [], line
+        assert credential_problems(f"```bash\n{line}\n```\n") == [], line
     for line in ("unset UV_PUBLISH_URL; export UV_PUBLISH_TOKEN", "unset X && UV_PUBLISH_TOKEN=a"):
-        assert credential_problems(line) == ["line 1: credentials in a variable"], line
+        assert credential_problems(f"```\n{line}\n```\n") == [
+            "line 2: credentials in a variable"
+        ], line
+    for sentence in (
+        "Agents read secrets from the environment.",
+        "Do not set `UV_PUBLISH_TOKEN`, and do not `read` a password into `$TWINE_PASSWORD`.",
+        "The variable `${UV_PUBLISH_PASSWORD}` stays empty.",
+    ):
+        assert credential_problems(sentence) == [], sentence
     others = page.replace(RELEASE_UPLOAD_BLOCK, "", 1)
     assert upload_problems(others.replace(UPLOAD, "uv publish dist/*")) == [
         f"line {others[: others.index(UPLOAD)].count(chr(10)) + 1}: "
@@ -668,6 +869,10 @@ def test_the_documentation_uploads_checked_files_only() -> None:
         "uv publish --token pypi-abc --publish-url https://test.pypi.org/legacy/ dist/*",
         "uv publish -t pypi-abc --publish-url https://test.pypi.org/legacy/ dist/*",
         "twine upload -p pypi-abc --repository-url https://test.pypi.org/legacy/ dist/*",
+        "uv publish -tpypi-abc --publish-url https://test.pypi.org/legacy/ dist/*",
+        "uv publish -vt pypi-abc --publish-url https://test.pypi.org/legacy/ dist/*",
+        "twine upload -ppypi-abc --repository-url https://test.pypi.org/legacy/ dist/*",
+        "uv publish -u__token__ --publish-url https://test.pypi.org/legacy/ dist/*",
         RELEASE_DRY_RUN,
         RELEASE_UPLOAD,
     ):
@@ -677,6 +882,7 @@ def test_the_documentation_uploads_checked_files_only() -> None:
         == []
     )
     assert upload_problems("uv build --wheel --out-dir dist\nThe published package.") == []
+    assert upload_problems("uv -v publish --publish-url https://test.pypi.org/legacy/ dist/*") == []
 
 
 TRIAL_HEADING = "### A trial on TestPyPI\n"
