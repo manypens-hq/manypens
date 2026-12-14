@@ -4,6 +4,7 @@ What a workspace holds besides its members (in GET /api/workspaces/{id}, the adm
 from the tools of the platform: app.state.registry asks every tool (manypens.core.registry.Content)."""
 
 import uuid
+from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -47,12 +48,26 @@ def _ws(db: Db, me: Account, workspace_id: uuid.UUID, action: Action) -> Role:
         raise error(403, "forbidden") from None
 
 
+def members_of(db: Db, workspace_ids: Sequence[uuid.UUID] | None = None) -> dict[uuid.UUID, list[dict]]:
+    """The members of the given workspaces (None: of all), each with the valid keys and connections they created
+    there: two queries however many workspaces and members there are."""
+    q = (select(Membership.workspace_id, Account, Membership.role).join(Membership, Membership.account_id == Account.id)
+         .order_by(Account.name, Account.email))
+    if workspace_ids is not None:
+        q = q.where(Membership.workspace_id.in_(workspace_ids))
+    rows = db.execute(q).all()
+    counts = apikeys.active_counts(db, workspace_ids)
+    members: dict[uuid.UUID, list[dict]] = {w: [] for w in workspace_ids or ()}
+    for workspace_id, a, role in rows:
+        members.setdefault(workspace_id, []).append(
+            {"accountId": str(a.id), "name": a.name, "email": a.email, "role": role,
+             "activeKeys": counts.keys(a.id, workspace_id),
+             "activeConnections": counts.connections(a.id, workspace_id)})
+    return members
+
+
 def members_json(db: Db, workspace_id: uuid.UUID) -> list[dict]:
-    rows = db.execute(select(Account, Membership.role).join(Membership, Membership.account_id == Account.id)
-                      .where(Membership.workspace_id == workspace_id).order_by(Account.name, Account.email)).all()
-    return [{"accountId": str(a.id), "name": a.name, "email": a.email, "role": role,
-             "activeKeys": apikeys.active_key_count(db, a.id, workspace_id),
-             "activeConnections": apikeys.active_connections(db, a.id, workspace_id)} for a, role in rows]
+    return members_of(db, [workspace_id])[workspace_id]
 
 
 # --- Workspaces --------------------------------------------------------------------------------------------------

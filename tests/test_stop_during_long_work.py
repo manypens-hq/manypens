@@ -14,6 +14,9 @@ board, its images and the boards of the workspace are as before the import.
 The end of the process itself is also tested in this process (os._exit replaced): a thread still
 working at the end of the time is left with the warning; without a stop signal nothing is ended.
 
+A server without work stops within a fraction of a second; Ctrl+C pressed again and again until
+then, and while the process ends, does not end it with the signal: the exit code stays 0.
+
 Time limits: in SERIAL_MODULES of tests/conftest.py.
 """
 
@@ -724,9 +727,9 @@ from manypens import cli
 done = pathlib.Path(sys.argv[1])
 waiting = threading.Event()
 end_threads = cli._end_threads
-def watched(began):
+def watched(began, **options):
     waiting.set()
-    return end_threads(began)
+    return end_threads(began, **options)
 cli._end_threads = watched
 def work():
     if waiting.wait(60):
@@ -827,3 +830,70 @@ def test_further_sigints_during_the_stop_end_it_in_time_without_a_traceback(
     with contextlib.closing(sqlite3.connect(database(site_))) as db:
         assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     assert snapshot(site_) == before
+
+
+# How long Ctrl+C is pressed again and again after the first one, and how often per second
+PRESSED_S = 3.0
+PRESSES_PER_S = 500
+# Stops of an idle server in a row: each has a moment of its own when the interpreter exits
+IDLE_STOPS = 3
+
+
+def test_ctrl_c_again_and_again_at_an_idle_server_ends_it_with_exit_code_0(
+    site: tuple[Site, subprocess.Popen],  # noqa: F811
+) -> None:
+    """Without work the stop takes a fraction of a second, so a second Ctrl+C can come while the
+    interpreter exits, after it has put back the default handler of SIGINT; the process then ended
+    with the signal (exit code -2). Here Ctrl+C goes to the process group again and again from the
+    first one on, until the process has ended: every time with exit code 0, in time, and without a
+    traceback."""
+    site_, proc = site
+    log = site_.tmp / "serve.log"
+    for stop in range(IDLE_STOPS):
+        if stop:
+            port = str(site_.port)
+            command = [
+                str(MANYPENS_COMMAND),
+                "serve",
+                "--data-dir",
+                str(site_.data),
+                "--port",
+                port,
+            ]
+            with log.open("w") as out:
+                proc = subprocess.Popen(
+                    command,
+                    cwd=site_.tmp,
+                    env=site_.env,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+            register_instance(proc.pid)
+        try:
+            deadline = time.monotonic() + 30
+            while not _up(site_):
+                assert proc.poll() is None, "the server ended"
+                assert time.monotonic() < deadline, "the server did not start"
+                time.sleep(0.1)
+            began = time.monotonic()
+            presses = 0
+            while proc.poll() is None and time.monotonic() - began < PRESSED_S:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGINT)
+                presses += 1
+                time.sleep(1 / PRESSES_PER_S)
+            code = proc.wait(timeout=60)
+            took = time.monotonic() - began
+            text = log.read_text(errors="replace")
+            assert presses > 1, presses
+            assert code == 0, (stop, code, presses, text[-3000:])
+            assert took < STOP_LIMIT_S, (took, text[-3000:])
+            for bad in ("Traceback", "KeyboardInterrupt"):
+                assert bad not in text, text[-3000:]
+        finally:
+            if proc.poll() is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(timeout=10)
+            unregister_instance(proc.pid)

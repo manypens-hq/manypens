@@ -302,7 +302,27 @@ def _int_if_whole(v):
     return int(v) if isinstance(v, float) and v.is_integer() else v
 
 
+# The fields an exported element starts with; the others follow in the order of their names
+LEADING_FIELDS = ("id", "type")
+
+
+def _in_order(value: Any) -> Any:
+    """`value` with the keys of every object in it in the order of their names. The board keeps the fields of an
+    element in no fixed order (it may differ after a restart), and an export of an unchanged board stays the same."""
+    if isinstance(value, dict):
+        return {key: _in_order(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_in_order(item) for item in value]
+    return value
+
+
 def _clean(raw: dict, element_id: str) -> dict:
+    el = _cleaned(raw, element_id)
+    ordered = _in_order(el)
+    return {**{key: ordered[key] for key in LEADING_FIELDS if key in ordered}, **ordered}
+
+
+def _cleaned(raw: dict, element_id: str) -> dict:
     el = {k: v for k, v in raw.items() if k != "style"}
     el["id"] = element_id
     el["style"] = _style(raw.get("style"))

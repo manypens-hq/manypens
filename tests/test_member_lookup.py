@@ -90,7 +90,8 @@ def ctx(clean_db):
     )
     app = create_app(settings, announce_setup_key=False)
     recorder = Recorder()
-    app.state.events.sinks = (*app.state.events.sinks, recorder)
+    # within the request, so that the events are there when its answer is
+    app.state.events.immediate = (*app.state.events.immediate, recorder)
     with TestClient(app) as anna, TestClient(app) as ada:
         for client, name in ((anna, "Anna"), (ada, "Ada")):
             token = client.get("/api/session").json()["csrfToken"]

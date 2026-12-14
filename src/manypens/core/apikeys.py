@@ -155,6 +155,49 @@ def active_connections(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.
     return counts
 
 
+class ActiveCounts:
+    """The valid access keys and OAuth connections of many accounts, counted by the database in one query, for the
+    lists that name them in every row (members of a workspace, accounts in the admin area): the same numbers as
+    active_key_count and active_connections, without a query per row."""
+
+    def __init__(self, rows: Sequence[tuple[uuid.UUID, uuid.UUID, str, bool, int]]) -> None:
+        # (account, workspace) and (account, None) → [access keys, {role of a connection: number}]
+        self._counts: dict[tuple[uuid.UUID, uuid.UUID | None], tuple[list[int], dict[str, int]]] = {}
+        for account_id, workspace_id, role, connection, number in rows:
+            for where in (workspace_id, None):
+                keys, connections = self._counts.setdefault((account_id, where), ([0], {}))
+                if connection:
+                    connections[role] = connections.get(role, 0) + number
+                else:
+                    keys[0] += number
+
+    def keys(self, account_id: uuid.UUID, workspace_id: uuid.UUID | None = None) -> int:
+        """As active_key_count."""
+        counts = self._counts.get((account_id, workspace_id))
+        return counts[0][0] if counts else 0
+
+    def connections(self, account_id: uuid.UUID, workspace_id: uuid.UUID | None = None) -> dict[str, int]:
+        """As active_connections."""
+        found = self._counts.get((account_id, workspace_id))
+        counts = {str(role): 0 for role in KEY_ROLES}
+        if found:
+            for role, number in found[1].items():
+                counts[role] = counts.get(role, 0) + number
+        return counts
+
+
+def active_counts(db: DbSession, workspace_ids: Sequence[uuid.UUID] | None = None) -> ActiveCounts:
+    """Count the valid access keys and OAuth connections of every account, per workspace and role, in the given
+    workspaces (None: in all)."""
+    connection = ApiKey.resource.is_not(None)
+    q = (select(ApiKey.created_by, ApiKey.workspace_id, ApiKey.role, connection, func.count())
+         .where(ApiKey.created_by.is_not(None), ApiKey.revoked_at.is_(None), ApiKey.expires_at > utcnow())
+         .group_by(ApiKey.created_by, ApiKey.workspace_id, ApiKey.role, connection))
+    if workspace_ids is not None:
+        q = q.where(ApiKey.workspace_id.in_(workspace_ids))
+    return ActiveCounts([tuple(row) for row in db.execute(q).all()])
+
+
 # Entries the server writes into the action log itself carry codes instead of texts; the web client translates
 # them. Their tool is `core`, and `action` names what happened:
 REVOCATION = "key_revoked"
