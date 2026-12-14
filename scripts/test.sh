@@ -5,6 +5,10 @@
 #   scripts/test.sh SECTION...         only the given sections
 #   scripts/test.sh [SECTION...] -- ARGS   pass ARGS on to pytest
 #
+# A section stops at its first failing command, the run goes on with the next
+# section. The end of the log names every section that failed; the exit code
+# is 1 if one did, 2 for wrong usage.
+#
 # Sections:
 #   lint     ruff (lint and format check), mypy
 #   unit     Python tests without a browser
@@ -37,7 +41,15 @@
 # (MP_TEST_KEEP_RUNNING=1 keeps it). "e2e" and "proxy" need the Playwright
 # browsers: uv run playwright install chromium firefox
 # "install" needs Node.js and npm to build the wheel, Chromium, and access to
-# the package index for pip.
+# the package index for pip. Without the browsers of the locked Playwright
+# version, "e2e", "proxy", and "install" fail at once and name the command that
+# installs them (scripts/check_browsers.py).
+#
+# The tests run with the Python of the development environment, which uv
+# chooses (the end of the log names its version). The continuous integration
+# uses Python 3.12, the oldest supported version; UV_PYTHON=3.12 gives the
+# same locally (uv installs it if it is missing). A newer local Python is fine:
+# it covers the newer version.
 # "licenses" needs the browser packages (npm ci in web/, done if
 # web/node_modules is missing) and runs on Linux x86-64: it reads the license
 # texts from the installed packages.
@@ -172,7 +184,27 @@ run_pytest() {
     return "$rc_serial"
 }
 
+# Each section runs on its own, in a subshell that stops at its first failing command. A failing
+# section does not stop the run: the sections after it run as well, and the end of the log names
+# every section that failed. `section_ran` is called right after the subshell, with its exit code.
+FAILED=()
+section_ran() {
+    local rc=$?
+    set -e
+    if [ "$rc" -ne 0 ]; then
+        echo "test.sh: the section $1 failed (exit code $rc)" >&2
+        FAILED+=("$1")
+    fi
+}
+
+# Whether the Playwright browsers of the locked Playwright version are installed; a missing browser fails the section
+# with the command that installs it, instead of a failure in every single test.
+check_browsers() {
+    run uv run --no-sync python scripts/check_browsers.py "$@"
+}
+
 STARTED_ENVIRONMENT=0
+ENVIRONMENT_FAILED=0
 stop_environment() {
     if [ "$STARTED_ENVIRONMENT" -eq 1 ] && [ "${MP_TEST_KEEP_RUNNING:-0}" != "1" ]; then
         scripts/dev.sh stop >/dev/null || true
@@ -180,58 +212,76 @@ stop_environment() {
 }
 trap stop_environment EXIT
 
-step "Dependencies"
-# The PostgreSQL driver is an extra of the package; development and tests need it.
-run uv sync --locked --extra postgres
-
-if selected lint; then
-    step "Lint"
-    run uv run --no-sync ruff check .
-    run uv run --no-sync ruff format --check .
-    run uv run --no-sync ruff check "${STRICT_SRC_PATHS[@]}"
-    run uv run --no-sync ruff format --check "${STRICT_SRC_PATHS[@]}"
-    run uv run --no-sync ruff check --config ruff-baseline.toml "${BASELINE_LINT_PATHS[@]}"
-    run uv run --no-sync ruff format --check --config ruff-baseline.toml "${BASELINE_FORMAT_PATHS[@]}"
-    run uv run --no-sync mypy
-fi
-
-if selected proxy; then
-    # Checked before anything starts: a missing nginx fails the run instead of skipping the tests.
-    if [ -n "${MP_NGINX_IMAGE:-}" ]; then
-        command -v docker >/dev/null 2>&1 || {
-            echo "test.sh: MP_NGINX_IMAGE is set, but docker is not installed" >&2
-            exit 1
-        }
-    elif [ -n "${MP_NGINX_BIN:-}" ]; then
-        [ -x "$MP_NGINX_BIN" ] || {
-            echo "test.sh: MP_NGINX_BIN ($MP_NGINX_BIN) is not an executable file" >&2
-            exit 1
-        }
-    elif ! command -v nginx >/dev/null 2>&1 && [ ! -x /usr/sbin/nginx ] && [ ! -x /usr/local/sbin/nginx ]; then
-        echo "test.sh: the section proxy needs nginx: install it (for example apt-get install nginx)," \
-            "set MP_NGINX_BIN to its path, or set MP_NGINX_IMAGE to a Docker image of nginx" >&2
+# The sections "unit", "e2e", and "proxy" cannot run without the development environment.
+needs_environment() {
+    if [ "$ENVIRONMENT_FAILED" -ne 0 ]; then
+        echo "test.sh: the development environment did not start (see above)" >&2
         exit 1
+    fi
+}
+
+step "Dependencies"
+# The PostgreSQL driver is an extra of the package; development and tests need it. Nothing runs without it.
+run uv sync --locked --extra postgres || {
+    echo "test.sh: the dependencies could not be installed, no section ran" >&2
+    exit 1
+}
+
+# nginx for the section proxy, looked for before anything starts: without it the section fails at once.
+NGINX_MISSING=""
+if selected proxy; then
+    if [ -n "${MP_NGINX_IMAGE:-}" ]; then
+        command -v docker >/dev/null 2>&1 || NGINX_MISSING="MP_NGINX_IMAGE is set, but docker is not installed"
+    elif [ -n "${MP_NGINX_BIN:-}" ]; then
+        [ -x "$MP_NGINX_BIN" ] || NGINX_MISSING="MP_NGINX_BIN ($MP_NGINX_BIN) is not an executable file"
+    elif ! command -v nginx >/dev/null 2>&1 && [ ! -x /usr/sbin/nginx ] && [ ! -x /usr/local/sbin/nginx ]; then
+        NGINX_MISSING="the section proxy needs nginx: install it (for example apt-get install nginx), set"
+        NGINX_MISSING="$NGINX_MISSING MP_NGINX_BIN to its path, or set MP_NGINX_IMAGE to a Docker image of nginx"
     fi
 fi
 
-if selected unit || selected e2e || selected proxy; then
+if selected lint; then
+    step "Lint"
+    set +e
+    (
+        set -e
+        run uv run --no-sync ruff check .
+        run uv run --no-sync ruff format --check .
+        run uv run --no-sync ruff check "${STRICT_SRC_PATHS[@]}"
+        run uv run --no-sync ruff format --check "${STRICT_SRC_PATHS[@]}"
+        run uv run --no-sync ruff check --config ruff-baseline.toml "${BASELINE_LINT_PATHS[@]}"
+        run uv run --no-sync ruff format --check --config ruff-baseline.toml "${BASELINE_FORMAT_PATHS[@]}"
+        run uv run --no-sync mypy
+    )
+    section_ran lint
+fi
+
+if selected unit || selected e2e || { selected proxy && [ -z "$NGINX_MISSING" ]; }; then
     step "Development environment"
     case "$(scripts/dev.sh status)" in
         *"application: stopped"*) STARTED_ENVIRONMENT=1 ;;
     esac
     # Always restart, so the tests never run against an outdated application.
-    scripts/dev.sh start
+    scripts/dev.sh start || ENVIRONMENT_FAILED=$?
 fi
 
 if selected unit; then
     step "Python tests"
-    # -rfEsp: the log names every test with its result.
-    run_pytest "not e2e and not proxy" -rfEsp ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}
+    set +e
+    (
+        set -e
+        needs_environment
+        # -rfEsp: the log names every test with its result.
+        run_pytest "not e2e and not proxy" -rfEsp ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}
+    )
+    section_ran unit
 fi
 
 if selected web; then
     step "Browser unit tests, type check, build"
+    set +e
     (
+        set -e
         cd web
         if [ ! -d node_modules ]; then npm ci --no-audit --no-fund >/dev/null; fi
         npm test --silent -- --reporter=verbose
@@ -242,43 +292,93 @@ if selected web; then
         npm run build --silent -- --outDir "$out" >/dev/null || { rm -rf "$out"; exit 1; }
         rm -rf "$out"
     )
+    section_ran web
 fi
 
 if selected e2e; then
     step "Browser tests (${BROWSERS[*]})"
-    run_pytest "e2e" -rfEsp "${BROWSER_ARGS[@]}" ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}
+    set +e
+    (
+        set -e
+        needs_environment
+        check_browsers "${BROWSERS[@]}"
+        run_pytest "e2e" -rfEsp "${BROWSER_ARGS[@]}" ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}
+    )
+    section_ran e2e
 fi
 
 if selected proxy; then
     step "Browser tests through nginx (chromium)"
-    # One process: the tests share one instance behind nginx and are time-critical (serial) anyway.
-    run uv run --no-sync pytest -q -m proxy -rfEsp --browser chromium ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}
+    set +e
+    (
+        set -e
+        # A missing nginx fails the section instead of skipping its tests.
+        if [ -n "$NGINX_MISSING" ]; then
+            echo "test.sh: $NGINX_MISSING" >&2
+            exit 1
+        fi
+        needs_environment
+        check_browsers chromium
+        # One process: the tests share one instance behind nginx and are time-critical (serial) anyway.
+        run uv run --no-sync pytest -q -m proxy -rfEsp --browser chromium ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}
+    )
+    section_ran proxy
 fi
 
 if selected install; then
     step "Installation test (Python ${MP_TEST_INSTALL_PYTHON:-3.12})"
-    run uv run --no-sync python scripts/install_test.py --python "${MP_TEST_INSTALL_PYTHON:-3.12}"
+    set +e
+    (
+        set -e
+        check_browsers chromium
+        run uv run --no-sync python scripts/install_test.py --python "${MP_TEST_INSTALL_PYTHON:-3.12}"
+    )
+    section_ran install
 fi
 
 if selected licenses; then
     step "Licenses"
-    if [ ! -d web/node_modules ]; then (cd web && npm ci --no-audit --no-fund >/dev/null); fi
-    run uv run --no-sync python scripts/check_licenses.py
+    set +e
+    (
+        set -e
+        if [ ! -d web/node_modules ]; then (cd web && npm ci --no-audit --no-fund >/dev/null); fi
+        run uv run --no-sync python scripts/check_licenses.py
+    )
+    section_ran licenses
 fi
 
 if selected docs; then
     step "Documentation"
-    run uv run --no-sync python scripts/check_docs.py
-    # One process: these tests only read files. The section "unit" runs them as well.
-    run uv run --no-sync pytest -q -m docs -rfEsp -p no:cacheprovider ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}
+    set +e
+    (
+        set -e
+        run uv run --no-sync python scripts/check_docs.py
+        # One process: these tests only read files. The section "unit" runs them as well.
+        run uv run --no-sync pytest -q -m docs -rfEsp -p no:cacheprovider ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"}
+    )
+    section_ran docs
 fi
 
 if selected clean; then
     step "Repository hygiene"
-    # No paths: the whole repository, new files included.
-    run uv run --no-sync python scripts/check_clean.py
-    run uv run --no-sync python scripts/check_clean.py --git-log
+    set +e
+    (
+        set -e
+        # No paths: the whole repository, new files included.
+        run uv run --no-sync python scripts/check_clean.py
+        run uv run --no-sync python scripts/check_clean.py --git-log
+    )
+    section_ran clean
 fi
 
 step ""
-echo "All checks passed. (sections: ${SECTIONS[*]}, database: $MP_TEST_DATABASE, browsers: ${BROWSERS[*]}, ${MP_TEST_GROUP:+group: $MP_TEST_GROUP, }total: $((SECONDS - START_ALL)) s, workers: $WORKERS)"
+# The Python of the development environment, which ran the tests: the continuous integration uses 3.12.
+PYTHON_VERSION="$(uv run --no-sync python -c 'import platform; print(platform.python_version())')" ||
+    PYTHON_VERSION="unknown"
+SUMMARY="sections: ${SECTIONS[*]}, database: $MP_TEST_DATABASE, browsers: ${BROWSERS[*]}, python: $PYTHON_VERSION"
+SUMMARY="$SUMMARY, ${MP_TEST_GROUP:+group: $MP_TEST_GROUP, }total: $((SECONDS - START_ALL)) s, workers: $WORKERS"
+if [ ${#FAILED[@]} -gt 0 ]; then
+    echo "FAILED sections: ${FAILED[*]} ($SUMMARY)" >&2
+    exit 1
+fi
+echo "All checks passed. ($SUMMARY)"

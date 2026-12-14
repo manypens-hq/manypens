@@ -13,7 +13,10 @@ temporary file (multipart) before it is turned away. `BodyLimit` counts the body
   that does not (a page, a file, a GET) answers as usual, as without the body, without an error: it calls receive()
   only to learn whether the client has gone (a file or a stream), and the body it would get beyond the limit is
   passed over (read and dropped, nothing kept) until the client has gone or the response is complete (an announced
-  Content-Length alone changes nothing);
+  Content-Length alone changes nothing). Such a response closes the connection once it is complete (`Connection:
+  close`) whenever the body is above the limit or of unknown length (chunked) and has not arrived completely when the
+  response starts: otherwise the server would read the rest of the body, up to any size, before the next request on
+  the connection;
 - a route that reads its body itself, with a limit of its own and after its checks, sets that limit with `allow`
   before it reads (the import of a board, an image, the MCP endpoint). Until then the body stays unread, so a client
   that may not send it has nothing read.
@@ -83,6 +86,7 @@ class BodyLimit:
         scope[SCOPE_KEY] = state
         declared = _content_length(scope)
         received = 0
+        ended = False  # the last part of the body has arrived
         answered = False  # the response has started
         passing = False  # a route that does not read its body got more than the limit: the rest is passed over
 
@@ -96,7 +100,7 @@ class BodyLimit:
                     return message
 
         async def limited() -> dict:
-            nonlocal received, passing
+            nonlocal received, ended, passing
             limit = state.value
             if limit is None or answered:
                 # The route counts the body itself; or the response has started, and the limit could not be answered
@@ -110,6 +114,7 @@ class BodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
+                ended = ended or not message.get("more_body", False)
                 if received > limit:
                     if reads:
                         raise state.error or body_too_large(limit)
@@ -120,10 +125,24 @@ class BodyLimit:
                     return await pass_over()
             return message
 
+        def unread_rest() -> bool:
+            """Whether a body the route does not read is above the limit or of unknown length, and has not arrived
+            completely: after the response, the server would read the rest of it up to its end."""
+            if ended or state.value is None or _reads_body(scope, state):
+                return False
+            if passing:
+                return True
+            if declared is not None:
+                return declared > state.value
+            return _chunked(scope)
+
         async def sending(message: dict) -> None:
             nonlocal answered
             if message["type"] == "http.response.start":
                 answered = True
+                headers = list(message.get("headers", []))
+                if unread_rest() and not any(name.lower() == b"connection" for name, _ in headers):
+                    message = {**message, "headers": [*headers, (b"connection", b"close")]}
             await send(message)
 
         await self.app(scope, limited, sending)
@@ -137,3 +156,8 @@ def _content_length(scope: dict) -> int | None:
             except ValueError:
                 return None
     return None
+
+
+def _chunked(scope: dict) -> bool:
+    return any(name.lower() == b"transfer-encoding" and b"chunked" in value.lower()
+               for name, value in scope.get("headers", []))

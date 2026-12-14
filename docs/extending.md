@@ -201,9 +201,14 @@ cannot go past it; the refusal is 409 `too_many_boards` with the limit. A tool a
 `quota(app, name, limit, workspace_id=..., account_id=...)` and refuses with
 `exceeded(status, detail, limit)`.
 
-**Receivers of events** (`EventSink`): `receive(event)`, called in a thread of the thread pool after
-the change is stored. A receiver that fails is logged; the request and the other receivers go on.
-The admin log is always a receiver.
+**Receivers of events** (`EventSink`): `receive(event)`, called after the change is stored, apart
+from the request that reported it: one thread of the server hands the events to the receivers one
+after the other, in the order they were reported, so a slow receiver delays no request but every
+later event. A receiver that fails is logged; the other receivers go on. At most 10,000 events wait
+for the receivers; a further one is dropped, and the log says so with the number dropped. When the
+server stops, the receivers get what still waits for up to 5 seconds, within the time of the stop
+([Operations](operations.md)); the log names the number of events left over.
+The admin log is always a receiver; it gets its events within the request.
 
 ```python
 from manypens.extensions import EventSink

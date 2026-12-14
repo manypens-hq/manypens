@@ -2,7 +2,23 @@
 // (tests/unit/test_rough_port.py). Calls rough the way web/draw/board/shapes.ts does: roughOptions, seeded, toPaths.
 //
 //   node web/scripts/rough_fixtures.mjs > tests/unit/fixtures/rough_paths.json
+//
+// The fixture is the output of Node on arm64 (Node 22 and 24 give the same), where it comes out byte for byte. V8
+// computes Math.sin and Math.cos with its own code, which the C++ compiler builds with FMA instructions (a*b+c in one
+// step) on arm64 and without them on x86-64. On x86-64 a few numbers therefore differ in their last digits (16
+// numbers in 5 of the cases, by at most 4 units in the last place); the port follows arm64 (_FMA in rough.py). The
+// script refuses another architecture, so that the fixture does not change by accident; --any-arch writes the output
+// all the same (the test compares the port without FMA with it).
 import rough from "roughjs";
+
+if (process.arch !== "arm64" && !process.argv.includes("--any-arch")) {
+  process.stderr.write(
+    `rough_fixtures.mjs: the fixture is the output of Node on arm64; on ${process.arch} V8 computes Math.sin and ` +
+      "Math.cos without FMA, and a few numbers differ in their last digits. Run it on arm64, or pass --any-arch " +
+      "to write the output of this architecture.\n",
+  );
+  process.exit(1);
+}
 
 const gen = rough.generator();
 

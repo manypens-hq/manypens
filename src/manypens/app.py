@@ -77,7 +77,10 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
         mail.stop_sending()
         # Before the process ends, the requests the server cancelled answer (503) and log, and the senders of the mails
         # just stopped put back what they changed for them (an invitation): both within ANSWER_CANCELLED_S
-        await asyncio.gather(app.state.connections.answered(), mail.wait_settled(shutdown.ANSWER_CANCELLED_S))
+        # Meanwhile the receivers of events get what still waits for them, up to events.DRAIN_S, after a stop signal
+        # only until the end of the process (Bus.stop_limit)
+        await asyncio.gather(app.state.connections.answered(), mail.wait_settled(shutdown.ANSWER_CANCELLED_S),
+                             asyncio.to_thread(app.state.events.close))
         engine.dispose()
 
     app = FastAPI(title="ManyPens", version=__version__, docs_url=None, redoc_url=None,
@@ -115,10 +118,14 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     # (manypens.core.registry.SERVER_PREFIXES).
     oauth.install(app)
     auth.install(app, engine)
-    # The events of the platform and of the tools; the admin log keeps the admin events, then every chosen receiver
+    # The events of the platform and of the tools; the admin log keeps the admin events within the request, every
+    # chosen receiver gets them from the delivery thread of the bus
+    app.state.admin_log = adminlog.AdminLog(app.state.sessionmaker)
     app.state.events = events.Bus(
         (*events.CORE_EVENTS, *(event_type for tool in tools for event_type in tool.event_types)),
-        (adminlog.AdminLog(app.state.sessionmaker), *chosen.sinks))
+        chosen.sinks, immediate=(app.state.admin_log,))
+    # `manypens serve` names the latest time its process ends once it begins to stop
+    app.state.on_stop_limit = [app.state.events.stop_limit]
     # The platform (manypens.core) with its tools (manypens.core.registry): what they hold in the answers of the
     # workspaces, the admin area, and the action log, their API routes after those of the workspaces, their realtime
     # channels after every API route, and their tools in the MCP server.

@@ -19,6 +19,17 @@ release may change.
   server does not answer ends with 502 `mail_failed` after that time; before,
   each step of the mail could wait 20 seconds and held a thread of the
   server that long.
+- **`missedEntries` in `GET /api/admin/actions`** (`count`, `lastAt`): the
+  admin log tries an entry it cannot write once more, and counts the events
+  whose entry is missing since the start. See
+  [docs/operations.md](docs/operations.md).
+- **Board previews.** `GET /api/boards/{id}/preview` answers members of the
+  workspace with a small PNG of the board (at most 480 × 270 pixels), or says
+  why there is none: `drawing`, `empty`, or `too_large`. A board is drawn
+  again once it has been quiet for 30 seconds; until then the older picture
+  is served as outdated. Previews are drawn one at a time in a worker process
+  of their own with a limit of 30 seconds, apart from the PNGs of agents.
+  Read links get none.
 - **Shared parts for tools.** `@manypens/shell` exports `Dialog` (the focus
   stays inside, Escape and Cancel close it, the focus returns to its button;
   optionally not dismissible), `ConfirmDialog` (Cancel first, a red button
@@ -45,6 +56,28 @@ release may change.
   the database. A new presence entry of a board is counted against its
   limits without going through all entries, and the check of an update with
   many entries of several values no longer grows with their square.
+- **Events reach the configured receivers outside the request.** A delivery
+  thread hands them on in order, from a queue of 10,000 (above that they are
+  dropped with a warning); a slow or failing receiver no longer holds up a
+  request. At a stop the thread gets 5 seconds at most for what is left. The
+  admin log still writes in the request. See
+  [docs/extending.md](docs/extending.md).
+- **The lists of members and of accounts** for owners and administrators
+  load the members and count the access keys and connections with a fixed
+  number of queries, however many rows they have. A connection that leaves a
+  board removes its presence entry without going through the others.
+- **`scripts/test.sh` runs every section** and names every section that
+  failed at the end, instead of stopping at the first failure. The sections
+  that open a browser first check that the browsers of the locked Playwright
+  version are installed (`scripts/check_browsers.py`). The end of the log
+  names the Python version of the run.
+- **The installation test ends after 9 minutes in all**
+  (`scripts/install_test.py --time-limit`), with a message that names the
+  step, and cleans up, before its job in the continuous integration is
+  cancelled.
+- **Migration `draw_0002`** adds the table `draw_board_previews`, one
+  preview per board, deleted with its board. An older version does not open
+  the database afterward.
 - **Colors and type.** The page is a step darker than the cards, columns a
   step darker still, and muted text reaches 4.5:1 on all of them in both
   schemes. Identifiers, key prefixes, times, and counts use Geist Mono
@@ -166,6 +199,24 @@ release may change.
   read and checked in a worker process; one nobody has open is no longer
   loaded for it. An export that takes longer than 180 s there answers 503
   `export_timeout`.
+- **Lifespans of one application that overlap** each run a session manager
+  of the MCP SDK of their own; two that started at the same time could take
+  the same one, and the second failed to start. When the inner of two nested
+  lifespans ends, `/mcp` is served by the outer one again.
+- **A body that a route does not read** is no longer read after the answer
+  has begun: the server answers with `Connection: close` and closes the
+  connection, instead of taking in the rest of a large or endless body.
+- **Ctrl+C again while the server stops** ends it with exit code 0 also when
+  it had no work, instead of -2.
+- **A PostgreSQL database whose encoding is not UTF8** is refused by `init`,
+  `migrate`, and `serve` with a message and exit code 2. SQL_ASCII ended with
+  a traceback, LATIN1 with errors 500 once a text did not fit.
+- **The fields of an element in a JSON export** come in a fixed order: two
+  exports of an unchanged board are the same, byte for byte.
+- **`manypens init | head -3`** finishes its work and ends without a
+  traceback when the reader closes the output. Its hint to the setup names
+  the configured port, and that `serve --host` or `--port` changes the
+  address.
 
 ### Security
 

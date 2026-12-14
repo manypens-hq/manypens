@@ -5,7 +5,8 @@ Python, resvg) take seconds for large boards. In the process of the application 
 through the GIL, and with it the realtime channel of all boards. Worker processes do the computing instead, and the
 application waits for them without blocking. The number of workers is small, so that 2 cores and 4 GB are enough.
 
-A job runs at most JOB_TIMEOUT_S seconds. A job that takes longer (a hanging one, or one far beyond the limits of
+A job runs at most JOB_TIMEOUT_S seconds (a board preview, which has a worker process of its own, at most
+PREVIEW_TIME_LIMIT_S). A job that takes longer (a hanging one, or one far beyond the limits of
 a board) gets the error TimedOut, and its worker process is stopped; the next job gets a new one. Each worker process
 has at most one job at a time, so that the time of a job counts from its start, not from its wait; jobs of other
 callers that ran in the same pool at that moment are started again once.
@@ -121,9 +122,10 @@ class _Workers:
     not take `lock` either: the threads of the pool and the timers hold it while they start a new pool in place of a
     stopped or broken one."""
 
-    def __init__(self, kind: str, size: int) -> None:
+    def __init__(self, kind: str, size: int, limit: str = "JOB_TIMEOUT_S") -> None:
         self.kind = kind
         self.size = size
+        self.limit = limit  # the name of the module setting that holds the time limit, read when a job starts
         self.lock = threading.RLock()
         self.pool: ProcessPoolExecutor | None = None
         self.running: dict[Future, _Job] = {}
@@ -135,6 +137,11 @@ class _Workers:
         self.incoming: deque[_Job] = deque()
         self.starter: threading.Thread | None = None
         atexit.register(self.shutdown)
+
+    @property
+    def time_limit(self) -> float:
+        """The longest a job of these workers may run."""
+        return float(globals()[self.limit])
 
     def submit(self, fn, args: tuple) -> Future:
         job = _Job(fn, args)
@@ -194,7 +201,7 @@ class _Workers:
                 if inner is None:
                     continue
                 job.pool = pool
-                timer = job.timer = threading.Timer(JOB_TIMEOUT_S, self._expired, (inner,))
+                timer = job.timer = threading.Timer(self.time_limit, self._expired, (inner,))
                 timer.daemon = True
                 self.running[inner] = job
                 timer.start()
@@ -240,7 +247,7 @@ class _Workers:
                 self.pool = None
             if pool is not None and any(j.pool is pool for j in self.running.values()):
                 self.stopped.add(pool)  # jobs of other callers ran in it: they start again once
-            _settle(job.outer, exc=TimedOut(f"The job took longer than {JOB_TIMEOUT_S:g} s and was stopped"))
+            _settle(job.outer, exc=TimedOut(f"The job took longer than {self.time_limit:g} s and was stopped"))
         if pool is not None:
             _stop(pool)
         with self.lock:
@@ -318,7 +325,11 @@ def _stop(pool: ProcessPoolExecutor, *, wait: bool = False) -> None:
         manager.join()
 
 
-_workers = {"read": _Workers("read", READ_WORKERS), "render": _Workers("render", 1)}
+# Board previews (manypens.draw.previews) have a worker process of their own with a shorter time limit, so that they
+# never take the workers or the PNG slots of agents.
+PREVIEW_TIME_LIMIT_S = 30.0
+_workers = {"read": _Workers("read", READ_WORKERS), "render": _Workers("render", 1),
+            "preview": _Workers("preview", 1, "PREVIEW_TIME_LIMIT_S")}
 
 
 @asynccontextmanager
@@ -335,7 +346,8 @@ async def running(_app):
 
 def _submit(kind: str, fn, *args) -> asyncio.Future:
     """Hand fn(*args) to the workers of `kind`: an asyncio future of the current event loop with its result, or
-    TimedOut if it ran longer than JOB_TIMEOUT_S."""
+    TimedOut if it ran longer than the time limit of these workers (JOB_TIMEOUT_S; PREVIEW_TIME_LIMIT_S for
+    previews)."""
     return asyncio.wrap_future(_workers[kind].submit(fn, args))
 
 
@@ -529,6 +541,22 @@ def render_job(state: list[bytes], files: dict, area, element_ids, scale: float)
         return "ok", render.board_png(elements, files, area, element_ids, scale)
     except render.RenderError as exc:
         return "invalid", str(exc)
+
+
+def preview_job(state: list[bytes], files: dict | None, width: int, height: int):
+    """The preview of a board (manypens.draw.previews): ("ok", (png, width, height)), or ("empty", None) for a board
+    without elements. With files None and image elements on the board: ("images", the imageIds), so that the caller
+    can hand over the files of exactly these images and run the job again."""
+    from . import render
+    from .boardio import clean_raw
+
+    elements, _ = clean_raw(_raw(state))
+    if files is None and (wanted := {el["imageId"] for el in elements if el["type"] == "image"}):
+        return "images", wanted
+    try:
+        return "ok", render.preview_png(elements, files or {}, width, height)
+    except render.RenderError:
+        return "empty", None
 
 
 def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:

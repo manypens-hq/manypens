@@ -41,5 +41,5 @@ STRICT_SRC_PATHS=(
     src/manypens/core/cleanup.py src/manypens/draw/guide.py
     src/manypens/core/shutdown.py src/manypens/core/oauth.py
     src/manypens/core/values.py src/manypens/draw/unused.py
-    src/manypens/core/wsframes.py
+    src/manypens/core/wsframes.py src/manypens/draw/previews.py
 )

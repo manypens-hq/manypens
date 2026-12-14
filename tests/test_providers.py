@@ -133,7 +133,7 @@ def test_without_settings_the_built_in_providers_are_used(tmp_path: Path, clean_
     assert type(app.state.images) is FileImages
     assert app.state.images.folder == tmp_path / "data" / "images"
     assert type(app.state.quotas.policy) is ConfiguredQuotas
-    assert [type(s) for s in app.state.events.sinks] == [AdminLog]
+    assert [type(s) for s in app.state.events.receivers] == [AdminLog]
     with TestClient(app) as client:
         token = client.get("/api/session").json()["csrfToken"]
         body = {"email": "nobody@example.test", "password": "x" * 12}
