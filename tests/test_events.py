@@ -93,8 +93,12 @@ def delivered(found: Bus) -> None:
     assert found.wait_delivered(30) == 0
 
 
-def login(app: FastAPI, name: str) -> TestClient:
+def login(app: FastAPI, name: str, one_by_one: bool = False) -> TestClient:
     c = TestClient(app)
+    if one_by_one:
+        # Each answer waits until the receivers got the events of its request, so the next
+        # request cannot change what a receiver still has to look at
+        c.event_hooks["response"] = [lambda _: delivered(app.state.events)]
     token = c.get("/api/session").json()["csrfToken"]
     r = c.post(
         "/api/auth/login",
@@ -112,10 +116,11 @@ def png() -> bytes:
     return out.getvalue()
 
 
-def every_event(app: FastAPI) -> dict[str, Any]:
-    """Does everything that reports an event; returns the IDs involved."""
-    ada = login(app, "Ada")
-    ben = login(app, "Ben")
+def every_event(app: FastAPI, one_by_one: bool = False) -> dict[str, Any]:
+    """Does everything that reports an event; returns the IDs involved. With one_by_one, each
+    request waits until its events are delivered before the next one starts."""
+    ada = login(app, "Ada", one_by_one)
+    ben = login(app, "Ben", one_by_one)
     ben_id = ben.get("/api/session").json()["account"]["id"]
     ws = ada.post("/api/workspaces", json={"name": "Team"}).json()["id"]
     member = {"email": EMAILS["Ben"], "role": "editor"}
@@ -423,7 +428,9 @@ class Committed(EventSink):
 def test_an_event_goes_out_after_the_change_is_committed(app: FastAPI) -> None:
     committed = Committed(app)
     with_receivers(app, committed)
-    every_event(app)
+    # The receiver looks at the database when an event arrives, from the delivery thread: without
+    # waiting, a later request (the role change after the member was added) could be stored first
+    every_event(app, one_by_one=True)
     assert {name for name, _ in committed.seen} == {
         "core.member.added",
         "core.member.role_changed",
