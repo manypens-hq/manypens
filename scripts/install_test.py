@@ -443,8 +443,9 @@ def check_browser(url: str, key: str) -> tuple[str, str]:
             except (AssertionError, PlaywrightError) as exc:
                 raise Failure(f"in the browser at {page.url}: {exc}") from None
         finally:
-            with uninterrupted():
-                browser.close()
+            # Not held back: close() has no time limit of its own, and when the time limit cuts it
+            # off, leaving sync_playwright() ends the driver together with the browser.
+            browser.close()
     if errors:
         raise Failure("errors in the web interface: " + "; ".join(errors))
     return ids
@@ -804,11 +805,16 @@ def time_limit(seconds: float) -> Iterator[None]:
     keeps the time limit of a test on the same timer)."""
 
     def up(signum: int, frame: FrameType | None) -> None:
-        raise TimeLimitReached(
+        reached = TimeLimitReached(
             f"the time limit of {seconds:g} s for the whole test is up, "
             f"in the step: {CURRENT_STEP[0]}"
         )
+        if HELD[0]:
+            DUE.append(reached)  # raised by uninterrupted() at the end of the cleanup
+        else:
+            raise reached
 
+    DUE.clear()
     start = time.monotonic()
     previous = signal.signal(signal.SIGALRM, up)
     previous_left, previous_interval = signal.setitimer(signal.ITIMER_REAL, seconds)
@@ -822,16 +828,26 @@ def time_limit(seconds: float) -> Iterator[None]:
             signal.setitimer(signal.ITIMER_REAL, left, previous_interval)
 
 
+# Cleanups that run at the moment (uninterrupted), and a time limit that was reached meanwhile. The
+# handler of the timer checks them itself: a signal mask would not do, since the kernel hands the
+# signal to any thread that does not block it, and Python runs the handler in the main thread all
+# the same.
+HELD = [0]
+DUE: list[TimeLimitReached] = []
+
+
 @contextmanager
 def uninterrupted() -> Iterator[None]:
-    """Holds the timer of the time limit back while the block runs, so that a cleanup (stopping
-    the server, closing the browser, killing a command) is never cut off halfway; a time limit
-    that is up meanwhile takes effect right after the block."""
-    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+    """Holds the time limit back while the block runs, so that a cleanup (stopping the server,
+    killing a command) is never cut off halfway; a time limit that is up meanwhile takes effect
+    right after the block. Only for cleanups with a time limit of their own."""
+    HELD[0] += 1
     try:
         yield
     finally:
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
+        HELD[0] -= 1
+        if not HELD[0] and DUE:
+            raise DUE.pop()
 
 
 STOP_SIGNALS = [signal.SIGTERM] + ([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])

@@ -6,7 +6,9 @@ from __future__ import annotations
 import os
 import signal
 import sys
+import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import install_test
@@ -108,12 +110,17 @@ def test_the_time_limit_of_the_test_ends_it_before_its_job_ends(job: str) -> Non
 
 
 def ended(pid: int) -> bool:
-    """Whether the process has ended (waited for by its parent, or by init for an orphan)."""
+    """Whether the process has ended: it is gone, or (in a container without an init that waits
+    for orphans) only its exit status is left, a zombie."""
+    stat = Path(f"/proc/{pid}/stat")
     for _ in range(50):
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
             return True
+        with suppress(FileNotFoundError):
+            if stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return True
         time.sleep(0.1)
     return False
 
@@ -159,8 +166,12 @@ def test_a_step_that_hangs_ends_with_the_time_limit_and_the_cleanup(
 
 def test_the_time_limit_waits_for_a_cleanup_and_gives_the_timer_of_pytest_back() -> None:
     """A cleanup that runs while the time is up is not cut off: the time limit takes effect right
-    after it. A timer that was set before (the one of pytest-timeout) has its time back,
-    less what has passed."""
+    after it, also with a second thread in the process (as in a worker of pytest-xdist), to which
+    the kernel may hand the signal. A timer that was set before (the one of pytest-timeout) has
+    its time back, less what has passed."""
+    other = threading.Event()
+    waiting = threading.Thread(target=other.wait, daemon=True)
+    waiting.start()
     handler = signal.getsignal(signal.SIGALRM)
     before = signal.getitimer(signal.ITIMER_REAL)
     signal.setitimer(signal.ITIMER_REAL, 300)
@@ -180,6 +191,7 @@ def test_the_time_limit_waits_for_a_cleanup_and_gives_the_timer_of_pytest_back()
         took = time.monotonic() - start
         left = signal.getitimer(signal.ITIMER_REAL)[0]
     finally:
+        other.set()
         signal.signal(signal.SIGALRM, handler)
         signal.setitimer(signal.ITIMER_REAL, *before)
     assert cleaned == [True]
