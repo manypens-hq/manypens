@@ -248,6 +248,7 @@ def test_forms_before_sign_in_name_their_submit_buttons_in_english(page: Page, f
     page.goto(f"{url}/setup")
     expect(submit).to_have_text("Create admin account")
     browser_setup_admin(page, fresh_instance, email=admin)
+    page.get_by_test_id("invite-open").click()
     page.locator("#invite-email").fill(invited)
     page.get_by_test_id("invite-form").locator("button[type=submit]").click()
     page.get_by_test_id("invite-sent").wait_for()

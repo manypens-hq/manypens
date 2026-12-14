@@ -87,6 +87,44 @@
   background: var(--field); border: 1px solid var(--line-strong); border-radius: 9px; }
 .fresh-secret button { height: 36px; border-radius: 9px; font-size: 13.5px; }
 
+/* ── Sections on a card: administration, connected apps ─────────────────────────────────────────── */
+/* The title of the section, a line below it, and its action on the right */
+.section-head { display: flex; align-items: flex-end; gap: 12px; padding: 12px 0 10px; }
+.section-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.section-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.section-head .section-lead { margin: 0; max-width: 820px; font-size: 13.5px; line-height: 1.5; color: var(--text-2); }
+.section-head > button { flex: none; height: 34px; border-radius: 9px; font-size: 13.5px; }
+.card.table-card > .error, .card.table-card > .success, .card.table-card > .share-fresh { margin: 8px 0; }
+/* A notice that something is missing: on the card, in the colors of a warning */
+.warning-note { margin: 4px 0 10px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; color: var(--text);
+  background: var(--warning-wash); border: 1px solid var(--warning-line); }
+
+/* The administration: the sections one below the other, as wide as the page */
+.admin-page { gap: 22px; }
+.admin-page > .card.table-card { width: 100%; }
+.accounts-table th:nth-child(1) { width: 22%; }
+.accounts-table th:nth-child(2) { width: 24%; }
+.accounts-table th:nth-child(4) { width: 96px; }
+.accounts-table th:last-child { width: 220px; }
+.row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; }
+.table-card table.list td button.link-button.quiet { color: var(--text-2); }
+.table-card table.list td button.link-button.quiet:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
+.admin-log-table th:nth-child(1) { width: 18%; }
+.admin-log-table th:nth-child(5) { width: 30%; }
+/* The workspaces of the instance: one block per workspace, its members below its name */
+.admin-workspace { padding: 12px 0 4px; border-top: 1px solid var(--line); }
+.admin-workspace h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.admin-workspace h3 .muted { font-size: 13px; font-weight: 400; }
+.admin-members-table th:nth-child(1) { width: 34%; }
+.admin-members-table th:nth-child(3) { width: 140px; }
+.table-card .admin-members-table td { height: 48px; }
+
+/* Settings: the connected apps below the settings, as wide as they */
+.card.table-card.settings-section { max-width: 1080px; padding: 6px 22px 10px; }
+.apps-table th:nth-child(1) { width: 18%; }
+.apps-table th:last-child { width: 96px; }
+.apps-table .avatar[data-size="sm"] { width: 26px; height: 26px; }
+
 /* ── Small screens ─────────────────────────────────────────────────────────────────────────────── */
 @media (max-width: 720px) {
   .page-head.with-action { flex-wrap: wrap; align-items: flex-start; }
@@ -103,4 +141,6 @@
   .table-card td:empty { display: none; }
   .table-card table.list td button.link-button { margin: 4px 0 0 -6px; }
   .role-select select { width: 100%; max-width: 200px; }
+  .section-head { flex-wrap: wrap; align-items: flex-start; }
+  .row-actions { justify-content: flex-start; }
 }

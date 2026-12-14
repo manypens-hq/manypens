@@ -7,6 +7,10 @@ import { useTitle } from "./title";
 import { setThemeChoice, THEME_CHOICES, useDark, useThemeChoice } from "./theme";
 import { SketchTile } from "./sketch";
 import { AdminLog } from "./adminlog";
+import { Avatar } from "./avatar";
+import { ConfirmDialog } from "./dialog";
+import { FormDialog } from "./formdialog";
+import { PageHead, SectionHead } from "./pagehead";
 
 type Nav = (path: string) => void;
 
@@ -116,6 +120,24 @@ export function InfoTip(props: { text: string }) {
   );
 }
 
+/** The mark of the brand above the sign-in: the round mark alone, light or dark. */
+function BrandMark(props: { dark: boolean }) {
+  return <img className="brand-mark" src={props.dark ? "/logo-mark-reversed.svg" : "/logo-mark.svg"} alt={APP_NAME} data-testid="login-logo" />;
+}
+
+/** The heading of the sign-in and a line below it with the address of this instance, so that people see where they
+ * sign in. */
+function AuthHeading(props: { title: string }) {
+  return (
+    <div className="auth-heading">
+      <h1>{props.title}</h1>
+      <p className="auth-host" data-testid="login-host">
+        {t("login.host", { app: APP_NAME, host: window.location.host })}
+      </p>
+    </div>
+  );
+}
+
 export function Form(props: {
   title: string;
   intro?: string;
@@ -148,12 +170,14 @@ export function Form(props: {
   }
   return (
     <form className="card" onSubmit={handle} noValidate data-testid={props.testId}>
-      {props.logo && <img className="brand-stacked" src={dark ? "/logo-stacked-reversed.svg" : "/logo-stacked.svg"} alt={APP_NAME} data-testid="login-logo" />}
+      {props.logo && <BrandMark dark={dark} />}
       {props.heading === "h2" ? (
         <h2>
           {props.title}
           {props.info && <InfoTip text={props.info} />}
         </h2>
+      ) : props.logo ? (
+        <AuthHeading title={props.title} />
       ) : (
         <h1>{props.title}</h1>
       )}
@@ -260,8 +284,8 @@ export function ProviderSignInPage(props: { title?: TextKey }) {
   const dark = useDark();
   return (
     <section className="card" data-testid="login-provider">
-      <img className="brand-stacked" src={dark ? "/logo-stacked-reversed.svg" : "/logo-stacked.svg"} alt={APP_NAME} data-testid="login-logo" />
-      <h1>{t(props.title ?? "login.title")}</h1>
+      <BrandMark dark={dark} />
+      <AuthHeading title={t(props.title ?? "login.title")} />
       <p role="status">{t("login.provider")}</p>
     </section>
   );
@@ -512,8 +536,11 @@ type Invitation = { id: string; email: string; createdAt: string; expiresAt: str
 /** The answer to a new invitation: the link (administrators only) and whether a mail went out. */
 type NewInvitation = Invitation & { link: string; mailSent: boolean };
 
+/** Invitations: who was invited and with what result. Inviting opens a dialog; the result (the message and the
+ * link to pass on) stays on the card after the dialog closes. */
 function Invitations() {
   const [items, setItems] = useState<Invitation[]>([]);
+  const [inviting, setInviting] = useState(false);
   const [email, setEmail] = useState("");
   const [language, setLanguage] = useState<Language>(getLanguage);
   const [sent, setSent] = useState("");
@@ -523,45 +550,43 @@ function Invitations() {
   useEffect(() => {
     reload().catch((e) => setLoadError(errorMessage(e)));
   }, []);
+  /** A new invitation starts empty; the result of the one before leaves the card. */
+  function open() {
+    setEmail("");
+    setSent("");
+    setFresh(null);
+    setInviting(true);
+  }
   return (
-    <>
-      {loadError && <LoadError text={loadError} />}
-      <Form
+    <section className="card table-card admin-section" data-testid="invitations">
+      <SectionHead
         title={t("admin.invite.title")}
-        info={t("admin.invite.intro")}
-        submit={t("admin.invite.submit")}
-        heading="h2"
-        testId="invite-form"
-        onSubmit={async () => {
-          setSent("");
-          setFresh(null);
-          const inv = await api<NewInvitation>("POST", "/api/admin/invitations", { email, language });
-          setSent(t(inv.mailSent ? "admin.invite.sent" : "admin.invite.createdFor", { email: inv.email }));
-          setFresh(inv);
-          setEmail("");
-          await reload();
-        }}
-      >
-        <Field id="invite-email" label={t("field.email")} type="email" value={email} onChange={setEmail} autoComplete="off" />
-        <LanguageSelect id="invite-language" label={t("admin.invite.language")} value={language} onChange={setLanguage} />
-        {sent && (
-          <p className="success" role="status" data-testid="invite-sent">
-            {sent}
-          </p>
-        )}
-        {fresh && (
-          <CopyLink
-            label={t("admin.invite.link")}
-            value={fresh.link}
-            hint={t(fresh.mailSent ? "admin.invite.linkMailSent" : "admin.invite.linkNoMail")}
-            testId="invite-link"
-          />
-        )}
-      </Form>
+        lead={t("admin.invite.intro")}
+        action={
+          <button type="button" className="page-action" onClick={open} data-testid="invite-open">
+            <Icon name="plus" size={15} />
+            {t("admin.invite.submit")}
+          </button>
+        }
+      />
+      {loadError && <LoadError text={loadError} />}
+      {sent && (
+        <p className="success" role="status" data-testid="invite-sent">
+          {sent}
+        </p>
+      )}
+      {fresh && (
+        <CopyLink
+          label={t("admin.invite.link")}
+          value={fresh.link}
+          hint={t(fresh.mailSent ? "admin.invite.linkMailSent" : "admin.invite.linkNoMail")}
+          testId="invite-link"
+        />
+      )}
       {items.length === 0 ? (
-        <p>{t("admin.invite.none")}</p>
+        <p className="muted table-empty">{t("admin.invite.none")}</p>
       ) : (
-        <table className="list" data-testid="invitation-list">
+        <table className="list invitations-table" data-testid="invitation-list">
           <thead>
             <tr>
               <th>{t("admin.invite.email")}</th>
@@ -577,14 +602,33 @@ function Invitations() {
                 <td className="status" data-status={i.status}>
                   {t(`admin.invite.status.${i.status}` as TextKey)}
                 </td>
-                <td>{formatDate(i.createdAt)}</td>
-                <td>{formatDate(i.expiresAt)}</td>
+                <td className="mono">{formatDate(i.createdAt)}</td>
+                <td className="mono">{formatDate(i.expiresAt)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-    </>
+      {inviting && (
+        <FormDialog
+          title={t("admin.invite.dialogTitle")}
+          intro={t("admin.invite.intro")}
+          submit={t("admin.invite.submit")}
+          testId="invite-form"
+          onClose={() => setInviting(false)}
+          onSubmit={async () => {
+            const inv = await api<NewInvitation>("POST", "/api/admin/invitations", { email, language });
+            setSent(t(inv.mailSent ? "admin.invite.sent" : "admin.invite.createdFor", { email: inv.email }));
+            setFresh(inv);
+            setInviting(false);
+            await reload();
+          }}
+        >
+          <Field id="invite-email" label={t("field.email")} type="email" value={email} onChange={setEmail} autoComplete="off" autoFocus />
+          <LanguageSelect id="invite-language" label={t("admin.invite.language")} value={language} onChange={setLanguage} />
+        </FormDialog>
+      )}
+    </section>
   );
 }
 
@@ -632,8 +676,6 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
       .then((r) => setItems(r.accounts))
       .catch((e) => setLoadError(errorMessage(e)));
   }, []);
-  if (loadError) return <LoadError text={loadError} />;
-  if (!items) return null;
   function request(a: AdminAccount) {
     if (!a.disabled && disableWarning(a)) setConfirming(a);
     else void toggle(a);
@@ -649,71 +691,79 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
       setError(errorMessage(err));
     }
   }
+  /** Disables or enables the account; throws if the server refuses, so that a dialog can show why. */
+  async function change(a: AdminAccount) {
+    const next = await api<AdminAccount>("PATCH", `/api/admin/accounts/${a.id}`, { disabled: !a.disabled });
+    setItems((list) => list?.map((x) => (x.id === next.id ? next : x)) ?? null);
+    props.onChanged();
+  }
   async function toggle(a: AdminAccount) {
     setError("");
-    setConfirming(null);
     try {
-      const next = await api<AdminAccount>("PATCH", `/api/admin/accounts/${a.id}`, { disabled: !a.disabled });
-      setItems((list) => list?.map((x) => (x.id === next.id ? next : x)) ?? null);
-      props.onChanged();
+      await change(a);
     } catch (err) {
       setError(errorMessage(err));
     }
   }
+  const warning = confirming ? disableWarning(confirming) : null;
   return (
-    <>
-      <h2>{t("admin.accounts.title")}</h2>
-      <table className="list" data-testid="account-list">
-        <thead>
-          <tr>
-            <th>{t("admin.accounts.name")}</th>
-            <th>{t("admin.invite.email")}</th>
-            <th>{t("admin.accounts.kind")}</th>
-            <th>{t("admin.accounts.workspaces")}</th>
-            <th>{t("admin.accounts.created")}</th>
-            <th>{t("admin.accounts.status")}</th>
-            <th>
-              <span className="visually-hidden">{t("admin.accounts.action")}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((a) => (
-            <tr key={a.id} data-testid="account-row" data-email={a.email} data-disabled={String(a.disabled)}>
-              <td>{a.name}</td>
-              <td>{a.email}</td>
-              <td>{a.isAdmin ? t("admin.accounts.admin") : t("admin.accounts.user")}</td>
-              <td>{a.workspaceCount}</td>
-              <td>{formatDate(a.createdAt)}</td>
-              <td className="status" data-status={a.disabled ? "off" : "ok"} data-testid="account-status">
-                {a.disabled ? t("admin.accounts.disabled") : t("admin.accounts.active")}
-              </td>
-              <td>
-                {a.id !== props.me && (
-                  <button type="button" data-testid="account-toggle" onClick={() => request(a)}>
-                    {a.disabled ? t("admin.accounts.enable") : t("admin.accounts.disable")}
-                  </button>
-                )}
-                {props.passwordSignIn && !props.mailConfigured && !a.disabled && (
-                  <button type="button" className="secondary" data-testid="account-reset-link" onClick={() => void createResetLink(a)}>
-                    {t("admin.accounts.resetLink")}
-                  </button>
-                )}
-              </td>
+    <section className="card table-card admin-section" data-testid="accounts">
+      <SectionHead title={t("admin.accounts.title")} lead={items ? tCount("admin.accounts.count", items.length) : undefined} />
+      {loadError && <LoadError text={loadError} />}
+      {items && (
+        <table className="list accounts-table" data-testid="account-list">
+          <thead>
+            <tr>
+              <th>{t("admin.accounts.name")}</th>
+              <th>{t("admin.invite.email")}</th>
+              <th>{t("admin.accounts.kind")}</th>
+              <th>{t("admin.accounts.workspaces")}</th>
+              <th>{t("admin.accounts.created")}</th>
+              <th>{t("admin.accounts.status")}</th>
+              <th className="actions-column">
+                <span className="visually-hidden">{t("admin.accounts.action")}</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {confirming && (
-        <div className="confirm" role="alertdialog" aria-label={disableWarning(confirming)?.confirm} data-testid="account-confirm">
-          <p>{disableWarning(confirming)?.text}</p>
-          <button type="button" className="danger" onClick={() => void toggle(confirming)}>
-            {disableWarning(confirming)?.confirm}
-          </button>
-          <button type="button" className="secondary" onClick={() => setConfirming(null)}>
-            {t("app.cancel")}
-          </button>
-        </div>
+          </thead>
+          <tbody>
+            {items.map((a) => (
+              <tr key={a.id} data-testid="account-row" data-email={a.email} data-disabled={String(a.disabled)}>
+                <td>
+                  <span className="who">
+                    <Avatar name={a.name} kind="person" />
+                    <span>{a.name}</span>
+                  </span>
+                </td>
+                <td className="secondary-text">{a.email}</td>
+                <td>{a.isAdmin ? t("admin.accounts.admin") : t("admin.accounts.user")}</td>
+                <td className="mono">{a.workspaceCount}</td>
+                <td className="mono">{formatDate(a.createdAt)}</td>
+                <td className="status" data-status={a.disabled ? "off" : "ok"} data-testid="account-status">
+                  {a.disabled ? t("admin.accounts.disabled") : t("admin.accounts.active")}
+                </td>
+                <td>
+                  <span className="row-actions">
+                    {props.passwordSignIn && !props.mailConfigured && !a.disabled && (
+                      <button type="button" className="link-button quiet" data-testid="account-reset-link" onClick={() => void createResetLink(a)}>
+                        {t("admin.accounts.resetLink")}
+                      </button>
+                    )}
+                    {a.id !== props.me && (
+                      <button
+                        type="button"
+                        className={a.disabled ? "link-button quiet" : "link-button"}
+                        data-testid="account-toggle"
+                        onClick={() => request(a)}
+                      >
+                        {a.disabled ? t("admin.accounts.enable") : t("admin.accounts.disable")}
+                      </button>
+                    )}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
       {resetLink && (
         <CopyLink
@@ -728,7 +778,18 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
           {error}
         </p>
       )}
-    </>
+      {confirming && warning && (
+        <ConfirmDialog
+          title={t("admin.accounts.disableTitle", { name: confirming.name })}
+          message={warning.text}
+          confirmLabel={warning.confirm}
+          danger
+          testId="account-confirm"
+          onConfirm={() => change(confirming)}
+          onClose={() => setConfirming(null)}
+        />
+      )}
+    </section>
   );
 }
 
@@ -741,19 +802,19 @@ function AllWorkspaces() {
       .then((r) => setItems(r.workspaces))
       .catch((e) => setLoadError(errorMessage(e)));
   }, []);
-  if (loadError) return <LoadError text={loadError} />;
-  if (!items) return null;
   return (
-    <>
-      <h2>{t("admin.workspaces.title")}</h2>
-      {items.length === 0 && <p>{t("admin.workspaces.none")}</p>}
-      {items.map((w) => (
+    <section className="card table-card admin-section" data-testid="admin-workspaces">
+      <SectionHead title={t("admin.workspaces.title")} lead={items ? tCount("admin.workspaces.count", items.length) : undefined} />
+      {loadError && <LoadError text={loadError} />}
+      {items && items.length === 0 && <p className="muted table-empty">{t("admin.workspaces.none")}</p>}
+      {items?.map((w) => (
         <section key={w.id} className="admin-workspace" data-testid="admin-workspace" data-name={w.name}>
           <h3>
             <SketchTile id={w.id} name={w.name} size={28} />
-            {w.name} <span className="muted">{tCount("admin.workspaces.items", w.boardCount)}</span>
+            <span className="admin-workspace-name">{w.name}</span>
+            <span className="muted">{tCount("admin.workspaces.items", w.boardCount)}</span>
           </h3>
-          <table className="list">
+          <table className="list admin-members-table">
             <thead>
               <tr>
                 <th>{t("admin.accounts.name")}</th>
@@ -764,8 +825,13 @@ function AllWorkspaces() {
             <tbody>
               {w.members.map((m) => (
                 <tr key={m.accountId} data-testid="admin-member" data-email={m.email} data-role={m.role}>
-                  <td>{m.name}</td>
-                  <td>{m.email}</td>
+                  <td>
+                    <span className="who">
+                      <Avatar name={m.name} kind="person" size="sm" />
+                      <span>{m.name}</span>
+                    </span>
+                  </td>
+                  <td className="secondary-text">{m.email}</td>
                   <td>{t(`role.${m.role}` as TextKey)}</td>
                 </tr>
               ))}
@@ -773,7 +839,7 @@ function AllWorkspaces() {
           </table>
         </section>
       ))}
-    </>
+    </section>
   );
 }
 
@@ -804,8 +870,8 @@ export function AdminPage(props: { passwordSignIn: boolean }) {
       </p>
     );
   return (
-    <section className="page" data-testid="admin-area">
-      <h1>{t("admin.title")}</h1>
+    <section className="page admin-page" data-testid="admin-area">
+      <PageHead title={t("admin.title")} lead={t("admin.lead")} />
       <AllWorkspaces />
       <Accounts
         me={admin?.id ?? ""}
@@ -864,9 +930,7 @@ export function SettingsPage(props: { account: Account; version: string; onSaved
   useTitle(t("settings.title"));
   return (
     <section className="page" data-testid="settings">
-      <header className="page-head">
-        <h1>{t("settings.title")}</h1>
-      </header>
+      <PageHead title={t("settings.title")} />
       <div className="card settings">
       <LanguageSelect
         id="settings-language"

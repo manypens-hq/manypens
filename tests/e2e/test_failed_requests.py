@@ -179,7 +179,7 @@ def test_admin_lists_show_an_error_when_their_answers_are_cut_off(browser: Brows
     page.goto(f"{setup.url}/admin")
     page.get_by_test_id("admin-area").wait_for()
     expect(page.get_by_role("alert")).to_have_count(3)
-    expect(page.get_by_test_id("invite-form")).to_be_visible()
+    expect(page.get_by_test_id("invite-open")).to_be_visible()
     assert errors == []
     page.context.close()
 

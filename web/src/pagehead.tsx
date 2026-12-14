@@ -13,3 +13,16 @@ export function PageHead(props: { title: string; lead?: ReactNode; action?: Reac
     </header>
   );
 }
+
+/** The head of a section on a card: its title, a line below it, and an action on the right. */
+export function SectionHead(props: { title: string; lead?: ReactNode; action?: ReactNode }) {
+  return (
+    <header className="section-head">
+      <div className="section-head-text">
+        <h2>{props.title}</h2>
+        {props.lead !== undefined && <p className="section-lead">{props.lead}</p>}
+      </div>
+      {props.action}
+    </header>
+  );
+}

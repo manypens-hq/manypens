@@ -49,6 +49,13 @@ release may change.
   step darker still, and muted text reaches 4.5:1 on all of them in both
   schemes. Identifiers, key prefixes, times, and counts use Geist Mono
   (OFL-1.1), which the server sends like the other fonts.
+- **Workspace pages of their own.** Members, access keys, and the action
+  log of the agents are pages of the shell at `/w/<id>/members`, `/keys`,
+  and `/log`. Adding a member, creating a key, inviting someone, and
+  creating a workspace open as dialogs; removing a member, revoking a key,
+  and disabling an account ask first. Sign-in shows the mark and the host,
+  and settings and administration use cards and tables. The admin log says
+  when entries could not be written (`missedEntries`).
 
 ### Fixed
 

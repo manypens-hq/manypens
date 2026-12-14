@@ -1,8 +1,11 @@
 """The admin log in the administration area: an administrator disables and enables an account and sees both
-actions at once at the top of the log, with who acted and the account; in English and in German."""
+actions at once at the top of the log, with who acted and the account; in English and in German. If the server could not
+write entries, the page says so above the log."""
+
+import json
 
 import pytest
-from playwright.sync_api import Browser, expect
+from playwright.sync_api import Browser, Route, expect
 
 from conftest import ADMIN_PASSWORD, api_create_accounts, api_set_language, interface_texts
 
@@ -43,4 +46,34 @@ def test_the_admin_log_shows_the_actions_of_the_administrators(browser: Browser,
         expect(log.locator("thead")).to_contain_text(german[column])
     expect(rows.first).to_contain_text(german["admin.log.action.core.account.enabled"])
     expect(rows.nth(1)).to_contain_text(german["admin.log.action.core.account.disabled"])
+    page.context.close()
+
+
+def test_the_admin_log_says_when_entries_are_missing(browser: Browser, fresh_instance):
+    page = browser.new_context().new_page()
+    page.goto(f"{fresh_instance.url}/login")
+    page.locator("#email").fill("admin@example.test")
+    page.locator("#password").fill(ADMIN_PASSWORD)
+    page.locator("button[type=submit]").click()
+    log = page.get_by_test_id("admin-log")
+    expect(log.get_by_role("heading", name="Admin log")).to_be_visible()
+    # Every entry was written: no notice
+    expect(log).to_contain_text("No entries yet.")
+    expect(log.get_by_test_id("admin-log-missed")).to_have_count(0)
+
+    # The server reports entries it could not write (a database that failed for a moment): the log says it is
+    # incomplete, and it keeps showing the entries it has
+    def missing(route: Route) -> None:
+        answer = route.fetch()
+        body = answer.json()
+        body["missedEntries"] = {"count": 2, "lastAt": "2026-03-02T10:15:00Z"}
+        route.fulfill(response=answer, body=json.dumps(body))
+
+    page.route("**/api/admin/actions", missing)
+    log.get_by_test_id("admin-log-reload").click()
+    notice = log.get_by_test_id("admin-log-missed")
+    expect(notice).to_have_attribute("role", "status")
+    expect(notice).to_contain_text("2 entries could not be written to the log since the server started, so it is incomplete.")
+    expect(notice).to_contain_text("The last one was due at")
+    expect(log).to_contain_text("No entries yet.")
     page.context.close()
