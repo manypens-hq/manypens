@@ -77,8 +77,8 @@ class ReadLink(Base):
 class BoardPreview(Base):
     """The preview of a board (manypens.draw.previews): one small PNG per board and the updatedAt of the board it was
     drawn from (`drawn_from`). `state` is "ok" with the PNG, or "empty" or "too_large" without one: a board without
-    elements, or one whose drawing ran out of time. The row goes with its board (ON DELETE CASCADE), and with that
-    with the workspace of the board."""
+    elements, or one whose drawing ran out of time or failed (until the board changes). The row goes with its board
+    (ON DELETE CASCADE), and with that with the workspace of the board."""
 
     __tablename__ = "draw_board_previews"
 

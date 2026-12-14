@@ -11,8 +11,9 @@ The drawing uses the PNG code the server has for agents (manypens.draw.render), 
 of its own (manypens.draw.mcp_jobs, kind "preview") with a time limit of PREVIEW_TIME_LIMIT_S: the
 workers and the PNG slots of agents are never taken by previews. A drawing that runs out of time is
 stopped together with its worker process, and the board is stored as too large for that updatedAt:
-it is tried again only after it has changed. The queue has one slot: one board is drawn at a time,
-further boards wait, each once, at most WAITING_MAX of them.
+it is tried again only after it has changed. The same holds for a drawing whose worker died (out
+of memory) or that failed otherwise, which would fail again for the same state. The queue has one
+slot: one board is drawn at a time, further boards wait, each once, at most WAITING_MAX of them.
 
 Answers: the PNG (200, image/png) with the header X-Preview-State, "current" or "outdated" (an
 older picture while the board waits to be drawn again); otherwise JSON {"state": ...} that says why
