@@ -44,7 +44,7 @@ export function Menu(props: MenuProps) {
     if (!open) return;
     const found = entries();
     // Without an entry that can be chosen the list itself takes the focus, so that Escape still closes it
-    (open === "last" ? found[found.length - 1] : found[0] ?? list.current)?.focus();
+    ((open === "last" ? found[found.length - 1] : found[0]) ?? list.current)?.focus();
     const outside = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(null);
     };
@@ -62,7 +62,9 @@ export function Menu(props: MenuProps) {
     else if (e.key === "End") go(-1);
     else if (e.key === "Escape") close(true);
     else if (e.key === "Tab") {
-      // The focus moves on from the button, as if the menu had not been open
+      // The focus moves on from the button, as if the menu had not been open: back on the button first, then the
+      // browser (or a dialog around the menu) takes the Tab from there
+      button.current?.focus();
       setOpen(null);
       return;
     } else return;

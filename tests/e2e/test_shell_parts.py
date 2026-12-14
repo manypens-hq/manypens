@@ -37,6 +37,7 @@ HARNESS = """
       h("button", { type: "button", "data-testid": "open-form", onClick: () => setOpen("form") }, "Open form"),
       h("button", { type: "button", "data-testid": "open-key", onClick: () => setOpen("key") }, "Open key"),
       h("button", { type: "button", "data-testid": "open-confirm", onClick: () => setOpen("confirm") }, "Open confirm"),
+      h("button", { type: "button", "data-testid": "open-menus", onClick: () => setOpen("menus") }, "Open menus"),
       h(shell.Menu, {
         testId: "menu",
         label: "More actions for Checkout flow",
@@ -93,6 +94,18 @@ HARNESS = """
         testId: "key",
         actions: h("button", { type: "button", className: "secondary", onClick: close }, "Done"),
       }, h("p", null, "mp_probe")),
+      open === "menus" && h(shell.Dialog, {
+        title: "Board actions",
+        onClose: close,
+        actions: h("button", { type: "button", className: "secondary", onClick: close }, "Close"),
+      },
+        h(shell.Menu, {
+          testId: "dialog-menu",
+          label: "Nothing here",
+          items: [{ id: "none", label: "Nothing", disabled: true }],
+          onSelect: () => {},
+        }),
+        h("input", { id: "after-menu", "aria-label": "Note" })),
       open === "confirm" && h(shell.ConfirmDialog, {
         title: "Revoke key Planner?",
         message: "Agents that use it lose access at once. This cannot be undone.",
@@ -323,3 +336,31 @@ def test_a_menu_without_an_entry_to_choose_still_closes_with_escape(probe: Page)
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
     assert focused_test_id(page) == "idle-menu"
+    # Also when it was opened with Arrow Up, toward its last entry
+    page.keyboard.press("ArrowUp")
+    expect(menu).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    assert focused_test_id(page) == "idle-menu"
+
+
+def test_tab_leaves_an_open_menu_to_the_control_after_its_button(probe: Page):
+    page = probe
+    page.get_by_test_id("menu").focus()
+    page.keyboard.press("Enter")
+    assert focused_text(page) == "Rename"
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    assert focused_test_id(page) == "plain-menu"
+
+
+def test_tab_leaves_a_menu_in_a_dialog_to_the_next_control_of_the_dialog(probe: Page):
+    page = probe
+    page.get_by_test_id("open-menus").click()
+    expect(page.get_by_role("dialog", name="Board actions")).to_be_visible()
+    assert focused_test_id(page) == "dialog-menu"
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menu", name="Nothing here")).to_be_visible()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(page.locator("#after-menu")).to_be_focused()
