@@ -23,6 +23,13 @@ release may change.
   admin log tries an entry it cannot write once more, and counts the events
   whose entry is missing since the start. See
   [docs/operations.md](docs/operations.md).
+- **Board previews.** `GET /api/boards/{id}/preview` answers members of the
+  workspace with a small PNG of the board (at most 480 × 270 pixels), or says
+  why there is none: `drawing`, `empty`, or `too_large`. A board is drawn
+  again once it has been quiet for 30 seconds; until then the older picture
+  is served as outdated. Previews are drawn one at a time in a worker process
+  of their own with a limit of 30 seconds, apart from the PNGs of agents.
+  Read links get none.
 - **Shared parts for tools.** `@manypens/shell` exports `Dialog` (the focus
   stays inside, Escape and Cancel close it, the focus returns to its button;
   optionally not dismissible), `ConfirmDialog` (Cancel first, a red button
@@ -68,6 +75,9 @@ release may change.
   (`scripts/install_test.py --time-limit`), with a message that names the
   step, and cleans up, before its job in the continuous integration is
   cancelled.
+- **Migration `draw_0002`** adds the table `draw_board_previews`, one
+  preview per board, deleted with its board. An older version does not open
+  the database afterward.
 - **Colors and type.** The page is a step darker than the cards, columns a
   step darker still, and muted text reaches 4.5:1 on all of them in both
   schemes. Identifiers, key prefixes, times, and counts use Geist Mono

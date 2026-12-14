@@ -32,7 +32,8 @@ CHAINS = {
     "core": {"accounts", "sessions", "setup_state", "invitations", "workspaces", "memberships", "password_resets",
              "api_keys", "agent_actions", "admin_actions", "api_oauth_clients", "api_oauth_requests", "api_oauth_codes",
              "api_oauth_tokens"},
-    "draw": {"draw_boards", "draw_board_updates", "draw_images", "draw_board_images", "draw_read_links"},
+    "draw": {"draw_boards", "draw_board_updates", "draw_images", "draw_board_images", "draw_read_links",
+             "draw_board_previews"},
 }
 VERSION_TABLES = {"core": "alembic_version", "draw": "draw_alembic_version"}
 
@@ -100,7 +101,7 @@ def test_alembic_check_finds_no_difference_after_upgrade(engine, chain):
 
 
 def test_every_chain_has_its_own_start_migration_and_version_table(engine):
-    assert versions(engine) == {"core": ["core_0003"], "draw": ["draw_0001"]}
+    assert versions(engine) == {"core": ["core_0003"], "draw": ["draw_0002"]}
 
 
 def test_downgrade_removes_every_table_and_upgrade_restores_them(engine):

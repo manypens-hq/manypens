@@ -26,6 +26,7 @@ from manypens.core.db import make_engine
 from manypens.core.models import Account, PasswordReset
 from manypens.core.quotas import ConfiguredQuotas, Limit, Quota, Quotas
 from manypens.core.ratelimit import Limits
+from manypens.draw import unused
 from manypens.main import create_app
 
 PASSWORD = "a-long-password"
@@ -69,11 +70,13 @@ def site(request, clean_db, monkeypatch) -> Iterator[dict[str, Any]]:
                 )
             )
     engine.dispose()
-    # Without the removal of ended data at the start (manypens.core.cleanup): its statements would
-    # run beside the requests whose statements a test follows.
+    # Without the removal of ended data and of unused images at the start (manypens.core.cleanup,
+    # manypens.draw.unused): their statements would run beside the requests whose statements a
+    # test follows.
     monkeypatch.setattr(
         cleanup, "running", lambda sessionmaker, **options: contextlib.nullcontext()
     )
+    monkeypatch.setattr(unused, "running", lambda app: contextlib.nullcontext())
     app = create_app(settings, announce_setup_key=False)
     with TestClient(app) as c:
         h = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
