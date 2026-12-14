@@ -3,11 +3,15 @@
 
 Usage:
     uv run python scripts/install_test.py [--python VERSION] [--wheel PATH]
+                                          [--time-limit SECONDS]
 
-    --python VERSION   Python of the fresh virtual environment (default 3.12);
-                       uv finds it, or installs it if it is missing
-    --wheel PATH       the wheel to install; without it, the wheel is built
-                       from this checkout with `uv build --wheel`
+    --python VERSION      Python of the fresh virtual environment (default
+                          3.12); uv finds it, or installs it if it is missing
+    --wheel PATH          the wheel to install; without it, the wheel is built
+                          from this checkout with `uv build --wheel`
+    --time-limit SECONDS  time for the whole test (default 540); when it is
+                          up, the test stops the step it is in, cleans up,
+                          and fails
 
 Steps:
   1. Build the wheel (needs Node.js and npm), unless --wheel names one.
@@ -38,8 +42,9 @@ Steps:
  10. The server stops cleanly; its log has no errors; the database holds the
      admin account and the two boards.
 
-The temporary directory is removed in the end, also after a failure and when
-the script is stopped with Ctrl+C, SIGTERM or SIGHUP. Exit code 0 only if every
+The temporary directory is removed in the end, also after a failure, when the
+time limit is up, and when the script is stopped with Ctrl+C, SIGTERM or
+SIGHUP. Exit code 0 only if every
 step passed, 1 if one failed, 2 for wrong usage, 128 + the signal number when
 stopped by a signal. Linux and macOS; the Playwright browsers must be installed
 (uv run playwright install chromium). pip in the virtual environment does not
@@ -66,7 +71,7 @@ import time
 import tomllib
 import traceback
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -114,10 +119,24 @@ START_TIMEOUT = 60  # seconds for `manypens serve` to answer; the first start co
 STOP_TIMEOUT = 20
 SHUTDOWN = "Application shutdown complete."
 BROWSER_TIMEOUT = 15_000  # milliseconds for each expectation in the browser
+# Seconds for the whole test. Its jobs in the continuous integration end after 15 minutes (Linux)
+# and 20 minutes (macOS), including the installation of the tools before it: the test ends well
+# before, with its own message and after cleaning up, even if a step hangs whose own time limit
+# is longer.
+TIME_LIMIT = 540
 
 
 class Failure(Exception):
     """A step failed; the message says what was expected and what happened."""
+
+
+class TimeLimitReached(BaseException):
+    """The time of the whole test is up. Raised by a timer wherever the test is (a command, the
+    browser, a request), so that the cleanup runs; a BaseException, so that no `except Exception`
+    on the way swallows it."""
+
+
+CURRENT_STEP = ["preparation"]  # the title of the step that runs, for the message of the time limit
 
 
 def say(text: str) -> None:
@@ -127,6 +146,7 @@ def say(text: str) -> None:
 @contextmanager
 def step(title: str) -> Iterator[None]:
     say(f"\n==> {title}")
+    CURRENT_STEP[0] = title
     start = time.monotonic()
     yield
     say(f"    ok ({time.monotonic() - start:.1f} s)")
@@ -175,26 +195,42 @@ def run(
     timeout: float,
     what: str,
 ) -> subprocess.CompletedProcess[str]:
-    """Runs a command; an exit code other than 0 raises Failure with the end of its output."""
+    """Runs a command; an exit code other than 0 raises Failure with the end of its output. The
+    command gets a process group of its own: when it does not end in time, or the test is stopped
+    meanwhile (the time limit, a signal), the whole group is killed, with the processes the
+    command started (npm and node under uv build, for example)."""
     shown = " ".join(str(a) for a in args)
     say(f"    $ {shown}")
-    try:
-        result = subprocess.run(
-            [str(a) for a in args],
-            env=env,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        raise Failure(f"{what}: no end after {timeout:.0f} s") from None
+    with subprocess.Popen(
+        [str(a) for a in args],
+        env=env,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except BaseException as exc:
+            with uninterrupted():
+                kill_group(process)
+            if isinstance(exc, subprocess.TimeoutExpired):
+                raise Failure(f"{what}: no end after {timeout:.0f} s") from None
+            raise
+    result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
     if result.returncode != 0:
         raise Failure(
             f"{what}: exit code {result.returncode}\n{tail(result.stdout + result.stderr)}"
         )
     return result
+
+
+def kill_group(process: subprocess.Popen[str]) -> None:
+    """Kills the process group of `process` (it leads one, start_new_session) and waits for it."""
+    with suppress(ProcessLookupError):  # the group has ended already
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 def find_python(version: str, cwd: Path) -> Path:
@@ -407,6 +443,8 @@ def check_browser(url: str, key: str) -> tuple[str, str]:
             except (AssertionError, PlaywrightError) as exc:
                 raise Failure(f"in the browser at {page.url}: {exc}") from None
         finally:
+            # Not held back: close() has no time limit of its own, and when the time limit cuts it
+            # off, leaving sync_playwright() ends the driver together with the browser.
             browser.close()
     if errors:
         raise Failure("errors in the web interface: " + "; ".join(errors))
@@ -750,13 +788,66 @@ def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
                 raise Failure("manypens serve left resources behind:\n" + "\n".join(leaked))
             say(f"    exit code {code}, {SHUTDOWN!r}, no errors or leaked resources in the log")
             check_database(data_dir / "manypens.sqlite3")
-    except Failure:
+    except (Failure, TimeLimitReached):
         if server is not None and server.poll() is None:
             say(f"    (log of manypens serve)\n{tail(read(log))}")
         raise
     finally:
         if server is not None:
-            stop(server)
+            with uninterrupted():
+                stop(server)
+
+
+@contextmanager
+def time_limit(seconds: float) -> Iterator[None]:
+    """Raises TimeLimitReached in the main thread once `seconds` have passed. Afterward the timer
+    and the handler that were set before are back, the timer with the time it has left (pytest
+    keeps the time limit of a test on the same timer)."""
+
+    def up(signum: int, frame: FrameType | None) -> None:
+        reached = TimeLimitReached(
+            f"the time limit of {seconds:g} s for the whole test is up, "
+            f"in the step: {CURRENT_STEP[0]}"
+        )
+        if HELD[0]:
+            DUE.append(reached)  # raised by uninterrupted() at the end of the cleanup
+        else:
+            raise reached
+
+    DUE.clear()
+    start = time.monotonic()
+    previous = signal.signal(signal.SIGALRM, up)
+    previous_left, previous_interval = signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+        if previous_left > 0:
+            left = max(previous_left - (time.monotonic() - start), 0.001)
+            signal.setitimer(signal.ITIMER_REAL, left, previous_interval)
+
+
+# Cleanups that run at the moment (uninterrupted), and a time limit that was reached meanwhile. The
+# handler of the timer checks them itself: a signal mask would not do, since the kernel hands the
+# signal to any thread that does not block it, and Python runs the handler in the main thread all
+# the same.
+HELD = [0]
+DUE: list[TimeLimitReached] = []
+
+
+@contextmanager
+def uninterrupted() -> Iterator[None]:
+    """Holds the time limit back while the block runs, so that a cleanup (stopping the server,
+    killing a command) is never cut off halfway; a time limit that is up meanwhile takes effect
+    right after the block. Only for cleanups with a time limit of their own."""
+    HELD[0] += 1
+    try:
+        yield
+    finally:
+        HELD[0] -= 1
+        if not HELD[0] and DUE:
+            raise DUE.pop()
 
 
 STOP_SIGNALS = [signal.SIGTERM] + ([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])
@@ -789,7 +880,17 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="wheel to install (default: build one with uv build --wheel)",
     )
+    parser.add_argument(
+        "--time-limit",
+        type=float,
+        default=TIME_LIMIT,
+        metavar="SECONDS",
+        help=f"time for the whole test (default: {TIME_LIMIT})",
+    )
     args = parser.parse_args(argv)
+    if args.time_limit <= 0:
+        print("install_test.py: --time-limit must be more than 0 seconds", file=sys.stderr)
+        return 2
     if sys.platform == "win32":
         print("install_test.py: runs on Linux and macOS only", file=sys.stderr)
         return 2
@@ -809,8 +910,9 @@ def main(argv: list[str] | None = None) -> int:
     say(f"Installation test, Python {args.python}, temporary directory {tmp}")
     failures = []
     try:
-        install_test(args.python, args.wheel, tmp)
-    except Failure as exc:
+        with time_limit(args.time_limit):
+            install_test(args.python, args.wheel, tmp)
+    except (Failure, TimeLimitReached) as exc:
         failures.append(str(exc))
     except Exception:
         traceback.print_exc()

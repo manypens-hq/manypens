@@ -59,6 +59,15 @@ release may change.
   load the members and count the access keys and connections with a fixed
   number of queries, however many rows they have. A connection that leaves a
   board removes its presence entry without going through the others.
+- **`scripts/test.sh` runs every section** and names every section that
+  failed at the end, instead of stopping at the first failure. The sections
+  that open a browser first check that the browsers of the locked Playwright
+  version are installed (`scripts/check_browsers.py`). The end of the log
+  names the Python version of the run.
+- **The installation test ends after 9 minutes in all**
+  (`scripts/install_test.py --time-limit`), with a message that names the
+  step, and cleans up, before its job in the continuous integration is
+  cancelled.
 - **Colors and type.** The page is a step darker than the cards, columns a
   step darker still, and muted text reaches 4.5:1 on all of them in both
   schemes. Identifiers, key prefixes, times, and counts use Geist Mono
