@@ -148,6 +148,8 @@ def test_reset_mail_in_the_language_of_the_account_and_pages_in_english(browser:
     assert words(mail) != words(mail_text("reset.body", other, link=link))
     in_english = "Use this link to set a new password (valid for 1 hour, can be used once):" in mail
     assert in_english == (language == "en")
+    in_german = "Mit diesem Link setzt du ein neues Passwort (gültig 1 Stunde, nur einmal verwendbar):" in mail
+    assert in_german == (language == "de")
 
     page.goto(link)
     expect(page.locator("html")).to_have_attribute("lang", "en")

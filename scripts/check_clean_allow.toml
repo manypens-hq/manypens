@@ -94,6 +94,12 @@ pattern = '"(Mit diesem Link|Neues Passwort für ManyPens)'
 reason = "Expected German mail texts: the tests check the German language version."
 
 [[allow]]
+path = "tests/e2e/test_password_reset_flow.py"
+rules = ["german-chars", "german-words"]
+pattern = '^    in_german = "Mit diesem Link setzt du '
+reason = "Expected German mail text: the browser test checks the German reset mail against a fixed line."
+
+[[allow]]
 path = "schema/examples/reference-board.json"
 rules = ["german-chars"]
 pattern = '^ +"text": "Text Äöü ß",$'

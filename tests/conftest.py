@@ -1140,6 +1140,10 @@ def api_client(url: str) -> httpx.Client:
     def add_csrf(request: httpx.Request) -> None:
         if request.method != "GET" and request.url.path != "/api/session":
             request.headers["X-CSRF-Token"] = client.get("/api/session").json()["csrfToken"]
+            # The cookies of the request were taken when it was built. Without a session (after signing out) the
+            # token is checked against the CSRF cookie, which the answer above has just set: take them again.
+            request.headers.pop("Cookie", None)
+            client.cookies.set_cookie_header(request)
 
     client.get("/api/session")  # sets the CSRF cookie before the first changing request is built
     client.event_hooks["request"] = [add_csrf]

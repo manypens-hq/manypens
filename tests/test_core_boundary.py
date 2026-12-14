@@ -109,6 +109,12 @@ def test_no_module_of_the_core_imports_from_outside_the_core(path: Path):
     assert not found, f"{path.relative_to(ROOT)} imports from outside {CORE_PACKAGE}: {found}"
 
 
+def one_line(source: str) -> str:
+    """The ID of a test of a source example: its lines without indentation, joined with " / ", so
+    that the report shows them on one line (pytest would show the line breaks as \\n)."""
+    return " / ".join(line.strip() for line in source.splitlines() if line.strip())
+
+
 @pytest.mark.parametrize(
     "source",
     [
@@ -139,6 +145,7 @@ def test_no_module_of_the_core_imports_from_outside_the_core(path: Path):
         "from manypens import __version__",
         "from .. import __version__",
     ],
+    ids=one_line,
 )
 def test_the_source_check_finds_every_form_of_import(source: str):
     assert outside_imports(source, "manypens.core.example")
@@ -157,6 +164,7 @@ def test_the_source_check_finds_every_form_of_import(source: str):
         "import json\nfrom sqlalchemy import select",
         "text = 'manypens.draw is the whiteboard'",
     ],
+    ids=one_line,
 )
 def test_the_source_check_leaves_other_imports_alone(source: str):
     assert outside_imports(source, "manypens.core.example") == []
