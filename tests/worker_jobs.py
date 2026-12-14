@@ -32,3 +32,11 @@ def mark_and_hang(*_: Any) -> None:
     with Path(os.environ["MP_TEST_MARKS"]).open("a", encoding="utf-8") as f:
         f.write(f"{os.getpid()}\n")
     time.sleep(3600)
+
+
+def mark_and_fail(*_: Any) -> None:
+    """Leave the process ID in the file named by MP_TEST_MARKS, then fail with an error that is
+    neither a time limit nor a lost worker."""
+    with Path(os.environ["MP_TEST_MARKS"]).open("a", encoding="utf-8") as f:
+        f.write(f"{os.getpid()}\n")
+    raise ValueError("a drawing that fails")

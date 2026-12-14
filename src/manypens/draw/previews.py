@@ -110,7 +110,7 @@ class Previews:
                 await self.draw(board_id)
             except Exception:
                 # The next board is drawn all the same; this one is asked for again by a request
-                log.exception("Drawing the preview of a board failed")
+                log.exception("Drawing the preview of board %s failed", board_id)
             finally:
                 self.drawing = None
 
@@ -131,6 +131,11 @@ class Previews:
                 )
             except (mcp_jobs.TimedOut, BrokenProcessPool):
                 # Out of time, or the worker died (out of memory): the board is too large to draw
+                result = (TOO_LARGE, None)
+            except Exception:
+                # Any other failure of the drawing would fail again for the same state: the board
+                # gets no preview until it changes, instead of being drawn again at every request
+                log.exception("Drawing the preview of board %s failed", board_id)
                 result = (TOO_LARGE, None)
             if result[0] != "images":
                 break

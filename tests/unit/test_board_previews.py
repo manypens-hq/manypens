@@ -29,7 +29,7 @@ from test_workspaces import app, team  # noqa: F401  (fixtures)
 from manypens.core.models import Workspace, utcnow
 from manypens.draw import mcp_jobs, previews
 from manypens.draw.models import Board, BoardPreview
-from worker_jobs import mark_and_hang, pid_after
+from worker_jobs import mark_and_fail, mark_and_hang, pid_after
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = json.loads((ROOT / "schema" / "examples" / "example-board.json").read_text(encoding="utf-8"))
@@ -188,6 +188,25 @@ def test_a_drawing_out_of_time_is_stopped_and_not_tried_again_until_the_board_ch
     quiet(app, board)
     assert anna.get(f"/api/boards/{board}/preview").json() == {"state": "drawing"}
     until(lambda: len(marks.read_text().split()) == 2, 30)
+
+
+def test_a_drawing_that_fails_is_not_tried_again_until_the_board_changes(
+        app, team, monkeypatch, tmp_path, caplog):  # noqa: F811
+    """Another failure than the time limit would fail again for the same state: the board gets no
+    preview until it changes, instead of a new drawing at every request."""
+    ws, anna, *_ = team
+    marks = tmp_path / "marks"
+    monkeypatch.setenv("MP_TEST_MARKS", str(marks))
+    monkeypatch.setattr(mcp_jobs, "preview_job", mark_and_fail)
+    board = board_with(anna, ws, EXAMPLE)
+    quiet(app, board)
+    assert anna.get(f"/api/boards/{board}/preview").status_code == 202
+    assert drawn(anna, board).json() == {"state": "too_large"}
+    assert f"Drawing the preview of board {board} failed" in caplog.text
+    for _ in range(3):
+        assert anna.get(f"/api/boards/{board}/preview").json() == {"state": "too_large"}
+    time.sleep(0.5)
+    assert len(marks.read_text().split()) == 1 and not app.state.previews.waiting
 
 
 def test_an_agent_png_does_not_wait_behind_a_preview(app, team, monkeypatch, tmp_path):  # noqa: F811

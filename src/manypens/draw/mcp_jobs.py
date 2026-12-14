@@ -346,7 +346,8 @@ async def running(_app):
 
 def _submit(kind: str, fn, *args) -> asyncio.Future:
     """Hand fn(*args) to the workers of `kind`: an asyncio future of the current event loop with its result, or
-    TimedOut if it ran longer than JOB_TIMEOUT_S."""
+    TimedOut if it ran longer than the time limit of these workers (JOB_TIMEOUT_S; PREVIEW_TIME_LIMIT_S for
+    previews)."""
     return asyncio.wrap_future(_workers[kind].submit(fn, args))
 
 
