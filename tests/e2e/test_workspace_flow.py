@@ -1,4 +1,5 @@
-"""A workspace with roles in the browser: exactly its members see its boards, and the last owner stays."""
+"""A workspace with roles in the browser: exactly its members see its boards, its members are managed on a page of
+their own, and the last owner stays."""
 
 import re
 
@@ -50,29 +51,52 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     def role_of(page: Page, name: str):
         return member_row(page, emails[name]).locator("select")
 
-    # Anna creates "Team A" and is its owner
-    expect(anna.locator("#ws-name")).to_have_accessible_name("Workspace name")
-    anna.locator("#ws-name").fill("Team A")
-    create_workspace = anna.get_by_test_id("home").locator("form button[type=submit]")
-    expect(create_workspace).to_have_text("Create workspace")
-    create_workspace.click()
+    # The workspace Anna already has is a card with her role in it
+    company = anna.get_by_test_id("workspace-row").filter(has_text="Company")
+    expect(company.get_by_test_id("workspace-role")).to_have_text("Owner")
+    expect(anna.get_by_test_id("home").locator(".page-lead")).to_have_text("1 workspace you are a member of")
+
+    # Anna creates "Team A" in a dialog and is its owner
+    anna.get_by_test_id("create-workspace-open").click()
+    dialog = anna.get_by_test_id("create-workspace")
+    expect(dialog).to_have_accessible_name("Create workspace")
+    expect(dialog.locator("#ws-name")).to_be_focused()
+    expect(dialog.locator("#ws-name")).to_have_accessible_name("Workspace name")
+    # Cancel creates nothing and puts the focus back on the button
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    expect(anna.get_by_test_id("create-workspace-open")).to_be_focused()
+    anna.get_by_test_id("create-workspace-open").click()
+    dialog.locator("#ws-name").fill("Team A")
+    expect(dialog.locator("button[type=submit]")).to_have_text("Create")
+    dialog.locator("button[type=submit]").click()
     expect(anna.get_by_role("heading", name="Team A")).to_be_visible()
-    expect(role_of(anna, "Anna")).to_have_accessible_name("Role of Anna")
-    expect(role_of(anna, "Anna")).to_have_value("owner")
     # Below the name of the workspace there is no line of its own with the role: the head of the page holds the
     # tile with the initial and the name, nothing else
     expect(anna.get_by_test_id("workspace").locator(".page-head")).to_have_text("TTeam A")
     ws_url = anna.url
     assert re.fullmatch(rf"{url}/draw/w/[0-9a-f-]{{36}}", ws_url)
+    ws_id = ws_url.rsplit("/", 1)[1]
+    members_url = f"{url}/w/{ws_id}/members"
 
-    # Add Ben as an editor and Carla as a viewer
+    # The members are a page of the shell, linked from the workspace
+    anna.get_by_test_id("workspace-link-members").click()
+    expect(anna).to_have_url(members_url)
+    expect(anna.get_by_role("heading", level=1)).to_have_text("Members")
+    expect(anna.get_by_test_id("members").locator(".page-lead")).to_have_text("1 member")
+    expect(role_of(anna, "Anna")).to_have_accessible_name("Role of Anna")
+    expect(role_of(anna, "Anna")).to_have_value("owner")
+
+    # Add Ben as an editor and Carla as a viewer, each in the dialog
+    anna.get_by_test_id("add-member-open").click()
     form = anna.get_by_test_id("add-member")
+    expect(form).to_have_accessible_name("Add member")
     expect(form.locator("#member-email")).to_have_accessible_name("Email")
     expect(form.locator("#member-role")).to_have_accessible_name("Role")
     expect(form.locator("#member-role option")).to_have_text(["Owner", "Editor", "Viewer"])
     expect(form.locator("button[type=submit]")).to_have_text("Add")
-    # The form says whom Anna can add
-    expect(form.locator(".info-tip")).to_have_accessible_name(
+    # The dialog says whom Anna can add
+    expect(form).to_contain_text(
         "You can add people with an account who already share a workspace with you. For anyone else, an "
         "administrator can help."
     )
@@ -84,10 +108,13 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
         "administrator can help with others."
     )
     expect(member_row(anna, emails["Dora"])).to_have_count(0)
+    form.get_by_role("button", name="Cancel").click()
     for name, role in (("Ben", "editor"), ("Carla", "viewer")):
+        anna.get_by_test_id("add-member-open").click()
         form.locator("#member-email").fill(emails[name])
         form.locator("#member-role").select_option(role)
         form.locator("button[type=submit]").click()
+        expect(form).to_have_count(0)
         expect(member_row(anna, emails[name])).to_be_visible()
     expect(role_of(anna, "Ben")).to_have_accessible_name("Role of Ben")
     expect(role_of(anna, "Ben")).to_have_value("editor")
@@ -96,6 +123,7 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(role_of(anna, "Anna")).to_have_value("owner")
 
     # Anna creates "Architecture" and renames it; Ben creates "Workflow"
+    anna.goto(ws_url)
     create_board = anna.get_by_test_id("create-board")
     expect(create_board.locator("#board-name")).to_have_accessible_name("Board name")
     create_board.locator("#board-name").fill("Architecture")
@@ -108,8 +136,9 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(boards(anna).locator("button[type=submit]")).to_have_text("Save")
     boards(anna).locator("button[type=submit]").click()
     expect(boards(anna)).to_have_text([re.compile("^Architecture 2027")])
-    ben.goto(ws_url)
+    ben.goto(members_url)
     expect(member_row(ben, emails["Ben"])).to_contain_text("Editor")
+    ben.goto(ws_url)
     ben.get_by_test_id("create-board").locator("#board-name").fill("Workflow")
     ben.get_by_test_id("create-board").locator("button[type=submit]").click()
     expect(boards(ben).filter(has_text="Workflow")).to_be_visible()
@@ -132,24 +161,31 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(dora.get_by_role("heading", name="Architecture 2027")).to_have_count(0)
     dora.goto(ws_url)
     expect(dora.get_by_test_id("workspace-no-access")).to_be_visible()
+    dora.goto(members_url)
+    expect(dora.get_by_test_id("workspace-no-access")).to_be_visible()
+    expect(dora.get_by_test_id("member-row")).to_have_count(0)
 
     # Change Carla's role and back; Ben manages no members and deletes no board
+    anna.goto(members_url)
     role_of(anna, "Carla").select_option("editor")
     expect(role_of(anna, "Carla")).to_have_value("editor")
-    goto_settled(carla, ws_url)
+    goto_settled(carla, members_url)
     expect(member_row(carla, emails["Carla"])).to_contain_text("Editor")
     role_of(anna, "Carla").select_option("viewer")
     expect(role_of(anna, "Carla")).to_have_value("viewer")
     carla.reload()
     expect(member_row(carla, emails["Carla"])).to_contain_text("Viewer")
-    ben.goto(ws_url)
-    # The lists are loaded: Ben sees the three members and, as an editor, may rename both boards
+    ben.goto(members_url)
+    # The list is loaded: Ben sees the three members, but no way to change them
     expect(ben.get_by_test_id("member-row")).to_have_count(3)
-    expect(ben.get_by_test_id("board-rename")).to_have_count(2)
-    expect(ben.get_by_test_id("add-member")).to_have_count(0)
+    expect(ben.get_by_test_id("add-member-open")).to_have_count(0)
+    expect(ben.get_by_test_id("member-remove")).to_have_count(0)
     expect(role_of(ben, "Carla")).to_have_count(0)
+    ben.goto(ws_url)
+    # As an editor Ben may rename both boards, but delete none
+    expect(ben.get_by_test_id("board-rename")).to_have_count(2)
     expect(ben.get_by_test_id("board-delete")).to_have_count(0)
-    anna.reload()
+    anna.goto(ws_url)
     workflow = boards(anna).filter(has_text="Workflow")
     expect(workflow.get_by_test_id("board-delete")).to_have_accessible_name("Delete: Workflow")
     workflow.get_by_test_id("board-delete").click()
@@ -157,16 +193,30 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     workflow.get_by_test_id("board-delete-confirm").click()
     expect(boards(anna)).to_have_count(1)
     for page in (ben, carla):
-        page.reload()
+        goto_settled(page, ws_url)
         expect(boards(page)).to_have_count(1)
         expect(boards(page).filter(has_text="Workflow")).to_have_count(0)
 
-    # Demoting or removing the last owner is refused
+    # Demoting or removing the last owner is refused; removing asks first, and the dialog says why it failed
+    anna.goto(members_url)
     role_of(anna, "Anna").select_option("editor")
     expect(anna.get_by_test_id("action-error")).to_have_text("A workspace needs at least one owner.")
     expect(role_of(anna, "Anna")).to_have_value("owner")
     remove_anna = member_row(anna, emails["Anna"]).get_by_test_id("member-remove")
     expect(remove_anna).to_have_accessible_name("Remove Anna")
     remove_anna.click()
-    expect(anna.get_by_test_id("action-error")).to_have_text("A workspace needs at least one owner.")
+    question = anna.get_by_test_id("member-confirm")
+    expect(question).to_have_accessible_name("Remove Anna?")
+    expect(question).to_contain_text("Anna loses access to this workspace.")
+    question.get_by_role("button", name="Remove").click()
+    expect(question.get_by_role("alert")).to_have_text("A workspace needs at least one owner.")
+    question.get_by_role("button", name="Cancel").click()
     expect(member_row(anna, emails["Anna"])).to_be_visible()
+
+    # Removing a member without keys or apps asks as well; after the answer the member is gone
+    member_row(anna, emails["Carla"]).get_by_test_id("member-remove").click()
+    expect(question).to_have_accessible_name("Remove Carla?")
+    question.get_by_role("button", name="Remove").click()
+    expect(question).to_have_count(0)
+    expect(member_row(anna, emails["Carla"])).to_have_count(0)
+    expect(anna.get_by_test_id("members").locator(".page-lead")).to_have_text("2 members")

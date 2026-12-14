@@ -6,8 +6,8 @@ there with a permanent redirect, on the level of HTTP.
   `Location`, exactly: the path below the former one and the query as they were sent. The fragment
   of a read link (its token) never reaches the server; the browser keeps it across the redirect
   (tests/e2e/test_former_addresses_in_the_browser.py).
-- The pages of the shell keep their addresses (no redirect); so do the API, the realtime channels,
-  and the MCP server.
+- The pages of the shell keep their addresses (no redirect), the pages of a workspace below /w among
+  them; so do the API, the realtime channels, and the MCP server.
 """
 
 from __future__ import annotations
@@ -40,6 +40,8 @@ FORMER = [
 ]
 QUERY = "view=1&name=a%2Fb&empty="
 SHELL_PAGES = ["/", "/login", "/setup", "/register", "/forgot", "/reset", "/admin", "/settings"]
+# The pages of a workspace in the shell (web/src/workspace.tsx), with and without a trailing slash
+WORKSPACE_PAGES = [f"/w/{ID}/{page}{end}" for page in ("members", "keys", "log") for end in ("", "/")]
 
 
 def test_the_table_covers_every_former_first_part():
@@ -75,6 +77,26 @@ def test_the_pages_of_the_shell_keep_their_addresses(app_url, path):
     r = httpx.get(f"{app_url}{path}?x=1", follow_redirects=False, timeout=10)
     assert r.status_code == 200, (path, r.status_code)
     assert "<title>ManyPens</title>" in r.text
+
+
+@pytest.mark.parametrize("path", WORKSPACE_PAGES)
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_the_pages_of_a_workspace_are_pages_of_the_shell(app_url, method, path):
+    r = httpx.request(method, f"{app_url}{path}?x=1", follow_redirects=False, timeout=10)
+    assert r.status_code == 200, (path, r.status_code)
+    assert "location" not in r.headers
+    if method == "GET":
+        assert "<title>ManyPens</title>" in r.text
+
+
+@pytest.mark.parametrize(
+    "path",
+    [f"/w/{ID}/boards", f"/w/{ID}/members/x", "/w/not-a-uuid/members", f"/w/{ID.upper()}x/keys"],
+)
+def test_other_addresses_below_a_workspace_still_lead_to_the_whiteboard(app_url, path):
+    r = httpx.get(f"{app_url}{path}", follow_redirects=False, timeout=10)
+    assert r.status_code == 301, (path, r.status_code)
+    assert r.headers["location"] == f"/draw{path}"
 
 
 @pytest.mark.parametrize(

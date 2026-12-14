@@ -1,54 +1,22 @@
 // Workspaces, members, and boards. What the interface offers follows the role; the actual check is done by
 // the server.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Editor } from "./board/Editor";
-import { api, refused, type SessionState, AgentLog, ApiKeys, Field, Form, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
+import { api, refused, type SessionState, Dialog, Field, Form, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ShareDialog } from "./readlinks";
-import { errorMessage, t, tCount, type TextKey } from "./i18n";
+import { errorMessage, t, tCount, type DrawTextKey, type TextKey } from "./i18n";
 import { importedBoardId, importFile } from "./importfile";
 import { LoadError, useLoadAttempts } from "./loaderror";
 
 export type Role = "owner" | "editor" | "viewer";
 type WorkspaceItem = { id: string; name: string; role: Role };
-/** A member as the server lists it: `activeKeys` are the valid access keys the member created in the workspace,
- * `activeConnections` the valid OAuth connections (connected apps) the member approved there, per role of the
- * connection. */
-export type Member = { accountId: string; name: string; email: string; role: Role; activeKeys: number; activeConnections?: Partial<Record<Role, number>> };
 type BoardItem = { id: string; workspaceId: string; name: string };
-type WorkspaceDetail = { id: string; name: string; role: Role; members: Member[]; boards: BoardItem[] };
+type WorkspaceDetail = { id: string; name: string; role: Role; boards: BoardItem[] };
 
-const ROLES: Role[] = ["owner", "editor", "viewer"];
-const roleText = (r: Role) => t(`role.${r}` as TextKey);
 export const canEdit = (r: Role) => r === "owner" || r === "editor";
 export const canManage = (r: Role) => r === "owner";
-const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
-
-/** What changing the role of a member to `role` (null: removing the member) revokes, as the server does it: removing
- * revokes every access key and connected app of the member in the workspace; a role below owner revokes the access
- * keys of a former owner (only owners have keys) and the connected apps whose role is above the new one. The text and
- * the button of the confirmation, or null if nothing is revoked. */
-export function memberChangeWarning(m: Member, role: Role | null): { text: string; confirm: string } | null {
-  const apps = Object.entries(m.activeConnections ?? {})
-    .filter(([appRole]) => role === null || RANK[appRole as Role] > RANK[role])
-    .reduce((sum, [, count]) => sum + (count ?? 0), 0);
-  const keys = role === null || (m.role === "owner" && role !== "owner") ? m.activeKeys : 0;
-  if (keys <= 0 && apps <= 0) return null;
-  const remove = role === null;
-  const text = [
-    keys > 0 ? tCount(remove ? "members.confirmRemove" : "members.confirmDemote", keys, { name: m.name }) : "",
-    apps > 0 ? tCount(remove ? "members.confirmRemoveApps" : "members.confirmDemoteApps", apps, { name: m.name }) : "",
-  ].filter(Boolean).join(" ");
-  // The button names what the change revokes: the keys, the apps, or both.
-  const confirm = keys > 0 && apps > 0
-    ? t(remove ? "members.confirmRemoveBothButton" : "members.confirmDemoteBothButton")
-    : keys > 0
-      ? t(remove ? "members.confirmRemoveButton" : "members.confirmDemoteButton")
-      : t(remove ? "members.confirmRemoveAppsButton" : "members.confirmDemoteAppsButton");
-  return { text, confirm };
-}
-
 function Link(props: { to: string; nav: Nav; children: string; testId?: string }) {
   return (
     <a href={props.nav.href(props.to)} data-testid={props.testId} onClick={(e) => { e.preventDefault(); props.nav(props.to); }}>
@@ -57,30 +25,61 @@ function Link(props: { to: string; nav: Nav; children: string; testId?: string }
   );
 }
 
-function RoleSelect(props: { id: string; label: string; value: Role; onChange: (r: Role) => void; hideLabel?: boolean }) {
+/** Creating a workspace: one field in a dialog. While it is sent the buttons wait; if it fails, the dialog stays open
+ * and says why. */
+function CreateWorkspaceDialog(props: { onCreated: (w: WorkspaceItem) => void; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      props.onCreated(await api<WorkspaceItem>("POST", "/api/workspaces", { name }));
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
   return (
-    <span className="field inline">
-      <label htmlFor={props.id} className={props.hideLabel ? "visually-hidden" : undefined}>
-        {props.label}
-      </label>
-      <select id={props.id} value={props.value} onChange={(e) => props.onChange(e.target.value as Role)}>
-        {ROLES.map((r) => (
-          <option key={r} value={r}>
-            {roleText(r)}
-          </option>
-        ))}
-      </select>
-    </span>
+    <Dialog
+      title={t("ws.create")}
+      onClose={() => {
+        if (!busy) props.onClose();
+      }}
+      testId="create-workspace"
+      actions={
+        <>
+          <button type="button" className="secondary" disabled={busy} onClick={props.onClose}>
+            {t("app.cancel")}
+          </button>
+          <button type="submit" form="create-workspace-form" disabled={busy} aria-busy={busy}>
+            {t("ws.createSubmit")}
+          </button>
+        </>
+      }
+    >
+      <form id="create-workspace-form" className="modal-form" onSubmit={submit} noValidate>
+        <Field id="ws-name" label={t("ws.newName")} value={name} onChange={setName} autoComplete="off" />
+        {error && (
+          <p className="error" role="alert" data-testid="form-error">
+            {error}
+          </p>
+        )}
+      </form>
+    </Dialog>
   );
 }
 
-/** Home page: the own workspaces. The page is named after its content; there is no greeting. */
+/** Home page: the own workspaces as cards, each with its tile, its name, and the own role in it. The page is named
+ * after its content; there is no greeting. */
 export function HomePage(props: { nav: Nav }) {
   const [items, setItems] = useState<WorkspaceItem[] | null>(null);
   const [loadError, setLoadError] = useState("");
   // Trying again after a failed load starts the request once more
   const { attempt, retry } = useLoadAttempts();
-  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
   useEffect(() => {
     // With error handling: otherwise the page keeps loading forever on a network error, and a request aborted
     // while leaving the page became a page error in Firefox.
@@ -90,12 +89,18 @@ export function HomePage(props: { nav: Nav }) {
   }, [attempt]);
   return (
     <section className="page" data-testid="home">
-      <header className="page-head">
-        <h1>{t("ws.listTitle")}</h1>
+      <header className="page-head with-action">
+        <div className="page-head-text">
+          <h1>{t("ws.listTitle")}</h1>
+          {items && items.length > 0 && <p className="page-lead">{tCount("ws.count", items.length)}</p>}
+        </div>
+        <button type="button" className="page-action" data-testid="create-workspace-open" onClick={() => setCreating(true)}>
+          <Icon name="plus" size={15} />
+          {t("ws.create")}
+        </button>
       </header>
-      <div className="split">
-      <section className="card">
-        {loadError ? (
+      {loadError ? (
+        <section className="card">
           <LoadError
             text={loadError}
             inline
@@ -105,34 +110,28 @@ export function HomePage(props: { nav: Nav }) {
               retry();
             }}
           />
-        ) : items === null ? (
-          <Loading shape="rows" />
-        ) : items.length === 0 ? (
+        </section>
+      ) : items === null ? (
+        <Loading shape="rows" />
+      ) : items.length === 0 ? (
+        <section className="card">
           <EmptyState text={t("ws.none")} hint={t("ws.noneHint")} />
-        ) : (
-          <ul className="plain" data-testid="workspace-list">
-            {items.map((w) => (
-              <li key={w.id} data-testid="workspace-row" className="row">
-                <SketchTile id={w.id} name={w.name} />
+        </section>
+      ) : (
+        <ul className="workspace-cards" data-testid="workspace-list">
+          {items.map((w) => (
+            <li key={w.id} data-testid="workspace-row" className="workspace-card">
+              <SketchTile id={w.id} name={w.name} size={56} />
+              <span className="workspace-card-text">
                 <Link to={`/w/${w.id}`} nav={props.nav}>{w.name}</Link>
-                <Icon name="chevronRight" size={16} className="row-chevron" />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <Form
-        title={t("ws.create")}
-        submit={t("ws.create")}
-        heading="h2"
-        onSubmit={async () => {
-          const w = await api<WorkspaceItem>("POST", "/api/workspaces", { name });
-          props.nav(`/w/${w.id}`);
-        }}
-      >
-        <Field id="ws-name" label={t("ws.newName")} value={name} onChange={setName} autoComplete="off" />
-      </Form>
-      </div>
+                <span className="workspace-card-role" data-testid="workspace-role">{t(`role.${w.role}` as TextKey)}</span>
+              </span>
+              <Icon name="chevronRight" size={16} className="row-chevron" />
+            </li>
+          ))}
+        </ul>
+      )}
+      {creating && <CreateWorkspaceDialog onClose={() => setCreating(false)} onCreated={(w) => props.nav(`/w/${w.id}`)} />}
     </section>
   );
 }
@@ -220,129 +219,36 @@ function BoardRow(props: { board: BoardItem; role: Role; nav: Nav; reload: () =>
   );
 }
 
-function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void> }) {
+/** The pages of the workspace in the shell: the members for everyone, the access keys and the action log of the
+ * agents for owners. */
+function WorkspaceLinks(props: { ws: WorkspaceDetail; openShell: (path: string) => void }) {
   const { ws } = props;
-  const manage = canManage(ws.role);
-  const [error, setError] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("editor");
-  // Ask for confirmation if the change revokes access keys or disconnects apps (memberChangeWarning)
-  const [pending, setPending] = useState<{ text: string; confirm: string; run: () => Promise<unknown> } | null>(null);
-  async function change(fn: () => Promise<unknown>) {
-    setError("");
-    try {
-      await fn();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-    await props.reload();
-  }
+  const pages: [string, DrawTextKey][] = [["members", "ws.members"]];
+  if (canManage(ws.role)) pages.push(["keys", "ws.keys"], ["log", "ws.log"]);
   return (
-    <section className={manage ? "card with-aside" : "card"} data-testid="members">
-      <h2>{t("members.title")}</h2>
-      <ErrorLine error={error} />
-      <table className="list" data-testid="member-list">
-        <thead>
-          <tr>
-            <th>{t("members.name")}</th>
-            <th>{t("members.email")}</th>
-            <th>{t("members.role")}</th>
-            {manage && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {ws.members.map((m) => (
-            <tr key={m.accountId} data-testid="member-row">
-              <td>{m.name}</td>
-              <td>{m.email}</td>
-              <td>
-                {manage ? (
-                  <RoleSelect
-                    id={`role-${m.accountId}`}
-                    label={t("members.roleOf", { name: m.name })}
-                    hideLabel
-                    value={m.role}
-                    onChange={(r) => {
-                      const run = () => api("PATCH", `/api/workspaces/${ws.id}/members/${m.accountId}`, { role: r });
-                      const warning = memberChangeWarning(m, r);
-                      if (warning) {
-                        setPending({ ...warning, run });
-                      } else {
-                        change(run);
-                      }
-                    }}
-                  />
-                ) : (
-                  roleText(m.role)
-                )}
-              </td>
-              {manage && (
-                <td>
-                  <button
-                    type="button"
-                    className="danger"
-                    aria-label={t("members.removeOf", { name: m.name })}
-                    data-testid="member-remove"
-                    onClick={() => {
-                      const run = () => api("DELETE", `/api/workspaces/${ws.id}/members/${m.accountId}`);
-                      const warning = memberChangeWarning(m, null);
-                      if (warning) {
-                        setPending({ ...warning, run });
-                      } else {
-                        change(run);
-                      }
-                    }}
-                  >
-                    {t("members.remove")}
-                  </button>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {pending && (
-        <div className="confirm" role="alertdialog" aria-label={pending.confirm} data-testid="member-confirm">
-          <p>{pending.text}</p>
-          <button
-            type="button"
-            className="danger"
-            data-testid="member-confirm-accept"
-            onClick={() => {
-              const p = pending;
-              setPending(null);
-              change(p.run);
+    <nav className="workspace-links" aria-label={t("ws.pages")} data-testid="workspace-links">
+      {pages.map(([view, label]) => {
+        const href = `/w/${ws.id}/${view}`;
+        return (
+          <a
+            key={view}
+            href={href}
+            data-testid={`workspace-link-${view}`}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              props.openShell(href);
             }}
           >
-            {pending.confirm}
-          </button>
-          <button type="button" className="secondary" data-testid="member-confirm-cancel" onClick={() => setPending(null)}>
-            {t("app.cancel")}
-          </button>
-        </div>
-      )}
-      {manage && (
-        <Form
-          title={t("members.addTitle")}
-          info={t("members.addIntro")}
-          submit={t("members.add")}
-          heading="h2"
-          testId="add-member"
-          onSubmit={async () => {
-            await api("POST", `/api/workspaces/${ws.id}/members`, { email, role });
-            setEmail("");
-            await props.reload();
-          }}
-        >
-          <Field id="member-email" label={t("field.email")} type="email" value={email} onChange={setEmail} autoComplete="off" />
-          <RoleSelect id="member-role" label={t("members.role")} value={role} onChange={setRole} />
-        </Form>
-      )}
-    </section>
+            {t(label)}
+          </a>
+        );
+      })}
+    </nav>
   );
 }
 
-export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: string | null) => void }) {
+export function WorkspacePage(props: { id: string; nav: Nav; openShell: (path: string) => void; setWorkspace: (id: string | null) => void }) {
   const [ws, setWs] = useState<WorkspaceDetail | null>(null);
   const [missing, setMissing] = useState(false);
   // Why the workspace could not be loaded (no connection, a limit): not a missing right (refused)
@@ -463,9 +369,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
         </Form>
       )}
       </div>
-      <Members ws={ws} reload={reload} />
-      {canManage(ws.role) && <ApiKeys workspaceId={ws.id} />}
-      {canManage(ws.role) && <AgentLog workspaceId={ws.id} />}
+      <WorkspaceLinks ws={ws} openShell={props.openShell} />
     </section>
   );
 }

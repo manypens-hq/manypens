@@ -21,6 +21,8 @@ export function Field(props: {
   readOnly?: boolean;
   /** The focus is in this field when the page opens (first field of the login page and its neighbor pages) */
   autoFocus?: boolean;
+  /** An example of what the field takes, shown while it is empty. */
+  placeholder?: string;
 }) {
   // Password: readable on request, so that a typo shows before the form is sent. The button is deliberately not
   // named after the field, so that the field stays unambiguous by its label.
@@ -35,6 +37,7 @@ export function Field(props: {
         autoComplete={props.autoComplete}
         readOnly={props.readOnly}
         autoFocus={props.autoFocus}
+        placeholder={props.placeholder}
         aria-describedby={props.hint ? `${props.id}-hint` : undefined}
         required
         onChange={(e) => props.onChange?.(e.target.value)}

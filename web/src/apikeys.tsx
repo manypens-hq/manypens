@@ -1,12 +1,17 @@
-// Access keys for MCP: owners only, in the settings of the workspace. The plain text appears exactly once after
-// the key is created; the list shows name, role, expiry, prefix, and status. The apps members connected to the
+// Access keys for MCP: owners only, on a page of the workspace. The plain text appears exactly once after
+// the key is created, in a dialog that only its own button closes; the list shows name, role, expiry, prefix, and status. The apps members connected to the
 // workspace (OAuth connections) are in the same list, marked as such with the person who connected them and the
 // host the app returns to; owners revoke them like keys.
 
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { Avatar } from "./avatar";
+import { ConfirmDialog, Dialog } from "./dialog";
+import { FormDialog } from "./formdialog";
 import { errorMessage, locale, t, type TextKey } from "./i18n";
-import { Field, Form, InfoTip } from "./pages";
+import { Icon } from "./icons";
+import { PageHead } from "./pagehead";
+import { Field } from "./pages";
 
 type KeyRole = "editor" | "viewer";
 type ApiKey = {
@@ -29,40 +34,60 @@ type ApiKey = {
 /** Whether a row of the list is a connected app (an OAuth connection) rather than an access key. */
 export const isConnection = (k: Pick<ApiKey, "kind">) => k.kind === "oauth";
 
-const date = (iso: string) => new Date(iso).toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit" });
+/** A day as year-month-day in local time (2027-03-12): the same in every language, and sortable by eye. */
+export function isoDay(iso: string): string {
+  const d = new Date(iso);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
 
+/** The question before revoking a key or disconnecting an app: what it is, and that it cannot be undone. */
+export function revokeQuestion(k: Pick<ApiKey, "kind" | "name" | "client" | "createdBy">): { title: string; text: string } {
+  if (isConnection(k)) {
+    const client = k.client ?? k.name;
+    return {
+      title: t("keys.revokeAppTitle", { client }),
+      text: t("keys.revokeAppText", { client, name: k.createdBy ?? "–" }),
+    };
+  }
+  return { title: t("keys.revokeTitle", { name: k.name }), text: t("keys.revokeText") };
+}
+
+/** The access keys of a workspace and the apps its members connected, for owners: the list, creating a key in a
+ * dialog that then shows the new key once, and revoking after a question. */
 export function ApiKeys(props: { workspaceId: string }) {
   const [keys, setKeys] = useState<ApiKey[] | null>(null);
   const [error, setError] = useState("");
+  // The dialog of a new key: the form, then the key itself, which only Done closes
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [role, setRole] = useState<KeyRole>("editor");
   const [days, setDays] = useState("30");
-  const [fresh, setFresh] = useState<{ id: string; key: string } | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [revoking, setRevoking] = useState<ApiKey | null>(null);
   const base = `/api/workspaces/${props.workspaceId}/keys`;
   const load = () =>
     api<{ keys: ApiKey[] }>("GET", base)
-      .then((r) => setKeys(r.keys))
+      .then((r) => {
+        setKeys(r.keys);
+        setError("");
+      })
       .catch((e) => setError(errorMessage(e)));
   useEffect(() => {
-    load();
+    void load();
   }, [props.workspaceId]);
 
-  async function revoke(id: string) {
-    setError("");
-    try {
-      await api("DELETE", `${base}/${id}`);
-      if (fresh?.id === id) setFresh(null);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-    await load();
+  function closeCreate() {
+    setCreating(false);
+    setFresh(null);
+    setCopied(false);
   }
 
   async function copy() {
     if (!fresh) return;
     try {
-      await navigator.clipboard.writeText(fresh.key);
+      await navigator.clipboard.writeText(fresh);
       setCopied(true);
     } catch {
       setCopied(false);
@@ -70,118 +95,168 @@ export function ApiKeys(props: { workspaceId: string }) {
   }
 
   return (
-    <section className="card with-aside" data-testid="api-keys">
-      <h2>
-        {t("keys.title")}
-        <InfoTip text={t("keys.intro")} />
-      </h2>
+    <div className="workspace-view" data-testid="api-keys">
+      <PageHead
+        title={t("keys.title")}
+        lead={t("keys.intro")}
+        action={
+          keys && (
+            <button type="button" className="page-action" data-testid="create-key-open" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={15} />
+              {t("keys.create")}
+            </button>
+          )
+        }
+      />
       {error && (
         <p className="error" role="alert" data-testid="keys-error">
           {error}
         </p>
       )}
-      {fresh && (
-        <div className="share-fresh" data-testid="key-fresh">
-          <label>
-            {t("keys.newKey")}
-            <input readOnly value={fresh.key} data-testid="key-plaintext" onFocus={(e) => e.currentTarget.select()} />
-          </label>
-          <button type="button" className="secondary" onClick={copy} data-testid="key-copy">
-            {copied ? t("share.copied") : t("share.copy")}
-          </button>
-          <button type="button" className="secondary" onClick={() => setFresh(null)} data-testid="key-done">
-            {t("keys.done")}
-          </button>
-          <p className="muted">{t("keys.onlyOnce")}</p>
-        </div>
-      )}
-      {keys && keys.length === 0 && <p className="muted" data-testid="key-list-empty">{t("keys.none")}</p>}
-      {keys && keys.length > 0 && (
-        <table className="list" data-testid="key-list">
-          <thead>
-            <tr>
-              <th>{t("keys.name")}</th>
-              <th>{t("members.role")}</th>
-              <th>{t("keys.expires")}</th>
-              <th>{t("keys.prefix")}</th>
-              <th>{t("keys.status")}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {keys.map((k) => {
-              const app = isConnection(k);
-              return (
-              <tr key={k.id} data-testid="key-row" data-id={k.id} data-status={k.status} data-kind={app ? "oauth" : "key"}>
-                <td>
-                  {app ? (
-                    <>
-                      {/* the name the app gave itself, shown as text; who connected it and where it returns to */}
-                      <span className="badge" data-testid="key-connection">{t("keys.connection")}</span> {k.client ?? k.name}
-                      <span className="muted key-detail" data-testid="key-connection-detail">
-                        {t("keys.connectedBy", { name: k.createdBy ?? "–" })}
-                        {k.redirectHost && (
-                          <>
-                            {" · "}
-                            <code>{k.redirectHost}</code>
-                          </>
+      {keys && (
+        <section className="card table-card">
+          {keys.length === 0 ? (
+            <p className="muted table-empty" data-testid="key-list-empty">
+              {t("keys.none")}
+            </p>
+          ) : (
+            <table className="list keys-table" data-testid="key-list">
+              <thead>
+                <tr>
+                  <th>{t("keys.name")}</th>
+                  <th>{t("keys.prefix")}</th>
+                  <th>{t("members.role")}</th>
+                  <th>{t("keys.expires")}</th>
+                  <th>{t("keys.status")}</th>
+                  <th className="actions-column">
+                    <span className="visually-hidden">{t("keys.revoke")}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {keys.map((k) => {
+                  const app = isConnection(k);
+                  const shown = app ? (k.client ?? k.name) : k.name;
+                  return (
+                    <tr key={k.id} data-testid="key-row" data-id={k.id} data-status={k.status} data-kind={app ? "oauth" : "key"}>
+                      <td>
+                        <span className="who">
+                          <Avatar name={shown} kind="agent" size="sm" />
+                          <span className="who-text">
+                            {/* the name the app gave itself, shown as text */}
+                            <span className="who-name">{shown}</span>
+                            {app ? (
+                              <span className="who-detail" data-testid="key-connection-detail">
+                                <span data-testid="key-connection">{t("keys.connection")}</span>
+                                {" · "}
+                                {t("keys.connectedBy", { name: k.createdBy ?? "–" })}
+                                {k.redirectHost && (
+                                  <>
+                                    {" · "}
+                                    {k.redirectHost}
+                                  </>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="who-detail">{t("keys.kind.key")}</span>
+                            )}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="mono">{app ? "–" : <code>{k.prefix}…</code>}</td>
+                      <td>{t(`role.${k.role}` as TextKey)}</td>
+                      <td className="mono">{isoDay(k.expiresAt)}</td>
+                      <td className="status" data-status={k.status} data-testid="key-status">
+                        {t(`keys.status.${k.status}` as TextKey)}
+                      </td>
+                      <td>
+                        {k.status !== "revoked" && (
+                          <button
+                            type="button"
+                            className="danger link-button"
+                            aria-label={app ? t("keys.revokeConnectionOf", { name: k.createdBy ?? k.name }) : t("keys.revokeOf", { name: k.name })}
+                            data-testid="key-revoke"
+                            onClick={() => setRevoking(k)}
+                          >
+                            {t("keys.revoke")}
+                          </button>
                         )}
-                      </span>
-                    </>
-                  ) : (
-                    k.name
-                  )}
-                </td>
-                <td>{t(`role.${k.role}` as TextKey)}</td>
-                <td>{date(k.expiresAt)}</td>
-                <td>{app ? "–" : <code>{k.prefix}…</code>}</td>
-                <td className="status" data-status={k.status} data-testid="key-status">
-                  {t(`keys.status.${k.status}` as TextKey)}
-                </td>
-                <td>
-                  {k.status !== "revoked" && (
-                    <button
-                      type="button"
-                      className="danger"
-                      aria-label={app ? t("keys.revokeConnectionOf", { name: k.createdBy ?? k.name }) : t("keys.revokeOf", { name: k.name })}
-                      data-testid="key-revoke"
-                      onClick={() => revoke(k.id)}
-                    >
-                      {t("keys.revoke")}
-                    </button>
-                  )}
-                </td>
-              </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
       )}
-      <Form
-        title={t("keys.create")}
-        submit={t("keys.create")}
-        heading="h2"
-        testId="create-key"
-        onSubmit={async () => {
-          const n = Number(days);
-          const k = await api<ApiKey & { key: string }>("POST", base, { name, role, expiresInDays: Number.isInteger(n) ? n : 0 });
-          setFresh({ id: k.id, key: k.key });
-          setCopied(false);
-          setName("");
-          await load();
-        }}
-      >
-        <Field id="key-name" label={t("keys.name")} value={name} onChange={setName} autoComplete="off" />
-        <span className="field inline">
-          <label htmlFor="key-role">{t("members.role")}</label>
-          <select id="key-role" value={role} onChange={(e) => setRole(e.target.value as KeyRole)}>
-            <option value="editor">{t("role.editor")}</option>
-            <option value="viewer">{t("role.viewer")}</option>
-          </select>
-        </span>
-        <Field id="key-days" label={t("keys.days")} type="number" value={days} onChange={setDays} autoComplete="off" hint={t("keys.daysHint")} />
-      </Form>
-    </section>
+      {revoking && (
+        <ConfirmDialog
+          title={revokeQuestion(revoking).title}
+          message={revokeQuestion(revoking).text}
+          confirmLabel={t("keys.revoke")}
+          danger
+          testId="key-revoke-confirm"
+          onConfirm={async () => {
+            await api("DELETE", `${base}/${revoking.id}`);
+            await load();
+          }}
+          onClose={() => setRevoking(null)}
+        />
+      )}
+      {creating && fresh === null && (
+        <FormDialog
+          title={t("keys.create")}
+          submit={t("keys.create")}
+          testId="create-key"
+          onClose={closeCreate}
+          onSubmit={async () => {
+            const n = Number(days);
+            const k = await api<ApiKey & { key: string }>("POST", base, { name, role, expiresInDays: Number.isInteger(n) ? n : 0 });
+            setName("");
+            setRole("editor");
+            setDays("30");
+            setCopied(false);
+            setFresh(k.key);
+            await load();
+          }}
+        >
+          <Field id="key-name" label={t("keys.name")} value={name} onChange={setName} autoComplete="off" placeholder={t("keys.namePlaceholder")} />
+          <div className="field">
+            <label htmlFor="key-role">{t("members.role")}</label>
+            <select id="key-role" value={role} onChange={(e) => setRole(e.target.value as KeyRole)}>
+              <option value="editor">{t("role.editor")}</option>
+              <option value="viewer">{t("role.viewer")}</option>
+            </select>
+          </div>
+          <Field id="key-days" label={t("keys.days")} type="number" value={days} onChange={setDays} autoComplete="off" hint={t("keys.daysHint")} />
+        </FormDialog>
+      )}
+      {creating && fresh !== null && (
+        <Dialog
+          title={t("keys.newKey")}
+          dismissible={false}
+          onClose={closeCreate}
+          testId="key-fresh"
+          actions={
+            <button type="button" className="secondary" data-testid="key-done" onClick={closeCreate}>
+              {t("keys.done")}
+            </button>
+          }
+        >
+          <div className="fresh-secret">
+            <label htmlFor="key-plaintext" className="visually-hidden">
+              {t("keys.newKey")}
+            </label>
+            <input id="key-plaintext" readOnly value={fresh} data-testid="key-plaintext" data-autofocus onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" onClick={() => void copy()} data-testid="key-copy">
+              {copied ? t("share.copied") : t("share.copy")}
+            </button>
+          </div>
+          <p className="modal-text">{t("keys.onlyOnce")}</p>
+        </Dialog>
+      )}
+    </div>
   );
 }
 
@@ -259,6 +334,9 @@ export function logMessageText(action: Pick<Action, "action" | "result" | "messa
   return t(`log.reason.${message}` as TextKey, { name: action.accountName ?? "" });
 }
 
+/** Whether a log entry succeeded: a green dot; anything else (rejected, an error, a revocation) a red one. */
+const resultStatus = (result: string) => (result === "ok" ? "ok" : "off");
+
 /** Action log of the agents: owners only, can be filtered by target and key. Each entry shows who acted (the access
  * key, or the owner or the platform itself for a key they revoked, with that key), on which target, and what was
  * done. */
@@ -272,97 +350,97 @@ export function AgentLog(props: { workspaceId: string }) {
     if (target) q.set("target", target);
     if (key) q.set("key", key);
     api<LogPage>("GET", `/api/workspaces/${props.workspaceId}/agent-log?${q}`)
-      .then(setPage)
+      .then((p) => {
+        setPage(p);
+        setError("");
+      })
       .catch((e) => setError(errorMessage(e)));
   };
   useEffect(load, [props.workspaceId, target, key]);
   const fmt = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: "short", timeStyle: "medium" });
   return (
-    <section className="card" data-testid="agent-log">
-      <h2>
-        {t("log.title")}
-        <InfoTip text={t("log.intro")} />
-      </h2>
+    <div className="workspace-view" data-testid="agent-log">
+      <PageHead title={t("log.title")} lead={t("log.intro")} />
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <div className="inline-form">
-        <span className="field inline">
-          <label htmlFor="log-target">{t("log.target")}</label>
-          <select id="log-target" value={target} onChange={(e) => setTarget(e.target.value)} data-testid="log-filter-target">
-            <option value="">{t("log.all")}</option>
-            {page?.targets.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </span>
-        <span className="field inline">
-          <label htmlFor="log-key">{t("log.key")}</label>
-          <select id="log-key" value={key} onChange={(e) => setKey(e.target.value)} data-testid="log-filter-key">
-            <option value="">{t("log.all")}</option>
-            {page?.keys.map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.name} ({k.prefix}…)
-              </option>
-            ))}
-          </select>
-        </span>
-        <button type="button" className="secondary" onClick={load} data-testid="log-reload">
-          {t("log.reload")}
-        </button>
-      </div>
-      {page && page.actions.length === 0 && <p className="muted">{t("log.none")}</p>}
-      {page && page.actions.length > 0 && (
-        <table className="list" data-testid="log-list">
-          <thead>
-            <tr>
-              {LOG_COLUMNS.map((column) => (
-                <th key={column}>{t(column)}</th>
+      {page && (
+        <div className="filter-bar">
+          <span className="filter-select">
+            <label htmlFor="log-target">{t("log.target")}</label>
+            <select id="log-target" value={target} onChange={(e) => setTarget(e.target.value)} data-testid="log-filter-target">
+              <option value="">{t("log.all")}</option>
+              {page.targets.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {page.actions.map((a) => {
-              const message = logMessageText(a);
-              return (
-              <tr key={a.id} data-testid="log-row" data-tool={a.tool} data-action={a.action} data-result={a.result}>
-                <td>{fmt(a.at)}</td>
-                <td data-testid="log-actor" data-actor={a.actorKind}>
-                  {a.actorKind === "key" ? (
-                    <>
-                      {a.keyName} <code>{a.keyPrefix}…</code>
-                    </>
-                  ) : (
-                    <>
-                      {logActorText(a)}
-                      {/* the key the entry is about */}
-                      <span className="muted">
-                        {" · "}
-                        {a.keyName} <code>{a.keyPrefix}…</code>
-                      </span>
-                    </>
-                  )}
-                </td>
-                <td>{a.targetName ?? (a.targetId ? a.targetId.slice(0, 8) : "–")}</td>
-                <td>
-                  <code>{logActionText(a)}</code>
-                </td>
-                <td title={message ?? undefined}>
-                  {RESULTS.includes(a.result) ? t(`log.result.${a.result}` as TextKey) : a.result}
-                  {message && a.result !== "ok" ? `: ${message}` : ""}
-                </td>
-                <td>{a.itemIds.length ? a.itemIds.map((i) => i.slice(0, 8)).join(", ") : "–"}</td>
-              </tr>
-              );
-            })}
-          </tbody>
-        </table>
+            </select>
+          </span>
+          <span className="filter-select">
+            <label htmlFor="log-key">{t("log.key")}</label>
+            <select id="log-key" value={key} onChange={(e) => setKey(e.target.value)} data-testid="log-filter-key">
+              <option value="">{t("log.all")}</option>
+              {page.keys.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.name} ({k.prefix}…)
+                </option>
+              ))}
+            </select>
+          </span>
+          <button type="button" className="secondary" onClick={load} data-testid="log-reload">
+            {t("log.reload")}
+          </button>
+        </div>
       )}
-      {page?.more && <p className="muted">{t("log.more")}</p>}
-    </section>
+      {page && (
+        <section className="card table-card">
+          {page.actions.length === 0 ? (
+            <p className="muted table-empty">{t("log.none")}</p>
+          ) : (
+            <table className="list log-table" data-testid="log-list">
+              <thead>
+                <tr>
+                  {LOG_COLUMNS.map((column) => (
+                    <th key={column}>{t(column)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {page.actions.map((a) => {
+                  const message = logMessageText(a);
+                  const server = isServerEntry(a);
+                  return (
+                    <tr key={a.id} data-testid="log-row" data-tool={a.tool} data-action={a.action} data-result={a.result}>
+                      <td className="mono">{fmt(a.at)}</td>
+                      <td data-testid="log-actor" data-actor={a.actorKind}>
+                        <span className="who-text">
+                          <span className="who-name">{a.actorKind === "key" ? a.keyName : logActorText(a)}</span>
+                          {/* the key that acted, or the key the entry is about */}
+                          <span className="who-detail mono">
+                            {a.actorKind !== "key" && `${a.keyName} `}
+                            {a.keyPrefix}…
+                          </span>
+                        </span>
+                      </td>
+                      <td>{a.targetName ?? (a.targetId ? a.targetId.slice(0, 8) : "–")}</td>
+                      <td className={server ? undefined : "mono"}>{logActionText(a)}</td>
+                      <td className="status" data-status={resultStatus(a.result)} title={message ?? undefined}>
+                        {RESULTS.includes(a.result) ? t(`log.result.${a.result}` as TextKey) : a.result}
+                        {message && a.result !== "ok" ? `: ${message}` : ""}
+                      </td>
+                      <td className="mono">{a.itemIds.length ? a.itemIds.map((i) => i.slice(0, 8)).join(", ") : "–"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+      {page?.more && <p className="muted table-note">{t("log.more")}</p>}
+    </div>
   );
 }
