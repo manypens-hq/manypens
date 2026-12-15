@@ -41,7 +41,7 @@ from conftest import ADMIN_PASSWORD, Instance, _instance, api_client
 from mcp_client import Agent, image_of, text_of
 from PIL import Image
 from sqlalchemy.orm import Session as DbSession
-from tool_site import STANDIN, distribution
+from tool_site import STANDIN, distribution, recorded
 
 from manypens.core.db import make_engine
 from manypens.draw import guide
@@ -111,16 +111,18 @@ class Site:
     def url(self) -> str:
         return self.instance.url
 
-    def events_of(self, name: str, **match: str) -> list[dict]:
-        """The data of the events `name` whose fields have the given values (IDs as text)."""
-        found = []
-        for line in self.events.read_text(encoding="utf-8").splitlines():
-            event = json.loads(line)
-            if event["name"] == name and all(
-                _field(event["data"], k) == v for k, v in match.items()
-            ):
-                found.append(event["data"])
-        return found
+    def events_of(self, name: str, at_least: int = 0, **match: str) -> list[dict]:
+        """The data of the events `name` whose fields have the given values (IDs as text), once
+        at least `at_least` of them are written."""
+
+        def matching(events: list[dict]) -> list[dict]:
+            return [
+                e["data"]
+                for e in events
+                if e["name"] == name and all(_field(e["data"], k) == v for k, v in match.items())
+            ]
+
+        return matching(recorded(self.events, lambda events: len(matching(events)) >= at_least))
 
 
 def _field(data: dict, path: str) -> Any:
@@ -339,7 +341,7 @@ def test_the_tool_draw_get_guide_gives_the_text_of_the_prompt_to_every_key(
         if key_id is not None:
             assert logged["actorId"] == key_id
     assert [a["action"] for a in team.log()][:2] == ["draw_get_guide"] * 2
-    called = site.events_of("core.mcp.called", action="draw_get_guide", workspace_id=team.ws)
+    called = site.events_of("core.mcp.called", 2, action="draw_get_guide", workspace_id=team.ws)
     assert [(c["result"], c["target"]) for c in called] == [("ok", None)] * 2
     assert len(site.quotas.read_text(encoding="utf-8").splitlines()) == asked_before
     # A revoked key reads no guide either
@@ -602,7 +604,7 @@ def test_an_editor_key_creates_a_board(team: Team, site: Site) -> None:
     assert logged["actorId"] == team.editor_key["id"]
     assert logged["tool"] == "draw"
     assert logged["result"] == "ok"
-    created = site.events_of("draw.board.created", **{"board.id": board})
+    created = site.events_of("draw.board.created", 1, **{"board.id": board})
     assert created == [
         {
             "actor": {"kind": "key", "id": team.editor_key["id"], "name": "Editor agent"},
@@ -611,7 +613,7 @@ def test_an_editor_key_creates_a_board(team: Team, site: Site) -> None:
         }
     ]
     called = site.events_of(
-        "core.mcp.called", **{"target.id": board, "action": "draw_create_board"}
+        "core.mcp.called", 1, **{"target.id": board, "action": "draw_create_board"}
     )
     assert [c["result"] for c in called] == ["ok"]
 
@@ -926,7 +928,7 @@ def test_an_editor_key_renames_a_board_once(team: Team, site: Site) -> None:
     assert ok(again) == {"id": team.board, "name": "Plan B", "changed": False, "url": url}
     assert "nothing changed" in text_of(again)
     assert site.admin.get(f"/api/boards/{team.board}").json()["updatedAt"] == stamp
-    renamed = site.events_of("draw.board.renamed", **{"board.id": team.board})
+    renamed = site.events_of("draw.board.renamed", 1, **{"board.id": team.board})
     assert renamed == [
         {
             "actor": {"kind": "key", "id": team.editor_key["id"], "name": "Editor agent"},
@@ -943,7 +945,7 @@ def test_an_editor_key_renames_a_board_once(team: Team, site: Site) -> None:
     # The web interface reports the same event
     r = site.admin.patch(f"/api/boards/{team.board}", json={"name": "Plan C"})
     r.raise_for_status()
-    by_account = site.events_of("draw.board.renamed", **{"board.id": team.board})[-1]
+    by_account = site.events_of("draw.board.renamed", 2, **{"board.id": team.board})[-1]
     assert by_account["actor"]["kind"] == "account"
     assert (by_account["board"]["name"], by_account["name_before"]) == ("Plan C", "Plan B")
 
@@ -1014,7 +1016,7 @@ def test_an_uploaded_image_is_shown_by_an_image_element(team: Team, site: Site) 
         [image_id],
         "ok",
     )
-    uploaded = site.events_of("draw.image.uploaded", board_id=team.board)
+    uploaded = site.events_of("draw.image.uploaded", 2, board_id=team.board)
     assert len(uploaded) == 2
     assert uploaded[0]["actor"] == {
         "kind": "key",
@@ -1419,7 +1421,7 @@ def test_a_copy_holds_every_element_and_image_and_is_independent(team: Team, sit
 
     logged = entry(team, "draw_copy_board")
     assert (logged["targetId"], logged["itemIds"], logged["result"]) == (team.board, [copy], "ok")
-    created = site.events_of("draw.board.created", **{"board.id": copy})
+    created = site.events_of("draw.board.created", 1, **{"board.id": copy})
     assert created == [
         {
             "actor": {"kind": "key", "id": team.editor_key["id"], "name": "Editor agent"},

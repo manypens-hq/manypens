@@ -25,7 +25,7 @@ import pytest
 from conftest import ADMIN_PASSWORD, Instance, _instance
 from mcp_client import Agent
 from PIL import Image
-from tool_site import STANDIN, STANDIN_ENTRY_POINTS, distribution
+from tool_site import STANDIN, STANDIN_ENTRY_POINTS, distribution, recorded
 
 from manypens.core.events import CORE_EVENTS
 from manypens.draw.events import EVENT_TYPES
@@ -94,10 +94,6 @@ def png(size: int, noise: bool = False) -> bytes:
     out = io.BytesIO()
     image.save(out, "PNG")
     return out.getvalue()
-
-
-def received(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
@@ -233,10 +229,13 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
 
     # Receivers: every event arrived at the recorder, behind the broken receiver; every event there
     # is with this authentication (no reset link: there are no passwords).
-    events = received(plugged.events)
-    names = {e["name"] for e in events}
     every = {t.name for t in (*CORE_EVENTS, *EVENT_TYPES)}
-    assert names == every - {"core.account.reset_link_created"}, names
+    expected = every - {"core.account.reset_link_created"}
+    # One thread delivers the events in order: once every name is there, the last one (the member
+    # who left) is, and so is every event before it
+    events = recorded(plugged.events, lambda found: {e["name"] for e in found} >= expected)
+    names = {e["name"] for e in events}
+    assert names == expected, names
     admin_actor = {"kind": "account", "id": accounts[ADMIN], "name": "Ada Admin"}
     ben_actor = {"kind": "account", "id": ben_account, "name": "Ben"}
     ben_ref = {"id": ben_account, "name": "Ben"}
