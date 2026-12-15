@@ -3,6 +3,7 @@ import type { TextKey } from "./en";
 
 export const de: Record<TextKey, string> = {
   "app.loading": "Wird geladen …",
+  "app.dismiss": "Schließen",
   "app.logout": "Abmelden",
   "app.admin": "Verwaltung",
   "app.settings": "Einstellungen",

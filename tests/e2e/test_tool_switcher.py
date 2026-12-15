@@ -130,6 +130,9 @@ def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
     page.get_by_test_id("notes-count").click()
     expect(page.get_by_test_id("notes-count")).to_have_text("Count 1")  # a hook of the shared React
     expect(page.get_by_test_id("notes-workspace")).to_have_text(workspace)  # handed over by the shell
+    # The notes ask for a head, but the shell has no top bar and hands over null instead of an element
+    expect(page.get_by_test_id("notes-head")).to_have_text("none")
+    expect(page.get_by_test_id("sidebar")).to_be_visible()
     expect(page.get_by_test_id("notes-path")).to_have_text(f"/w/{workspace}")
     expect(page).to_have_title("Notes · ManyPens")
 

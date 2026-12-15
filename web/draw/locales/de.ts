@@ -89,6 +89,7 @@ export const de: Record<DrawTextKey, string> = {
   "editor.synced": "Gespeichert",
   "editor.connecting": "Verbindung wird hergestellt …",
   "editor.closed": "Verbindung vom Server beendet. Bitte lade die Seite neu.",
+  "editor.closedShort": "Getrennt",
   "editor.offline": "Offline – du kannst weiterarbeiten. Deine Änderungen werden abgeglichen, sobald die Verbindung zurück ist.",
   "editor.offlineShort": "Offline",
   "share.open": "Lese-Links",

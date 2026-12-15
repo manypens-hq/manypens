@@ -88,6 +88,7 @@ export const en = {
   "editor.synced": "Saved",
   "editor.connecting": "Connecting …",
   "editor.closed": "The server closed the connection. Please reload the page.",
+  "editor.closedShort": "Disconnected",
   "editor.offline": "Offline – you can keep working. Your changes will be synchronized once the connection is back.",
   "editor.offlineShort": "Offline",
   "share.open": "Read links",

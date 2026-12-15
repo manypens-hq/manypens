@@ -2,6 +2,7 @@
 // missing or unknown key there is a type error.
 export const en = {
   "app.loading": "Loading …",
+  "app.dismiss": "Dismiss",
   "app.logout": "Sign out",
   "app.admin": "Administration",
   "app.settings": "Settings",

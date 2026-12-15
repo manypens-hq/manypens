@@ -81,6 +81,7 @@ export type SidebarProps = {
   onOpen: (open: boolean) => void;
   onLogout: () => void;
   logoutError: string;
+  onLogoutErrorClose: () => void;
 };
 
 /** One entry of the sidebar: a link with an icon. In the rail the name is a tooltip and the label of the link. */
@@ -312,6 +313,8 @@ export function Sidebar(props: SidebarProps) {
       aria-label={t("nav.sidebar")}
       data-testid="sidebar"
       data-form={form}
+      // The names of the rail are tooltips beside the icons, not below them
+      data-tip-beside={rail ? "" : undefined}
       id="sidebar"
     >
       <div className="side-top">
@@ -380,7 +383,11 @@ export function Sidebar(props: SidebarProps) {
       <div className="side-account">
         {props.logoutError && (
           <p className="error side-error" role="alert" data-testid="logout-error">
-            {props.logoutError}
+            <span className="side-error-text">{props.logoutError}</span>
+            <button type="button" className="ghost side-error-close" onClick={props.onLogoutErrorClose}
+              aria-label={t("app.dismiss")} data-testid="logout-error-close">
+              <Icon name="close" size={14} />
+            </button>
           </p>
         )}
         {rail ? (
@@ -408,7 +415,8 @@ export function Sidebar(props: SidebarProps) {
   return (
     <>
       {form === "small" && (
-        <header className="side-topbar" data-testid="side-topbar">
+        // While the drawer is open, it alone takes input: the top bar behind the backdrop is inert like the page
+        <header className="side-topbar" data-testid="side-topbar" inert={props.open ? true : undefined}>
           <button type="button" className="ghost side-open" aria-label={t("nav.open")} aria-expanded={props.open} aria-controls="sidebar"
             data-testid="sidebar-open" ref={openButton} onClick={() => props.onOpen(true)}>
             <Icon name="menu" size={18} />

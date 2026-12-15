@@ -49,7 +49,7 @@ function show(target: Element): void {
     el.appendChild(cap);
   }
   el.classList.add("shown");
-  // Position: below the button, otherwise above it; next to it in an upright bar. Always completely inside the
+  // Position: below the button, otherwise above it; next to it in an upright bar or a column (data-tip-beside). Always completely inside the
   // window. If the button lies in a panel with several rows (data-tip-zone), the hint goes below or above the
   // whole panel, so that it covers no neighbors.
   const r = target.getBoundingClientRect();
@@ -58,7 +58,7 @@ function show(target: Element): void {
   const h = el.offsetHeight;
   let left = r.left + r.width / 2 - w / 2;
   let top = zone.bottom + GAP;
-  if (target.closest(".upright")) {
+  if (target.closest(".upright, [data-tip-beside]")) {
     top = r.top + r.height / 2 - h / 2;
     left = r.right + GAP + w > window.innerWidth - GAP ? r.left - GAP - w : r.right + GAP;
   } else if (top + h > window.innerHeight - GAP) {

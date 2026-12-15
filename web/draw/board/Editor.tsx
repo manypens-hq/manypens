@@ -2234,13 +2234,39 @@ export function Editor(props: {
           </div>
         )}
         <Pointers peers={peers} view={view} width={size.width} height={size.height} />
-        <Participants me={props.me ?? null} peers={peers} className={panelClass("participants")} panelRef={participantsRef} style={panelStyle("participants")} grip={grip("participants")}>
+        {/* The state of the board opens the island at the top right: "Saved" with a green dot once everything is
+            stored, otherwise connecting, offline, or disconnected. Who only reads saves nothing: for them the word
+            stays for assistive technology and tools only, and the dot appears only while the board is not live. */}
+        <Participants
+          me={props.me ?? null}
+          peers={peers}
+          className={panelClass("participants")}
+          panelRef={participantsRef}
+          style={panelStyle("participants")}
+          grip={grip("participants")}
+          stateQuiet={synced && !offline && !closed && !props.canEdit}
+          state={
+            <span
+              className={`sync-state${synced && !offline && !closed ? (props.canEdit ? " saved" : " visually-hidden") : ""}`}
+              role="status"
+              data-testid="board-sync"
+              data-synced={synced ? "true" : "false"}
+            >
+              {closed ? t("editor.closedShort") : offline ? t("editor.offlineShort") : synced ? t("editor.synced") : t("editor.connecting")}
+            </span>
+          }
+        >
           {!compact && <LayoutMenu layout={layout} saved={savedLayouts} onApply={applyLayout} onSave={saveLayout} onDelete={deleteLayout} />}
           {props.side}
         </Participants>
         {offline && !closed && (
           <p className="editor-offline" role="status" data-testid="offline-hint">
             {t("editor.offline")}
+          </p>
+        )}
+        {closed && (
+          <p className="editor-offline" role="status" data-testid="closed-hint">
+            {t("editor.closed")}
           </p>
         )}
         {message && (
@@ -2273,16 +2299,6 @@ export function Editor(props: {
             <Icon name="grid" size={16} />
           </button>
         </div>
-        {/* State of the connection: visible only as long as not everything is saved (connecting, offline, ended);
-            the element always stays there for assistive technology and tools */}
-        <span
-          className={synced && !offline && !closed ? "sync-state visually-hidden" : "sync-state"}
-          role="status"
-          data-testid="board-sync"
-          data-synced={synced ? "true" : "false"}
-        >
-          {closed ? t("editor.closed") : offline ? t("editor.offlineShort") : synced ? t("editor.synced") : t("editor.connecting")}
-        </span>
       </div>
     </div>
   );

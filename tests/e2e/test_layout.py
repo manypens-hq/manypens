@@ -411,3 +411,25 @@ def test_low_windows_keep_every_bar_inside_in_every_layout(browser: Browser, fre
         assert hidden == [], (preset, height, hidden)
     for p in (page, ben):
         p.context.close()
+
+
+def test_the_saved_state_sits_in_the_island_of_the_participants(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna", "Ben"), roles={"Ben": "viewer"})
+    anna = open_board(browser, setup, "Anna", viewport={"width": 1440, "height": 900})
+    wait_synced(anna)
+    island = anna.get_by_test_id("participants")
+    state = island.get_by_test_id("board-sync")
+    expect(state).to_have_text(interface_texts("en")["editor.synced"])
+    box, at = island.bounding_box(), state.bounding_box()
+    # Top right, like the participants, and the state inside the island
+    assert box["x"] + box["width"] == pytest.approx(1440 - MARGIN, abs=1), box
+    assert box["y"] == pytest.approx(MARGIN, abs=1) and box["height"] == pytest.approx(44, abs=1), box
+    assert box["x"] <= at["x"] and at["x"] + at["width"] <= box["x"] + box["width"], (box, at)
+    assert bar(anna, "toolbar")["height"] == pytest.approx(44, abs=1)
+
+    # A viewer saves nothing: the state is there for screen readers only, until the connection is lost
+    ben = open_board(browser, setup, "Ben", viewport={"width": 1440, "height": 900})
+    wait_synced(ben)
+    assert ben.get_by_test_id("board-sync").bounding_box()["width"] <= 1
+    for p in (anna, ben):
+        p.context.close()

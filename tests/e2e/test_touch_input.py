@@ -432,7 +432,7 @@ def test_a_narrow_window_with_a_mouse_keeps_the_open_style_panel(browser: Browse
     page.mouse.click(*screen(page, 60, 35))
     expect(page.get_by_test_id("style-fill-none")).to_be_visible()
     expect(page.get_by_test_id("style-toggle")).to_have_count(0)
-    assert page.get_by_test_id("tool-select").bounding_box()["height"] == pytest.approx(36, abs=0.5)
+    assert page.get_by_test_id("tool-select").bounding_box()["height"] == pytest.approx(34, abs=0.5)
 
 
 def test_a_phone_held_across_gets_the_small_arrangement_without_overlaps(browser: Browser, fresh_instance):

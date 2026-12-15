@@ -29,6 +29,14 @@ release may change.
   and renaming a board happen in a dialog, and deleting one asks first; both
   are in the "···" menu of the board.
 
+### Changed
+
+- **Shell details.** A failed sign-out notice can be closed and goes away on
+  another page; while the drawer is open on a phone, its top bar is out of
+  reach like the page; the names of the folded sidebar appear beside its
+  icons. On a board the saved state sits in the island of the participants,
+  and the toolbar is 44 px high.
+
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, previews

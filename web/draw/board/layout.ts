@@ -55,9 +55,9 @@ export const SAVED_MAX = 12;
 export const NAME_MAX = 40;
 /** Approximate sizes as long as a bar is not measured yet, and for the small diagrams. */
 export const NOMINAL: Record<PanelId, Size> = {
-  toolbar: { width: 406, height: 46 },
+  toolbar: { width: 388, height: 44 },
   viewbar: { width: 116, height: 92 },
-  participants: { width: 96, height: 38 },
+  participants: { width: 96, height: 44 },
 };
 const NOMINAL_AREA: Size = { width: 1280, height: 704 };
 

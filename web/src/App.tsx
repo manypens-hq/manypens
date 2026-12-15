@@ -322,6 +322,8 @@ export function App() {
   const returnTo = useRef<string | null>(null);
   // Why signing out failed (no connection): the session is still there, the person stays where they are
   const [logoutError, setLogoutError] = useState("");
+  // The notice belongs to the page where signing out failed: another page clears it
+  useEffect(() => setLogoutError(""), [path]);
   // Another invitation or reset link in the same tab changes only the fragment: rebuild the page then.
   const [hash, setHash] = useState(window.location.hash);
   useEffect(() => {
@@ -650,6 +652,7 @@ export function App() {
           onOpen={setSidebarOpen}
           onLogout={() => void logout()}
           logoutError={logoutError}
+          onLogoutErrorClose={() => setLogoutError("")}
         />
       )}
       <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}
