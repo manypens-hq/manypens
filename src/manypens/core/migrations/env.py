@@ -60,7 +60,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     # An engine of its own, without a pool, that is gone afterward: the connection of the migrations
     # has foreign keys switched off on SQLite and must not end up in the pool of the engine the
-    # application uses (get_engine()).
+    # application uses (manypens.app.create_app).
     engine = make_engine(database_url(), poolclass=NullPool)
     try:
         with engine.connect() as connection:

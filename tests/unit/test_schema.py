@@ -301,7 +301,7 @@ def test_row_ids_count_up_and_are_never_reused(engine):
 
 def test_migrations_in_the_process_leave_the_engine_of_the_application_alone(engine, monkeypatch):
     """Migrations run in the process (as a command of the application may do) use a connection of their own: none of
-    it stays in the pool of the engine of the application (manypens.core.db.get_engine). On SQLite that connection has
+    it stays in the pool of an engine of the application (manypens.core.db.make_engine). On SQLite that connection has
     foreign keys switched off; the application gets connections with foreign keys on. Every chain is run, each with
     its section of alembic.ini."""
     from alembic import command
@@ -312,7 +312,6 @@ def test_migrations_in_the_process_leave_the_engine_of_the_application_alone(eng
 
     monkeypatch.setenv("MP_DATABASE_URL", engine.url.render_as_string(hide_password=False))
     get_settings.cache_clear()
-    mdb.get_engine.cache_clear()
     try:
         for chain in CHAINS:
             config = Config(str(ROOT / "alembic.ini"), ini_section=chain)
@@ -320,7 +319,7 @@ def test_migrations_in_the_process_leave_the_engine_of_the_application_alone(eng
             if chain != "core":
                 config.set_main_option("version_locations", str(ROOT / "src" / "manypens" / chain / "migrations"))
             command.upgrade(config, "head")
-        app_engine = mdb.get_engine()
+        app_engine = mdb.make_engine(get_settings().database_url)
         assert app_engine.pool.checkedin() == 0, "a connection of the migrations is in the pool of the application"
         with app_engine.connect() as conn:
             if TEST_DATABASE == "sqlite":
@@ -329,5 +328,4 @@ def test_migrations_in_the_process_leave_the_engine_of_the_application_alone(eng
                 assert conn.exec_driver_sql("SELECT 1").scalar() == 1
         app_engine.dispose()
     finally:
-        mdb.get_engine.cache_clear()
         get_settings.cache_clear()

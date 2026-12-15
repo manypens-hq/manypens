@@ -33,7 +33,7 @@ class Reader:
             if shift > 70:
                 raise Invalid("number too long")
 
-    def int(self) -> None:  # lib0 varInt: first byte with the sign and 6 bits
+    def skip_int(self) -> None:  # lib0 varInt: first byte with the sign and 6 bits
         b = self.byte()
         while b & 0x80:
             b = self.byte()
@@ -51,7 +51,7 @@ class Reader:
         except UnicodeDecodeError as exc:
             raise Invalid("not UTF-8") from exc
 
-    def any(self, depth: int = 0) -> None:
+    def skip_any(self, depth: int = 0) -> None:
         """Skip a lib0 `readAny` value."""
         if depth > 200:
             raise Invalid("nested too deeply")
@@ -59,7 +59,7 @@ class Reader:
         if tag in (127, 126, 121, 120):  # undefined, null, false, true
             return
         if tag == 125:
-            self.int()
+            self.skip_int()
         elif tag == 124:
             self.take(4)
         elif tag in (123, 122):  # float64, bigint
@@ -69,10 +69,10 @@ class Reader:
         elif tag == 118:
             for _ in range(self.uint()):
                 self.string()
-                self.any(depth + 1)
+                self.skip_any(depth + 1)
         elif tag == 117:
             for _ in range(self.uint()):
-                self.any(depth + 1)
+                self.skip_any(depth + 1)
         elif tag == 116:
             self.take(self.uint())
         else:

@@ -100,7 +100,7 @@ def parse(update: bytes) -> Parsed:
             elif ref == ANY:
                 length = r.uint()
                 for _ in range(length):
-                    r.any()
+                    r.skip_any()
                 if length > 1:
                     multi.append((client, clock, length))
             elif ref == TYPE:
