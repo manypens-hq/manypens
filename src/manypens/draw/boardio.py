@@ -337,11 +337,6 @@ def _cleaned(raw: dict, element_id: str) -> dict:
     return el
 
 
-def elements_of(doc: Doc) -> list[dict]:
-    """All valid elements of the document, sorted by layer (with the number of skipped ones: `export_elements`)."""
-    return export_elements(doc)[0]
-
-
 def export_elements(doc: Doc) -> tuple[list[dict], int]:
     """Valid elements of the document sorted by layer, and the number of skipped ones. Whatever violates the schema
     (stored before the limits existed, or written by another client) is left out of the export; the web client
