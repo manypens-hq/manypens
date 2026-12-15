@@ -167,3 +167,49 @@ def test_a_pinch_takes_back_what_its_first_finger_changed(browser: Browser, fres
     page.get_by_test_id("tool-text").tap()
     fingers.two(screen(page, 200, 150), screen(page, 260, 150), screen(page, 180, 150), screen(page, 280, 150))
     expect(page.get_by_test_id("text-editor")).to_have_count(0)
+
+
+FAR = {"x": -400, "y": -300, "zoom": 1}
+
+
+def test_a_finger_grabs_a_corner_it_nearly_hits(browser: Browser, fresh_instance):
+    """A fingertip lands a little beside the small corner handle: it still scales the shape instead of dropping the
+    selection."""
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
+    fingers = Fingers(page)
+    fingers.tap(screen(page, 60, 35))
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", RECT_ID)
+    cx, cy = screen(page, 120, 70)
+    fingers.drag((cx + 12, cy + 12), (cx + 52, cy + 42))
+    els = wait_elements(setup, lambda els: els[RECT_ID]["width"] > 150, page=page)
+    assert els[RECT_ID]["height"] > 90
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", RECT_ID)
+
+
+def test_the_mouse_keeps_its_precise_corner(browser: Browser, fresh_instance):
+    """The same press with the mouse, 12 pixels beside the corner, misses the handle as before."""
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
+    page.mouse.click(*screen(page, 60, 35))
+    cx, cy = screen(page, 120, 70)
+    page.mouse.move(cx + 12, cy + 12)
+    page.mouse.down()
+    page.mouse.move(cx + 52, cy + 42, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    assert setup.elements()[RECT_ID]["width"] == 120
+
+
+def test_a_finger_that_drifts_while_tapping_does_not_move_the_shape(browser: Browser, fresh_instance):
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
+    fingers = Fingers(page)
+    fingers.tap(screen(page, 60, 35))
+    # the presses are apart far enough in time that no two of them make a double tap (which opens the label)
+    page.wait_for_timeout(700)
+    a = screen(page, 60, 35)
+    fingers.drag(a, (a[0] + 7, a[1] + 3), steps=3)
+    page.wait_for_timeout(700)
+    assert (setup.elements()[RECT_ID]["x"], setup.elements()[RECT_ID]["y"]) == (0, 0)
+    expect(page.get_by_test_id("text-editor")).to_have_count(0)
+    # a real drag still moves it
+    fingers.drag(a, (a[0] + 40, a[1]))
+    wait_elements(setup, lambda els: els[RECT_ID]["x"] == 40, page=page)

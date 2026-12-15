@@ -55,7 +55,7 @@ import { matchShortcut, type ShortcutAction } from "./shortcuts";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { Participants, peersFrom, Pointers, type Peer } from "./Presence";
 import { exposeBoard, probeChanges } from "./testHooks";
-import { pinchView, pointerKind, type Point } from "./gestures";
+import { dragDistance, handleReach, pinchView, pointerKind, type PointerKind, type Point } from "./gestures";
 import {
   fitView,
   formatZoom,
@@ -89,7 +89,7 @@ const TOOLS: { tool: Tool; label: TextKey; icon: IconName; key: string }[] = [
 ];
 const VIEW_TOOLS: Tool[] = ["select", "hand"];
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-const DRAG_THRESHOLD = 4; // screen pixels
+// Size of the handles as drawn; how far from them a press still hits depends on the pointer (gestures.ts)
 const HANDLE = 8;
 const ROTATE_OFFSET = 24; // screen pixels above the top edge
 const DEFAULT_SIZE = { width: 120, height: 80 };
@@ -479,6 +479,8 @@ export function Editor(props: {
   // The pointer of the last press on the canvas; while it drives a gesture (gestureRef), presses of other pointers
   // do not move or end that gesture
   const gesturePointerRef = useRef<number | null>(null);
+  // The kind of pointer of the last press on the canvas: it decides how far a drag must go before it counts
+  const pressKindRef = useRef<PointerKind>("mouse");
   // What a single finger changed at once when it landed, so that a second finger can take it back: the selection
   // before the press, the number of points of an open line, and whether the press opened a text field
   const fingerPressRef = useRef<{ selected: string[]; linePoints: number | null; editing: boolean } | null>(null);
@@ -1286,6 +1288,8 @@ export function Editor(props: {
     const [bx, by] = toBoard(v, sx, sy);
     canvasRef.current!.setPointerCapture(e.pointerId);
     gesturePointerRef.current = e.pointerId;
+    pressKindRef.current = kind;
+    const reach = handleReach(kind);
     if (e.button === 1 || tool === "hand" || spaceRef.current) {
       gestureRef.current = { kind: "pan", sx, sy, view: v };
       return;
@@ -1299,7 +1303,7 @@ export function Editor(props: {
           const pts = worldPoints(sel);
           for (const [end, p] of [["start", pts[0]], ["end", pts[pts.length - 1]]] as [End, number[]][]) {
             const [hx, hy] = toScreen(v, p[0], p[1]);
-            if (Math.hypot(hx - sx, hy - sy) <= HANDLE) {
+            if (Math.hypot(hx - sx, hy - sy) <= reach) {
               gestureRef.current = { kind: "endpoint", id: sel.id, end, origin: sel };
               return;
             }
@@ -1308,13 +1312,13 @@ export function Editor(props: {
         if (sel && canEdit) {
           const below = handleBelow(sel, v);
           const [rx, ry] = rotateHandleAt(sel, v, below);
-          if (Math.hypot(rx - sx, ry - sy) <= HANDLE) {
+          if (Math.hypot(rx - sx, ry - sy) <= reach) {
             gestureRef.current = { kind: "rotate", id: sel.id, origin: sel, below };
             return;
           }
           for (const [corner, [cx, cy]] of Object.entries(corners(sel)) as [Corner, [number, number]][]) {
             const [hx, hy] = toScreen(v, cx, cy);
-            if (Math.abs(hx - sx) <= HANDLE && Math.abs(hy - sy) <= HANDLE) {
+            if (Math.abs(hx - sx) <= reach && Math.abs(hy - sy) <= reach) {
               gestureRef.current = { kind: "resize", id: sel.id, corner, origin: sel };
               return;
             }
@@ -1408,7 +1412,7 @@ export function Editor(props: {
         setView(pan(g.view, sx - g.sx, sy - g.sy));
         return;
       case "create": {
-        if (!g.moved && Math.hypot(sx - g.sx, sy - g.sy) < DRAG_THRESHOLD) return;
+        if (!g.moved && Math.hypot(sx - g.sx, sy - g.sy) < dragDistance(pressKindRef.current)) return;
         g.moved = true;
         if (g.type === "line" || g.type === "arrow") draftRef.current = arrowDraft(g.type, [[g.bx, g.by], [bx, by]]);
         else draftRef.current = shapeDraft(g.type, g.bx, g.by, bx, by);
@@ -1416,7 +1420,7 @@ export function Editor(props: {
         return;
       }
       case "move": {
-        if (!g.moved && Math.hypot(sx - g.sx, sy - g.sy) < DRAG_THRESHOLD) return;
+        if (!g.moved && Math.hypot(sx - g.sx, sy - g.sy) < dragDistance(pressKindRef.current)) return;
         g.moved = true;
         const [dx, dy] = clampShift(g.origins.values(), bx - g.bx, by - g.by); // within the coordinate limits
         for (const [id, o] of g.origins) overrideRef.current.set(id, { x: round2(o.x + dx), y: round2(o.y + dy) });
@@ -1528,7 +1532,7 @@ export function Editor(props: {
       }
       case "marquee": {
         marqueeRef.current = null;
-        if (Math.hypot(sx - g.sx, sy - g.sy) >= DRAG_THRESHOLD) {
+        if (Math.hypot(sx - g.sx, sy - g.sy) >= dragDistance(pressKindRef.current)) {
           const box = { minX: Math.min(bx, g.bx), minY: Math.min(by, g.by), maxX: Math.max(bx, g.bx), maxY: Math.max(by, g.by) };
           const inside = insideBox(elsRef.current, box).map((el) => el.id);
           // Groups only if they lie completely inside the box

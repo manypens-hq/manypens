@@ -44,7 +44,9 @@ release may change.
 - **Fingers and pens on the board.** Two fingers pan and zoom the board
   around the point between them; a second finger drops what the first one
   began. A touch that the system cancels changes nothing, and a pinch or a
-  double tap on the bars no longer zooms the page.
+  double tap on the bars no longer zooms the page. Handles reach further for
+  a finger or a pen than for the mouse, and a finger that drifts a little
+  while tapping still taps.
 
 ### Changed
 
