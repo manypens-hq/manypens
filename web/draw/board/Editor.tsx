@@ -1267,6 +1267,9 @@ export function Editor(props: {
     if (touches.size < 2) return !fingerMayDraw(performance.now(), false, penLiftedAtRef.current);
     abortGesture();
     undoFingerPress();
+    // a line that is being built point by point stays visible while the fingers pan and zoom
+    const pts = linePtsRef.current;
+    if (pts && pts.length >= 2 && (tool === "line" || tool === "arrow")) draftRef.current = arrowDraft(tool, pts);
     // the finger that rests longest and the one that just landed
     const [a, a0] = [...touches][0];
     pinchRef.current = { a, b: e.pointerId, a0, b0: at, view: viewRef.current };

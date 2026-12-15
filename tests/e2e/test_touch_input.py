@@ -365,6 +365,12 @@ def test_a_tap_on_the_last_point_ends_a_line(browser: Browser, fresh_instance, k
     x, y = screen(page, 75, 200)
     pixel = canvas_pixels(page)[round(y - box["y"]), round(x - box["x"])].tolist()
     assert pixel != [255, 255, 255]
+    # the line stays visible while two fingers move the view
+    a0, b0 = screen(page, 300, 100), screen(page, 360, 100)
+    fingers.two(a0, b0, (a0[0] + 20, a0[1]), (b0[0] + 20, b0[1]))
+    x, y = screen(page, 75, 200)
+    pixel = canvas_pixels(page)[round(y - box["y"]), round(x - box["x"])].tolist()
+    assert pixel != [255, 255, 255]
     end = screen(page, 150, 300)
     tap((end[0] + 6, end[1] - 5))
     els = wait_elements(setup, lambda els: len(els) == 2, page=page)
