@@ -126,10 +126,10 @@ def encode(entries: list[tuple[int, int, str]]) -> bytes:
 
 def decode(message: bytes) -> list[tuple[int, int, str]]:
     """Entries of an awareness message; raises ydecode.Invalid if it cannot be read."""
-    r = ydecode._Reader(message)
+    r = ydecode.Reader(message)
     if r.uint() != MESSAGE_AWARENESS:
         raise ydecode.Invalid("not an awareness message")
-    inner = ydecode._Reader(r.take(r.uint()))
+    inner = ydecode.Reader(r.take(r.uint()))
     entries = []
     for _ in range(inner.uint()):
         entries.append((inner.uint(), inner.uint(), inner.string()))

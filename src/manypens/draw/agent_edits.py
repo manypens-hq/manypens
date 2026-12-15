@@ -33,7 +33,7 @@ from pycrdt import Doc, Map
 
 from manypens.core.values import kind_of
 
-from .boardio import DEFAULT_STYLE, STYLE_KEYS, _clean, _deepest, element_valid, element_validator
+from .boardio import DEFAULT_STYLE, STYLE_KEYS, clean_element, deepest_error, element_valid, element_validator
 from .limits import id_pattern, limits, schema, violations
 from .resources import FONT_FILE, fonts_dir
 
@@ -136,7 +136,7 @@ def current(doc: Doc) -> dict[str, dict]:
     out = {}
     for element_id, raw in target.to_py().items():
         if isinstance(raw, dict) and isinstance(raw.get("type"), str):
-            out[element_id] = _clean(raw, element_id)
+            out[element_id] = clean_element(raw, element_id)
     return out
 
 
@@ -295,7 +295,7 @@ def check(el: dict, path: str) -> None:
         # As in the import: "unevaluated" only follows from the actual error of a part.
         primary = [e for e in errors if e.validator != "unevaluatedProperties"
                    and not any(c.validator == "unevaluatedProperties" for c in (e.context or []))] or errors
-        err = _deepest(jsonschema.exceptions.best_match(primary))
+        err = deepest_error(jsonschema.exceptions.best_match(primary))
         where, rule = _schema_rule(err)
         raise EditError(path + _place(where), rule)
 

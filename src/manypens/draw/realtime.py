@@ -81,7 +81,7 @@ from manypens.core.realtime import (
     CLOSE_SESSION_ENDED,
     HEARTBEAT,
     HEARTBEAT_S,
-    _origin_ok,
+    origin_ok,
 )
 
 from . import boards, readlinks, yupdate
@@ -917,7 +917,7 @@ async def _heartbeat(ws: WebSocket) -> None:
 
 @router.websocket("/ws/boards/{board_id}")
 async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
-    if not _origin_ok(ws):
+    if not origin_ok(ws):
         await ws.close(code=CLOSE_FORBIDDEN)
         return
     role = await run_in_threadpool(_role_for, ws, board_id)

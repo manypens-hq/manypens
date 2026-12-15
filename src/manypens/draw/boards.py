@@ -17,7 +17,7 @@ from manypens.core.auth import Db, error, require_csrf
 from manypens.core.models import ACTOR_ACCOUNT, Account, Workspace, utcnow
 from manypens.core.permissions import Action, Forbidden, NotFound, Role, check_workspace
 from manypens.core.quotas import Limit, exceeded
-from manypens.core.workspaces import Me, NameIn, _name, _ws
+from manypens.core.workspaces import Me, NameIn, checked_name, workspace_role
 
 from .events import BOARD_CREATED, BOARD_DELETED, BOARD_RENAMED
 from .models import Board
@@ -40,7 +40,9 @@ def check_board(db: DbSession, account_id: uuid.UUID, board_id: uuid.UUID, actio
     return board, check_workspace(db, account_id, board.workspace_id, action, lock)
 
 
-def _board(db: Db, me: Account, board_id: uuid.UUID, action: Action) -> tuple[Board, Role]:
+def board_for(db: Db, me: Account, board_id: uuid.UUID, action: Action) -> tuple[Board, Role]:
+    """The board and the role of the account in its workspace if it may do `action` on it; otherwise the answer of
+    the API: 404 not_found for a board it cannot see, 403 forbidden for one it may not do this on."""
     try:
         return check_board(db, me.id, board_id, action)
     except NotFound:
@@ -138,8 +140,8 @@ def renamed(app, actor: dict, board: Board, before: str) -> None:
 @router.post("/workspaces/{workspace_id}/boards", status_code=201, dependencies=[Depends(require_csrf)])
 def create_board(workspace_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: Me) -> dict:
     """A new, empty board; within the quota draw.boards (409 too_many_boards)."""
-    _ws(db, me, workspace_id, Action.EDIT_CONTENT)
-    name = _name(body.name)
+    workspace_role(db, me, workspace_id, Action.EDIT_CONTENT)
+    name = checked_name(body.name)
     limit = boards_limit(request.app, workspace_id, me.id)
     board = Board(workspace_id=workspace_id, name=name, created_by=me.id)
     try:
@@ -156,14 +158,14 @@ def create_board(workspace_id: uuid.UUID, body: NameIn, request: Request, db: Db
 
 @router.get("/boards/{board_id}")
 def get_board(board_id: uuid.UUID, db: Db, me: Me) -> dict:
-    board, role = _board(db, me, board_id, Action.VIEW)
+    board, role = board_for(db, me, board_id, Action.VIEW)
     ws = db.get(Workspace, board.workspace_id)
     return {**board_json(board), "workspaceName": ws.name, "role": role}
 
 
 @router.patch("/boards/{board_id}", dependencies=[Depends(require_csrf)])
 def rename_board(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: Me) -> dict:
-    _board(db, me, board_id, Action.EDIT_CONTENT)
+    board_for(db, me, board_id, Action.EDIT_CONTENT)
     # The board is read again under its lock: it may have been renamed or deleted since the check of the rights. A
     # board deleted meanwhile is not found (404), as it would have been a moment later.
     board = db.get(Board, board_id, with_for_update=True, populate_existing=True)
@@ -174,7 +176,7 @@ def rename_board(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me
     # rename form sends it unchanged when only saved); every other name has to follow the rule. Whether it is the
     # current name is decided under the lock, against the name stored at that moment.
     given = body.name.strip()
-    board.name = before if given == before else _name(body.name)
+    board.name = before if given == before else checked_name(body.name)
     board.updated_at = utcnow()
     db.commit()
     if board.name != before:
@@ -184,7 +186,7 @@ def rename_board(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me
 
 @router.delete("/boards/{board_id}", dependencies=[Depends(require_csrf)])
 def delete_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
-    board, _ = _board(db, me, board_id, Action.DELETE_CONTENT)
+    board, _ = board_for(db, me, board_id, Action.DELETE_CONTENT)
     workspace_id, ref = board.workspace_id, events.ref(board.id, board.name)
     db.delete(board)
     db.commit()

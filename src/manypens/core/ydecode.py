@@ -8,7 +8,9 @@ class Invalid(Exception):
     """The update contains something the editor does not store, or it cannot be read."""
 
 
-class _Reader:
+class Reader:
+    """Reads the values of a lib0-encoded message one after the other, from the start."""
+
     def __init__(self, data: bytes) -> None:
         self.data = data
         self.pos = 0

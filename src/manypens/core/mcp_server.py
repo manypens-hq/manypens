@@ -638,7 +638,8 @@ def _without_values(text: str, arguments, *more) -> str | None:
 _DOC_LINK = re.compile(r"^[ \t]*For further information visit https?://\S+[ \t]*(?:\n|$)", re.MULTILINE)
 
 
-def _ok(text: str, structured: dict) -> CallToolResult:
+def tool_result(text: str, structured: dict) -> CallToolResult:
+    """The answer of a tool that succeeded: the text for the model and the same content as structured data."""
     return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=structured)
 
 

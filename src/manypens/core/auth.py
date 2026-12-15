@@ -66,12 +66,14 @@ def csrf_cookie_name(conn: HTTPConnection) -> str:
     return "__Host-mp_csrf" if secure_cookies(conn) else "mp_csrf"
 
 
-def _set_cookie(request: Request, response: Response, name: str, value: str, max_age: int | None) -> None:
+def set_cookie(request: Request, response: Response, name: str, value: str, max_age: int | None) -> None:
+    """Set a cookie of the application: for the whole site, not readable by scripts, Secure where the request
+    allows it (secure_cookies), and sent along on top-level navigation from other sites (SameSite=Lax)."""
     response.set_cookie(name, value, max_age=max_age, path="/", httponly=True, secure=secure_cookies(request),
                         samesite="lax")
 
 
-def _delete_cookie(request: Request, response: Response, name: str) -> None:
+def delete_cookie(request: Request, response: Response, name: str) -> None:
     """Delete a cookie with the attributes it was set with: a browser ignores the deletion of a __Host- cookie
     without Secure."""
     response.delete_cookie(name, path="/", httponly=True, secure=secure_cookies(request), samesite="lax")
@@ -183,8 +185,8 @@ def start_session(request: Request, response: Response, db: DbSession, account: 
     sess = Session(token_hash=security.sha256_hex(token), account_id=account.id, csrf_token=security.new_token(),
                    expires_at=utcnow() + lifetime)
     db.add(sess)
-    _set_cookie(request, response, session_cookie_name(request), token, int(lifetime.total_seconds()))
-    _delete_cookie(request, response, csrf_cookie_name(request))
+    set_cookie(request, response, session_cookie_name(request), token, int(lifetime.total_seconds()))
+    delete_cookie(request, response, csrf_cookie_name(request))
     return sess
 
 
@@ -242,7 +244,7 @@ def get_session(request: Request, response: Response, db: Db, sess: CurrentSessi
         return {"setupRequired": False, "account": account_json(account), "csrfToken": sess.csrf_token,
                 "signIn": sign_in}
     csrf = request.cookies.get(csrf_cookie_name(request)) or security.new_token()
-    _set_cookie(request, response, csrf_cookie_name(request), csrf, None)
+    set_cookie(request, response, csrf_cookie_name(request), csrf, None)
     return {"setupRequired": setup_required(db), "account": None, "csrfToken": csrf, "signIn": sign_in}
 
 
@@ -265,7 +267,7 @@ def check_email(email: str) -> None:
         raise error(422, "email_invalid")
 
 
-def _check_account_fields(email: str, name: str, password: str | None) -> None:
+def check_account_fields(email: str, name: str, password: str | None) -> None:
     """The fields of a new account; `password` None for an account without a password (another authentication)."""
     check_email(email)
     if not name.strip() or len(name) > 100:
@@ -320,7 +322,7 @@ def setup(body: SetupIn, request: Request, response: Response, db: Db) -> dict:
     password = new_password(request, body.password)
     _check_setup(db, body.setupKey)
     email = body.email.strip().lower()
-    _check_account_fields(email, body.name, password)
+    check_account_fields(email, body.name, password)
     db.rollback()  # no transaction and no connection while hashing
     password_hash = password_hash_of(password)
     state = _check_setup(db, body.setupKey, lock=True)
@@ -343,7 +345,7 @@ def logout(request: Request, response: Response, db: Db, sess: CurrentSession) -
         db.commit()
     # The API limit no longer counts requests with this cookie for the account (manypens.core.ratelimit)
     forget_session(request, request.cookies.get(session_cookie_name(request)))
-    _delete_cookie(request, response, session_cookie_name(request))
+    delete_cookie(request, response, session_cookie_name(request))
     return {"ok": True}
 
 

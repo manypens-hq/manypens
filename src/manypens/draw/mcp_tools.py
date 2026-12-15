@@ -32,12 +32,12 @@ from starlette.concurrency import run_in_threadpool
 
 from manypens.core import events
 from manypens.core.db import insert_ignore
-from manypens.core.mcp_server import REQUEST_BYTES, Denied, Tools, _ok, new_server
+from manypens.core.mcp_server import REQUEST_BYTES, Denied, Tools, new_server, tool_result
 from manypens.core.models import ACTOR_KEY, utcnow
 from manypens.core.permissions import Action, allowed
 from manypens.core.quotas import Limit
 from manypens.core.values import kind_of
-from manypens.core.workspaces import NAME_MAX, _name
+from manypens.core.workspaces import NAME_MAX, checked_name
 
 from . import agent_edits, boardio, boards, guide, images, mcp_jobs, yupdate
 from .boardio import FORMAT
@@ -130,7 +130,7 @@ class BoardTools(Tools):
             text = f"{counted(len(boards), 'board')} in the workspace:\n" + "\n".join(lines)
             if any("url" not in b for b in boards):
                 text += "\n" + NO_LINKS
-            return _ok(text, {"boards": boards}), []
+            return tool_result(text, {"boards": boards}), []
 
         return await self.run(ctx, "draw_list_boards", Action.VIEW, None, work)
 
@@ -164,7 +164,7 @@ class BoardTools(Tools):
             url = self.link(board[0])
             structured = {"board": doc, "images": images, "summary": text} | _url(url)
             where = _where("the board", board[1], url)
-            return _ok(f"{text}\n\n{where}\n\nBoard as manypens-board/v1:\n{board_json}", structured), []
+            return tool_result(f"{text}\n\n{where}\n\nBoard as manypens-board/v1:\n{board_json}", structured), []
 
         return await self.run(ctx, "draw_read_board", Action.VIEW, board_id, work)
 
@@ -211,7 +211,7 @@ class BoardTools(Tools):
                 url = self.link(board[0])
                 data |= _url(url)
                 text += "\n" + _where("the board", board[1], url)
-            return _ok(text, data), res.ids
+            return tool_result(text, data), res.ids
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, board_id, work)
 
@@ -321,7 +321,7 @@ class BoardTools(Tools):
             text = (f'Board "{board.name}" created (id {board.id}). It is empty; add elements with '
                     f'draw_create_elements. {_where("the board", board.name, url)}')
             structured = {"id": str(board.id), "name": board.name} | _url(url)
-            return _ok(text, structured), [str(board.id)], (board.id, board.name)
+            return tool_result(text, structured), [str(board.id)], (board.id, board.name)
 
         return await self.run(ctx, "draw_create_board", Action.EDIT_CONTENT, None, work)
 
@@ -367,7 +367,7 @@ class BoardTools(Tools):
             url = self.link(board[0])
             text += " " + _where("the board", clean, url)
             structured = {"id": str(board[0]), "name": clean, "changed": before is not None} | _url(url)
-            return _ok(text, structured), [], (board[0], clean)
+            return tool_result(text, structured), [], (board[0], clean)
 
         return await self.run(ctx, "draw_rename_board", Action.EDIT_CONTENT, board_id, work)
 
@@ -418,7 +418,7 @@ class BoardTools(Tools):
             text += " " + _where("the copy", new.name, url)
             structured = {"id": str(new.id), "name": new.name, "source": {"id": str(board[0]), "name": board[1]},
                           "elements": count, "images": len(copy["images"]), "skipped": copy["skipped"]} | _url(url)
-            return _ok(text, structured), [str(new.id)]
+            return tool_result(text, structured), [str(new.id)]
 
         return await self.run(ctx, "draw_copy_board", Action.EDIT_CONTENT, board_id, work)
 
@@ -497,7 +497,7 @@ class BoardTools(Tools):
                     f'{width}, "height": {height}}} (scale width and height alike to keep its proportions).')
             structured = {"imageId": image_id, "mimeType": mime, "width": width, "height": height,
                           "size": len(content)}
-            return _ok(text, structured), [image_id]
+            return tool_result(text, structured), [image_id]
 
         return await self.run(ctx, "draw_upload_image", Action.EDIT_CONTENT, board_id, work)
 
@@ -529,11 +529,11 @@ def _url(url: str | None) -> dict[str, str]:
 
 
 def _board_name(name: str) -> str:
-    """The name of a board by the rules of the web interface (manypens.core.workspaces._name): without leading and
-    trailing spaces, 1 to NAME_MAX characters, no control characters (including the line and paragraph separators
-    and the controls that embed, override, or isolate a direction of the text)."""
+    """The name of a board by the rules of the web interface (manypens.core.workspaces.checked_name): without
+    leading and trailing spaces, 1 to NAME_MAX characters, no control characters (including the line and paragraph
+    separators and the controls that embed, override, or isolate a direction of the text)."""
     try:
-        return _name(name if isinstance(name, str) else "")
+        return checked_name(name if isinstance(name, str) else "")
     except HTTPException as exc:
         if getattr(exc, "detail", None) == {"code": "name_control_characters"}:
             raise Denied("invalid", "The name of a board is one line of text without control characters (such as "

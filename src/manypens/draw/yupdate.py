@@ -29,7 +29,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from functools import cache
 
-from manypens.core.ydecode import Invalid, _Reader
+from manypens.core.ydecode import Invalid, Reader
 
 from .limits import field_names, id_pattern
 
@@ -71,7 +71,7 @@ class Parsed:
 
 def parse(update: bytes) -> Parsed:
     """Read an update; raises Invalid for content the editor does not write, or for list content."""
-    r = _Reader(update)
+    r = Reader(update)
     out = Parsed()
     items: dict[int, list[_Item]] = {}
     multi: list[tuple[int, int, int]] = []  # (client, clock, length) of JSON content with several values
@@ -191,7 +191,7 @@ def _covered(spans: list[tuple[int, int]], starts: list[int], start: int, end: i
 
 def state(sv: bytes) -> dict[int, int]:
     """State vector (`Doc.get_state()`) as client -> clock."""
-    r = _Reader(sv)
+    r = Reader(sv)
     return {r.uint(): r.uint() for _ in range(r.uint())}
 
 

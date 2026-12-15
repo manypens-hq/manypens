@@ -26,13 +26,13 @@ from starlette.concurrency import run_in_threadpool
 from manypens.core import security
 from manypens.core.auth import (
     Db,
-    _delete_cookie,
-    _set_cookie,
     account_names,
+    delete_cookie,
     error,
     require_account,
     require_csrf,
     secure_cookies,
+    set_cookie,
 )
 from manypens.core.guests import GUEST_COOKIE_RE, guest_cookie_name, guest_id
 from manypens.core.models import Account, utcnow
@@ -207,14 +207,14 @@ def open_link(body: OpenIn, request: Request, response: Response, db: Db) -> dic
         if other is not None and other.board_id not in boards_kept:
             kept.append(token)
             boards_kept.add(other.board_id)
-    _set_cookie(request, response, cookie_name(secure), SEPARATOR.join(kept), None)
+    set_cookie(request, response, cookie_name(secure), SEPARATOR.join(kept), None)
     for name in former:
-        _delete_cookie(request, response, name)
+        delete_cookie(request, response, name)
     # Identifier of the browser for the presence list (a guest with several tabs: one entry, one color); random,
     # not related to the person, ends with the browser session
     guest = request.cookies.get(guest_cookie_name(secure))
     if guest is None or not GUEST_COOKIE_RE.fullmatch(guest):
         guest = secrets.token_urlsafe(16)
-        _set_cookie(request, response, guest_cookie_name(secure), guest, None)
+        set_cookie(request, response, guest_cookie_name(secure), guest, None)
     return {"boardId": str(board.id), "name": board.name,
             "guestId": guest_id(request.app.state.settings.secret_key, guest)}

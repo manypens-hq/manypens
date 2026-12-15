@@ -105,7 +105,7 @@ def test_over_rest_a_board_deleted_after_the_check_is_not_found(
     site: Site, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     board = site.new_board()
-    check = boards._board
+    check = boards.board_for
 
     def checked_then_deleted(*args: Any, **kwargs: Any) -> Any:
         found = check(*args, **kwargs)
@@ -113,7 +113,7 @@ def test_over_rest_a_board_deleted_after_the_check_is_not_found(
         return found
 
     renamed: list[Any] = []
-    monkeypatch.setattr(boards, "_board", checked_then_deleted)
+    monkeypatch.setattr(boards, "board_for", checked_then_deleted)
     monkeypatch.setattr(boards, "renamed", lambda *args: renamed.append(args))
     r = site.client.patch(f"/api/boards/{board}", json={"name": name})
     assert (r.status_code, r.json()) == (404, {"detail": {"code": "not_found"}})

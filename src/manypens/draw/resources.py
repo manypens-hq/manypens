@@ -11,7 +11,7 @@ one.
 
 from pathlib import Path
 
-from manypens.core.resources import _find
+from manypens.core.resources import find_resource
 
 SCHEMA_FILE = "manypens-board-v1.json"
 FONT_FILE = "Kalam-Regular.ttf"
@@ -19,12 +19,12 @@ FONT_FILE = "Kalam-Regular.ttf"
 
 def schema_file() -> Path:
     """The JSON schema of the board format."""
-    return _find(f"draw/schema/{SCHEMA_FILE}", f"schema/{SCHEMA_FILE}")
+    return find_resource(f"draw/schema/{SCHEMA_FILE}", f"schema/{SCHEMA_FILE}")
 
 
 def fonts_dir() -> Path:
     """The fonts for measuring and rendering text: Kalam, and fallback fonts in fallback/."""
-    path = _find("draw/fonts", "assets/fonts")
+    path = find_resource("draw/fonts", "assets/fonts")
     if not (path / FONT_FILE).is_file():
         raise RuntimeError(f"ManyPens is incomplete: fonts/{FONT_FILE} is missing in {path}")
     return path

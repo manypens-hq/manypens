@@ -50,13 +50,13 @@ from manypens.core.db import insert_ignore
 from manypens.core.models import Account, utcnow
 from manypens.core.permissions import Action, Forbidden, NotFound, check_workspace
 from manypens.core.quotas import Limit, exceeded
-from manypens.core.workspaces import NAME_MAX, Me, _name, _ws
+from manypens.core.workspaces import NAME_MAX, Me, checked_name, workspace_role
 
 from . import images, mcp_jobs
 from .boards import (
     TooManyBoards,
-    _board,
     board_created,
+    board_for,
     board_json,
     boards_limit,
     check_board,
@@ -242,7 +242,7 @@ def _limit_of(el: dict, path: tuple) -> int | None:
     return None
 
 
-def _deepest(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
+def deepest_error(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
     """For oneOf/anyOf (element types) take the error of the matching branch, not "matches no type"."""
     while error.context:
         same_type = [e for e in error.context
@@ -252,7 +252,7 @@ def _deepest(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
 
 
 def schema_error(error: jsonschema.ValidationError) -> HTTPException:
-    error = _deepest(error)
+    error = deepest_error(error)
     parts = list(error.absolute_path)
     field = ""
     if error.validator == "required":
@@ -316,7 +316,9 @@ def _in_order(value: Any) -> Any:
     return value
 
 
-def _clean(raw: dict, element_id: str) -> dict:
+def clean_element(raw: dict, element_id: str) -> dict:
+    """An element as the export writes it: with its ID, the complete style, whole numbers as integers, and its fields
+    in a fixed order (id and type first, then the others by name). Whether it is valid is checked afterwards."""
     el = _cleaned(raw, element_id)
     ordered = _in_order(el)
     return {**{key: ordered[key] for key in LEADING_FIELDS if key in ordered}, **ordered}
@@ -357,7 +359,7 @@ def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
         if not isinstance(raw, dict):
             skipped += 1
             continue
-        el = _clean(raw, element_id)
+        el = clean_element(raw, element_id)
         # violations() also refuses non-finite numbers, which the schema validator would accept as numbers
         if not violations(el) and element_valid(el):
             out.append(el)
@@ -1037,7 +1039,7 @@ async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     commitment = Commitment(imported)
 
     def check() -> tuple[Limit, Limit]:
-        board, _ = _board(db, me, board_id, Action.EDIT_CONTENT)
+        board, _ = board_for(db, me, board_id, Action.EDIT_CONTENT)
         return import_limits(request, board.workspace_id, me)
 
     async def work(body: bytearray) -> dict:
@@ -1053,8 +1055,8 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
     draw.boards (409 too_many_boards): checked before the file is read, and again when the board is created, under
     the lock of the workspace (manypens.draw.boards.make_room), in the transaction that stores the elements.
 
-    The name of the file follows the rule of names (manypens.core.workspaces._name) without the characters that a
-    name stored before that rule may still hold (security.without_name_controls), so that a file exported earlier
+    The name of the file follows the rule of names (manypens.core.workspaces.checked_name) without the characters
+    that a name stored before that rule may still hold (security.without_name_controls), so that a file exported earlier
     can be imported. A name made only of controls of the text direction (and white space) leaves nothing; the board
     is then named IMPORTED_NAME. Every other name is checked as it is: an empty one, for example, is refused with
     422 name_invalid, and one longer than a board name may be (NAME_MAX, while the format allows longer names) with
@@ -1064,7 +1066,7 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
     commitment = Commitment(lambda ids: {**board_json(board), **imported(ids)})
 
     def check() -> tuple[Limit, Limit]:
-        _ws(db, me, workspace_id, Action.EDIT_CONTENT)
+        workspace_role(db, me, workspace_id, Action.EDIT_CONTENT)
         boards.append(boards_limit(request.app, workspace_id, me.id))
         try:
             check_room(db, workspace_id, boards[0])
@@ -1079,7 +1081,7 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
             cleaned = IMPORTED_NAME
         if len(cleaned.strip()) > NAME_MAX:
             raise import_error("$.name", "too_long", limit=NAME_MAX)
-        board.name = _name(cleaned)
+        board.name = checked_name(cleaned)
         board.created_at = board.updated_at = utcnow()
         await import_into(request, board.id, doc, embedded, me, commitment, NewBoard(board, boards[0]))
         await run_in_threadpool(board_created, request, me, board)

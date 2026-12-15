@@ -246,7 +246,7 @@ def _origin(url: str) -> tuple[str, str, int] | None:
     return scheme, parts.hostname, port or DEFAULT_PORTS[scheme]
 
 
-def _origin_ok(ws: WebSocket) -> bool:
+def origin_ok(ws: WebSocket) -> bool:
     """Protection against cross-site WebSocket hijacking: the page that opens the connection must come from this
     server. Its origin (scheme, host, and port) must be that of the base URL, or that of the request itself: the
     address in Host with the scheme of the connection, which behind a trusted reverse proxy is the one the proxy

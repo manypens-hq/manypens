@@ -9,7 +9,10 @@ Three checks, each from another side:
 - the running interpreter: importing every module of manypens.core loads no module of manypens
   outside manypens.core (the package manypens itself aside);
 - the database: no table of the platform has a foreign key to a table of the whiteboard, so that
-  the tables of the platform can be created and migrated without those of the whiteboard.
+  the tables of the platform can be created and migrated without those of the whiteboard;
+- the names: no module of the package uses a private name (one with a leading underscore) of
+  another module of the package, so that whatever one module needs of another is part of the
+  public interface of that module, also across the line between manypens.core and manypens.draw.
 
 Each check has a counter-example that it has to find.
 """
@@ -283,3 +286,95 @@ def test_the_table_check_finds_a_foreign_key_from_the_core_to_the_whiteboard():
     )
     owner = {"boards": "draw", "accounts": "core", "notes": "core"}
     assert foreign_keys_from_core_to_tool(metadata, owner) == ["notes.board_id -> boards.id"]
+
+
+def is_module(name: str) -> bool:
+    """Whether the dotted name is a module or a package of the sources below src/."""
+    path = PACKAGE.parent.joinpath(*name.split("."))
+    return path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()
+
+
+def private_uses(source: str, importer: str, is_package: bool = False) -> list[str]:
+    """Every place where the source of the module `importer` uses a private name of another module
+    of the package manypens, imported by name or read from an imported module: "line: what"."""
+    found = []
+    modules: set[str] = set()  # local names that stand for a module of the package
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith("manypens."):
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            target = resolve(node.module or "", node.level, importer, is_package)
+            if not (target == "manypens" or target.startswith("manypens.")):
+                continue
+            for alias in node.names:
+                if alias.name.startswith("_") and not alias.name.startswith("__"):
+                    found.append(f"{node.lineno}: from {target} import {alias.name}")
+                elif is_module(f"{target}.{alias.name}"):
+                    modules.add(alias.asname or alias.name)
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Attribute) and node.attr.startswith("_")):
+            continue
+        if node.attr.startswith("__"):
+            continue
+        value, path = node.value, []
+        while isinstance(value, ast.Attribute):  # manypens.core.ydecode._Reader
+            path.insert(0, value.attr)
+            value = value.value
+        if isinstance(value, ast.Name) and ".".join([value.id, *path]) in modules | {
+            m.split(".")[0] for m in modules if "." in m
+        }:
+            found.append(f"{node.lineno}: {'.'.join([value.id, *path])}.{node.attr}")
+    return found
+
+
+def package_files() -> list[Path]:
+    return sorted(p for p in PACKAGE.rglob("*.py") if "migrations" not in p.parts)
+
+
+@pytest.mark.parametrize("path", package_files(), ids=lambda p: p.relative_to(PACKAGE).as_posix())
+def test_no_module_uses_a_private_name_of_another_module(path: Path):
+    found = private_uses(
+        path.read_text(encoding="utf-8"), module_name(path), path.name == "__init__.py"
+    )
+    assert not found, f"{path.relative_to(ROOT)} uses private names of other modules: {found}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from manypens.core.workspaces import _helper",
+        "from manypens.core.workspaces import NAME_MAX, _helper",
+        "from .boards import _helper",
+        "from ..core.auth import _helper as helper",
+        "from . import _private_module",
+        "from manypens.core import ydecode\nydecode._Reader(b'')",
+        "from ..core import ydecode as y\ny._Reader(b'')",
+        "import manypens.core.ydecode\nmanypens.core.ydecode._Reader(b'')",
+        "import manypens.core.ydecode as y\ny._Reader(b'')",
+        "def f():\n    from .boards import _helper\n",
+    ],
+    ids=one_line,
+)
+def test_the_name_check_finds_every_use_of_a_private_name(source: str):
+    assert private_uses(source, "manypens.draw.example")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from manypens.core.workspaces import NAME_MAX, checked_name",
+        "from manypens.core import ydecode\nydecode.Reader(b'')",
+        "import os\nos._exit(0)",
+        "from concurrent.futures import process as _process",
+        "from collections import _private",
+        "from manypens.core import ydecode\nydecode.__name__",
+        "class C:\n    def m(self):\n        return self._value",
+        "from .models import Board\nBoard._sa_class_manager",
+    ],
+    ids=one_line,
+)
+def test_the_name_check_leaves_public_names_and_other_packages_alone(source: str):
+    assert private_uses(source, "manypens.draw.example") == []

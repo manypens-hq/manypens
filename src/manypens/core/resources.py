@@ -29,7 +29,9 @@ def _checkout() -> Path | None:
     return None
 
 
-def _find(in_package: str, in_checkout: str) -> Path:
+def find_resource(in_package: str, in_checkout: str) -> Path:
+    """A file or directory that ships with the package: `in_package` below the package directory, or, in a checkout
+    that has not built it into the package, `in_checkout` below the top of the checkout."""
     path = package_dir() / in_package
     if path.exists():
         return path
