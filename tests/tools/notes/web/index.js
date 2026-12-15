@@ -20,9 +20,15 @@ function Notes({ context }) {
     h("p", { "data-testid": "notes-path" }, context.path),
     h("p", { "data-testid": "notes-language" }, context.language),
     h("p", null, "Workspace: ", h("span", { "data-testid": "notes-workspace" }, context.workspace ?? "none")),
+    h("p", null, "Head: ", h("span", { "data-testid": "notes-head" }, context.head === null ? "none" : String(context.head))),
     h("button", { type: "button", "data-testid": "notes-count", onClick: () => setCount((n) => n + 1) }, `Count ${count}`),
     h("a", { href: "/draw", "data-testid": "notes-to-draw", onClick: (e) => { e.preventDefault(); context.navigate("/draw"); } }, "Boards"),
   );
+}
+
+// Asks for a head: the shell still accepts the wish, but it has no top bar to give a slot in (context.head is null).
+export function layout() {
+  return { head: true };
 }
 
 /** The version of the tool interface of the shell this module is built for. */

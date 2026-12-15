@@ -81,9 +81,13 @@ export function Participants(props: {
   style?: CSSProperties;
   panelRef?: Ref<HTMLDivElement>;
   grip?: ReactNode;
+  /** The state of the board (saved, connecting, offline) at the start of the island. */
+  state?: ReactNode;
+  /** The state is there for assistive technology only (nothing to show): alone without controls, no island. */
+  stateQuiet?: boolean;
   children?: ReactNode;
 }) {
-  const controls = Children.toArray(props.children).length > 0;
+  const controls = Children.toArray(props.children).length > 0 || (props.state !== undefined && !props.stateQuiet);
   const others = otherParticipants(props.peers, props.me?.id);
   const everyone = [
     ...(props.me ? [{ key: "self", name: props.me.name, label: t("presence.me", { name: props.me.name }), color: "", agent: false, guest: false, self: true }] : []),
@@ -137,6 +141,7 @@ export function Participants(props: {
   return (
     <div className={`${props.className ?? "participants"}${drop}${alone ? " alone" : ""}${alone && !controls ? " empty" : ""}${open ? " open" : ""}`} ref={setRefs} style={props.style} data-testid="participants" role="group" aria-label={t("presence.title")}>
       {props.grip}
+      {props.state}
       <button
         type="button"
         ref={toggle}
@@ -184,7 +189,7 @@ export function Participants(props: {
           ))}
         </ul>
       )}
-      {controls && <span className="participants-controls">{props.children}</span>}
+      {Children.toArray(props.children).length > 0 && <span className="participants-controls">{props.children}</span>}
     </div>
   );
 }

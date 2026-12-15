@@ -12,7 +12,7 @@ describe("Position of a bar", () => {
   it("is in its usual place without a choice", () => {
     expect(EDGE).toBe(16);
     expect(dockOrigin(DEFAULT_LAYOUT.viewbar, BAR, AREA)).toEqual({ left: 16, top: 704 - 92 - 16 });
-    expect(dockOrigin(DEFAULT_LAYOUT.toolbar, NOMINAL.toolbar, AREA)).toEqual({ left: (1280 - 406) / 2, top: 16 });
+    expect(dockOrigin(DEFAULT_LAYOUT.toolbar, NOMINAL.toolbar, AREA)).toEqual({ left: (1280 - 388) / 2, top: 16 });
     expect(dockOrigin(DEFAULT_LAYOUT.participants, NOMINAL.participants, AREA)).toEqual({ left: 1280 - NOMINAL.participants.width - 16, top: 16 });
   });
 

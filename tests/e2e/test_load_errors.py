@@ -464,6 +464,7 @@ def test_a_workspace_that_fails_to_load_again_later_offers_to_try_again(browser:
     # A new board is created, but loading the workspace again fails: the workspace stays as it was
     # shown, with the message and the button in the list of its boards
     answer["mode"] = "offline"
+    page.get_by_test_id("create-board-open").click()
     form = page.get_by_test_id("create-board")
     form.locator("#board-name").fill("Second board")
     with page.expect_event("requestfailed", lambda request: bool(pattern.search(request.url))):
@@ -474,8 +475,8 @@ def test_a_workspace_that_fails_to_load_again_later_offers_to_try_again(browser:
     expect(message).to_have_attribute("role", "alert")
     expect(message).to_have_class(re.compile(r"\berror\b"))
     expect(retry).to_have_text(texts["state.retry"])
-    boards = page.locator("section.card").filter(has=page.get_by_test_id("board-list"))
-    expect(boards.get_by_test_id("load-retry")).to_have_count(1)
+    expect(form).to_have_count(0)
+    expect(page.get_by_test_id("workspace").get_by_test_id("load-retry")).to_have_count(1)
     expect(page.get_by_test_id("workspace")).to_be_visible()
     expect(rows).to_have_count(1)
     # The message is no longer a line of its own without a way to try again

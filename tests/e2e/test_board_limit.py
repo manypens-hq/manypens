@@ -59,8 +59,15 @@ def workspace_page(page: Page, instance: Instance) -> tuple[str, str]:
 
 
 def create(page: Page, name: str) -> None:
+    """Creates a board through its dialog; a refused one leaves the dialog open with its message."""
+    page.get_by_test_id("create-board-open").click()
     page.locator("#board-name").fill(name)
     page.get_by_test_id("create-board").locator("button[type=submit]").click()
+
+
+def close_dialog(page: Page) -> None:
+    page.keyboard.press("Escape")
+    expect(page.get_by_test_id("create-board")).to_have_count(0)
 
 
 def import_file(page: Page) -> None:
@@ -74,6 +81,7 @@ def test_the_page_of_the_workspace_shows_the_message_of_the_policy(page: Page, t
     expect(page.get_by_test_id("board-row")).to_have_count(2)
     create(page, "Third")
     expect(page.get_by_test_id("form-error")).to_have_text(MESSAGE)
+    close_dialog(page)
     import_file(page)
     expect(page.get_by_test_id("action-error")).to_have_text(MESSAGE)
     page.goto(address)
@@ -90,6 +98,7 @@ def test_without_a_message_the_page_has_its_own_text_in_the_language_of_the_acco
     en, de = interface_texts("en"), interface_texts("de")
     create(page, "Third")
     expect(page.get_by_test_id("form-error")).to_have_text(en["error.too_many_boards"])
+    close_dialog(page)
     import_file(page)
     expect(page.get_by_test_id("action-error")).to_have_text(en["error.too_many_boards"])
 
@@ -98,6 +107,7 @@ def test_without_a_message_the_page_has_its_own_text_in_the_language_of_the_acco
     expect(page.get_by_test_id("board-row")).to_have_count(2)
     create(page, "Dritte")
     expect(page.get_by_test_id("form-error")).to_have_text(de["error.too_many_boards"])
+    close_dialog(page)
     import_file(page)
     expect(page.get_by_test_id("action-error")).to_have_text(de["error.too_many_boards"])
     assert de["error.too_many_boards"] != en["error.too_many_boards"]

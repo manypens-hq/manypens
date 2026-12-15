@@ -192,6 +192,14 @@ def test_the_rail_is_remembered_and_set_before_the_first_paint(browser: Browser,
     expect(page.get_by_test_id("nav-settings")).to_have_attribute("data-tip", "Settings")
     expect(page.get_by_test_id("logout")).to_have_count(0)
     expect(page.get_by_test_id("account-menu")).to_be_visible()
+    # The tooltip stands to the right of the entry, at its height, not below it
+    entry = page.get_by_test_id("nav-settings")
+    entry.hover()
+    tip = page.locator(".tip.shown")
+    expect(tip).to_have_text("Settings")
+    at, box = entry.bounding_box(), tip.bounding_box()
+    assert box["x"] >= at["x"] + at["width"], (at, box)
+    assert box["y"] < at["y"] + at["height"] and box["y"] + box["height"] > at["y"], (at, box)
 
     # Before the application runs, the page already knows the rail (no jump from 240 to 64 px)
     def no_application(route: Route) -> None:
@@ -254,9 +262,13 @@ def test_in_a_small_window_the_sidebar_is_a_drawer_below_a_top_bar(browser: Brow
     assert drawer.bounding_box()["width"] == pytest.approx(min(300, 390 * 0.85), abs=0.5)
     # The focus is in the drawer, Escape closes it
     assert page.evaluate("!!document.activeElement.closest('[data-testid=sidebar]')")
+    # The top bar behind the backdrop is out of reach like the page
+    expect(top).to_have_attribute("inert", "")
+    expect(page.locator("main").first).to_have_attribute("inert", "")
     page.keyboard.press("Escape")
     expect(drawer).to_have_count(0)
     expect(opener).to_be_focused()
+    expect(top).not_to_have_attribute("inert", "")
     opener.click()
     page.get_by_test_id("sidebar-backdrop").click(position={"x": 370, "y": 400})
     expect(drawer).to_have_count(0)
@@ -330,4 +342,16 @@ def test_a_failed_sign_out_says_so_above_the_account(browser: Browser, fresh_ins
     account = page.locator(".side-account .side-initials").bounding_box()
     assert box["y"] + box["height"] <= account["y"] + 1, (box, account)
     expect(page).not_to_have_url(re.compile(r"/login$"))
+    # The notice can be closed, and it does not follow the person to another page
+    page.get_by_test_id("logout-error-close").click()
+    expect(error).to_have_count(0)
+    if rail:
+        page.get_by_test_id("account-menu").click()
+        page.get_by_role("menuitem", name="Sign out").click()
+    else:
+        page.get_by_test_id("logout").click()
+    expect(error).to_be_visible()
+    page.get_by_test_id("nav-settings").click()
+    expect(page).to_have_url(f"{fresh_instance.url}/settings")
+    expect(error).to_have_count(0)
     page.context.close()

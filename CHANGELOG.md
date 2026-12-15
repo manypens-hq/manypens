@@ -22,6 +22,20 @@ release may change.
   buttons and menu entries are at least 44 px for a finger, menus stay
   inside the window, and the text being edited stays visible above the
   on-screen keyboard.
+- **Boards as cards.** The page of a workspace shows its boards as cards with
+  a preview and the time of the last change, sorted by it, or as a compact
+  list; name and newest first are the other orders, and the browser keeps the
+  choice. Until a preview is drawn, the card says why there is none. Creating
+  and renaming a board happen in a dialog, and deleting one asks first; both
+  are in the "···" menu of the board.
+
+### Changed
+
+- **Shell details.** A failed sign-out notice can be closed and goes away on
+  another page; while the drawer is open on a phone, its top bar is out of
+  reach like the page; the names of the folded sidebar appear beside its
+  icons. On a board the saved state sits in the island of the participants,
+  and the toolbar is 44 px high.
 
 ### Changed
 

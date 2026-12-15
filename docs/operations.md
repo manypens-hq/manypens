@@ -301,7 +301,7 @@ other ManyPens installation.
   every element and, embedded, the images they show. Everyone who can view
   the board can export it, including guests of a read link.
 - **Import as a new board**: on the page of a workspace, "Import board from
-  JSON file …". The new board gets the name stored in the file. A name longer
+  JSON file". The new board gets the name stored in the file. A name longer
   than a board name may be (100 characters) is refused, not shortened: edit
   it in the file. Needs the editor or owner role.
 - **Import into an open board**: File → "Import JSON …". The elements

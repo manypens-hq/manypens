@@ -78,6 +78,7 @@ def test_viewer_sees_no_changing_controls_in_the_workspace(browser: Browser, fre
     expect(page.get_by_test_id("board-row")).to_have_count(1)
     row = page.get_by_test_id("board-row")
     expect(row.get_by_role("button")).to_have_count(0)  # neither rename nor delete
-    expect(page.get_by_test_id("create-board")).to_have_count(0)
+    expect(page.get_by_test_id("board-menu")).to_have_count(0)
+    expect(page.get_by_test_id("create-board-open")).to_have_count(0)
     expect(page.get_by_test_id("import-board")).to_have_count(0)
     page.context.close()

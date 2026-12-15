@@ -74,10 +74,13 @@ def test_sign_in_create_a_board_and_draw_with_the_german_interface(browser: Brow
 
     # Create a board in the workspace and open it
     page.get_by_role("link", name="Team A").click()
+    expect(page.get_by_test_id("create-board-open")).to_have_text(text("boards.create"))
+    page.get_by_test_id("create-board-open").click()
     form = page.get_by_test_id("create-board")
+    expect(form.get_by_role("heading")).to_have_text(text("boards.create"))
     expect(form.locator("#board-name")).to_have_accessible_name(text("boards.newName"))
     form.locator("#board-name").fill("Plan")
-    expect(form.locator("button[type=submit]")).to_have_text(text("boards.create"))
+    expect(form.locator("button[type=submit]")).to_have_text(text("boards.createSubmit"))
     form.locator("button[type=submit]").click()
     expect(page.get_by_test_id("board-row")).to_have_count(2)
     page.get_by_role("link", name="Plan").click()
