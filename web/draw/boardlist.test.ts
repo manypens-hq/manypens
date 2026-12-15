@@ -5,7 +5,7 @@ import { setLanguage } from "../src/i18n";
 import { boardActions, previewText } from "./boardgrid";
 import { de } from "./locales/de";
 import { boardWhen, sortBoards, storedSort, storedView, storeSort, storeView, SORT_KEY, VIEW_KEY, type BoardItem } from "./boardlist";
-import { DRAWING_RETRY_S, MAX_TRIES, nextTry, OUTDATED_RETRY_S, readPreview } from "./preview";
+import { DRAWING_RETRY_S, MAX_RETRY_S, MAX_TRIES, nextTry, OUTDATED_RETRY_S, readPreview } from "./preview";
 
 const board = (name: string, createdAt: string, updatedAt = createdAt, id = name): BoardItem => ({
   id,
@@ -146,6 +146,17 @@ describe("answers of the preview address", () => {
     expect(nextTry(drawing, 1)).toBe(7000);
     expect(nextTry({ kind: "state", state: "drawing", retryS: null }, 1)).toBe(DRAWING_RETRY_S * 1000);
     expect(previewText(drawing)).toBe("Preview is being drawn");
+  });
+
+  it("passes a cancelled read on instead of taking it for an answer", async () => {
+    const cancelled = new Response("{}", { status: 202, headers: { "Content-Type": "application/json" } });
+    cancelled.json = () => Promise.reject(new DOMException("The read was cancelled", "AbortError"));
+    await expect(readPreview(cancelled)).rejects.toThrow("cancelled");
+  });
+
+  it("waits no longer than a minute, whatever the server names", async () => {
+    const long = await readPreview(json({ state: "drawing" }, 202, { "Retry-After": "3600" }));
+    expect(long).toEqual({ kind: "state", state: "drawing", retryS: MAX_RETRY_S });
   });
 
   it("stops at a final answer and after many tries", async () => {

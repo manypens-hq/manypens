@@ -635,6 +635,8 @@ button.destructive:hover:not(:disabled) { background: var(--danger); border-colo
 .action-menu.align-start .action-menu-list { left: 0; transform-origin: top left; }
 .action-menu-list [role="menuitem"] { justify-content: flex-start; height: 32px; padding: 0 10px; background: transparent; color: var(--text);
   border: none; border-radius: 6px; text-align: left; font-size: 13.5px; font-weight: 400; box-shadow: none; }
+/* With a finger: the entries of a menu are at least 44 px high */
+@media (pointer: coarse) { .action-menu-list [role="menuitem"] { height: 44px; } }
 .action-menu-list [role="menuitem"]:hover:not(:disabled), .action-menu-list [role="menuitem"]:focus-visible { background: var(--island-hover); }
 .action-menu-list [role="menuitem"]:focus-visible { outline-offset: -2px; }
 .action-menu-list [role="menuitem"]:active:not(:disabled) { transform: none; }

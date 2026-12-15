@@ -87,6 +87,10 @@
 .fresh-secret input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; font-family: var(--mono); font-size: 12.5px; color: var(--text);
   background: var(--field); border: 1px solid var(--line-strong); border-radius: 9px; }
 .fresh-secret button { height: 36px; border-radius: 9px; font-size: 13.5px; }
+/* With a finger: the fields and buttons of a dialog are at least 44 px high */
+@media (pointer: coarse) {
+  .modal-actions button, .modal-form .field input, .modal-form .field select, .fresh-secret input, .fresh-secret button { height: 44px; }
+}
 
 /* ── Sections on a card: administration, connected apps ─────────────────────────────────────────── */
 /* The title of the section, a line below it, and its action on the right */

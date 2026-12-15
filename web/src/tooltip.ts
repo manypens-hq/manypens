@@ -49,9 +49,9 @@ function show(target: Element): void {
     el.appendChild(cap);
   }
   el.classList.add("shown");
-  // Position: below the button, otherwise above it; next to it in an upright bar or a column (data-tip-beside). Always completely inside the
-  // window. If the button lies in a panel with several rows (data-tip-zone), the hint goes below or above the
-  // whole panel, so that it covers no neighbors.
+  // Position: below the button, otherwise above it; next to it in an upright bar or a column (data-tip-beside).
+  // Always completely inside the window. If the button lies in a panel with several rows (data-tip-zone), the hint
+  // goes below or above the whole panel, so that it covers no neighbors.
   const r = target.getBoundingClientRect();
   const zone = (target.closest("[data-tip-zone]") ?? target).getBoundingClientRect();
   const w = el.offsetWidth;

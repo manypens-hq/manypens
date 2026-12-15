@@ -419,12 +419,13 @@ select.board-sort { height: 34px; padding: 0 32px 0 12px; border-radius: 9px; bo
 .board-row .board-link { flex: 1; font-size: 14px; font-weight: 500; }
 .board-row .board-when { flex: none; font-family: var(--mono); font-size: 12.5px; }
 
-/* With a finger: the menu of a card and the rows get a target of at least 44 px */
+/* With a finger: the menu of a card, the view, the order, and the page actions get a target of at least 44 px */
 @media (pointer: coarse) {
   .board-card .action-menu-button.icon-only, .board-row .action-menu-button.icon-only { width: 44px; height: 44px; }
   .board-card-foot { padding: 0 0 0 6px; }
-  .board-controls .segment span { height: 38px; }
+  .board-controls .segment span { height: 44px; }
   select.board-sort { height: 44px; }
+  .page-actions .page-action { height: 44px; }
 }
 @media (max-width: 720px) {
   .page-actions { width: 100%; }
@@ -432,3 +433,4 @@ select.board-sort { height: 34px; padding: 0 32px 0 12px; border-radius: 9px; bo
   .board-cards { grid-template-columns: minmax(0, 1fr); }
   .board-rows { padding: 4px 16px; }
 }
+.boards-page h1:focus { outline: none; }

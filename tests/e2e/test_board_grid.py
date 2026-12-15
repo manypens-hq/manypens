@@ -19,6 +19,8 @@ pytestmark = pytest.mark.e2e
 # A PNG of one white pixel: what the server answers for a board it has drawn
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
 PREVIEW = re.compile(r"/api/boards/([0-9a-f-]+)/preview$")
+# A target a fingertip hits safely; half a pixel less, for sizes the browser rounds
+FINGER = 43.5
 
 
 def owner_client(setup):
@@ -173,6 +175,51 @@ def test_a_workspace_without_boards_says_what_to_do(browser: Browser, fresh_inst
         page.context.close()
 
 
+def test_a_picture_stays_while_the_changed_board_is_drawn_again(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_workspace(browser, setup)
+    # First the drawn picture; after the change the server is still drawing
+    asked = answer_previews(page, {setup.board_id: [(200, None), (202, {"state": "drawing"})]})
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    preview = page.get_by_test_id("board-preview")
+    expect(preview.locator("img")).to_have_count(1)
+    page.get_by_test_id("board-menu").click()
+    page.get_by_test_id("board-menu-rename").click()
+    dialog = page.get_by_test_id("rename-board")
+    dialog.locator("input").fill("Changed")
+    dialog.locator("button[type=submit]").click()
+    expect(card(page, "Changed")).to_have_count(1)
+    # The changed board is asked for again; the answer "drawing" leaves the picture in place
+    for _ in range(50):
+        if asked.get(setup.board_id, 0) >= 2:
+            break
+        page.wait_for_timeout(100)
+    assert asked[setup.board_id] >= 2
+    page.wait_for_timeout(300)
+    expect(preview.locator("img")).to_have_count(1)
+    expect(preview).to_have_attribute("data-state", "image")
+    page.context.close()
+
+
+def test_after_a_delete_the_focus_goes_to_the_heading(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    add_boards(setup, ["Second"])
+    page = open_workspace(browser, setup)
+    page.route(PREVIEW, all_empty)
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    menu = card(page, "Second").get_by_test_id("board-menu")
+    menu.focus()
+    page.keyboard.press("Enter")
+    page.get_by_test_id("board-menu-delete").focus()
+    page.keyboard.press("Enter")
+    page.get_by_test_id("delete-board").get_by_role("button", name="Delete").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_test_id("board-row")).to_have_count(1)
+    # The menu that opened the dialog is gone with its board; the keyboard goes on from the heading
+    expect(page.get_by_role("heading", name="Boards", level=1)).to_be_focused()
+    page.context.close()
+
+
 def test_a_failed_rename_keeps_the_dialog_open_with_the_reason(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
     page = open_workspace(browser, setup)
@@ -200,18 +247,24 @@ def test_the_board_list_and_its_dialogs_work_by_finger(browser: Browser, fresh_i
     page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
     menu = page.get_by_test_id("board-menu")
     box = menu.bounding_box()
-    assert box["width"] >= 44 and box["height"] >= 44, box
-    for control in ("board-sort", "create-board-open"):
-        assert page.get_by_test_id(control).bounding_box()["height"] >= 36
+    assert box["width"] >= FINGER and box["height"] >= FINGER, box
+    targets = [page.get_by_test_id(t) for t in ("board-sort", "create-board-open", "import-board")]
+    targets.append(page.locator(".board-controls .segment span").first)
+    for target in targets:
+        assert target.bounding_box()["height"] >= FINGER, target
 
     page.get_by_test_id("create-board-open").tap()
     dialog = page.get_by_test_id("create-board")
+    for target in (dialog.locator("#board-name"), *dialog.get_by_role("button").all()):
+        assert target.bounding_box()["height"] >= FINGER, target
     dialog.locator("#board-name").fill("By finger")
     dialog.locator("button[type=submit]").tap()
     expect(dialog).to_have_count(0)
     expect(page.get_by_test_id("board-row")).to_have_count(2)
 
     card(page, "By finger").get_by_test_id("board-menu").tap()
+    for entry in ("rename", "delete"):
+        assert page.get_by_test_id(f"board-menu-{entry}").bounding_box()["height"] >= FINGER
     page.get_by_test_id("board-menu-rename").tap()
     rename = page.get_by_test_id("rename-board")
     rename.locator("input").fill("Renamed by finger")
@@ -220,6 +273,8 @@ def test_the_board_list_and_its_dialogs_work_by_finger(browser: Browser, fresh_i
 
     card(page, "Renamed by finger").get_by_test_id("board-menu").tap()
     page.get_by_test_id("board-menu-delete").tap()
+    for button in page.get_by_test_id("delete-board").get_by_role("button").all():
+        assert button.bounding_box()["height"] >= FINGER
     page.get_by_test_id("delete-board").get_by_role("button", name="Delete").tap()
     expect(page.get_by_test_id("board-row")).to_have_count(1)
     # A tap on a card opens its board

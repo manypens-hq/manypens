@@ -1,6 +1,6 @@
 // Workspaces, members, and boards. What the interface offers follows the role; the actual check is done by
 // the server.
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Editor } from "./board/Editor";
 import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
@@ -210,6 +210,16 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   const [sort, setSort] = useState<BoardSort>(storedSort);
   // The dialog that is open: creating a board, or renaming or deleting one
   const [dialog, setDialog] = useState<{ kind: "create" } | { kind: BoardAction; board: BoardItem } | null>(null);
+  // After a delete the menu that opened the dialog is gone with its board: the heading of the page takes the focus,
+  // once the dialog has closed and the page is no longer inert
+  const heading = useRef<HTMLHeadingElement>(null);
+  const deleted = useRef(false);
+  useEffect(() => {
+    if (dialog === null && deleted.current) {
+      deleted.current = false;
+      heading.current?.focus();
+    }
+  }, [dialog]);
   const load = useCallback(
     (onRetry: boolean) =>
       api<WorkspaceDetail>("GET", `/api/workspaces/${props.id}`)
@@ -273,7 +283,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     <section className="page boards-page" data-testid="workspace">
       <header className="page-head with-action">
         <div className="page-head-text">
-          <h1>{t("boards.title")}</h1>
+          <h1 ref={heading} tabIndex={-1}>{t("boards.title")}</h1>
           <p className="page-lead" data-testid="board-count">{boardCount(ws.boards.length)}</p>
         </div>
         {editor && (
@@ -396,6 +406,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
           onClose={() => setDialog(null)}
           onConfirm={async () => {
             await api("DELETE", `/api/boards/${dialog.board.id}`);
+            deleted.current = true;
             await reload();
           }}
         />

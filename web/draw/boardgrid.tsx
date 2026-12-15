@@ -1,6 +1,6 @@
 // The boards of a workspace as cards with a preview, or as compact rows; each with the time of its last change and,
 // for those who may change it, a "···" menu with Rename and Delete.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon, Menu, type MenuEntry } from "@manypens/shell";
 import type { Nav } from "./App";
 import { boardTime, boardWhen, type BoardItem, type BoardView } from "./boardlist";
@@ -33,37 +33,50 @@ function BoardPreview(props: { boardId: string; updatedAt: string }) {
   const { boardId, updatedAt } = props;
   const [preview, setPreview] = useState<Preview | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  // The object URL of the picture shown: it outlives a change of the board, so that an outdated picture stays
+  // while the next one is drawn, and is released when a newer picture or a final text replaces it
+  const shown = useRef<string | null>(null);
   useEffect(() => {
     const abort = new AbortController();
     let timer = 0;
-    let shown: string | null = null;
     let tries = 0;
+    const show = (next: string | null) => {
+      if (shown.current) URL.revokeObjectURL(shown.current);
+      shown.current = next;
+      setUrl(next);
+    };
     const ask = async () => {
       let answer: Preview;
       try {
         answer = await loadPreview(boardId, abort.signal);
       } catch {
-        return; // the card is gone or the board changed
+        return;
       }
+      // The card is gone or the board changed while the answer was on its way: it belongs to nobody any more
+      if (abort.signal.aborted) return;
       tries += 1;
-      if (answer.kind === "image") {
-        const next = URL.createObjectURL(answer.blob);
-        if (shown) URL.revokeObjectURL(shown);
-        shown = next;
-        setUrl(next);
-      }
-      // An outdated picture stays while the next one is drawn; a text replaces a picture only when it is final
-      if (answer.kind === "image" || !shown) setPreview(answer);
+      if (answer.kind === "image") show(URL.createObjectURL(answer.blob));
       const wait = nextTry(answer, tries);
+      // A picture stays while the next one is drawn; a text replaces it only when it is final
+      if (answer.kind === "image" || !shown.current) setPreview(answer);
+      else if (wait === null) {
+        show(null);
+        setPreview(answer);
+      }
       if (wait !== null) timer = window.setTimeout(() => void ask(), wait);
     };
     void ask();
     return () => {
       abort.abort();
       window.clearTimeout(timer);
-      if (shown) URL.revokeObjectURL(shown);
     };
   }, [boardId, updatedAt]);
+  useEffect(
+    () => () => {
+      if (shown.current) URL.revokeObjectURL(shown.current);
+    },
+    [],
+  );
   const text = previewText(preview);
   return (
     <div className="board-preview" data-testid="board-preview" data-state={preview?.kind === "state" ? preview.state : preview?.kind ?? "loading"}>

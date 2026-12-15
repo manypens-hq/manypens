@@ -20,9 +20,9 @@ from editor_helpers import (
     wait_drawn,
     wait_synced,
 )
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, Page, WebSocketRoute, expect
 
-from conftest import interface_texts
+from conftest import browser_login, interface_texts
 
 pytestmark = pytest.mark.e2e
 MARGIN = 16
@@ -433,3 +433,25 @@ def test_the_saved_state_sits_in_the_island_of_the_participants(browser: Browser
     assert ben.get_by_test_id("board-sync").bounding_box()["width"] <= 1
     for p in (anna, ben):
         p.context.close()
+
+
+def test_a_closed_connection_says_so_in_the_island_and_above_the_board(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+    browser_login(page, setup.url, setup.emails["Anna"])
+    routes: list[WebSocketRoute] = []
+
+    def route(ws: WebSocketRoute) -> None:
+        ws.connect_to_server()
+        routes.append(ws)
+
+    page.route_web_socket(re.compile(r"/ws/boards/"), route)
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(page)
+    # A close the editor has no answer of its own for: the island says it briefly, the hint says what to do
+    routes[0].close(code=4400)
+    texts = interface_texts("en")
+    state = page.get_by_test_id("participants").get_by_test_id("board-sync")
+    expect(state).to_have_text(texts["editor.closedShort"])
+    expect(page.get_by_test_id("closed-hint")).to_have_text(texts["editor.closed"])
+    page.context.close()
