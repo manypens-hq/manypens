@@ -117,6 +117,10 @@ def test_descriptions_name_font_size_opacity_and_the_room_for_arrow_labels(team)
     create = tools["draw_create_elements"].input_schema["properties"]["elements"]["description"]
     assert "fontSize 8–200" in create and "blends with" in create
     assert "label the arrow instead of adding a separate text" in create
+    # the former advice, which contradicts the guide, is gone everywhere
+    for text in (create, guide.GUIDE, guide.SHORT):
+        assert "prefer a separate text element" not in text
+        assert "separate text element above" not in text
     assert "at least 120 units between shapes for an arrow with a label, see draw_get_guide" in create
     assert "120 where an arrow between them has a label" in guide.GUIDE
     assert "fontSize 8–200" in tools["draw_update_elements"].input_schema["properties"]["elements"]["description"]

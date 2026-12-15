@@ -37,8 +37,8 @@ at least 60 units between shapes, and 120 where an arrow between them has a labe
 3. Readable text. Keep the font size at 20 (the default) for labels and notes, never below 16; \
 use 28 to 36 for a title. Labels do not wrap: keep them to a few words, break longer ones with \
 "\\n", and make a shape about 0.6 x font size per character plus 40 wide. A diamond shows its \
-label only in its middle: make it about 1.2 x font size per character plus 40 wide and 120 high \
-for one line, 60 more for each further line (160 x 120 for "Paid?" in the example).
+label only in its middle: make it about 0.8 x font size per character plus 40 wide and 120 high \
+for one line, 60 more for each further line (120 x 120 for "Paid?" in the example).
 4. Labels inside shapes. Write the text of a shape as its label ({"type": "rectangle", \
 "label": "Order received"}) instead of a separate text element on top: the label stays centered \
 when the shape moves. Use text elements only for titles and notes.
@@ -51,7 +51,7 @@ bound arrow follows its shapes when they move; a free arrow does not. An anchor 
 [1, 0.5] is the middle of the right side, [0, 0.5] of the left, [0.5, 0] of the top, and \
 [0.5, 1] of the bottom; the default [0.5, 0.5] aims at the center. An arrow is straight from \
 point to point: put the shapes it connects in one row or column where you can, and lead it around \
-a corner with the points of its bends besides both bindings, relative to its x, y ({"type": \
+a corner with the points of its bends in addition to both bindings, relative to its x, y ({"type": \
 "arrow", "x": 80, "y": 80, "points": [[0, 0], [0, 160], [220, 160]]}). The bound ends move onto \
 the shapes; the points between stay where they are, also when a shape moves.
 6. Few colors. Colors are part of the style of an element: {"style": {"strokeColor": \
@@ -76,7 +76,7 @@ Example, the elements of one draw_create_elements call: a filled step, a decisio
 arrow with a label between them.
 {"elements": [{"id": "a", "type": "rectangle", "x": 0, "y": 0, "width": 180, "height": 80, \
 "label": "Order received", "style": {"fill": {"color": "#a5d8ff", "pattern": "solid"}}}, \
-{"id": "b", "type": "diamond", "x": 300, "y": -20, "width": 160, "height": 120, "label": \
+{"id": "b", "type": "diamond", "x": 300, "y": -20, "width": 120, "height": 120, "label": \
 "Paid?"}, {"type": "arrow", "startBinding": {"elementId": "a", "anchor": [1, 0.5]}, \
 "endBinding": {"elementId": "b", "anchor": [0, 0.5]}, "label": "check"}]}"""
 

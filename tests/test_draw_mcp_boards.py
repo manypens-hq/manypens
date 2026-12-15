@@ -467,7 +467,8 @@ def test_the_guide_uses_the_fields_of_the_format_at_their_place() -> None:
 
 
 def test_the_short_guide_does_not_forbid_the_bends_the_guide_teaches() -> None:
-    # The guide leads an arrow around a corner with the points of its bends besides both bindings
+    # The guide leads an arrow around a corner with the points of its bends in addition to both
+    # bindings
     bends = [
         s
         for _, _, s in json_objects(guide.GUIDE)
@@ -513,12 +514,16 @@ def test_the_example_of_the_guide_draws_as_it_says(team: Team) -> None:
 
 
 def test_the_bent_arrow_of_the_guide_keeps_its_bend(team: Team) -> None:
-    """The guide leads an arrow around a corner with the points of its bends besides both bindings:
-    the bound ends move onto the shapes, the bend stays where it is, also when a shape moves."""
+    """The guide leads an arrow around a corner with the points of its bends in addition to both
+    bindings: the bound ends move onto the shapes, the bend stays where it is, also when a shape
+    moves. The points of the example are relative to x, y of the arrow, as the guide says: the
+    first one is [0, 0]."""
     bent = next(
         s for _, _, s in json_objects(guide.GUIDE) if s.get("type") == "arrow" and "points" in s
     )
+    assert "points of its bends in addition to both bindings, relative to its x, y" in guide.GUIDE
     assert len(bent["points"]) == 3
+    assert bent["points"][0] == [0, 0]
     x, y = bent["x"], bent["y"]
     corner = [x + bent["points"][1][0], y + bent["points"][1][1]]
     last = [x + bent["points"][2][0], y + bent["points"][2][1]]
@@ -568,20 +573,21 @@ def test_the_bent_arrow_of_the_guide_keeps_its_bend(team: Team) -> None:
     "label", ["Paid?", "Payment ok?", "Is the order complete?", "Retry\nlater?"]
 )
 def test_a_diamond_of_the_size_in_the_guide_holds_its_label(label: str) -> None:
-    """The rule of the guide for a diamond (1.2 x font size per character plus 40 wide, 120 high
+    """The rule of the guide for a diamond (0.8 x font size per character plus 40 wide, 120 high
     for one line and 60 more per further line) leaves the measured label inside the diamond: a
-    box of w x h fits a diamond of W x H around the same center if w / W + h / H <= 1."""
-    rule = "about 1.2 x font size per character plus 40 wide and 120 high for one line, 60 more"
+    box of w x h fits a diamond of W x H around the same center if w / W + h / H <= 1. The rule
+    is not much larger than needed either: the label takes more than half of that room."""
+    rule = "about 0.8 x font size per character plus 40 wide and 120 high for one line, 60 more"
     assert rule in guide.GUIDE
     lines = label.split("\n")
-    width = 1.2 * 20 * max(len(line) for line in lines) + 40
+    width = 0.8 * 20 * max(len(line) for line in lines) + 40
     height = 120 + 60 * (len(lines) - 1)
     text = measure_text(label, 20)
-    assert text["width"] / width + text["height"] / height <= 1
+    assert 0.55 < text["width"] / width + text["height"] / height <= 1
     # The decision of the example has this size
     example = next(s for _, _, s in json_objects(guide.GUIDE) if "elements" in s)
     decision = next(e for e in example["elements"] if e["type"] == "diamond")
-    assert (decision["width"], decision["height"]) == (1.2 * 20 * len(decision["label"]) + 40, 120)
+    assert (decision["width"], decision["height"]) == (0.8 * 20 * len(decision["label"]) + 40, 120)
 
 
 # --- draw_create_board ----------------------------------------------------------------------------
