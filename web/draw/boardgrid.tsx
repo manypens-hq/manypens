@@ -27,6 +27,13 @@ export function previewText(preview: Preview | null): string | null {
   return t(preview.kind === "state" ? STATE_TEXT[preview.state] : "boards.previewNone");
 }
 
+/** Whether an answer takes the place of a picture the card shows: a newer picture, or a state that says the board has
+ * nothing to show. A picture stays while the next one is drawn, after the card stopped asking, and when an answer
+ * cannot be read (no connection for a moment). */
+export function replacesPicture(answer: Preview): boolean {
+  return answer.kind === "image" || (answer.kind === "state" && answer.state !== "drawing");
+}
+
 /** The preview of a board: asks the server again while the picture is being drawn or outdated (preview.ts), and
  * starts over when the board changes (updatedAt). */
 function BoardPreview(props: { boardId: string; updatedAt: string }) {
@@ -57,9 +64,8 @@ function BoardPreview(props: { boardId: string; updatedAt: string }) {
       tries += 1;
       if (answer.kind === "image") show(URL.createObjectURL(answer.blob));
       const wait = nextTry(answer, tries);
-      // A picture stays while the next one is drawn; a text replaces it only when it is final
-      if (answer.kind === "image" || !shown.current) setPreview(answer);
-      else if (wait === null) {
+      if (!shown.current || answer.kind === "image") setPreview(answer);
+      else if (replacesPicture(answer)) {
         show(null);
         setPreview(answer);
       }
@@ -74,6 +80,7 @@ function BoardPreview(props: { boardId: string; updatedAt: string }) {
   useEffect(
     () => () => {
       if (shown.current) URL.revokeObjectURL(shown.current);
+      shown.current = null;
     },
     [],
   );

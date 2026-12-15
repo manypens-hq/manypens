@@ -175,11 +175,20 @@ def test_a_workspace_without_boards_says_what_to_do(browser: Browser, fresh_inst
         page.context.close()
 
 
-def test_a_picture_stays_while_the_changed_board_is_drawn_again(browser: Browser, fresh_instance):
+@pytest.mark.parametrize(
+    ("after", "kept"),
+    [
+        # Still being drawn, or no answer that can be read: the picture stays
+        ((202, {"state": "drawing"}), True),
+        ((503, {"detail": {"code": "unavailable"}}), True),
+        # The changed board is empty now: the text replaces the picture
+        ((200, {"state": "empty"}), False),
+    ],
+)
+def test_a_picture_stays_until_the_changed_board_has_a_new_one(browser: Browser, fresh_instance, after, kept):
     setup = create_board(fresh_instance, ("Anna",))
     page = open_workspace(browser, setup)
-    # First the drawn picture; after the change the server is still drawing
-    asked = answer_previews(page, {setup.board_id: [(200, None), (202, {"state": "drawing"})]})
+    asked = answer_previews(page, {setup.board_id: [(200, None), after]})
     page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
     preview = page.get_by_test_id("board-preview")
     expect(preview.locator("img")).to_have_count(1)
@@ -189,15 +198,19 @@ def test_a_picture_stays_while_the_changed_board_is_drawn_again(browser: Browser
     dialog.locator("input").fill("Changed")
     dialog.locator("button[type=submit]").click()
     expect(card(page, "Changed")).to_have_count(1)
-    # The changed board is asked for again; the answer "drawing" leaves the picture in place
+    # The changed board is asked for again
     for _ in range(50):
         if asked.get(setup.board_id, 0) >= 2:
             break
         page.wait_for_timeout(100)
     assert asked[setup.board_id] >= 2
-    page.wait_for_timeout(300)
-    expect(preview.locator("img")).to_have_count(1)
-    expect(preview).to_have_attribute("data-state", "image")
+    if kept:
+        page.wait_for_timeout(300)
+        expect(preview.locator("img")).to_have_count(1)
+        expect(preview).to_have_attribute("data-state", "image")
+    else:
+        expect(preview).to_have_text("Empty board")
+        expect(preview.locator("img")).to_have_count(0)
     page.context.close()
 
 

@@ -373,6 +373,8 @@
 /* The boards of a workspace: the head with Import and Create, the choice of view and order, then cards with a preview
    or compact rows. The whole card or row leads to the board; its "···" menu lies above the link. */
 .boards-page { gap: 22px; }
+/* The heading takes the focus only from code, as the place to go on from after a delete: it needs no ring */
+.boards-page h1:focus { outline: none; }
 .page-actions { flex: none; display: flex; flex-wrap: wrap; gap: 10px; }
 .page-action.file-action { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; background: var(--surface);
   color: var(--text); border: 1px solid var(--line-strong); font-weight: 500; white-space: nowrap; cursor: pointer;
@@ -433,4 +435,3 @@ select.board-sort { height: 34px; padding: 0 32px 0 12px; border-radius: 9px; bo
   .board-cards { grid-template-columns: minmax(0, 1fr); }
   .board-rows { padding: 4px 16px; }
 }
-.boards-page h1:focus { outline: none; }

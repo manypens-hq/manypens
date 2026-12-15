@@ -2,7 +2,7 @@
 // what the menu offers to each role.
 import { afterEach, describe, expect, it } from "vitest";
 import { setLanguage } from "../src/i18n";
-import { boardActions, previewText } from "./boardgrid";
+import { boardActions, previewText, replacesPicture } from "./boardgrid";
 import { de } from "./locales/de";
 import { boardWhen, sortBoards, storedSort, storedView, storeSort, storeView, SORT_KEY, VIEW_KEY, type BoardItem } from "./boardlist";
 import { DRAWING_RETRY_S, MAX_RETRY_S, MAX_TRIES, nextTry, OUTDATED_RETRY_S, readPreview } from "./preview";
@@ -152,6 +152,16 @@ describe("answers of the preview address", () => {
     const cancelled = new Response("{}", { status: 202, headers: { "Content-Type": "application/json" } });
     cancelled.json = () => Promise.reject(new DOMException("The read was cancelled", "AbortError"));
     await expect(readPreview(cancelled)).rejects.toThrow("cancelled");
+  });
+
+  it("keeps a picture until a newer one or a state with nothing to show replaces it", () => {
+    const image = { kind: "image", blob: new Blob(), current: true } as const;
+    expect(replacesPicture(image)).toBe(true);
+    expect(replacesPicture({ kind: "state", state: "empty", retryS: null })).toBe(true);
+    expect(replacesPicture({ kind: "state", state: "too_large", retryS: null })).toBe(true);
+    // Drawing (also after the card stopped asking) and an answer that cannot be read keep the picture
+    expect(replacesPicture({ kind: "state", state: "drawing", retryS: 5 })).toBe(false);
+    expect(replacesPicture({ kind: "failed" })).toBe(false);
   });
 
   it("waits no longer than a minute, whatever the server names", async () => {
