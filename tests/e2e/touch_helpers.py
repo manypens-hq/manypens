@@ -1,27 +1,43 @@
-"""Fingers and pens for the browser tests, through the DevTools protocol of Chromium: Playwright itself taps with one
-finger only and has no pen. Firefox offers neither, so the tests that use these helpers run in Chromium."""
+"""Fingers and pens for the browser tests, through the DevTools protocol of Chromium: Playwright
+itself taps with one finger only and has no pen. Firefox offers neither, so the tests that use these
+helpers run in Chromium."""
 
 import json
 
+from editor_helpers import BoardSetup, wait_synced
 from playwright.sync_api import Browser, Page
 
 from conftest import browser_login
-from editor_helpers import BoardSetup, wait_synced
 
 Point = tuple[float, float]
 
-# A phone in portrait and a tablet; both with touch, so that the browser reports pointerType "touch" for fingers
-PHONE = {"viewport": {"width": 412, "height": 839}, "device_scale_factor": 1, "is_mobile": True, "has_touch": True}
-TABLET = {"viewport": {"width": 1024, "height": 768}, "device_scale_factor": 1, "is_mobile": True, "has_touch": True}
+# A phone in portrait and a tablet; both with touch, so that the browser reports pointerType "touch"
+# for fingers
+PHONE = {
+    "viewport": {"width": 412, "height": 839},
+    "device_scale_factor": 1,
+    "is_mobile": True,
+    "has_touch": True,
+}
+TABLET = {
+    "viewport": {"width": 1024, "height": 768},
+    "device_scale_factor": 1,
+    "is_mobile": True,
+    "has_touch": True,
+}
 
 
 def open_touch_board(browser: Browser, setup: BoardSetup, device: dict, view: dict | None = None) -> Page:
-    """Opens the board of `setup` on an emulated device with touch, without the dot grid, at `view` if given."""
+    """Opens the board of `setup` on an emulated device with touch, without the dot grid, at `view`
+    if given."""
     page = browser.new_context(**device).new_page()
     browser_login(page, setup.url, setup.emails["Anna"])
     page.evaluate("localStorage.setItem('manypens.grid', 'off')")
     if view is not None:
-        page.evaluate("([k, v]) => localStorage.setItem(k, v)", [f"mp-view-{setup.board_id}", json.dumps(view)])
+        page.evaluate(
+            "([k, v]) => localStorage.setItem(k, v)",
+            [f"mp-view-{setup.board_id}", json.dumps(view)],
+        )
     page.goto(f"{setup.url}/draw/b/{setup.board_id}")
     wait_synced(page)
     return page
@@ -33,20 +49,22 @@ def shown_view(page: Page) -> dict:
 
 
 class Fingers:
-    """Touches on the page in page coordinates. Every call sends the complete list of fingers on the screen, as the
-    protocol wants it: a finger that is no longer in the list has been lifted."""
+    """Touches on the page in page coordinates. Every call sends the complete list of fingers on the
+    screen, as the protocol wants it: a finger that is no longer in the list has been lifted."""
 
     def __init__(self, page: Page):
         self.page = page
         self.cdp = page.context.new_cdp_session(page)
 
     def touch(self, kind: str, points: list[Point]) -> None:
-        touch_points = [{"x": x, "y": y, "id": i, "radiusX": 8, "radiusY": 8, "force": 0.5} for i, (x, y) in enumerate(points)]
+        touch_points = [
+            {"x": x, "y": y, "id": i, "radiusX": 8, "radiusY": 8, "force": 0.5} for i, (x, y) in enumerate(points)
+        ]
         self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": touch_points})
 
     def path(self, frames: list[list[Point]], end: str = "touchEnd") -> None:
-        """One gesture: the fingers of the first frame land, move through the frames, and leave (or are cancelled
-        by the system with end="touchCancel")."""
+        """One gesture: the fingers of the first frame land, move through the frames, and leave (or
+        are cancelled by the system with end="touchCancel")."""
         self.touch("touchStart", frames[0])
         for frame in frames[1:]:
             self.touch("touchMove", frame)
@@ -60,7 +78,8 @@ class Fingers:
         self.path([[p]])
 
     def two(self, a0: Point, b0: Point, a1: Point, b1: Point, steps: int = 12) -> None:
-        """Two fingers: the first lands, then the second, both move from (a0, b0) to (a1, b1), both leave."""
+        """Two fingers: the first lands, then the second, both move from (a0, b0) to (a1, b1), both
+        leave."""
         self.touch("touchStart", [a0])
         self.page.wait_for_timeout(30)  # a hand never puts two fingers down in the same instant
         self.path([[lerp(a0, a1, k / steps), lerp(b0, b1, k / steps)] for k in range(steps + 1)])
@@ -71,7 +90,8 @@ def lerp(a: Point, b: Point, t: float) -> Point:
 
 
 class Pen:
-    """A pen on the page: presses with a pressure, moves, and lifts, reported as pointerType "pen"."""
+    """A pen on the page: presses with a pressure, moves, and lifts, reported as pointerType
+    "pen"."""
 
     def __init__(self, page: Page):
         self.page = page
@@ -80,8 +100,16 @@ class Pen:
     def send(self, kind: str, p: Point, force: float, buttons: int) -> None:
         self.cdp.send(
             "Input.dispatchMouseEvent",
-            {"type": kind, "x": p[0], "y": p[1], "pointerType": "pen", "button": "left", "buttons": buttons,
-             "clickCount": 1, "force": force},
+            {
+                "type": kind,
+                "x": p[0],
+                "y": p[1],
+                "pointerType": "pen",
+                "button": "left",
+                "buttons": buttons,
+                "clickCount": 1,
+                "force": force,
+            },
         )
 
     def down(self, p: Point, force: float = 0.5) -> None:
@@ -97,6 +125,6 @@ class Pen:
     def stroke(self, points: list[Point], pressures: list[float] | None = None) -> None:
         pressures = pressures or [0.5] * len(points)
         self.down(points[0], pressures[0])
-        for p, f in zip(points[1:], pressures[1:]):
+        for p, f in zip(points[1:], pressures[1:], strict=True):
             self.move(p, f)
         self.up(points[-1])

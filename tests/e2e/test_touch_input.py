@@ -1,12 +1,12 @@
-"""The editor on phones and tablets: fingers and pens. Chromium only, see touch_helpers. The mouse is covered by the
-other editor tests, in Chromium and Firefox."""
+"""The editor on phones and tablets: fingers and pens. Chromium only, see touch_helpers. The mouse
+is covered by the other editor tests, in Chromium and Firefox."""
 
 import pytest
+from editor_helpers import canvas_pixels, create_board, wait_elements
 from playwright.sync_api import Browser, Page, expect
+from touch_helpers import PHONE, TABLET, Fingers, Pen, open_touch_board, shown_view
 
 from board_tools import write_elements
-from editor_helpers import canvas_pixels, create_board, wait_elements
-from touch_helpers import PHONE, TABLET, Fingers, open_touch_board, shown_view
 
 pytestmark = [pytest.mark.e2e, pytest.mark.only_browser("chromium")]
 VIEW = {"x": -40, "y": -200, "zoom": 1}
@@ -15,10 +15,23 @@ RECT_ID = "00000000-0000-4000-8000-000000000001"
 
 def rect(x: float, y: float, w: float = 120, h: float = 70) -> dict:
     return {
-        "id": RECT_ID, "type": "rectangle", "x": x, "y": y, "width": w, "height": h, "angle": 0, "z": 1,
-        "groupIds": [], "seed": 31,
-        "style": {"strokeColor": "#1e1e1e", "fill": {"color": "#a5d8ff", "pattern": "solid"}, "strokeWidth": 2,
-                  "strokeStyle": "solid", "opacity": 1},
+        "id": RECT_ID,
+        "type": "rectangle",
+        "x": x,
+        "y": y,
+        "width": w,
+        "height": h,
+        "angle": 0,
+        "z": 1,
+        "groupIds": [],
+        "seed": 31,
+        "style": {
+            "strokeColor": "#1e1e1e",
+            "fill": {"color": "#a5d8ff", "pattern": "solid"},
+            "strokeWidth": 2,
+            "strokeStyle": "solid",
+            "opacity": 1,
+        },
     }
 
 
@@ -65,7 +78,7 @@ def test_two_fingers_pan_the_view_and_change_nothing(browser: Browser, fresh_ins
 
 
 def test_a_pinch_zooms_around_the_middle_between_the_fingers(browser: Browser, fresh_instance):
-    setup, page = board_with_rect(browser, fresh_instance)
+    _setup, page = board_with_rect(browser, fresh_instance)
     a0, b0 = screen(page, 200, 140), screen(page, 260, 140)
     middle = ((a0[0] + b0[0]) / 2, (a0[1] + b0[1]) / 2)
     under = board_point(page, *middle)
@@ -81,7 +94,8 @@ def test_a_pinch_zooms_around_the_middle_between_the_fingers(browser: Browser, f
 
 @pytest.mark.parametrize("tool", ["rectangle", "freehand", "line"])
 def test_a_second_finger_drops_what_the_first_one_began(browser: Browser, fresh_instance, tool):
-    """The first finger starts to draw; when the second lands, the drawing is dropped and the fingers pan and zoom."""
+    """The first finger starts to draw; when the second lands, the drawing is dropped and the
+    fingers pan and zoom."""
     setup, page = board_with_rect(browser, fresh_instance, PHONE)
     page.get_by_test_id(f"tool-{tool}").tap()
     fingers = Fingers(page)
@@ -103,8 +117,8 @@ def test_a_second_finger_drops_what_the_first_one_began(browser: Browser, fresh_
 
 
 def test_a_cancelled_touch_leaves_the_board_as_it_was(browser: Browser, fresh_instance):
-    """The system can take a touch away (a call comes in, an edge swipe): the gesture ends without a change, and the
-    canvas shows the element where it was, not where the finger had dragged it."""
+    """The system can take a touch away (a call comes in, an edge swipe): the gesture ends without a
+    change, and the canvas shows the element where it was, not where the finger had dragged it."""
     # the rectangle lies right of the style panel, which appears with the selection
     setup, page = board_with_rect(browser, fresh_instance, TABLET, {"x": -400, "y": -300, "zoom": 1})
     box = page.get_by_test_id("board-canvas").bounding_box()
@@ -126,9 +140,10 @@ def test_a_cancelled_touch_leaves_the_board_as_it_was(browser: Browser, fresh_in
 
 
 def test_fingers_on_the_bars_do_not_zoom_the_page(browser: Browser, fresh_instance):
-    """A pinch or a double tap that misses the canvas (on a bar, on the head of the board) must not zoom the page
-    itself: the bars would grow out of the screen, and the editor could not zoom back."""
-    setup, page = board_with_rect(browser, fresh_instance, PHONE)
+    """A pinch or a double tap that misses the canvas (on a bar, on the head of the board) must not
+    zoom the page itself: the bars would grow out of the screen, and the editor could not zoom
+    back."""
+    _setup, page = board_with_rect(browser, fresh_instance, PHONE)
     fingers = Fingers(page)
     head = page.get_by_test_id("board-head").bounding_box()
     tools = page.locator(".toolbar").bounding_box()
@@ -143,29 +158,45 @@ def test_fingers_on_the_bars_do_not_zoom_the_page(browser: Browser, fresh_instan
 
 
 def test_a_pinch_takes_back_what_its_first_finger_changed(browser: Browser, fresh_instance):
-    """The first finger of a pinch selects, adds a point to an open line, or opens a text field the moment it lands;
-    when the second finger follows, all of that is taken back."""
+    """The first finger of a pinch selects, adds a point to an open line, or opens a text field the
+    moment it lands; when the second finger follows, all of that is taken back."""
     setup, page = board_with_rect(browser, fresh_instance, TABLET, {"x": -400, "y": -300, "zoom": 1})
     fingers = Fingers(page)
     canvas = page.get_by_test_id("board-canvas")
     fingers.tap(screen(page, 60, 35))
     expect(canvas).to_have_attribute("data-selected", RECT_ID)
     # a pinch that begins on the empty canvas keeps the selection
-    fingers.two(screen(page, 300, 200), screen(page, 360, 200), screen(page, 280, 200), screen(page, 380, 200))
+    fingers.two(
+        screen(page, 300, 200),
+        screen(page, 360, 200),
+        screen(page, 280, 200),
+        screen(page, 380, 200),
+    )
     expect(canvas).to_have_attribute("data-selected", RECT_ID)
 
-    # an open line: two points by taps, then a pinch whose first finger lands elsewhere, then Enter ends the line
+    # an open line: two points by taps, then a pinch whose first finger lands elsewhere, then Enter
+    # ends the line
     page.get_by_test_id("tool-line").tap()
     fingers.tap(screen(page, 0, 200))
     fingers.tap(screen(page, 100, 200))
-    fingers.two(screen(page, 300, 300), screen(page, 360, 300), screen(page, 320, 320), screen(page, 380, 320))
+    fingers.two(
+        screen(page, 300, 300),
+        screen(page, 360, 300),
+        screen(page, 320, 320),
+        screen(page, 380, 320),
+    )
     page.keyboard.press("Enter")
     lines = wait_elements(setup, lambda els: len(els) == 2, page=page)
     line = next(el for el in lines.values() if el["type"] == "line")
     assert len(line["points"]) == 2
 
     page.get_by_test_id("tool-text").tap()
-    fingers.two(screen(page, 200, 150), screen(page, 260, 150), screen(page, 180, 150), screen(page, 280, 150))
+    fingers.two(
+        screen(page, 200, 150),
+        screen(page, 260, 150),
+        screen(page, 180, 150),
+        screen(page, 280, 150),
+    )
     expect(page.get_by_test_id("text-editor")).to_have_count(0)
 
 
@@ -173,8 +204,8 @@ FAR = {"x": -400, "y": -300, "zoom": 1}
 
 
 def test_a_finger_grabs_a_corner_it_nearly_hits(browser: Browser, fresh_instance):
-    """A fingertip lands a little beside the small corner handle: it still scales the shape instead of dropping the
-    selection."""
+    """A fingertip lands a little beside the small corner handle: it still scales the shape instead
+    of dropping the selection."""
     setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
     fingers = Fingers(page)
     fingers.tap(screen(page, 60, 35))
@@ -203,7 +234,8 @@ def test_a_finger_that_drifts_while_tapping_does_not_move_the_shape(browser: Bro
     setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
     fingers = Fingers(page)
     fingers.tap(screen(page, 60, 35))
-    # the presses are apart far enough in time that no two of them make a double tap (which opens the label)
+    # the presses are apart far enough in time that no two of them make a double tap (which opens
+    # the label)
     page.wait_for_timeout(700)
     a = screen(page, 60, 35)
     fingers.drag(a, (a[0] + 7, a[1] + 3), steps=3)
@@ -213,3 +245,56 @@ def test_a_finger_that_drifts_while_tapping_does_not_move_the_shape(browser: Bro
     # a real drag still moves it
     fingers.drag(a, (a[0] + 40, a[1]))
     wait_elements(setup, lambda els: els[RECT_ID]["x"] == 40, page=page)
+
+
+def freehands(elements: dict) -> list[dict]:
+    return [el for el in elements.values() if el["type"] == "freehand"]
+
+
+def test_the_resting_hand_does_not_draw_while_the_pen_writes(browser: Browser, fresh_instance):
+    """The hand rests on the screen before the pen touches it, stays there while the pen writes, and
+    lifts after the pen: only the stroke of the pen is drawn, with its pressure."""
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
+    page.get_by_test_id("tool-freehand").tap()
+    fingers, pen = Fingers(page), Pen(page)
+    palm = screen(page, 300, 250)
+    fingers.touch("touchStart", [palm])
+    fingers.touch("touchMove", [(palm[0] + 15, palm[1] + 5)])
+    pen.stroke(
+        [screen(page, 20 + 8 * k, 150 + (k % 3) * 6) for k in range(15)],
+        [0.2 + 0.04 * k for k in range(15)],
+    )
+    fingers.touch("touchMove", [(palm[0] + 30, palm[1] + 10)])
+    fingers.touch("touchEnd", [])
+    wait_elements(setup, lambda els: len(freehands(els)) >= 1, page=page)
+    page.wait_for_timeout(400)
+    strokes = freehands(setup.elements())
+    assert len(strokes) == 1
+    stroke = strokes[0]
+    assert stroke["x"] == pytest.approx(20, abs=2)
+    assert stroke["width"] == pytest.approx(112, abs=4)
+    assert len({round(p[2], 2) for p in stroke["points"]}) > 5
+
+
+def test_a_finger_right_after_the_pen_is_the_hand_and_later_draws_again(browser: Browser, fresh_instance):
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
+    page.get_by_test_id("tool-freehand").tap()
+    fingers, pen = Fingers(page), Pen(page)
+    pen.stroke([screen(page, 20 + 8 * k, 150) for k in range(10)])
+    fingers.drag(screen(page, 20, 220), screen(page, 120, 240))
+    page.wait_for_timeout(1000)
+    assert len(freehands(setup.elements())) == 1
+    fingers.drag(screen(page, 20, 220), screen(page, 120, 240))
+    wait_elements(setup, lambda els: len(freehands(els)) == 2, page=page)
+
+
+def test_two_fingers_still_pan_after_the_pen(browser: Browser, fresh_instance):
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
+    page.get_by_test_id("tool-freehand").tap()
+    Pen(page).stroke([screen(page, 20 + 8 * k, 150) for k in range(10)])
+    before = shown_view(page)
+    a0, b0 = screen(page, 200, 250), screen(page, 300, 250)
+    Fingers(page).two(a0, b0, (a0[0] + 50, a0[1]), (b0[0] + 50, b0[1]))
+    assert shown_view(page)["x"] == pytest.approx(before["x"] - 50, abs=0.5)
+    page.wait_for_timeout(400)
+    assert len(freehands(setup.elements())) == 1

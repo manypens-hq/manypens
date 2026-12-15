@@ -55,7 +55,7 @@ import { matchShortcut, type ShortcutAction } from "./shortcuts";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { Participants, peersFrom, Pointers, type Peer } from "./Presence";
 import { exposeBoard, probeChanges } from "./testHooks";
-import { dragDistance, handleReach, pinchView, pointerKind, type PointerKind, type Point } from "./gestures";
+import { dragDistance, fingerMayDraw, handleReach, pinchView, pointerKind, type PointerKind, type Point } from "./gestures";
 import {
   fitView,
   formatZoom,
@@ -488,6 +488,9 @@ export function Editor(props: {
   // with their positions and the view when the second finger landed
   const touchesRef = useRef<Map<number, Point>>(new Map());
   const pinchRef = useRef<{ a: number; b: number; a0: Point; b0: Point; view: View } | null>(null);
+  // The pen on the canvas: while it is down, and a moment after it is lifted, a lone finger is the resting hand
+  const penDownRef = useRef(false);
+  const penLiftedAtRef = useRef<number | null>(null);
   const marqueeRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const spaceRef = useRef(false);
   const frameRef = useRef(0);
@@ -1254,13 +1257,14 @@ export function Editor(props: {
   };
 
   /** A finger lands on the canvas. The second finger turns the press into a two-finger gesture: whatever the first
-   * finger began is dropped, and the two fingers pan and zoom the view. Further fingers are ignored. Returns whether
-   * the press is taken by the two-finger gesture (or ignored), so that it starts nothing else. */
+   * finger began is dropped, and the two fingers pan and zoom the view. Further fingers are ignored, and so is every
+   * finger while the pen is down or was just lifted (the hand of the writer). Returns whether the press is taken by
+   * the two-finger gesture or ignored, so that it starts nothing else. */
   const touchDown = (e: React.PointerEvent<HTMLCanvasElement>, at: Point): boolean => {
     const touches = touchesRef.current;
     touches.set(e.pointerId, at);
-    if (pinchRef.current) return true;
-    if (touches.size < 2) return false;
+    if (pinchRef.current || penDownRef.current) return true;
+    if (touches.size < 2) return !fingerMayDraw(performance.now(), false, penLiftedAtRef.current);
     abortGesture();
     undoFingerPress();
     // the finger that rests longest and the one that just landed
@@ -1275,6 +1279,12 @@ export function Editor(props: {
     if (kind === "touch" && touchDown(e, local(e))) {
       canvasRef.current!.setPointerCapture(e.pointerId);
       return;
+    }
+    if (kind === "pen") {
+      penDownRef.current = true;
+      // The hand landed first and began a stroke or a selection: that was not meant, the pen takes over
+      if (gestureRef.current && pressKindRef.current === "touch") abortGesture();
+      pinchRef.current = null;
     }
     fingerPressRef.current = kind === "touch" ? { selected, linePoints: linePtsRef.current?.length ?? null, editing: false } : null;
     // Only one gesture at a time: a press of another pointer while one runs is ignored
@@ -1483,12 +1493,21 @@ export function Editor(props: {
     return true;
   };
 
+  /** The pen leaves the canvas (lifted or cancelled); from now on the window for the resting hand runs. */
+  const penUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType !== "pen" || !penDownRef.current) return;
+    penDownRef.current = false;
+    penLiftedAtRef.current = performance.now();
+  };
+
   const onPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    penUp(e);
     touchUp(e.pointerId);
     if (e.pointerId === gesturePointerRef.current) abortGesture();
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    penUp(e);
     if (touchUp(e.pointerId) || e.pointerId !== gesturePointerRef.current) return;
     gesturePointerRef.current = null;
     const g = gestureRef.current;
