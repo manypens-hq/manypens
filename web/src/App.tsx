@@ -15,7 +15,18 @@ import {
 } from "./pages";
 import { ConnectedApps, ConsentPage, consentHandle, forgetConsentReturn, rememberConsent, takeConsentReturn } from "./oauth";
 import { AuthScene } from "./scene";
-import { useDark } from "./theme";
+import {
+  checkStoredWorkspace,
+  forgetWorkspace,
+  rememberWorkspace,
+  SIDEBAR_RAIL,
+  storedRail,
+  storeRail,
+  switchTarget,
+  type WorkspaceEntry,
+  type WorkspaceView,
+} from "./nav";
+import { Sidebar, useSidebarForm } from "./sidebar";
 import { TOOL_INTERFACE } from "./shared-modules";
 import {
   loadTool,
@@ -23,20 +34,15 @@ import {
   toolAt,
   toolTitle,
   ToolVersionError,
+  useToolCounts,
   type Layout,
   type ToolContext,
   type ToolManifest,
   type ToolModule,
 } from "./tools";
-import { APP_NAME } from "./version";
+import { WorkspacePage, workspacePageAt } from "./workspace";
 
 const AUTH_PAGES = ["login", "provider", "register", "forgot", "reset", "setup", "setup-closed"];
-
-/** Initials for the circle next to the name: the first letters of up to two words. */
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return parts.slice(0, 2).map((p) => Array.from(p)[0]?.toUpperCase() ?? "").join("") || "?";
-}
 
 function usePath(): [string, (p: string, replace?: boolean) => void] {
   const [path, setPath] = useState(window.location.pathname);
@@ -55,7 +61,7 @@ function usePath(): [string, (p: string, replace?: boolean) => void] {
   return [path, nav];
 }
 
-export type Route = { page: string; redirect?: string; tool?: ToolManifest; path?: string; handle?: string };
+export type Route = { page: string; redirect?: string; tool?: ToolManifest; path?: string; handle?: string; workspace?: { id: string; view: WorkspaceView } };
 
 /** What the shell loads before its first page: the session and the installed tools. A failed request is passed on as
  * it is, with the details of the error answer (the message of the quota policy, the waiting time). */
@@ -111,6 +117,9 @@ export function resolveRoute(session: SessionState, path: string, tools: ToolMan
   }
   if (path === "/admin") return { page: "admin" };
   if (path === "/settings") return { page: "settings" };
+  // The members, access keys, and action log of a workspace (workspace.tsx)
+  const workspace = workspacePageAt(path);
+  if (workspace) return { page: "workspace", workspace };
   // The consent page of an app that asks to connect (oauth.tsx); without an account it leads to the sign-in page and
   // back afterward (signInReturn, rememberConsent).
   const handle = consentHandle(path);
@@ -280,6 +289,8 @@ export function followsSessionReturn(path: string, tools: ToolManifest[]): boole
   return clean === "/" || clean === "/login" || (tools.length > 0 && clean === tools[0].path);
 }
 
+const NO_TOOLS: ToolManifest[] = [];
+
 export function App() {
   // Version of the application for the settings (from /api/health); empty as long as it is unknown
   const [version, setVersion] = useState("");
@@ -292,13 +303,16 @@ export function App() {
   // interface it is built for, if that was the reason)
   const [modules, setModules] = useState<Record<string, ToolModule>>({});
   const [toolError, setToolError] = useState<{ name: string; version?: unknown } | null>(null);
-  // The workspace that a tool named last (tools.ts, ToolContext.workspace)
-  const [workspace, setWorkspace] = useState<string | null>(null);
-  // The slot in the top bar for the head of a page of a tool (Layout.head)
-  const [head, setHead] = useState<HTMLElement | null>(null);
+  // The workspace the person works in: the one a tool named last (tools.ts, ToolContext.workspace), or the one this
+  // browser kept from before (nav.ts), once the list of the account confirms it
+  const [workspace, setWorkspaceState] = useState<string | null>(null);
+  // The workspaces of the account for the switcher (GET /api/workspaces); null while unknown
+  const [workspaces, setWorkspaces] = useState<WorkspaceEntry[] | null>(null);
+  // The sidebar: folded to a rail by choice (wide windows), and open over the page (narrower windows)
+  const form = useSidebarForm();
+  const [rail, setRail] = useState(storedRail);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [path, nav] = usePath();
-  // Logo: the "reversed" variant of the brand package on a dark background
-  const dark = useDark();
   // Notice on the login page after a new password was set; it lasts only as long as the page is open.
   const [notice, setNotice] = useState<TextKey | null>(null);
   // With it, after the reset: the access keys of the account stay valid; connected apps were disconnected (their number)
@@ -364,6 +378,51 @@ export function App() {
   setLanguage(lang);
 
   const route = session && tools ? resolveRoute(session, path, tools) : null;
+
+  // A tool names the workspace of its page: it becomes the one the person works in, also after a reload. A workspace
+  // the list does not hold yet (just created) loads the list again.
+  const setWorkspace = useCallback((id: string | null) => {
+    setWorkspaceState(id);
+    if (id) rememberWorkspace(id);
+  }, []);
+  const [listAsked, setListAsked] = useState(0);
+  const knownWorkspace = !workspace || !workspaces || workspaces.some((w) => w.id === workspace);
+  useEffect(() => {
+    if (!knownWorkspace) setListAsked((n) => n + 1);
+  }, [knownWorkspace]);
+  // The list of the account, asked again on every change of page, so that a new workspace, a new name, or another
+  // role shows. The workspace kept from before counts only while the account still belongs to it; without one
+  // named yet, it is the workspace of the shell.
+  useEffect(() => {
+    if (!accountId) {
+      setWorkspaces(null);
+      return;
+    }
+    let current = true;
+    api<{ workspaces: WorkspaceEntry[] }>("GET", "/api/workspaces")
+      .then((answer) => {
+        if (!current) return;
+        setWorkspaces(answer.workspaces);
+        const kept = checkStoredWorkspace(answer.workspaces);
+        setWorkspaceState((named) => named ?? kept);
+      })
+      .catch(() => {
+        // The switcher keeps what it showed; the page itself says whether the server answers
+      });
+    return () => {
+      current = false;
+    };
+  }, [accountId, path, listAsked]);
+  const counted = workspace && workspaces?.some((w) => w.id === workspace) ? workspace : null;
+  const counts = useToolCounts(tools ?? NO_TOOLS, counted, path);
+  // A choice in the narrower forms of the sidebar closes it; so does a change of page and of the width
+  useEffect(() => setSidebarOpen(false), [path, form]);
+  const chooseRail = (next: boolean) => {
+    setRail(next);
+    storeRail(next);
+    if (next) document.documentElement.dataset.sidebar = SIDEBAR_RAIL;
+    else delete document.documentElement.dataset.sidebar;
+  };
   useEffect(() => {
     if (route?.page === "login" && route.redirect) returnTo.current = signInReturn(path);
     // A consent page and the page asked for also outlast the sign-in page loaded anew and a sign-in that leaves the
@@ -421,9 +480,10 @@ export function App() {
   const context = useMemo<ToolContext | null>(
     () =>
       tool && session
-        ? { base: tool.path, path: route?.path ?? "/", session, language: lang, navigate: nav, workspace, setWorkspace, head: layout.head ? head : null }
+        ? // The shell has no top bar any more, so it offers no slot for a head (Layout.head): context.head stays null
+          { base: tool.path, path: route?.path ?? "/", session, language: lang, navigate: nav, workspace, setWorkspace, head: null }
         : null,
-    [tool, route?.path, session, lang, nav, workspace, layout.head, head],
+    [tool, route?.path, session, lang, nav, workspace, setWorkspace],
   );
 
   async function logout() {
@@ -431,10 +491,12 @@ export function App() {
     signingOut.current = true;
     try {
       await api("POST", "/api/auth/logout");
-      // A way back belongs to this person, not to whoever signs in next in this tab
+      // A way back belongs to this person, not to whoever signs in next in this tab, and so does the workspace
       forgetConsentReturn();
       forgetSessionReturn();
       forgetSignInReturn();
+      forgetWorkspace();
+      setWorkspaceState(null);
       sessionAccount.current = null;
       returnTo.current = null;
       setSession(await loadSession());
@@ -523,6 +585,9 @@ export function App() {
       case "consent":
         content = <ConsentPage key={route.handle} handle={route.handle!} />;
         break;
+      case "workspace":
+        content = <WorkspacePage key={route.workspace!.id} {...route.workspace!} navigate={nav} setWorkspace={setWorkspace} />;
+        break;
       case "tool":
         if (toolError?.name === route.tool!.name) {
           content = (
@@ -553,62 +618,42 @@ export function App() {
   }
 
   const page = route?.page;
-  // Main section the current page belongs to (marked in the navigation): with one tool, its pages are "home"
-  const section = page === "admin" ? "admin" : page === "settings" ? "settings" : page === "home" || page === "tool" ? "home" : null;
+  // Main section the current page belongs to (marked in the navigation)
+  const section = page === "admin" ? "admin" : page === "settings" ? "settings" : null;
   // Pages without an account get the drawing next to the form
   const auth = !!page && AUTH_PAGES.includes(page) && !session?.account;
-  // The tool switcher: only with more than one tool, in the order of the tools
-  const switcher = tools && tools.length > 1 ? tools : null;
-  const link = (to: string, label: string, current: boolean, testId?: string) => (
-    <a key={to} href={to} aria-current={current ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav(to); }} data-testid={testId}>
-      {label}
-    </a>
-  );
+  // The sidebar: on every page of an account, except one that fills the window (a board)
+  const sidebar = !!session?.account && !!route && !layout.full;
 
   return (
-    <div className={layout.head ? "app in-board" : "app"}>
-      {session?.account && (
-        <header className="topbar">
-          <a href="/" className="brand-home" onClick={(e) => { e.preventDefault(); nav("/"); }} data-testid="header-logo">
-            <img src={dark ? "/logo-horizontal-reversed.svg" : "/logo-horizontal.svg"} alt={APP_NAME} />
-          </a>
-          {/* A page of a tool may put its head here (Layout.head, a board of Draw); there is no navigation then, the
-              logo leads to the home page */}
-          {layout.head && <div className="topbar-slot" data-topbar-slot="" ref={setHead} />}
-          {!layout.head && (
-          <nav>
-            {switcher ? (
-              <span className="tool-switcher" role="group" aria-label={t("app.tools")} data-testid="tool-switcher">
-                {switcher.map((tl) => link(tl.path, toolTitle(tl, lang), route?.tool?.name === tl.name, `tool-${tl.name}`))}
-              </span>
-            ) : (
-              <a href="/" aria-current={section === "home" ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav("/"); }}>{t("app.home")}</a>
-            )}
-            {session.account.isAdmin && (
-              <a href="/admin" aria-current={section === "admin" ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav("/admin"); }} data-testid="nav-admin">
-                {t("app.admin")}
-              </a>
-            )}
-            <a href="/settings" aria-current={section === "settings" ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav("/settings"); }} data-testid="nav-settings">
-              {t("app.settings")}
-            </a>
-          </nav>
-          )}
-          <span className="account">
-            <span className="avatar" aria-hidden="true" data-initials={initials(session.account.name)} />
-            <span className="account-name">{session.account.name}</span>
-          </span>
-          {logoutError && (
-            <span className="error topbar-error" role="alert" data-testid="logout-error">
-              {logoutError}
-            </span>
-          )}
-          <button type="button" onClick={() => void logout()} data-testid="logout">
-            {t("app.logout")}
-          </button>
-        </header>
+    <div className={sidebar ? `app with-sidebar${rail ? " rail" : ""}` : "app"} data-sidebar-form={sidebar ? form : undefined}>
+      {sidebar && session?.account && (
+        <Sidebar
+          account={session.account}
+          path={path}
+          nav={nav}
+          tools={tools ?? NO_TOOLS}
+          language={lang}
+          currentTool={route?.tool?.name ?? null}
+          workspaces={workspaces}
+          workspace={workspace}
+          onSwitch={(target) => {
+            setWorkspace(target.id);
+            nav(switchTarget(path, tools ?? NO_TOOLS, target));
+          }}
+          counts={counts}
+          section={section}
+          form={form}
+          rail={rail}
+          onRail={chooseRail}
+          open={sidebarOpen}
+          onOpen={setSidebarOpen}
+          onLogout={() => void logout()}
+          logoutError={logoutError}
+        />
       )}
-      <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}>
+      <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}
+        inert={sidebar && sidebarOpen && form !== "wide" ? true : undefined}>
         {auth ? (
           <div className="auth-layout">
             <div className="auth-form">{content}</div>

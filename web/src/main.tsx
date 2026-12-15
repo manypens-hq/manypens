@@ -4,6 +4,7 @@ import { App } from "./App";
 import { ErrorBoundary } from "./errorboundary";
 import { provideModules } from "./modules";
 import "./styles.css";
+import "./pages.css";
 import { initTheme } from "./theme";
 import { initTooltips } from "./tooltip";
 

@@ -53,6 +53,16 @@ def list_notes(workspace_id: uuid.UUID, db: Db, me: Me) -> dict[str, list[dict[s
     return {"notes": [note_json(n) for n in rows]}
 
 
+@router.get("/workspaces/{workspace_id}/notes/count")
+def count_notes(workspace_id: uuid.UUID, db: Db, me: Me) -> dict[str, int]:
+    """The number the shell shows next to the notes in a workspace (Interface.count_path)."""
+    _check(db, me, workspace_id, Action.VIEW)
+    count = db.scalar(
+        select(func.count()).select_from(Note).where(Note.workspace_id == workspace_id)
+    )
+    return {"count": count or 0}
+
+
 @router.post(
     "/workspaces/{workspace_id}/notes", status_code=201, dependencies=[Depends(require_csrf)]
 )

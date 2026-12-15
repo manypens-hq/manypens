@@ -124,6 +124,23 @@ hands it React, ReactDOM, Yjs, y-protocols, lib0, and its own parts (`@manypens/
 `globalThis.ManyPens.modules`; [web/vite.tools.mjs](../web/vite.tools.mjs) builds a bundle that
 way. The workspace in the context (`workspace`, `setWorkspace`) is provisional.
 
+Two fields of `Interface` are optional and need no new version of the tool interface. `icon` names
+an icon of the shell for the entry of the tool in the navigation (`"pen"`, `"kanban"`); without one,
+or with a name the shell does not know, the entry gets a neutral icon. `count_path` is an API path
+of this server with `{workspace}` in it (`/api/notes/workspaces/{workspace}/open`) that answers
+`{"count": n}` for the signed-in person: how many things wait for them in that workspace. The shell
+asks on every change of page and once a minute and shows the number next to the tool; an error, or
+an answer without a count, shows none. GET /api/tools lists them as `icon` and `countPath`, only
+for a tool that names them.
+
+The shell lists every tool in its sidebar. Once a workspace is known (the one a page names with
+`setWorkspace`, or the one this browser remembers), the entry of a tool leads to `<path>/w/<id>`
+of the tool, and the workspace switcher keeps the tool of the page: a tool that serves that path
+opens in the chosen workspace. `layout(path)` returning `{full: true}` gives the page the whole
+window without the sidebar, for a canvas that brings its own way back. The shell has no top bar
+any more: `head` in the layout is still accepted and `context.head` is still there, but it is
+always `null`, so a tool that put its controls into that slot shows them on its own page instead.
+
 ## Providers
 
 **Authentication** (`AuthProvider`): `name` and `routers()`. Its routes are added after those of

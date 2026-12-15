@@ -21,8 +21,8 @@ describe("resolveDrawRoute for workspaces and boards", () => {
     expect(drawHref("/draw", `/b/${id}`)).toBe(`/draw/b/${id}`);
     expect(drawHref("/draw", "/r")).toBe("/draw/r");
   });
-  it("gives a board the whole page and the top bar, a read link the whole page", () => {
-    expect(layout(`/b/${id}`)).toEqual({ full: true, head: true });
+  it("gives a board the whole window, with or without an account; its head is part of the board", () => {
+    expect(layout(`/b/${id}`)).toEqual({ full: true });
     expect(layout("/r")).toEqual({ full: true });
     expect(layout(`/w/${id}`)).toEqual({});
     expect(layout("/")).toEqual({});

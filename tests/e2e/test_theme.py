@@ -25,8 +25,9 @@ def test_dark_scheme_from_the_settings_applies_to_pages_and_canvas_in_this_brows
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     expect(page.get_by_test_id("settings-theme-dark")).to_be_checked()
-    logo = page.locator("header img").first
-    assert "reversed" in (logo.get_attribute("src") or "")
+    # The mark of the sidebar takes its light form
+    mark = page.get_by_test_id("header-logo").locator(".side-mark-image")
+    expect(mark).to_have_attribute("src", "/logo-mark-reversed.svg")
     bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
     r, g, b = (int(v) for v in bg[bg.index("(") + 1 : bg.index(")")].split(",")[:3])
     assert max(r, g, b) < 80, bg

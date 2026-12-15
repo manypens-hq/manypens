@@ -32,7 +32,13 @@ tool = Tool(
     models=models,
     migrations="migrations",
     # A bundle without a build: one ES module (web/index.js) that takes React from the shell.
+    # In the navigation it shows a list and, as what waits in a workspace, the number of its
+    # notes.
     interface=Interface(
-        path="/notes", title={"en": "Notes", "de": "Notizen"}, entry="web/index.js"
+        path="/notes",
+        title={"en": "Notes", "de": "Notizen"},
+        entry="web/index.js",
+        icon="list",
+        count_path="/api/workspaces/{workspace}/notes/count",
     ),
 )

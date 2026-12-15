@@ -46,7 +46,7 @@ export function DrawApp(props: { context: ToolContext }) {
     case "workspace":
       return <WorkspacePage id={route.id!} nav={nav} setWorkspace={context.setWorkspace} />;
     case "board":
-      return <BoardPage id={route.id!} nav={nav} head={context.head} setWorkspace={context.setWorkspace} />;
+      return <BoardPage id={route.id!} nav={nav} setWorkspace={context.setWorkspace} />;
     default:
       return <HomePage nav={nav} />;
   }

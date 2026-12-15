@@ -1,8 +1,8 @@
 // Arrangement of the bars: anchor per direction, snapping in the center, upright at the edge, saved arrangements.
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_LAYOUT, DOCK_EDGE, dockAt, dockOrigin, freeSpot, NOMINAL, PANEL_GAP, panelBoxes, parseLayout, parseSaved, PRESETS, SAVED_MAX, sameLayout,
-  schematic, SCHEMATIC_AREA, toolbarVertical, withSaved, type PanelBox,
+  BELOW_HEAD, DEFAULT_LAYOUT, DOCK_EDGE, dockAt, dockOrigin, EDGE, freeSpot, HEAD, NOMINAL, PANEL_GAP, PANELS, panelBoxes, parseLayout, parseSaved,
+  PRESETS, SAVED_MAX, sameLayout, schematic, SCHEMATIC_AREA, toolbarVertical, withSaved, type PanelBox,
 } from "./board/layout";
 
 const BAR = { width: 116, height: 92 };
@@ -10,9 +10,16 @@ const AREA = { width: 1280, height: 704 };
 
 describe("Position of a bar", () => {
   it("is in its usual place without a choice", () => {
-    expect(dockOrigin(DEFAULT_LAYOUT.viewbar, BAR, AREA)).toEqual({ left: 12, top: 704 - 92 - 12 });
-    expect(dockOrigin(DEFAULT_LAYOUT.toolbar, NOMINAL.toolbar, AREA)).toEqual({ left: (1280 - 406) / 2, top: 12 });
-    expect(dockOrigin(DEFAULT_LAYOUT.participants, NOMINAL.participants, AREA)).toEqual({ left: 1280 - NOMINAL.participants.width - 12, top: 12 });
+    expect(EDGE).toBe(16);
+    expect(dockOrigin(DEFAULT_LAYOUT.viewbar, BAR, AREA)).toEqual({ left: 16, top: 704 - 92 - 16 });
+    expect(dockOrigin(DEFAULT_LAYOUT.toolbar, NOMINAL.toolbar, AREA)).toEqual({ left: (1280 - 406) / 2, top: 16 });
+    expect(dockOrigin(DEFAULT_LAYOUT.participants, NOMINAL.participants, AREA)).toEqual({ left: 1280 - NOMINAL.participants.width - 16, top: 16 });
+  });
+
+  it("leaves the top left corner to the head of the board, which cannot be moved", () => {
+    expect(PANELS).toEqual(["toolbar", "viewbar", "participants"]);
+    expect(HEAD).toMatchObject({ left: 16, top: 16, height: 44 });
+    expect(BELOW_HEAD).toBe(16 + 44 + 8);
   });
 
   it("is attached to the nearer edge after moving and stays there when the area grows", () => {
@@ -61,13 +68,24 @@ describe("Built-in arrangements", () => {
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(apart(a, b), `${where}: ${a.id} and ${b.id}`).toBe(true)));
   };
 
-  it("lie completely on the area, and no bar covers another one, also in a smaller window", () => {
+  const head: PanelBox = { id: "head", x: HEAD.left, y: HEAD.top, width: HEAD.width, height: HEAD.height };
+
+  it("lie completely on the area, and neither the head nor a bar covers another one, also in a smaller window", () => {
     for (const preset of PRESETS) {
-      // In a narrow window the stylesheet moves the toolbar of the standard arrangement next to the menu
-      // (styles.css, up to 1160 px); the other arrangements have to fit there by themselves
-      const areas = [{ width: 1280, height: 704 }, { width: 1920, height: 984 }, ...(preset.id === "standard" ? [] : [{ width: 1024, height: 560 }])];
-      for (const area of areas) clear(panelBoxes(preset.layout, NOMINAL, area), area, `${preset.id} ${area.width}`);
+      // In a narrow window the toolbar of the standard arrangement would stand centered next to the head; the editor
+      // moves it to the nearest free spot (freeSpot). The other arrangements have to fit there by themselves.
+      const areas = [{ width: 1440, height: 864 }, { width: 1920, height: 984 }, ...(preset.id === "standard" ? [] : [{ width: 1280, height: 704 }, { width: 1024, height: 560 }])];
+      for (const area of areas) clear([head, ...panelBoxes(preset.layout, NOMINAL, area)], area, `${preset.id} ${area.width}`);
     }
+  });
+
+  it("move the toolbar of the standard arrangement off the head in a narrow window", () => {
+    const area = { width: 1024, height: 560 };
+    const [toolbar] = panelBoxes(DEFAULT_LAYOUT, NOMINAL, area);
+    const want = { left: toolbar.x, top: toolbar.y, width: toolbar.width, height: toolbar.height };
+    const spot = freeSpot(want, [{ left: head.x, top: head.y, width: head.width, height: head.height }], area);
+    const moved = { ...toolbar, x: spot.left, y: spot.top };
+    expect(moved.x >= head.x + head.width || moved.y >= head.y + head.height).toBe(true);
   });
 
   it("are free of overlaps in the diagram too, and two put the toolbar upright", () => {
@@ -83,7 +101,27 @@ describe("Saved arrangements", () => {
     const partly = parseLayout({ toolbar: { h: "end", x: 12, v: "center", y: 0 }, viewbar: { h: "middle", x: 1, v: "end", y: 1 }, menubar: { h: "start", x: -4, v: "start", y: 2 } });
     expect(partly.toolbar).toEqual({ h: "end", x: 12, v: "center", y: 0 });
     expect(partly.viewbar).toEqual(DEFAULT_LAYOUT.viewbar);
-    expect(partly.menubar).toEqual(DEFAULT_LAYOUT.menubar);
+    expect(Object.keys(partly)).toEqual([...PANELS]);
+  });
+
+  it("move a bar out of the corner of the head: an arrangement from the time the menu could be moved", () => {
+    // The menu was moved to the bottom, the toolbar took its place at the top left, and the participants sit at the
+    // top a bit further right, beside the head
+    const old = {
+      menubar: { h: "center", x: 0, v: "end", y: 12 },
+      toolbar: { h: "start", x: 12, v: "start", y: 12 },
+      viewbar: { h: "start", x: 12, v: "end", y: 12 },
+      participants: { h: "start", x: 600, v: "start", y: 12 },
+    };
+    const layout = parseLayout(old);
+    expect(layout.toolbar).toEqual({ h: "start", x: 12, v: "start", y: BELOW_HEAD });
+    expect(layout.participants).toEqual(old.participants);
+    expect(layout.viewbar).toEqual(old.viewbar);
+    const [saved] = parseSaved([{ name: "Before", layout: old }]);
+    expect(saved.layout.toolbar.y).toBe(BELOW_HEAD);
+    // On the area the toolbar then lies below the head
+    const [toolbar] = panelBoxes(layout, NOMINAL, AREA);
+    expect(toolbar.y).toBeGreaterThanOrEqual(HEAD.top + HEAD.height);
   });
 
   it("keeps every name once, overwrites on saving, and holds at most twelve", () => {

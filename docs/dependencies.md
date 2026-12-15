@@ -151,12 +151,13 @@ The production dependencies of `web/package.json` with everything they need. The
 
 ## Fonts
 
-The fonts are in `assets/fonts`; the wheel carries them, with their license texts, as `manypens/draw/fonts`, and the web interface carries the first two again in its bundle. All are under the SIL Open Font License 1.1 (`OFL-1.1`). None of the license texts declares a Reserved Font Name.
+The fonts are in `assets/fonts`; the wheel carries them, with their license texts, as `manypens/draw/fonts`, and the web interface carries the first three again in its bundle. All are under the SIL Open Font License 1.1 (`OFL-1.1`). None of the license texts declares a Reserved Font Name.
 
 | Font | Copyright | File | License text | Use |
 |---|---|---|---|---|
 | Kalam Regular 2.001 | Copyright (c) 2014, Indian Type Foundry | `assets/fonts/Kalam-Regular.ttf` | `assets/fonts/OFL.txt` | the handwriting font of Draw, in the web interface and in rendered PNG images |
 | Schibsted Grotesk 1.100 | Copyright 2023 The Schibsted-Grotesk Project Authors | `assets/fonts/SchibstedGrotesk-Variable.ttf` | `assets/fonts/OFL-SchibstedGrotesk.txt` | the font of the web interface |
+| Geist Mono 1.900 | Copyright (c) 2023 Vercel, in collaboration with basement.studio; the font file itself says: Copyright 2024 The Geist Project Authors | `assets/fonts/GeistMono-Variable.ttf` | `assets/fonts/OFL-GeistMono.txt` | the monospace font of the web interface (identifiers, key prefixes, times, and counts) |
 | Noto Sans Regular 2.015 | Copyright 2022 The Noto Project Authors | `assets/fonts/fallback/NotoSans-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images for characters the handwriting font lacks |
 | Noto Sans Symbols Regular 2.003 | Copyright 2022 The Noto Project Authors | `assets/fonts/fallback/NotoSansSymbols-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (symbols) |
 | Noto Sans Symbols 2 Regular 2.008 | Copyright 2022 The Noto Project Authors | `assets/fonts/fallback/NotoSansSymbols2-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (symbols) |

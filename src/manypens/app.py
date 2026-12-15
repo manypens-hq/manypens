@@ -9,6 +9,7 @@ import asyncio
 import logging
 import mimetypes
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import anyio.to_thread
 from fastapi import FastAPI, HTTPException, Request
@@ -134,6 +135,9 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     app.include_router(admin.router)
     app.include_router(passwords.router)
     app.include_router(workspaces.router)
+    # The pages of a workspace in the shell, before the routes of the tools: a tool may lead the addresses below /w
+    # elsewhere (Draw leads its former addresses to /draw), but not these
+    workspace_pages(app, settings.web_dist / "index.html")
     for router in running.routers():
         app.include_router(router)
     app.include_router(apikeys.router)
@@ -225,6 +229,26 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
 
 
 NO_CACHE = {"Cache-Control": "no-cache"}
+# The pages of a workspace that belong to the shell (web/src/workspace.tsx): its members, its access keys, and the
+# action log of its agents, at /w/<id>/<page>
+WORKSPACE_PAGES = ("members", "keys", "log")
+
+
+def workspace_pages(app: FastAPI, index: Path) -> None:
+    """Serve the web client (index.html) at the addresses of the pages of a workspace, with and without a trailing
+    slash. Only an id of the form of a UUID matches; any other address below /w is left to the routes after these.
+    Without a built web interface there is no page: 404, as for every other page then."""
+
+    def page() -> FileResponse:
+        if not index.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(index, headers=NO_CACHE)
+
+    for name in WORKSPACE_PAGES:
+        for path in (f"/w/{{workspace_id:uuid}}/{name}", f"/w/{{workspace_id:uuid}}/{name}/"):
+            app.add_api_route(path, page, methods=["GET", "HEAD"], include_in_schema=False)
+
+
 # The longest path of a file of the web client: the smallest limit of a whole path among the systems ManyPens
 # runs on (macOS 1024 bytes, Linux 4096), so a path is refused alike everywhere.
 MAX_PATH_BYTES = 1024

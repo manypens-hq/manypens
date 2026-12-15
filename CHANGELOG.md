@@ -30,6 +30,17 @@ release may change.
   is served as outdated. Previews are drawn one at a time in a worker process
   of their own with a limit of 30 seconds, apart from the PNGs of agents.
   Read links get none.
+- **Shared parts for tools.** `@manypens/shell` exports `Dialog` (the focus
+  stays inside, Escape and Cancel close it, the focus returns to its button;
+  optionally not dismissible), `ConfirmDialog` (Cancel first, a red button
+  for a step that cannot be undone), `Menu` for "···" buttons, `Tabs` for
+  views with an address each, and `Avatar` (people round, agents square,
+  each named with its kind), with more icons.
+- **Optional fields of a tool interface.** `Interface.icon` names an icon of
+  the shell, and `Interface.count_path` an API path with `{workspace}` that
+  answers `{"count": n}`. `GET /api/tools` lists them as `icon` and
+  `countPath` only for a tool that names them; the tool interface stays at
+  version 1. See [docs/extending.md](docs/extending.md).
 
 ### Changed
 
@@ -67,6 +78,30 @@ release may change.
 - **Migration `draw_0002`** adds the table `draw_board_previews`, one
   preview per board, deleted with its board. An older version does not open
   the database afterward.
+- **Colors and type.** The page is a step darker than the cards, columns a
+  step darker still, and muted text reaches 4.5:1 on all of them in both
+  schemes. Identifiers, key prefixes, times, and counts use Geist Mono
+  (OFL-1.1), which the server sends like the other fonts.
+- **Sidebar instead of the top bar.** The tools with their icon and count,
+  the workspace switcher with the role, the pages of the workspace by role,
+  settings, administration, and the account sit in a sidebar of 240 px that
+  folds to a rail of 64 px, unfolds over the page in medium windows, and is
+  a drawer below a top bar on phones. The browser remembers the workspace
+  and the folded rail; switching the workspace stays in the same tool.
+- **The head of a board** is the first island in the editor: the way back
+  to the workspace, the name, and the menus, at the top left. Saved layouts
+  whose panels lay there move below it.
+- **For extension authors:** the shell no longer has a top bar. `head` in
+  the layout of a tool and `context.head` stay, but the slot is always
+  `null`; a tool's entry in the sidebar leads to `<path>/w/<id>` once a
+  workspace is known. See [docs/extending.md](docs/extending.md).
+- **Workspace pages of their own.** Members, access keys, and the action
+  log of the agents are pages of the shell at `/w/<id>/members`, `/keys`,
+  and `/log`. Adding a member, creating a key, inviting someone, and
+  creating a workspace open as dialogs; removing a member, revoking a key,
+  and disabling an account ask first. Sign-in shows the mark and the host,
+  and settings and administration use cards and tables. The admin log says
+  when entries could not be written (`missedEntries`).
 - **PNG images of the server** draw emoji in color (Noto Color Emoji instead
   of the one-color Noto Emoji; the package grows by about 3 MB) and Chinese,
   Japanese, and Korean text with a font of the system, if it has one

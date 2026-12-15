@@ -90,12 +90,12 @@ def test_each_shared_library_is_loaded_once_on_a_board(browser: Browser, fresh_i
     wait_synced(page)
     check_once(page, watch, setup.url)
     # Moving between the pages of Draw and the shell loads nothing again
-    page.get_by_test_id("header-logo").click()
-    expect(page.get_by_test_id("home")).to_be_visible()
+    page.get_by_test_id("board-back").click()
+    expect(page.get_by_test_id("workspace")).to_be_visible()
     page.get_by_test_id("nav-settings").click()
     expect(page).to_have_url(f"{setup.url}/settings")
     page.go_back()
-    expect(page.get_by_test_id("home")).to_be_visible()
+    expect(page.get_by_test_id("workspace")).to_be_visible()
     check_once(page, watch, setup.url)
     page.context.close()
 

@@ -41,6 +41,7 @@ def copy_link(page: Page, test_id: str, browser_name: str) -> str:
 def invite_and_register(page: Page, browser: Browser, url: str, email: str, browser_name: str) -> Page:
     """Invites `email` in the administration area, opens the link from the interface in another browser and creates
     the account there; returns the page of the new account (signed in)."""
+    page.get_by_test_id("invite-open").click()
     page.locator("#invite-email").fill(email)
     page.get_by_test_id("invite-form").locator("button[type=submit]").click()
     expect(page.get_by_test_id("invite-sent")).to_have_text(f"Invitation created for {email}.")
@@ -77,6 +78,7 @@ def test_invitation_link_from_the_interface_creates_the_account(
     expect(page.get_by_test_id("invite-link-copy")).to_have_text("Copied")
     # The next invitation shows its own link, not yet copied
     ben = unique_email("ben")
+    page.get_by_test_id("invite-open").click()
     page.locator("#invite-email").fill(ben)
     page.get_by_test_id("invite-form").locator("button[type=submit]").click()
     expect(page.get_by_test_id("invite-sent")).to_have_text(f"Invitation created for {ben}.")
@@ -84,9 +86,12 @@ def test_invitation_link_from_the_interface_creates_the_account(
     expect(page.get_by_test_id("invite-link-url")).to_have_value(re.compile(rf"^{re.escape(instance.url)}/register#"))
     expect(page.get_by_test_id("invite-link-copy")).to_have_text("Copy")
     # A refused invitation shows no link: not the one before either
+    page.get_by_test_id("invite-open").click()
     page.locator("#invite-email").fill("admin@example.test")
     page.get_by_test_id("invite-form").locator("button[type=submit]").click()
-    expect(page.get_by_test_id("form-error")).to_have_text("There is already an account for this email address.")
+    expect(page.get_by_test_id("invite-form").get_by_test_id("form-error")).to_have_text(
+        "There is already an account for this email address."
+    )
     expect(page.get_by_test_id("invite-link")).to_have_count(0)
     expect(page.get_by_test_id("invite-sent")).to_have_count(0)
     page.reload()
