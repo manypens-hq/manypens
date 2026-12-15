@@ -122,9 +122,7 @@ def test_a_cancelled_touch_leaves_the_board_as_it_was(browser: Browser, fresh_in
     """The system can take a touch away (a call comes in, an edge swipe): the gesture ends without a
     change, and the canvas shows the element where it was, not where the finger had dragged it."""
     # the rectangle lies right of the style panel, which appears with the selection
-    setup, page = board_with_rect(
-        browser, fresh_instance, TABLET, {"x": -400, "y": -300, "zoom": 1}
-    )
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, {"x": -400, "y": -300, "zoom": 1})
     box = page.get_by_test_id("board-canvas").bounding_box()
 
     def color_at(bx: float, by: float) -> list[int]:
@@ -164,9 +162,7 @@ def test_fingers_on_the_bars_do_not_zoom_the_page(browser: Browser, fresh_instan
 def test_a_pinch_takes_back_what_its_first_finger_changed(browser: Browser, fresh_instance):
     """The first finger of a pinch selects, adds a point to an open line, or opens a text field the
     moment it lands; when the second finger follows, all of that is taken back."""
-    setup, page = board_with_rect(
-        browser, fresh_instance, TABLET, {"x": -400, "y": -300, "zoom": 1}
-    )
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, {"x": -400, "y": -300, "zoom": 1})
     fingers = Fingers(page)
     canvas = page.get_by_test_id("board-canvas")
     fingers.tap(screen(page, 60, 35))
@@ -236,9 +232,7 @@ def test_the_mouse_keeps_its_precise_corner(browser: Browser, fresh_instance):
     assert setup.elements()[RECT_ID]["width"] == 120
 
 
-def test_a_finger_that_drifts_while_tapping_does_not_move_the_shape(
-    browser: Browser, fresh_instance
-):
+def test_a_finger_that_drifts_while_tapping_does_not_move_the_shape(browser: Browser, fresh_instance):
     setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
     fingers = Fingers(page)
     fingers.tap(screen(page, 60, 35))
@@ -284,9 +278,7 @@ def test_the_resting_hand_does_not_draw_while_the_pen_writes(browser: Browser, f
     assert len({round(p[2], 2) for p in stroke["points"]}) > 5
 
 
-def test_a_finger_right_after_the_pen_is_the_hand_and_later_draws_again(
-    browser: Browser, fresh_instance
-):
+def test_a_finger_right_after_the_pen_is_the_hand_and_later_draws_again(browser: Browser, fresh_instance):
     setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
     page.get_by_test_id("tool-freehand").tap()
     fingers, pen = Fingers(page), Pen(page)
@@ -320,9 +312,7 @@ def small_rect_board(browser: Browser, instance) -> tuple:
     return setup, open_touch_board(browser, setup, TABLET, FAR)
 
 
-def test_a_finger_moves_a_small_shape_instead_of_grabbing_a_corner(
-    browser: Browser, fresh_instance
-):
+def test_a_finger_moves_a_small_shape_instead_of_grabbing_a_corner(browser: Browser, fresh_instance):
     """On a shape smaller than the reach of a finger, a press in its middle moves it."""
     setup, page = small_rect_board(browser, fresh_instance)
     fingers = Fingers(page)
@@ -331,9 +321,7 @@ def test_a_finger_moves_a_small_shape_instead_of_grabbing_a_corner(
     page.wait_for_timeout(700)  # no double tap
     a = screen(page, 15, 15)
     fingers.drag(a, (a[0] + 60, a[1]))
-    els = wait_elements(
-        setup, lambda els: els[RECT_ID]["x"] != 0 or els[RECT_ID]["width"] != 30, page=page
-    )
+    els = wait_elements(setup, lambda els: els[RECT_ID]["x"] != 0 or els[RECT_ID]["width"] != 30, page=page)
     assert (els[RECT_ID]["x"], els[RECT_ID]["y"], els[RECT_ID]["width"]) == (60, 0, 30)
 
 
@@ -414,10 +402,7 @@ def overlap(a: dict, b: dict) -> bool:
 def inside_window(page: Page, box: dict) -> bool:
     w, h = page.viewport_size["width"], page.viewport_size["height"]
     return (
-        box["x"] >= 0
-        and box["y"] >= 0
-        and box["x"] + box["width"] <= w + 0.5
-        and box["y"] + box["height"] <= h + 0.5
+        box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= w + 0.5 and box["y"] + box["height"] <= h + 0.5
     )
 
 
@@ -452,12 +437,8 @@ def test_a_narrow_window_with_a_mouse_keeps_the_open_style_panel(browser: Browse
     assert page.get_by_test_id("tool-select").bounding_box()["height"] == pytest.approx(34, abs=0.5)
 
 
-def test_a_phone_held_across_gets_the_small_arrangement_without_overlaps(
-    browser: Browser, fresh_instance
-):
-    _setup, page = board_with_rect(
-        browser, fresh_instance, PHONE_ACROSS, {"x": -300, "y": -150, "zoom": 1}
-    )
+def test_a_phone_held_across_gets_the_small_arrangement_without_overlaps(browser: Browser, fresh_instance):
+    _setup, page = board_with_rect(browser, fresh_instance, PHONE_ACROSS, {"x": -300, "y": -150, "zoom": 1})
     Fingers(page).tap(screen(page, 60, 35))
     found = boxes(page, BARS)
     # the toolbar sits at the bottom, as on a phone held upright
@@ -509,18 +490,14 @@ def test_every_menu_on_a_phone_stays_inside_the_window(browser: Browser, fresh_i
         found = menu.bounding_box()
         assert inside_window(page, found), buttons.nth(i).text_content()
         # the entries keep their width: no text is cut off
-        cut = menu.locator("button").evaluate_all(
-            "els => els.filter(e => e.scrollWidth > e.clientWidth + 1).length"
-        )
+        cut = menu.locator("button").evaluate_all("els => els.filter(e => e.scrollWidth > e.clientWidth + 1).length")
         assert cut == 0
         buttons.nth(i).tap()
         expect(menu).to_have_count(0)
 
 
 def test_a_swipe_on_the_toolbar_brings_its_last_tool_into_reach(browser: Browser, fresh_instance):
-    _setup, page = board_with_rect(
-        browser, fresh_instance, {**PHONE, "viewport": {"width": 360, "height": 780}}
-    )
+    _setup, page = board_with_rect(browser, fresh_instance, {**PHONE, "viewport": {"width": 360, "height": 780}})
     bar = page.locator(".toolbar").bounding_box()
     last = page.locator(".toolbar .tool").last
     assert not inside_window(page, last.bounding_box())
@@ -549,14 +526,10 @@ def test_the_edited_text_stays_visible_above_the_keyboard(browser: Browser, fres
 
 
 @pytest.mark.parametrize("height", [520, 560, 600])
-def test_tools_at_the_left_edge_of_a_low_tablet_stay_at_the_edge(
-    browser: Browser, fresh_instance, height
-):
+def test_tools_at_the_left_edge_of_a_low_tablet_stay_at_the_edge(browser: Browser, fresh_instance, height):
     """With fingers the tools are larger: the toolbar stands upright only if it then still fits at the edge, below
     the head."""
-    _setup, page = board_with_rect(
-        browser, fresh_instance, {**TABLET, "viewport": {"width": 1024, "height": height}}
-    )
+    _setup, page = board_with_rect(browser, fresh_instance, {**TABLET, "viewport": {"width": 1024, "height": height}})
     left = {
         "toolbar": {"h": "start", "x": 12, "v": "center", "y": 0},
         "viewbar": {"h": "end", "x": 12, "v": "end", "y": 12},

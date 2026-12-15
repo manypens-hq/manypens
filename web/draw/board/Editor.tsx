@@ -469,6 +469,7 @@ export function Editor(props: {
   const backNameRef = useRef<HTMLSpanElement>(null);
   const backNameWidth = useRef(0);
   const sideLabelWidth = useRef(0);
+  const shortRef = useRef(0);
   useLayoutEffect(() => {
     let next: Partial<Record<PanelId, { left: number; top: number }>> = {};
     let short = 0;
@@ -482,23 +483,34 @@ export function Editor(props: {
         sizes[id] = id === "toolbar" && toolbarVertical(layout.toolbar) ? { width: h, height: w } : { width: w, height: h };
       }
       // The head is placed first and never moves. Head and participants are measured with and without their texts:
-      // the width of a text is known from when it was shown last (6 px is the gap between icon and text)
-      const head = headBox();
+      // what a text takes is known from when it was shown last (6 px is the gap between arrow and name)
+      // Widths with their fractions, so that both forms give the same sums (whole pixels round apart)
+      const width = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
+      const head = { ...headBox(), width: width(headRef.current) || headBox().width };
       const name = backNameRef.current;
-      if (name && name.offsetWidth > 0) backNameWidth.current = name.offsetWidth + 6;
-      const nameShown = name && name.offsetWidth > 0 ? backNameWidth.current : 0;
+      if (width(name) > 0) backNameWidth.current = width(name) + 6;
+      const nameShown = width(name) > 0 ? backNameWidth.current : 0;
+      const participants = width(participantsRef.current);
+      if (participants > 0) sizes.participants = { ...sizes.participants, width: participants };
+      // A control that loses its text becomes a square of its height: it saves its width less its height
       const labels = [...(participantsRef.current?.querySelectorAll<HTMLElement>(".island-label") ?? [])];
-      const labelsShown = labels.reduce((sum, el) => sum + (el.offsetWidth > 0 ? el.offsetWidth + 6 : 0), 0);
+      const labelsShown = labels.reduce((sum, el) => {
+        const control = el.parentElement?.getBoundingClientRect();
+        return sum + (width(el) > 0 && control ? control.width - control.height : 0);
+      }, 0);
       if (labelsShown > 0) sideLabelWidth.current = labelsShown;
       if (!labels.length) sideLabelWidth.current = 0;
       const fullHead = { ...head, width: head.width - nameShown + backNameWidth.current };
       const fullSide = { ...sizes.participants, width: sizes.participants.width - labelsShown + sideLabelWidth.current };
       // Places every bar for a step of shortening. A bar with the top edge of the head is in its row: it moves to the
       // left or right where it can (sameRow); `dropped` counts those that are pushed out of the row all the same.
-      const place = (step: number, sameRow = true) => {
+      // `slack` widens the head: a longer form than the one shown has to fit with some room to spare, so that the row
+      // does not switch back and forth at the width where both just fit
+      const place = (step: number, sameRow = true, slack = 0) => {
         let moved: Partial<Record<PanelId, { left: number; top: number }>> = {};
         let dropped = 0;
-        const placed = [step >= 1 ? { ...fullHead, width: fullHead.width - backNameWidth.current } : fullHead];
+        const first = step >= 1 ? { ...fullHead, width: fullHead.width - backNameWidth.current } : fullHead;
+        const placed = [{ ...first, width: first.width + slack }];
         const widths = { ...sizes, participants: step >= 2 ? { ...fullSide, width: fullSide.width - sideLabelWidth.current } : fullSide };
         for (const b of panelBoxes(layout, widths, size)) {
           if (!b.width || !b.height) continue;
@@ -511,11 +523,12 @@ export function Editor(props: {
         }
         return { moved, dropped };
       };
-      let best = place(0);
+      const slack = (step: number) => (step < shortRef.current ? 2 : 0);
+      let best = place(0, true, slack(0));
       const steps = [backNameWidth.current, sideLabelWidth.current];
       for (let step = 1; step <= 2 && best.dropped > 0; step++) {
         if (steps[step - 1] <= 0) continue;
-        const shorter = place(step);
+        const shorter = place(step, true, slack(step));
         if (shorter.dropped >= best.dropped) continue;
         best = shorter;
         short = step;
@@ -526,9 +539,10 @@ export function Editor(props: {
         best = place(0, false);
         short = 0;
       }
-      next = best.moved;
+      next = best.dropped > 0 ? best.moved : place(short).moved;
     }
     setNudge((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+    shortRef.current = short;
     setShortTop(short);
     // measure only on changes of the arrangement, the area, or the number of participants, not on every frame
   }, [layout, size.width, size.height, compact, toolbarUpright, barDrag, peerCount, measured]);
@@ -1747,6 +1761,8 @@ export function Editor(props: {
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
     if (isTyping(e.target) || helpOpen) return;
+    // While the sidebar of the shell lies over the board, the board is inert and its shortcuts rest
+    if (wrapRef.current?.closest("[inert]")) return;
     const control = onControl(e.target);
     if (e.code === "Space" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (control) return;
