@@ -23,6 +23,13 @@ release may change.
   inside the window, and the text being edited stays visible above the
   on-screen keyboard.
 
+### Changed
+
+- **The paths of the server stay with the server.** A tool that puts a
+  route under `/oauth`, `/api/oauth`, or `/.well-known` no longer starts,
+  however it adds the route: inside a mount, as files of `frontend()`, or
+  directly on the application while it starts.
+
 ### Fixed
 
 - **Colors in upper case from other clients.** A board element whose color

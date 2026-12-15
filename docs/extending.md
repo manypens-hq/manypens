@@ -104,8 +104,11 @@ signed-in account), `require_csrf` (the CSRF token of every changing request), `
 code)`, and `check_workspace(db, account_id, workspace_id, Action.VIEW)`, which raises `NotFound`
 or `Forbidden`. The actions are `VIEW`, `EDIT_CONTENT`, `DELETE_CONTENT`, and `MANAGE`; the roles
 `owner`, `editor`, and `viewer`. Paths under `/oauth`, `/api/oauth`, and `/.well-known` belong to
-the server: a tool whose routers or channels (`Parts`) have a route there, at the path itself or
-below it, does not start, and the message names the route.
+the server: a tool that has a route there, at the path itself or below it, does not start, and the
+message names the route. This holds for every way a route gets there: in the routers or channels
+(`Parts`), also inside a mount of one of them and among the files that `frontend()` of FastAPI
+serves, and on the application itself, if `start` adds a route, a mount, or `frontend()` files to
+it.
 
 The body of every HTTP request is at most 64 KiB (`manypens.core.bodylimit.BODY_BYTES`), counted
 before any route runs; a larger one is refused with 413 `body_too_large` and the limit, unread. A
