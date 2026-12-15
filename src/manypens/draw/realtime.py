@@ -177,7 +177,8 @@ class GuestAllowances:
 
 class Room(foundation.Room):
     def __init__(self, board_id: uuid.UUID) -> None:
-        super().__init__(board_id)
+        # Pointers within the coordinates of the format (symmetric around 0, as the schema defines them)
+        super().__init__(board_id, pointer_limit=limits().coordinate.max)
         self.doc = Doc()
         self.shadow = Doc()  # shadow copy: an update is checked here before it reaches the room
         self.loaded = False
