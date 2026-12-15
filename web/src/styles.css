@@ -175,39 +175,132 @@ main { flex: 1; display: flex; justify-content: center; align-items: flex-start;
    <main> like every other page */
 .tool-host, .tool-root { display: contents; }
 
-/* ── Top bar ───────────────────────────────────────────────────────────────────────────────────── */
-/* Logo in the top bar: horizontal lockup, 26 px high (= 149 px wide, minimum width 140 px); the color variant on
-   a light surface, the reversed variant on a dark one. Clear space all around: the radius of the disc = half the
-   height = 13 px (brand/manypens-brand/README.md). */
-.brand-home { display: flex; flex: none; padding: 13px 13px 13px 0; border-radius: var(--r-control); }
-.brand-home img { display: block; height: 26px; width: auto; }
-.brand-home:focus-visible { outline-offset: -2px; }
-.topbar { display: flex; gap: 12px; align-items: center; padding: 0 24px; background: var(--surface);
-  border-bottom: 1px solid var(--line); position: relative; z-index: 5; }
-.topbar nav { display: flex; gap: 4px; flex: 1; margin-left: 8px; }
-/* The tool switcher: one link per tool, laid out like the other links of the navigation */
-.tool-switcher { display: contents; }
-.topbar nav a { position: relative; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
-  border-radius: var(--r-control); color: var(--text-2); font-size: 14px; font-weight: 500; text-decoration: none;
-  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
-.topbar nav a:hover { background: var(--surface-2); color: var(--text); }
-/* Active entry: calm surface, no accent */
-.topbar nav a[aria-current="page"], .topbar nav a[aria-current="page"]:hover { background: var(--surface-3); color: var(--text); }
-/* In a board: one bar instead of two. The board head (back, name, layout, read links) takes the place of the
-   navigation; the account name and the logout button are left out there, the initials stay. The area below belongs
-   to the board. */
-.topbar-slot { flex: 1; min-width: 0; display: flex; margin-left: 8px; }
-.in-board .account-name, .in-board .topbar [data-testid="logout"] { display: none; }
-.topbar-error { font-size: 13.5px; }
-.account { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; }
+/* ── Sidebar (sidebar.tsx) ──────────────────────────────────────────────────────────────────────── */
+/* The navigation lies on the left of every page of an account, except a page that fills the window (a board). From
+   1280 px it is a column of 240 px, folded to a rail of 64 px by choice (data-sidebar on the root element, set by
+   public/theme.js before the first paint); from 720 to 1279 px the rail, unfolding over the page; below 720 px a top
+   bar of 56 px that opens it as a drawer. */
+.app.with-sidebar { flex-direction: row; align-items: stretch; }
+.app.with-sidebar > main { min-width: 0; }
+.sidebar { position: sticky; top: 0; flex: none; width: 240px; height: 100vh; height: 100dvh; display: flex;
+  flex-direction: column; gap: 20px; padding: 16px 14px 14px; background: var(--surface-2); border-right: 1px solid var(--line);
+  overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; z-index: 10; }
+:root[data-theme="dark"] .sidebar { background: var(--surface); }
+.sidebar.rail { width: 64px; padding: 16px 10px 14px; }
+.side-top { display: flex; align-items: center; gap: 9px; padding: 0 6px; }
+.side-mark { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; color: var(--text); text-decoration: none;
+  border-radius: var(--r-control); }
+.side-mark:hover { color: var(--text); }
+.side-mark-image { flex: none; display: block; width: 22px; height: 22px; border-radius: 50%; }
+/* On the dark side the mark sits on paper, with a fine ring */
+:root[data-theme="dark"] .side-mark-image { background: var(--mp-paper); box-shadow: 0 0 0 1.5px rgba(246, 244, 239, 0.35); }
+.side-brand { font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+.side-fold { flex: none; width: 28px; height: 28px; margin: -3px -4px -3px 0; padding: 0; border-radius: 8px; }
+.side-fold .icon, .side-logout .icon { opacity: 0.65; }
+/* The workspace switcher: a card with the hatched tile, the name, and the role */
+.switcher { position: relative; margin-top: -6px; }
+.switcher-button { width: 100%; height: auto; justify-content: flex-start; gap: 10px; padding: 6px; text-align: left;
+  font-weight: 400; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: none; }
+:root[data-theme="dark"] .switcher-button { background: var(--surface-2); }
+.switcher-button:hover:not(:disabled) { background: var(--surface); border-color: var(--line-strong); }
+:root[data-theme="dark"] .switcher-button:hover:not(:disabled) { background: var(--surface-2); }
+.switcher-button:active:not(:disabled) { transform: none; }
+.switcher-button.none .switcher-text { padding-left: 6px; }
+.switcher-button .sketch-tile, .switcher-button > svg:first-child { flex: none; }
+.switcher-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.switcher-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.switcher-role { font-size: 12px; color: var(--text-3); }
+.switcher-chevrons { flex: none; margin-right: 4px; opacity: 0.6; }
+.switcher-list { position: absolute; z-index: 30; top: 52px; left: 0; right: 0; min-width: 212px; display: flex; flex-direction: column;
+  gap: 1px; padding: 5px; background: var(--island); border-radius: 12px;
+  box-shadow: 0 2px 4px rgba(27, 26, 24, 0.05), 0 12px 32px rgba(27, 26, 24, 0.16), 0 0 0 1px rgba(27, 26, 24, 0.07);
+  animation: pop-in 140ms var(--ease); transform-origin: top left; }
+:root[data-theme="dark"] .switcher-list { box-shadow: var(--shadow-pop); }
+.switcher-list [role="menuitem"] { justify-content: flex-start; gap: 8px; height: auto; min-height: 36px; padding: 0 9px;
+  background: transparent; color: var(--text); border: none; border-radius: 8px; box-shadow: none; font-size: 13.5px; font-weight: 400; text-align: left; }
+.switcher-list [role="menuitem"]:hover:not(:disabled), .switcher-list [role="menuitem"]:focus-visible { background: var(--island-hover); }
+.switcher-list [role="menuitem"]:focus-visible { outline-offset: -2px; }
+.switcher-list [role="menuitem"]:active:not(:disabled) { transform: none; }
+.switcher-list [role="menuitem"][aria-current="true"] { background: var(--bg); font-weight: 600; }
+.switcher-choice-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-choice-role { flex: none; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.switcher-list .switcher-all { min-height: 0; margin-top: 4px; padding: 8px 9px 5px; border-top: 1px solid var(--line);
+  border-radius: 0; font-size: 13px; color: var(--text-2); }
+/* Groups of entries: the tools ("Pens"), the pages of the workspace, and at the bottom administration and settings */
+.side-nav { flex: 1; display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+.side-group { display: flex; flex-direction: column; gap: 1px; }
+.side-heading { font-size: 12px; font-weight: 600; color: var(--text-3); padding: 0 10px 6px; }
+.side-bottom { margin-top: auto; }
+.side-entry { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 9px;
+  color: var(--text); font-size: 14px; font-weight: 400; text-decoration: none;
+  transition: background-color var(--fast) var(--ease); }
+.side-entry:hover { color: var(--text); background: var(--island-hover); }
+.side-entry .icon { flex: none; opacity: 0.7; }
+.side-entry .side-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The page shown: a raised entry, no accent */
+.side-entry[aria-current="page"], .side-entry[aria-current="page"]:hover { background: var(--surface); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(27, 26, 24, 0.06), 0 0 0 1px var(--line); }
+:root[data-theme="dark"] .side-entry[aria-current="page"] { background: var(--chip); }
+.side-entry[aria-current="page"] .icon { opacity: 0.95; }
+.side-entry:focus-visible { outline-offset: -2px; }
+/* What waits for the person: a plain number after a small coral dot, never a filled badge */
+.side-count { flex: none; display: inline-flex; align-items: center; gap: 6px; padding-right: 4px; font-size: 13px; font-weight: 500;
+  font-variant-numeric: tabular-nums; }
+.side-count-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--mp-coral); }
+/* The account: initials, the name, and the sign-out; a failed sign-out says so above it */
+.side-account { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 6px 2px; margin-top: -10px;
+  border-top: 1px solid var(--line); }
+.side-initials { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--surface-3);
+  color: var(--text); font-size: 11px; font-weight: 600; }
+.side-name { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-logout { flex: none; width: 28px; height: 28px; padding: 0; margin-right: -4px; border-radius: 8px; }
+.side-error { flex-basis: 100%; order: -1; margin: 0; font-size: 13px; }
+.side-account .action-menu-button { width: auto; height: auto; padding: 0; border-radius: 50%; }
+.side-account .action-menu-list { top: auto; bottom: calc(100% + 6px); }
+
+/* The rail: icons only, the names as tooltips */
+.sidebar.rail .side-top { flex-direction: column; gap: 14px; padding: 0; }
+.sidebar.rail .side-mark { flex: none; }
+.sidebar.rail .side-fold { width: 100%; height: 34px; margin: 0 0 -6px; border-radius: 9px; }
+.sidebar.rail :is(.side-label, .side-heading, .switcher-text, .side-name) { display: none; }
+.sidebar.rail .switcher-button { justify-content: center; padding: 6px 0; }
+.sidebar.rail .switcher-chevrons { display: none; }
+.sidebar.rail .switcher-button.none .switcher-chevrons { display: block; margin: 0; }
+.sidebar.rail .switcher-list { left: 0; right: auto; top: 0; margin-left: calc(100% + 14px); width: 240px; }
+.sidebar.rail .side-heading { display: none; }
+.sidebar.rail .side-entry { justify-content: center; padding: 0; }
+.sidebar.rail .side-count { position: absolute; top: 5px; right: 5px; padding: 0; }
+.sidebar.rail .side-count-number { display: none; }
+.sidebar.rail .side-account { justify-content: center; padding: 10px 0 2px; }
+/* The rail has no room for a message: it stands next to it, above the account (fixed, so that the scrolling column
+   does not cut it off) */
+.sidebar.rail .side-error { position: fixed; left: 72px; bottom: 64px; width: 240px; padding: 10px 12px; border-radius: 10px;
+  background: var(--surface); box-shadow: var(--shadow-pop); z-index: 32; }
+/* The rail needs room for its popups: they lie over the page */
+.sidebar.rail { overflow: visible; }
+
+/* From 720 to 1279 px: the rail keeps its place, unfolded the sidebar lies over the page */
+.app.with-sidebar[data-sidebar-form="medium"] { padding-left: 64px; }
+.app.with-sidebar[data-sidebar-form="medium"] .sidebar { position: fixed; left: 0; top: 0; bottom: 0; }
+.sidebar.overlay { z-index: 31; box-shadow: var(--shadow-pop); }
+.side-backdrop { position: fixed; inset: 0; z-index: 30; background: var(--backdrop); animation: fade-in 140ms var(--ease); }
+.app.with-sidebar[data-sidebar-form="medium"] .side-backdrop { background: transparent; }
+
+/* Below 720 px: a top bar of 56 px with the button that opens the sidebar as a drawer */
+.app.with-sidebar[data-sidebar-form="small"] { flex-direction: column; }
+.side-topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; height: 56px; flex: none;
+  padding: 0 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+:root[data-theme="dark"] .side-topbar { background: var(--surface); }
+.side-open { width: 40px; height: 40px; padding: 0; }
+.side-topbar-mark { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: 16px; font-weight: 600; text-decoration: none; }
+.app.with-sidebar[data-sidebar-form="small"] .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: min(300px, 85vw);
+  animation: drawer-in 160ms var(--ease); }
+@keyframes drawer-in { from { transform: translateX(-24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app.with-sidebar[data-sidebar-form="small"] .sidebar { animation: none; } }
+
 .avatar { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
   background: var(--surface-3); color: var(--text); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
 .avatar::before { content: attr(data-initials); }
-/* Logging out is rare and not a destination of the page: a calm button instead of the dark primary button */
-.topbar [data-testid="logout"] { height: 32px; padding: 0 10px; font-size: 13.5px; background: transparent; color: var(--text-2);
-  border-color: transparent; box-shadow: none; }
-.topbar [data-testid="logout"]:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: transparent; }
-
 /* ── Building blocks ───────────────────────────────────────────────────────────────────────────── */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 24px;
   width: 100%; max-width: 420px; box-shadow: var(--shadow-card); }
@@ -610,11 +703,6 @@ main:not(.full) > *, main:not(.full) > .tool-host > .tool-root > * { animation: 
   main { padding: 24px 16px 48px; }
   .auth-form { padding: 40px 24px; }
   .auth-form .card h1 { font-size: 30px; }
-  .topbar { padding: 0 16px; gap: 8px; flex-wrap: wrap; }
-  .brand-home { margin-right: auto; }
-  .topbar nav { order: 10; flex-basis: 100%; margin: 0 -8px; padding-bottom: 8px; overflow-x: auto; }
-  .topbar-slot { order: 10; flex-basis: 100%; margin: 0; padding-bottom: 8px; }
-  .account-name { display: none; }
   .page, .split, .split > *, .card { min-width: 0; }
   .inline-form { flex-wrap: wrap; }
   h1 { font-size: 24px; }

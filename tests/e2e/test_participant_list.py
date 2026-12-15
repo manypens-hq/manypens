@@ -153,7 +153,7 @@ def test_bars_cannot_be_dropped_over_the_participants(browser: Browser, fresh_in
         p.context.close()
 
 
-PANELS = (".menubar", ".toolbar", ".viewbar", ".participants")
+PANELS = (".board-head", ".toolbar", ".viewbar", ".participants")
 
 
 def overlapping(page: Page) -> list[tuple[str, str]]:
@@ -193,17 +193,17 @@ def test_no_bar_covers_another_at_narrow_widths_in_every_preset(browser: Browser
 
 
 def test_the_open_list_lies_above_every_bar(browser: Browser, fresh_instance):
-    """With the menu bar or the view bar below the circles, the opened list once lay underneath that bar."""
+    """With a bar below the circles, the opened list once lay underneath that bar."""
     setup = create_board(fresh_instance, ("Anna", "Ben", "Carla"))
     others = [open_board(browser, setup, n) for n in ("Ben", "Carla")]
     anna = open_board(browser, setup, "Anna")
     expect(anna.get_by_test_id("participant")).to_have_count(3, timeout=5000)
-    # Drag the menu bar right below the circles (top right)
+    # Drag the view bar right below the circles (top right)
     parts = anna.locator(".participants").bounding_box()
-    g = anna.get_by_test_id("menubar-grip").bounding_box()
+    g = anna.get_by_test_id("viewbar-grip").bounding_box()
     target = (parts["x"] + 20, parts["y"] + parts["height"] + 30)
     drag_bar(anna, (g["x"] + g["width"] / 2, g["y"] + g["height"] / 2), target)
-    menu, parts = anna.locator(".menubar").bounding_box(), anna.locator(".participants").bounding_box()
+    menu, parts = anna.locator(".viewbar").bounding_box(), anna.locator(".participants").bounding_box()
     assert menu["y"] >= parts["y"] + parts["height"] and menu["y"] < parts["y"] + parts["height"] + 80, (menu, parts)
     assert menu["x"] < parts["x"] + parts["width"] and parts["x"] < menu["x"] + menu["width"], (menu, parts)
     anna.get_by_test_id("participants-toggle").click()

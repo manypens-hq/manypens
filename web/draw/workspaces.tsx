@@ -1,12 +1,11 @@
 // Workspaces, members, and boards. What the interface offers follows the role; the actual check is done by
 // the server.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { createPortal } from "react-dom";
 import { Editor } from "./board/Editor";
 import { api, refused, type SessionState, Dialog, Field, Form, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ShareDialog } from "./readlinks";
-import { errorMessage, t, tCount, type DrawTextKey, type TextKey } from "./i18n";
+import { errorMessage, t, tCount, type TextKey } from "./i18n";
 import { importedBoardId, importFile } from "./importfile";
 import { LoadError, useLoadAttempts } from "./loaderror";
 
@@ -219,41 +218,7 @@ function BoardRow(props: { board: BoardItem; role: Role; nav: Nav; reload: () =>
   );
 }
 
-/** The pages of the workspace in the shell a role is offered: the members for everyone, the access keys and the
- * action log of the agents for owners. The server refuses the keys and the log to everyone else either way. */
-export function workspacePages(role: Role): [string, DrawTextKey][] {
-  const pages: [string, DrawTextKey][] = [["members", "ws.members"]];
-  if (canManage(role)) pages.push(["keys", "ws.keys"], ["log", "ws.log"]);
-  return pages;
-}
-
-function WorkspaceLinks(props: { ws: WorkspaceDetail; openShell: (path: string) => void }) {
-  const { ws } = props;
-  const pages = workspacePages(ws.role);
-  return (
-    <nav className="workspace-links" aria-label={t("ws.pages")} data-testid="workspace-links">
-      {pages.map(([view, label]) => {
-        const href = `/w/${ws.id}/${view}`;
-        return (
-          <a
-            key={view}
-            href={href}
-            data-testid={`workspace-link-${view}`}
-            onClick={(e) => {
-              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault();
-              props.openShell(href);
-            }}
-          >
-            {t(label)}
-          </a>
-        );
-      })}
-    </nav>
-  );
-}
-
-export function WorkspacePage(props: { id: string; nav: Nav; openShell: (path: string) => void; setWorkspace: (id: string | null) => void }) {
+export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: string | null) => void }) {
   const [ws, setWs] = useState<WorkspaceDetail | null>(null);
   const [missing, setMissing] = useState(false);
   // Why the workspace could not be loaded (no connection, a limit): not a missing right (refused)
@@ -374,14 +339,13 @@ export function WorkspacePage(props: { id: string; nav: Nav; openShell: (path: s
         </Form>
       )}
       </div>
-      <WorkspaceLinks ws={ws} openShell={props.openShell} />
     </section>
   );
 }
 
 type BoardDetail = BoardItem & { workspaceName: string; role: Role };
 
-export function BoardPage(props: { id: string; nav: Nav; head: Element | null; setWorkspace: (id: string | null) => void }) {
+export function BoardPage(props: { id: string; nav: Nav; setWorkspace: (id: string | null) => void }) {
   const [board, setBoard] = useState<BoardDetail | null>(null);
   const [missing, setMissing] = useState(false);
   // Why the board could not be loaded (no connection, a limit): not a missing right (refused)
@@ -390,11 +354,6 @@ export function BoardPage(props: { id: string; nav: Nav; head: Element | null; s
   const { attempt, retry } = useLoadAttempts(props.id);
   const [me, setMe] = useState<{ id: string; name: string } | null>(null);
   const [sharing, setSharing] = useState(false);
-  // The board head lives in the top bar of the shell (index.tsx asks for its slot, context.head): one bar instead
-  // of two, the area below belongs to the board
-  const barSlot = props.head;
-  // Slot in the head for the layout choice; the editor fills it
-  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
   useTitle(board?.name);
   useEffect(() => {
     api<SessionState>("GET", "/api/session")
@@ -415,29 +374,36 @@ export function BoardPage(props: { id: string; nav: Nav; head: Element | null; s
   if (failure) return <LoadError text={failure} onRetry={retry} retried={attempt > 0} toHome={() => props.nav("/")} />;
   if (!board) return <Loading shape="canvas" />;
   const canEdit = board.role === "owner" || board.role === "editor";
-  const head = (
-      <div className="board-head">
-        <Link to={`/w/${board.workspaceId}`} nav={props.nav}>{t("board.back", { name: board.workspaceName })}</Link>
-        <h1>{board.name}</h1>
-        {!canEdit && (
-          <span className="muted" data-testid="board-role">
-            {t("editor.readOnly")}
-          </span>
-        )}
-        <span className="board-tools" ref={setToolsSlot} />
-        {board.role === "owner" && (
-          <button type="button" className="secondary board-share" onClick={() => setSharing(true)} data-testid="board-share">
-            <Icon name="share" size={16} />
-            {t("share.open")}
-          </button>
-        )}
-      </div>
-  );
+  // The head of the board is the first island in the editor: the way back to the boards of the workspace, the name,
+  // and the menus. The read links of an owner sit at the top right, next to the participants.
+  const backTo = `/w/${board.workspaceId}`;
   return (
     <section className="board-page" data-testid="board">
-      {barSlot ? createPortal(head, barSlot) : head}
       {sharing && <ShareDialog boardId={board.id} readLinkPage={props.nav.href("/r")} onClose={() => setSharing(false)} />}
-      <Editor boardId={board.id} boardName={board.name} canEdit={canEdit} me={me} toolsSlot={toolsSlot} />
+      <Editor
+        boardId={board.id}
+        boardName={board.name}
+        canEdit={canEdit}
+        me={me}
+        back={{
+          href: props.nav.href(backTo),
+          label: board.workspaceName,
+          onClick: (e) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            props.nav(backTo);
+          },
+        }}
+        roleText={t("editor.readOnly")}
+        side={
+          board.role === "owner" ? (
+            <button type="button" className="board-share" onClick={() => setSharing(true)} data-testid="board-share">
+              <Icon name="share" size={14} />
+              {t("share.open")}
+            </button>
+          ) : null
+        }
+      />
     </section>
   );
 }

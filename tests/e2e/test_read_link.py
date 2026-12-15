@@ -50,6 +50,10 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     guest = open_guest(browser, url)
     expect(guest.get_by_test_id("board-role")).to_have_text("Read link · View only")
     expect(guest.get_by_test_id("logout")).to_have_count(0)  # not signed in
+    # No shell, no way back and no name of the workspace: the link shows the board alone
+    expect(guest.get_by_test_id("sidebar")).to_have_count(0)
+    expect(guest.get_by_test_id("board-back")).to_have_count(0)
+    expect(guest.get_by_text("Team A")).to_have_count(0)
     tool(anna, "rectangle")
     drag(anna, to_screen(anna, bid, 300, 100), to_screen(anna, bid, 420, 180))
     anna.keyboard.press("Escape")

@@ -10,6 +10,7 @@ import { api, refused } from "./api";
 import { AgentLog, ApiKeys } from "./apikeys";
 import { errorMessage, t } from "./i18n";
 import { Members } from "./members";
+import { workspaceViewAt, type WorkspaceView } from "./nav";
 import { Loading } from "./pages";
 import { useTitle } from "./title";
 
@@ -21,14 +22,10 @@ export type Member = { accountId: string; name: string; email: string; role: Rol
 /** A workspace as GET /api/workspaces/:id gives it; the tools add what they hold in it, which these pages ignore. */
 export type WorkspaceDetail = { id: string; name: string; role: Role; members: Member[] };
 
-export const WORKSPACE_VIEWS = ["members", "keys", "log"] as const;
-export type WorkspaceView = (typeof WORKSPACE_VIEWS)[number];
-
-/** The workspace and the page for an address of the form /w/<id>/<view>; null for any other address. */
+/** The workspace and the page for an address of the form /w/<id>/<view>; null for any other address. The server
+ * accepts the ID in either case, so the shell does as well: the address is read in lower case. */
 export function workspacePageAt(path: string): { id: string; view: WorkspaceView } | null {
-  // The server accepts the ID in either case, so the shell does as well
-  const m = /^\/w\/([0-9a-f-]{36})\/(members|keys|log)$/i.exec(path);
-  return m ? { id: m[1].toLowerCase(), view: m[2].toLowerCase() as WorkspaceView } : null;
+  return workspaceViewAt(path.toLowerCase());
 }
 
 export function WorkspacePage(props: { id: string; view: WorkspaceView; navigate: (path: string) => void; setWorkspace: (id: string | null) => void }) {

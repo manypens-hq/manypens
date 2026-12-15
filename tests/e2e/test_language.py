@@ -126,7 +126,7 @@ def tour(page: Page, url: str, ws: str, board: str, lang: str) -> None:
     page.get_by_role("heading", level=1).wait_for()
     assert_only(page, lang, "home")
     page.goto(f"{url}/draw/w/{ws}")
-    page.get_by_test_id("workspace-links").wait_for()
+    page.get_by_test_id("workspace-pages").wait_for()
     assert_only(page, lang, "workspace")
     page.goto(f"{url}/w/{ws}/members")
     page.get_by_test_id("member-row").first.wait_for()

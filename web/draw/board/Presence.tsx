@@ -1,7 +1,7 @@
 // Names and pointers of the participants. Name, ID, and color are set by the server (presence.py); the own tab
 // sends out only the pointer in board units.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Children, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { POINTER_PATH } from "@manypens/shell";
 import { locale, t } from "../i18n";
 import { toScreen, type View } from "./viewport";
@@ -72,7 +72,8 @@ export function otherParticipants(peers: Peer[], selfId: string | undefined): Pe
  * color (agents as a rounded square); the hint on the circle gives the name. The circles are a button: click, tap,
  * Enter, or Space open the list with the full names of all participants (also beyond five), Esc or a click next to
  * it close it. Screen readers hear the names already in the name of the button.
- * Handle, position, and class come from the editor: the list can be moved like the bars (layout.ts). */
+ * Handle, position, and class come from the editor: the list can be moved like the bars (layout.ts). Controls of the
+ * board (the layout choice, the read links) follow the circles in the same island; alone on the board only they show. */
 export function Participants(props: {
   me: { id: string; name: string } | null;
   peers: Peer[];
@@ -80,7 +81,9 @@ export function Participants(props: {
   style?: CSSProperties;
   panelRef?: Ref<HTMLDivElement>;
   grip?: ReactNode;
+  children?: ReactNode;
 }) {
+  const controls = Children.toArray(props.children).length > 0;
   const others = otherParticipants(props.peers, props.me?.id);
   const everyone = [
     ...(props.me ? [{ key: "self", name: props.me.name, label: t("presence.me", { name: props.me.name }), color: "", agent: false, guest: false, self: true }] : []),
@@ -132,7 +135,7 @@ export function Participants(props: {
     else if (r) (r as { current: HTMLDivElement | null }).current = el;
   };
   return (
-    <div className={`${props.className ?? "participants"}${drop}${alone ? " alone" : ""}${open ? " open" : ""}`} ref={setRefs} style={props.style} data-testid="participants" role="group" aria-label={t("presence.title")}>
+    <div className={`${props.className ?? "participants"}${drop}${alone ? " alone" : ""}${alone && !controls ? " empty" : ""}${open ? " open" : ""}`} ref={setRefs} style={props.style} data-testid="participants" role="group" aria-label={t("presence.title")}>
       {props.grip}
       <button
         type="button"
@@ -181,6 +184,7 @@ export function Participants(props: {
           ))}
         </ul>
       )}
+      {controls && <span className="participants-controls">{props.children}</span>}
     </div>
   );
 }

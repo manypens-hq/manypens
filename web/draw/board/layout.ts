@@ -1,4 +1,5 @@
-// Arrangement of the bars above the canvas: menu, tools, view, and participant list can be moved by their handle.
+// Arrangement of the bars above the canvas: tools, view, and participant list can be moved by their handle. The head
+// of the board (its name and the menus) stays at the top left; a bar never takes that corner (HEAD).
 // For each bar it is remembered what it is attached to (left or right edge, top or bottom, or the center) and how
 // far away from it the bar is. That way it stays in its place when the window gets larger or smaller, and never
 // lies outside the area. The arrangement belongs to the view and applies per browser (localStorage), as do the
@@ -11,27 +12,35 @@ export type Anchor = "start" | "center" | "end";
 export type Dock = { h: Anchor; x: number; v: Anchor; y: number };
 export type Size = { width: number; height: number };
 
-export const PANELS = ["menubar", "toolbar", "viewbar", "participants"] as const;
+export const PANELS = ["toolbar", "viewbar", "participants"] as const;
 export type PanelId = (typeof PANELS)[number];
 export type Layout = Record<PanelId, Dock>;
 export type SavedLayout = { name: string; layout: Layout };
 
-/** Without a choice: menu top left, tools top center, view bottom left, participants top right. */
+/** The distance of the islands from the edge of the area in their usual place. */
+export const EDGE = 16;
+
+/** Without a choice: tools top center, view bottom left, participants top right (the head is top left). */
 export const DEFAULT_LAYOUT: Layout = {
-  menubar: { h: "start", x: 12, v: "start", y: 12 },
-  toolbar: { h: "center", x: 0, v: "start", y: 12 },
-  viewbar: { h: "start", x: 12, v: "end", y: 12 },
-  participants: { h: "end", x: 12, v: "start", y: 12 },
+  toolbar: { h: "center", x: 0, v: "start", y: EDGE },
+  viewbar: { h: "start", x: EDGE, v: "end", y: EDGE },
+  participants: { h: "end", x: EDGE, v: "start", y: EDGE },
 };
+
+/** The head of the board: fixed at the top left, with its approximate size as long as it is not measured. A bar
+ * whose place is in that corner (an arrangement saved while the menu could still be moved) moves below it. */
+export const HEAD = { left: EDGE, top: EDGE, width: 440, height: 44 };
+/** The top edge of a bar below the head. */
+export const BELOW_HEAD = HEAD.top + HEAD.height + 8;
 
 /** Built-in arrangements; the names are in the dictionary under layout.preset.<id>. */
 export const PRESETS: { id: "standard" | "toolsBottom" | "toolsLeft" | "toolsRight"; layout: Layout }[] = [
   { id: "standard", layout: DEFAULT_LAYOUT },
-  { id: "toolsBottom", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "center", x: 0, v: "end", y: 12 } } },
+  { id: "toolsBottom", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "center", x: 0, v: "end", y: EDGE } } },
   // Tools upright on the left; the view moves out of the way to the bottom right
-  { id: "toolsLeft", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "start", x: 12, v: "center", y: 0 }, viewbar: { h: "end", x: 12, v: "end", y: 12 } } },
+  { id: "toolsLeft", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "start", x: EDGE, v: "center", y: 0 }, viewbar: { h: "end", x: EDGE, v: "end", y: EDGE } } },
   // Tools upright on the right; the participant list moves to the center, where the tools are otherwise
-  { id: "toolsRight", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "end", x: 12, v: "center", y: 0 }, participants: { h: "center", x: 0, v: "start", y: 12 } } },
+  { id: "toolsRight", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "end", x: EDGE, v: "center", y: 0 }, participants: { h: "center", x: 0, v: "start", y: EDGE } } },
 ];
 
 export const LAYOUT_KEY = "manypens.layout";
@@ -46,7 +55,6 @@ export const SAVED_MAX = 12;
 export const NAME_MAX = 40;
 /** Approximate sizes as long as a bar is not measured yet, and for the small diagrams. */
 export const NOMINAL: Record<PanelId, Size> = {
-  menubar: { width: 346, height: 46 },
   toolbar: { width: 406, height: 46 },
   viewbar: { width: 116, height: 92 },
   participants: { width: 96, height: 38 },
@@ -148,10 +156,21 @@ function parseDock(value: unknown): Dock | null {
   return { h: d.h as Anchor, x: Math.round(d.x), v: d.v as Anchor, y: Math.round(d.y) };
 }
 
-/** Arrangement from read data: whatever is missing or unreadable is in its usual place. */
+/** A place in the corner of the head moves below it: attached to the top left, nearer to the left edge than the head
+ * is wide, and higher than its lower edge. */
+export function clearOfHead(dock: Dock): Dock {
+  const inCorner = dock.h === "start" && dock.v === "start" && dock.x < HEAD.left + HEAD.width && dock.y < BELOW_HEAD;
+  return inCorner ? { ...dock, y: BELOW_HEAD } : dock;
+}
+
+/** Arrangement from read data: whatever is missing or unreadable is in its usual place, and nothing lies in the
+ * corner of the head. An entry for the menu (from before the head was fixed) is left out. */
 export function parseLayout(value: unknown): Layout {
   const src = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  return Object.fromEntries(PANELS.map((id) => [id, parseDock(src[id]) ?? DEFAULT_LAYOUT[id]])) as Layout;
+  return Object.fromEntries(PANELS.map((id) => {
+    const dock = parseDock(src[id]);
+    return [id, dock ? clearOfHead(dock) : DEFAULT_LAYOUT[id]];
+  })) as Layout;
 }
 
 /** Saved arrangements from read data: only entries with a name, every name once, at most twelve. */
@@ -198,7 +217,7 @@ export const storeSaved = (list: SavedLayout[]): void => write(SAVED_KEY, list.l
 
 // --- Diagram --------------------------------------------------------------------------------------------------
 
-export type PanelBox = { id: PanelId; x: number; y: number; width: number; height: number };
+export type PanelBox = { id: PanelId | "head"; x: number; y: number; width: number; height: number };
 
 /** Rectangles of all bars of an arrangement on an area, for given sizes (flat); the toolbar stands upright where
  * the arrangement calls for it. */
@@ -213,7 +232,6 @@ export function panelBoxes(layout: Layout, sizes: Record<PanelId, Size>, area: S
 
 /** In the diagram the bars are drawn thicker than they really are, so that they can be made out at small size. */
 const DRAWN: Record<PanelId, Size> = {
-  menubar: { width: 330, height: 84 },
   toolbar: { width: 360, height: 84 },
   viewbar: { width: 140, height: 120 },
   participants: { width: 150, height: 84 },
@@ -221,9 +239,12 @@ const DRAWN: Record<PanelId, Size> = {
 const DRAWN_INSET = 64;
 export const SCHEMATIC_AREA = NOMINAL_AREA;
 
-/** Rectangles of the bars on an imagined area of 1280 × 704, for the small diagram of an arrangement:
- * every bar at its anchor, with some distance to the edge of the area. */
+const DRAWN_HEAD: Size = { width: 330, height: 84 };
+
+/** Rectangles of the head and the bars on an imagined area of 1280 × 704, for the small diagram of an arrangement:
+ * the head at the top left, every bar at its anchor, with some distance to the edge of the area. */
 export function schematic(layout: Layout): PanelBox[] {
   const inner = { width: NOMINAL_AREA.width - 2 * DRAWN_INSET, height: NOMINAL_AREA.height - 2 * DRAWN_INSET };
-  return panelBoxes(layout, DRAWN, inner).map((b) => ({ ...b, x: b.x + DRAWN_INSET, y: b.y + DRAWN_INSET }));
+  const head: PanelBox = { id: "head", x: DRAWN_INSET + EDGE, y: DRAWN_INSET + EDGE, ...DRAWN_HEAD };
+  return [head, ...panelBoxes(layout, DRAWN, inner).map((b) => ({ ...b, x: b.x + DRAWN_INSET, y: b.y + DRAWN_INSET }))];
 }

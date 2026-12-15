@@ -79,8 +79,8 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     ws_id = ws_url.rsplit("/", 1)[1]
     members_url = f"{url}/w/{ws_id}/members"
 
-    # The members are a page of the shell, linked from the workspace
-    anna.get_by_test_id("workspace-link-members").click()
+    # The members are a page of the shell, linked from the sidebar
+    anna.get_by_test_id("nav-members").click()
     expect(anna).to_have_url(members_url)
     expect(anna.get_by_role("heading", level=1)).to_have_text("Members")
     expect(anna.get_by_test_id("members").locator(".page-lead")).to_have_text("1 member")

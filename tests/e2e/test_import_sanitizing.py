@@ -142,7 +142,8 @@ def test_hostile_file_is_refused_and_runs_nothing(browser: Browser, fresh_instan
 
 def test_markup_in_texts_stays_literal_text(browser: Browser, fresh_instance, tmp_path):
     setup = create_board(fresh_instance)
-    page = open_board(browser, setup)
+    # The view a little to the top left, so that the title of the example lies below the head of the board
+    page = open_board(browser, setup, view={"x": -60, "y": -120, "zoom": 1})
     seen = watch(page)
     doc = example()
     t = index(doc, "text")
@@ -168,7 +169,7 @@ def test_markup_in_texts_stays_literal_text(browser: Browser, fresh_instance, tm
     text = next(el for el in stored.values() if el.get("text") == "\n".join(MARKUP))
     page.get_by_test_id("board-canvas").focus()
     page.keyboard.press("Escape")
-    # double click between the menu and the tool bar
+    # double click on the text, left of the tool bar
     page.mouse.dblclick(*to_screen(page, setup.board_id, text["x"] + 340, text["y"] + 33))
     editor = page.get_by_test_id("text-editor")
     expect(editor).to_have_value("\n".join(MARKUP))

@@ -1,9 +1,10 @@
-"""The tool switcher of the shell: with a second tool (the notes of the tests, tests/tools/notes, whose
-bundle is one ES module without a build) both tools are reachable from the navigation, in the
+"""The tools in the sidebar of the shell: with a second tool (the notes of the tests, tests/tools/notes,
+whose bundle is one ES module without a build) both tools are reachable from the navigation, in the
 order of the tools and in the language of the account, with the keyboard and a visible focus like
 the other links; the bundle of the notes loads through the registry and runs on the React of the
-shell; switching between the tools keeps the page (no reload) and hands the workspace over. With
-the whiteboard alone there is no switcher.
+shell; switching between the tools keeps the page (no reload) and hands the workspace over, the
+link of a tool leading to the workspace in it. With the whiteboard alone the sidebar lists it as
+the only tool.
 """
 
 import re
@@ -14,8 +15,10 @@ from playwright.sync_api import Browser, Page, expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from conftest import (
+    ADMIN_PASSWORD,
     Instance,
     _free_port,
+    api_client,
     api_set_language,
     browser_setup_admin,
     cli_environment,
@@ -93,7 +96,7 @@ def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
     expect(switcher.get_by_role("link")).to_have_text(["Draw", "Notes"])
     expect(page.get_by_test_id("tool-draw")).to_have_attribute("href", "/draw")
     expect(page.get_by_test_id("tool-notes")).to_have_attribute("href", "/notes")
-    expect(page.get_by_role("group", name="Tools")).to_be_visible()
+    expect(page.get_by_role("group", name="Pens")).to_be_visible()
 
     # The start page is that of the first tool
     page.goto(with_notes.url)
@@ -106,11 +109,15 @@ def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
     expect(page).to_have_url(re.compile(r"/draw/w/[0-9a-f-]{36}$"))
     workspace = page.url.rsplit("/", 1)[1]
 
+    # The links of the tools lead into the workspace
+    expect(page.get_by_test_id("tool-notes")).to_have_attribute("href", f"/notes/w/{workspace}")
+    expect(page.get_by_test_id("tool-draw")).to_have_attribute("href", f"/draw/w/{workspace}")
+
     # To the notes: the same page (no reload), only the bundle of the notes is loaded, on the React of the shell
     page.evaluate("window.__shell = 'kept'")
     loaded = scripts(page)
     page.get_by_test_id("tool-notes").click()
-    expect(page).to_have_url(f"{with_notes.url}/notes")
+    expect(page).to_have_url(f"{with_notes.url}/notes/w/{workspace}")
     expect(page.get_by_test_id("notes")).to_be_visible()
     expect(page.get_by_test_id("tool-notes")).to_have_attribute("aria-current", "page")
     expect(page.get_by_test_id("tool-draw")).not_to_have_attribute("aria-current", "page")
@@ -123,7 +130,7 @@ def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
     page.get_by_test_id("notes-count").click()
     expect(page.get_by_test_id("notes-count")).to_have_text("Count 1")  # a hook of the shared React
     expect(page.get_by_test_id("notes-workspace")).to_have_text(workspace)  # handed over by the shell
-    expect(page.get_by_test_id("notes-path")).to_have_text("/")
+    expect(page.get_by_test_id("notes-path")).to_have_text(f"/w/{workspace}")
     expect(page).to_have_title("Notes · ManyPens")
 
     # Back to Draw, with the keyboard; the focus looks like that of the other links of the navigation
@@ -135,8 +142,8 @@ def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
     page.get_by_test_id("header-logo").focus()
     tab_to(page, "tool-draw")
     page.keyboard.press("Enter")
-    expect(page).to_have_url(f"{with_notes.url}/draw")
-    expect(page.get_by_test_id("home")).to_be_visible()
+    expect(page).to_have_url(f"{with_notes.url}/draw/w/{workspace}")
+    expect(page.get_by_test_id("workspace")).to_be_visible()
     expect(page.get_by_test_id("notes")).to_have_count(0)
     # The shell told the notes that their page was left (unmount), once
     assert notes_counts(page, 1) == {"mounted": 1, "unmounted": 1}
@@ -159,7 +166,7 @@ def test_the_switcher_follows_the_language_of_the_account(browser: Browser, with
     api_set_language(with_notes.url, "admin@example.test", "de")
     page.goto(f"{with_notes.url}/notes")
     german = interface_texts("de")
-    expect(page.get_by_role("group", name=german["app.tools"]).get_by_role("link")).to_have_text(["Draw", "Notizen"])
+    expect(page.get_by_role("group", name=german["nav.tools"]).get_by_role("link")).to_have_text(["Draw", "Notizen"])
     expect(page.get_by_test_id("notes-language")).to_have_text("de")
     page.get_by_test_id("tool-draw").click()
     expect(page.get_by_role("heading", name=german["ws.listTitle"], level=1)).to_be_visible()  # Draw in German
@@ -177,15 +184,50 @@ def test_the_pages_of_a_tool_are_open_only_with_an_account(browser: Browser, wit
     page.context.close()
 
 
-def test_with_the_whiteboard_alone_there_is_no_switcher(browser: Browser, fresh_instance):
+def test_with_the_whiteboard_alone_the_sidebar_lists_it(browser: Browser, fresh_instance):
     page = browser.new_context().new_page()
     browser_setup_admin(page, fresh_instance)
     expect(page.get_by_test_id("nav-settings")).to_be_visible()
-    expect(page.get_by_test_id("tool-switcher")).to_have_count(0)
-    expect(page.get_by_test_id("tool-draw")).to_have_count(0)
-    expect(page.locator("header.topbar nav a").first).to_have_text("Home")
-    page.locator("header.topbar nav a").first.click()
+    expect(page.get_by_test_id("tool-switcher").get_by_role("link")).to_have_text(["Draw"])
+    page.get_by_test_id("tool-draw").click()
     expect(page).to_have_url(f"{fresh_instance.url}/draw")
     expect(page.get_by_test_id("home")).to_be_visible()
-    expect(page.locator("header.topbar nav a").first).to_have_attribute("aria-current", "page")
+    expect(page.get_by_test_id("tool-draw")).to_have_attribute("aria-current", "page")
+    # The mark leads to the start page, which is that of the tool
+    page.get_by_test_id("nav-settings").click()
+    page.get_by_test_id("header-logo").click()
+    expect(page).to_have_url(f"{fresh_instance.url}/draw")
+    page.context.close()
+
+
+def test_the_sidebar_shows_what_waits_in_a_tool(browser: Browser, with_notes):
+    """The count of a tool (its count address in the workspace of the page): a dot with the number, in the rail the
+    dot alone, nothing at 0; another workspace never shows the count of the first."""
+    page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+    browser_setup_admin(page, with_notes)
+    admin = api_client(with_notes.url)
+    try:
+        admin.post(
+            "/api/auth/login", json={"email": "admin@example.test", "password": ADMIN_PASSWORD}
+        ).raise_for_status()
+        full = admin.post("/api/workspaces", json={"name": "Full"}).json()["id"]
+        empty = admin.post("/api/workspaces", json={"name": "Empty"}).json()["id"]
+        for title in ("One", "Two"):
+            admin.post(f"/api/workspaces/{full}/notes", json={"title": title}).raise_for_status()
+    finally:
+        admin.close()
+    notes = page.get_by_test_id("tool-notes")
+    page.goto(f"{with_notes.url}/draw/w/{full}")
+    count = notes.get_by_test_id("side-count")
+    expect(count.locator(".side-count-number")).to_have_text("2")
+    expect(notes).to_have_accessible_name(re.compile(r"Notes\s*2 waiting for you"))
+    expect(page.get_by_test_id("tool-draw").get_by_test_id("side-count")).to_have_count(0)  # Draw counts nothing
+    page.get_by_test_id("sidebar-fold").click()
+    expect(count.locator(".side-count-dot")).to_be_visible()
+    expect(count.locator(".side-count-number")).to_be_hidden()
+    expect(notes).to_have_accessible_name("Notes, 2 waiting for you")  # the count is heard in the rail too
+    page.get_by_test_id("sidebar-fold").click()
+    page.goto(f"{with_notes.url}/draw/w/{empty}")
+    expect(page.get_by_test_id("workspace-name")).to_have_text("Empty")
+    expect(notes.get_by_test_id("side-count")).to_have_count(0)
     page.context.close()
