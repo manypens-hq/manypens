@@ -175,8 +175,8 @@ def open_database_connections() -> int:
     gc.collect()
     # The type is checked with type(), not isinstance(): isinstance() asks a weak reference proxy for the class of
     # its object, which raises ReferenceError once that object is gone. Such proxies come up here when a thread of
-    # a test still ends while the objects are walked (websockets keeps weakref.proxy(connection) for its logger).
-    # A live proxy of a connection is not a connection of its own either and must not count twice.
+    # a test still ends while the objects are walked (websockets keeps a weak proxy of each of its own connections
+    # for its logger). A live proxy of a connection is not a connection of its own either and must not count twice.
     return sum(1 for o in gc.get_objects() if issubclass(type(o), psycopg.Connection) and not o.closed)
 
 

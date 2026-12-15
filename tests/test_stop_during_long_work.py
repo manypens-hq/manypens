@@ -49,8 +49,9 @@ from manypens.core.db import make_engine
 from manypens.draw import boardio
 from manypens.draw.models import BoardUpdate
 
-# A file whose check takes well over SHUTDOWN_GRACE_S (about 1 ms per element), and a board whose
-# export does (about 0.7 ms per element in the worker process)
+# A file whose check takes well over SHUTDOWN_GRACE_S (about 1 ms per element; the test of a stop
+# during the check holds the check instead, as a faster machine would not), and a board whose export
+# does (about 0.7 ms per element in the worker process)
 ELEMENTS = 20_000
 EXPORT_ELEMENTS = 40_000
 STOPS = ["SIGINT to the process group", "SIGTERM"]
