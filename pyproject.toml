@@ -10,7 +10,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "manypens"
-version = "0.2.0"
+version = "0.3.0"
 description = "A self-hosted collaborative whiteboard for people and agents."
 # The description is README.md with its relative links made absolute (hatch_build.py).
 dynamic = ["readme"]
@@ -43,6 +43,7 @@ dependencies = [
     "jsonschema>=4.26.0",
     "mcp>=2.3,<3",
     "resvg-py>=0.5",
+    "uharfbuzz>=0.57,<1",
     # Not used directly: FastAPI's telemetry needs it. With opentelemetry-api 1.46.0 every request of a FastAPI
     # before 0.165.2 fails with a TypeError (get_logger with the old signature); opentelemetry-api 1.46.1 and
     # FastAPI 0.165.2 both fix that, so only that one version is left out.

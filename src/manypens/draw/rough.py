@@ -50,8 +50,7 @@ from __future__ import annotations
 import math
 import random as _pyrandom
 import struct
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from functools import cmp_to_key
 
 NOS = "none"
@@ -93,8 +92,10 @@ def _int32(x: int) -> int:
     return x - 0x100000000 if x & 0x80000000 else x
 
 
-def _mulberry32(seed: int) -> Callable[[], float]:
-    """Like seeded() in shapes.ts. All intermediate values modulo 2^32 (ToInt32/ToUint32 do not change the bits)."""
+def mulberry32(seed: int) -> Callable[[], float]:
+    """The random source of seeded() in shapes.ts, which stands in for Math.random while an element is generated:
+    pass it to generate() as math_random, the same source to every call for one element. All intermediate values
+    modulo 2^32 (ToInt32/ToUint32 do not change the bits)."""
     state = [seed & _M32]
 
     def nxt() -> float:
@@ -107,32 +108,18 @@ def _mulberry32(seed: int) -> Callable[[], float]:
     return nxt
 
 
-_math_random: Callable[[], float] = _pyrandom.random  # stands in for Math.random
-
-
-@contextmanager
-def mulberry_seeded(seed: int) -> Iterator[None]:
-    """Replaces Math.random with mulberry32(seed) while generating, like seeded() in shapes.ts."""
-    global _math_random
-    original = _math_random
-    _math_random = _mulberry32(seed)
-    try:
-        yield
-    finally:
-        _math_random = original
-
-
 class Random:
-    """rough.js math.js: Lehmer generator on the seed of the options, Math.random without a seed."""
+    """rough.js math.js: Lehmer generator on the seed of the options, Math.random (math_random) without a seed."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int, math_random: Callable[[], float]) -> None:
         self.seed = _int32(int(seed))
+        self.math_random = math_random
 
     def next(self) -> float:
         if self.seed:
             self.seed = _int32(_imul(48271, self.seed))
             return ((2**31 - 1) & self.seed) / 2**31
-        return _math_random()
+        return self.math_random()
 
 
 def _js_round(x: float) -> float:
@@ -313,7 +300,7 @@ def js_cos(x: float) -> float:
 
 def _random(o: dict) -> float:
     if not o.get("randomizer"):
-        o["randomizer"] = Random(o.get("seed") or 0)
+        o["randomizer"] = Random(o.get("seed") or 0, o["mathRandom"])
     return o["randomizer"].next()
 
 
@@ -609,7 +596,7 @@ def _polygon_hachure_lines(polygons: list, o: dict) -> list:
     skip = 1
     if o["roughness"] >= 1:
         r = o["randomizer"].next() if o.get("randomizer") else 0
-        if (r or _math_random()) > 0.7:
+        if (r or o["mathRandom"]()) > 0.7:
             skip = gap
     return _hachure_lines(polygons, gap, angle, skip or 1)
 
@@ -643,8 +630,8 @@ def _dots_fill(polygons: list, o: dict) -> dict:
         min_y = min(ln[0][1], ln[1][1])
         for i in range(count):
             y = min_y + offset + (i * gap)
-            cx = (x - ro) + _math_random() * 2 * ro
-            cy = (y - ro) + _math_random() * 2 * ro
+            cx = (x - ro) + o["mathRandom"]() * 2 * ro
+            cy = (y - ro) + o["mathRandom"]() * 2 * ro
             ops.extend(_ellipse(cx, cy, fweight, fweight, o)["ops"])
     return {"type": "fillSketch", "ops": ops}
 
@@ -737,9 +724,11 @@ def _points(pts: list) -> list[list[float]]:
     return [[float(p[0]), float(p[1])] for p in pts]
 
 
-def generate(kind: str, args: list, options: dict) -> list[dict]:
-    """Like gen.toPaths(gen[kind](...args, options)) in rough.js. For "dots" call it inside mulberry_seeded()."""
-    o = {**DEFAULT_OPTIONS, **options}
+def generate(kind: str, args: list, options: dict, math_random: Callable[[], float] | None = None) -> list[dict]:
+    """Like gen.toPaths(gen[kind](...args, options)) in rough.js. math_random stands in for Math.random (a source of
+    numbers in [0, 1), e.g. mulberry32(seed) as in the browser; without one, an unseeded one). It travels in the
+    options of this call only, so calls with different sources may run at the same time."""
+    o = {**DEFAULT_OPTIONS, **options, "mathRandom": math_random or _pyrandom.random}
     o.pop("randomizer", None)
     if kind == "rectangle":
         x, y, w, h = (float(a) for a in args)

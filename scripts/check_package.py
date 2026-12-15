@@ -139,8 +139,8 @@ from build_version import VersionError, with_version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 METADATA_VERSION = "2.4"
-MAX_FILE_BYTES = 4 * 1024 * 1024  # the largest file today is a font of about 2 MiB
-MAX_PACKAGE_BYTES = 16 * 1024 * 1024  # the source distribution today has about 5 MiB
+MAX_FILE_BYTES = 6 * 1024 * 1024  # the largest file today is the color emoji font of about 4.8 MiB
+MAX_PACKAGE_BYTES = 16 * 1024 * 1024  # the source distribution today has about 7.3 MiB
 
 # Files and directories that never belong into a package, matched against every part of a path
 # (fnmatch, case ignored), with what they are

@@ -6,6 +6,7 @@ which is a valid board."""
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import hashlib
 import json
@@ -302,6 +303,33 @@ def test_the_guide_says_how_pipx_adds_the_driver_of_postgresql_to_an_installatio
     ) in text
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r'^postgres = \["psycopg', pyproject, re.MULTILINE)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="modes of files exist on POSIX systems only")
+def test_the_guide_names_the_mode_of_the_parents_the_data_directory_gets(tmp_path: Path) -> None:
+    from manypens.core import private
+
+    page = " ".join(read("installation.md").split())
+    assert (
+        "Parents of the data directory that do not exist yet are created with mode 0700 as well"
+    ) in page
+    private.make_dir(tmp_path / "new" / "data")
+    assert stat.S_IMODE((tmp_path / "new").stat().st_mode) == 0o700
+
+
+def test_the_options_of_going_back_are_those_of_the_command() -> None:
+    from manypens import cli
+
+    page = read("operations.md")
+    text = page[slice(*section(page, "## Going back to an earlier version"))]
+    named = set(re.findall(r"(?<![\w-])(--[a-z][a-z-]+)", text))
+    commands = next(
+        action for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)
+    )
+    migrate = commands.choices["migrate"]
+    options = {o for action in migrate._actions for o in action.option_strings}
+    assert {"--to", "--chain", "--yes", "--discard"} <= named
+    assert named <= options, named - options
 
 
 def test_the_connections_the_guide_counts_are_those_of_the_pool() -> None:

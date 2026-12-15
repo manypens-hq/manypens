@@ -17,6 +17,15 @@ nothing else to install. A [Docker image](#docker) holds the same package.
   Ubuntu it is a package of its own: `sudo apt install python3-venv`.
 - For anything beyond a trial on your own machine: a reverse proxy that
   provides https. See [Running behind nginx](reverse-proxy.md).
+- Optional: a font with Chinese, Japanese, and Korean characters, for the
+  PNG images the server renders for agents (no such font comes with
+  ManyPens; without one these characters appear as empty boxes there, the
+  browser is not affected). On Debian and Ubuntu:
+  `sudo apt install fonts-noto-cjk`. The server looks for it through
+  fontconfig (`fc-match`) and in the usual places of the font packages when
+  it renders its first image, so a font installed later is used after a
+  restart; macOS and Windows have one already. The Docker image comes
+  without it.
 
 ## Install and start
 
@@ -119,7 +128,10 @@ access keys, and the content of every board. Everything ManyPens creates
 there is for its owner only, whatever the umask of the process is: the
 directory itself if it does not exist yet (mode 0700), `manypens.toml`, the
 database file with the two files next to it (0600), the directory `images/`
-(0700), and the images (0600).
+(0700), and the images (0600). Parents of the data directory that do not
+exist yet are created with mode 0700 as well: for `--data-dir
+/srv/new/manypens`, `/srv/new` too. Create a parent yourself first if other
+users have to enter it.
 
 The two files next to the database file (`-wal` and `-shm`) are created by
 SQLite with the mode of the database file. Next to a database file that
@@ -268,7 +280,9 @@ The tables of the tool draw were migrated from revision draw_0001 to revision dr
 
 Make a [backup](#backups) before an update. A database that a newer version of
 ManyPens has migrated is not opened by an older one: the server stops with a
-message instead of changing anything.
+message instead of changing anything. To go back, restore the backup, or take the database
+back with the newer version first
+([Going back to an earlier version](operations.md#going-back-to-an-earlier-version)).
 
 ## Running as a service
 
@@ -333,11 +347,11 @@ checked. Its tags:
 | Tag | Image |
 |---|---|
 | `latest` | the newest release |
-| `0.2.0` (a version) | that release; it stays the same |
+| `0.3.0` (a version) | that release; it stays the same |
 
 A release gets these tags when its GitHub release is published, after the
 package is on the package index; until then its image is only
-`0.2.0-candidate`, which is not for use.
+`0.3.0-candidate`, which is not for use.
 
 Start it with a volume for the data, reachable from this machine only:
 
@@ -366,7 +380,7 @@ without it. Set it in the file `.env` next to `docker-compose.yml`, so that
 every later `docker compose` command takes the same tag:
 
 ```bash
-echo MANYPENS_TAG=0.2.0 > .env
+echo MANYPENS_TAG=0.3.0 > .env
 docker compose up -d
 ```
 
@@ -404,10 +418,11 @@ docker compose up -d
   seconds, inside the 10 seconds Docker waits.
 - **Updating:** make a backup, pull the new image, and create the container
   again (`docker compose pull && docker compose up -d`). The server runs the
-  pending migrations when it starts. There is no way back to an older
-  version: a database that a newer version has migrated is not opened by an
-  older one, so a change of `MANYPENS_TAG` to an older version, or from a
-  pre-release back to `latest`, needs the backup from before.
+  pending migrations when it starts. A database that a newer version has
+  migrated is not opened by an older one, so a change of `MANYPENS_TAG` to
+  an older version, or from a pre-release back to `latest`, needs the backup
+  from before, or the newer version takes the database back first
+  ([Going back to an earlier version](operations.md#going-back-to-an-earlier-version)).
 - **Backups:** the volume is the data directory. Copy it while the container
   is stopped:
 
@@ -439,11 +454,12 @@ directory of its own; run the `docker compose` commands there.
 
 1. **Choose the version.** `/opt/manypens/venv/bin/manypens --version` says
    the version of the installation. Choose the same version or a newer one
-   in `.env`, for example `echo MANYPENS_TAG=0.2.0 > .env`. A newer version
+   in `.env`, for example `echo MANYPENS_TAG=0.3.0 > .env`. A newer version
    migrates the database at its first start, and an older one does not open
-   it afterwards ([Updating](#updating)); from 0.1.0 to 0.2.0 this is the
-   migration `core_0002`. The way back to 0.1.0 is then only the old data
-   directory, which the steps below leave as it is, or a backup from before.
+   it afterwards ([Updating](#updating)); from 0.2.0 to 0.3.0 these are the
+   migrations `core_0003` and `draw_0002`. The way back to 0.2.0 is then only
+   the old data directory, which the steps below leave as it is, or a backup
+   from before.
 
 2. **Check `manypens.toml`.** It moves along and counts in the container as
    well, below the `MP_*` variables of `docker-compose.yml` and of the image

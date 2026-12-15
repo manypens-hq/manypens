@@ -1,0 +1,487 @@
+"""`manypens migrate --to REVISION`: one chain of migrations (the platform, the whiteboard, or an
+extension) to a given revision, forward or back.
+
+Going back undoes the migrations above the revision with their downgrades, after a confirmation
+(the name of the chain typed in a terminal, or --yes) and the advice to make a backup first. It is
+refused, and nothing changes, when a migration to undo does not say what its downgrade deletes, or
+when the downgrades would delete data that the earlier revision cannot keep, unless --discard
+accepts that. Runs on the kind of database of the test run (MP_TEST_DATABASE).
+"""
+
+from __future__ import annotations
+
+import secrets
+import shutil
+import subprocess
+import uuid
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from conftest import (
+    MANYPENS_COMMAND,
+    _db_url,
+    cli_environment,
+    create_named_database,
+    drop_named_database,
+)
+from leftovers import database_name
+from sqlalchemy import Column, MetaData, String, Table, Uuid, insert, inspect, select, text
+from sqlalchemy.orm import Session
+from tool_site import NOTES, distribution
+
+from manypens import cli
+from manypens.core import migrate
+from manypens.core.config import Settings
+from manypens.core.db import make_engine
+from manypens.core.models import Account, ApiKey, OAuthClient, PasswordReset, Workspace, utcnow
+from manypens.draw.models import Board
+
+SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
+CONFIRM = "Going back needs a confirmation: run the command in a terminal, or add --yes."
+LOSS = (
+    "manypens migrate: Going back would delete data that the earlier revision cannot keep (listed "
+    "above). Nothing changed. Restore a backup from before the update instead, or add --discard to "
+    "delete it.\n"
+)
+
+
+@pytest.fixture
+def database() -> Iterator[str]:
+    """A database migrated to the newest revision of every chain."""
+    name = database_name("test", secrets.token_hex(4))
+    create_named_database(name)
+    url = _db_url(name)
+    try:
+        migrate.upgrade(Settings(database_url=url, secret_key=SECRET_KEY))
+        yield url
+    finally:
+        drop_named_database(name)
+
+
+def manypens(
+    url: str, tmp_path: Path, *args: str, **extra: str
+) -> subprocess.CompletedProcess[str]:
+    env = {
+        **cli_environment(tmp_path / "home"),
+        "MP_SECRET_KEY": SECRET_KEY,
+        "MP_DATABASE_URL": url,
+        **extra,
+    }
+    return subprocess.run(
+        [str(MANYPENS_COMMAND), "migrate", "--data-dir", str(tmp_path / "data"), *args],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def versions(url: str) -> dict[str, list[str]]:
+    """The revision of every chain, and the tables."""
+    engine = make_engine(url)
+    try:
+        with engine.connect() as conn:
+            names = set(inspect(conn).get_table_names()) - {"sqlite_sequence"}
+            found = {
+                name: conn.execute(text(f"SELECT version_num FROM {name}")).scalars().all()
+                for name in sorted(names)
+                if name.endswith("alembic_version")
+            }
+            found["tables"] = sorted(n for n in names if not n.endswith("alembic_version"))
+            return found
+    finally:
+        engine.dispose()
+
+
+def columns(url: str, table: str) -> set[str]:
+    engine = make_engine(url)
+    try:
+        with engine.connect() as conn:
+            return {column["name"] for column in inspect(conn).get_columns(table)}
+    finally:
+        engine.dispose()
+
+
+def add(url: str, *make) -> None:
+    """Rows made by the functions `make`, each given the session and what the previous returned."""
+    engine = make_engine(url)
+    try:
+        with Session(engine) as db, db.begin():
+            account = Account(email=f"{uuid.uuid4().hex}@example.test", name="Anna")
+            workspace = Workspace(name="Team")
+            db.add_all([account, workspace])
+            db.flush()
+            for item in make:
+                db.add(item(account, workspace))
+    finally:
+        engine.dispose()
+
+
+def admin_link(account, workspace):
+    return PasswordReset(
+        account_id=account.id,
+        token_hash=secrets.token_hex(32),
+        expires_at=utcnow() + timedelta(hours=1),
+        by_admin=True,
+    )
+
+
+def oauth_client(account, workspace):
+    return OAuthClient(client_id=secrets.token_hex(8), auth_method="none", name="Client")
+
+
+def oauth_connection(account, workspace):
+    return ApiKey(
+        workspace_id=workspace.id,
+        name="Connection",
+        role="editor",
+        key_hash=secrets.token_hex(32),
+        prefix="mp_x",
+        created_by=account.id,
+        expires_at=utcnow() + timedelta(days=1),
+        resource="http://testserver/mcp",
+    )
+
+
+def board(account, workspace):
+    return Board(workspace_id=workspace.id, name="Plan", created_by=account.id)
+
+
+def test_the_whiteboard_goes_back_and_forward_again_and_keeps_its_boards(database, tmp_path):
+    add(database, board)
+    back = manypens(database, tmp_path, "--to", "draw_0001", "--yes")
+    assert back.returncode == 0, back.stdout + back.stderr
+    lines = back.stdout.splitlines()
+    assert lines[1:3] == [
+        "Going back with the chain draw from revision draw_0002 to draw_0001 undoes:",
+        "  draw_0002: deletes nothing the earlier revision cannot keep",
+    ]
+    assert lines[3].startswith("Stop the server first and make a backup of the database: ")
+    assert lines[-1] == (
+        "The tables of the tool draw went back from revision draw_0002 to revision draw_0001 "
+        "(1 migration undone)."
+    )
+    after = versions(database)
+    assert after["draw_alembic_version"] == ["draw_0001"]
+    assert after["alembic_version"] == ["core_0003"]
+    assert "draw_board_previews" not in after["tables"]
+    assert "draw_boards" in after["tables"]
+    again = manypens(database, tmp_path, "--to", "draw_0002")
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert again.stdout.splitlines()[-1] == (
+        "The tables of the tool draw went from revision draw_0001 to revision draw_0002 "
+        "(1 migration)."
+    )
+    assert versions(database)["draw_alembic_version"] == ["draw_0002"]
+    same = manypens(database, tmp_path, "--to", "draw_0002")
+    assert same.stdout.splitlines()[-1] == (
+        "The chain draw is at revision draw_0002 already. Nothing changed."
+    )
+    engine = make_engine(database)
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT name FROM draw_boards")).scalars().all() == ["Plan"]
+    finally:
+        engine.dispose()
+
+
+def test_going_back_over_data_the_earlier_revision_cannot_keep_is_refused(database, tmp_path):
+    add(database, admin_link, oauth_client, oauth_connection)
+    before = versions(database)
+    for extra in ([], ["--yes"]):
+        refused = manypens(database, tmp_path, "--to", "core_0001", *extra)
+        assert refused.returncode == 2, refused.stdout + refused.stderr
+        assert refused.stdout.splitlines()[1:4] == [
+            "Going back with the chain core from revision core_0003 to core_0001 undoes:",
+            "  core_0003: deletes the mark of 1 unused password reset link created by an "
+            "administrator",
+            "  core_0002: deletes 1 OAuth connection, 1 registered OAuth client",
+        ]
+        assert refused.stderr == LOSS
+        assert "Traceback" not in refused.stdout + refused.stderr
+        assert versions(database) == before
+    assert "by_admin" in columns(database, "password_resets")
+    discarded = manypens(database, tmp_path, "--to", "core_0002", "--yes", "--discard")
+    assert discarded.returncode == 0, discarded.stdout + discarded.stderr
+    assert versions(database)["alembic_version"] == ["core_0002"]
+    assert "by_admin" not in columns(database, "password_resets")
+    assert "api_oauth_clients" in versions(database)["tables"]
+
+
+def test_discard_alone_still_asks(database, tmp_path):
+    add(database, admin_link)
+    proc = manypens(database, tmp_path, "--to", "core_0002", "--discard")
+    assert proc.returncode == 2
+    assert proc.stderr == f"manypens migrate: {CONFIRM} Nothing changed.\n"
+    assert versions(database)["alembic_version"] == ["core_0003"]
+
+
+def test_without_a_terminal_and_without_yes_nothing_changes(database, tmp_path):
+    proc = manypens(database, tmp_path, "--to", "draw_0001")
+    assert proc.returncode == 2
+    assert proc.stderr == f"manypens migrate: {CONFIRM} Nothing changed.\n"
+    assert versions(database)["draw_alembic_version"] == ["draw_0002"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "code", "revision"),
+    [("draw", 0, "draw_0001"), ("core", 1, "draw_0002"), ("", 1, "draw_0002")],
+)
+def test_in_a_terminal_going_back_needs_the_name_of_the_chain(
+    database, monkeypatch, capsys, typed, code, revision
+):
+    monkeypatch.setenv("MP_DATABASE_URL", database)
+    monkeypatch.setenv("MP_SECRET_KEY", SECRET_KEY)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    asked = []
+
+    def answer(prompt: str) -> str:
+        asked.append(prompt)
+        return typed
+
+    monkeypatch.setattr("builtins.input", answer)
+    assert cli.main(["migrate", "--to", "draw_0001"]) == code
+    assert asked == ["Type the name of the chain (draw) to go back: "]
+    assert versions(database)["draw_alembic_version"] == [revision]
+    if code:
+        assert capsys.readouterr().out.splitlines()[-1] == "Nothing changed."
+
+
+def test_the_platform_goes_to_base_only_after_the_tools(database, tmp_path):
+    refused = manypens(database, tmp_path, "--to", "base", "--chain", "core", "--yes", "--discard")
+    assert refused.returncode == 2
+    assert refused.stderr == (
+        "manypens migrate: The tables of the tools refer to those of the platform: take the chain "
+        "of draw to base first. Nothing changed.\n"
+    )
+    draw = manypens(database, tmp_path, "--to", "base", "--chain", "draw", "--yes")
+    assert draw.returncode == 0, draw.stdout + draw.stderr
+    assert draw.stdout.splitlines()[1:4] == [
+        "Going back with the chain draw from revision draw_0002 to base (none of its tables) "
+        "undoes:",
+        "  draw_0002: deletes nothing the earlier revision cannot keep",
+        "  draw_0001: deletes nothing the earlier revision cannot keep",
+    ]
+    core = manypens(database, tmp_path, "--to", "base", "--chain", "core", "--yes")
+    assert core.returncode == 0, core.stdout + core.stderr
+    assert core.stdout.splitlines()[-1] == (
+        "The database went back from revision core_0003 to no tables (base) (3 migrations undone)."
+    )
+    assert versions(database) == {"alembic_version": [], "draw_alembic_version": [], "tables": []}
+    forward = manypens(database, tmp_path)
+    assert forward.returncode == 0, forward.stdout + forward.stderr
+    assert versions(database)["alembic_version"] == ["core_0003"]
+
+
+def test_every_account_and_board_is_named_before_the_start_revisions_go(database, tmp_path):
+    add(database, board)
+    draw = manypens(database, tmp_path, "--to", "base", "--chain", "draw", "--yes")
+    assert draw.returncode == 2
+    assert "  draw_0001: deletes 1 board" in draw.stdout.splitlines()
+    assert draw.stderr == LOSS
+    assert (
+        manypens(
+            database, tmp_path, "--to", "base", "--chain", "draw", "--yes", "--discard"
+        ).returncode
+        == 0
+    )
+    core = manypens(database, tmp_path, "--to", "base", "--chain", "core", "--yes")
+    assert core.returncode == 2
+    assert "  core_0001: deletes 1 account, 1 workspace" in core.stdout.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (
+            ["--to", "core_0009"],
+            "No chain of migrations has the revision core_0009 (core: core_0001, "
+            "core_0002, core_0003; draw: draw_0001, draw_0002)",
+        ),
+        (
+            ["--to", "core_0001", "--chain", "draw"],
+            "The chain draw has no revision core_0001 (revisions: draw_0001, draw_0002, or base)",
+        ),
+        (
+            ["--to", "base"],
+            "--to base needs --chain with the name of the chain whose tables go "
+            "(chains: core, draw)",
+        ),
+        (
+            ["--to", "base", "--chain", "boards"],
+            "There is no chain of migrations named boards (chains: core, draw)",
+        ),
+        (["--chain", "draw"], "--chain, --yes, and --discard go with --to"),
+        (["--yes"], "--chain, --yes, and --discard go with --to"),
+    ],
+)
+def test_a_wrong_chain_or_revision_is_named(database, tmp_path, args, message):
+    before = versions(database)
+    proc = manypens(database, tmp_path, *args)
+    assert proc.returncode == 2
+    assert proc.stderr == f"manypens migrate: {message}\n"
+    assert versions(database) == before
+
+
+NOTES_LOSES = """
+
+def downgrade_loses(connection):
+    count = connection.execute(sa.text("SELECT COUNT(*) FROM notes_notes")).scalar_one()
+    return [f"{count} notes"] if count else []
+"""
+
+
+def notes_site(tmp_path: Path, declared: bool) -> Path:
+    """The notes of the tests as an installed extension; with `declared`, its start migration says
+    what its downgrade deletes."""
+    package = tmp_path / "packages" / "notes"
+    package.parent.mkdir(parents=True)
+    shutil.copytree(NOTES, package, ignore=shutil.ignore_patterns("__pycache__"))
+    if declared:
+        migration = package / "migrations" / "notes_0001.py"
+        migration.write_text(migration.read_text() + NOTES_LOSES)
+    return distribution(
+        tmp_path / "site", "manypens-notes", {"tool.notes": "notes.tool:tool"}, [package]
+    )
+
+
+def test_a_migration_of_an_extension_that_does_not_say_what_it_deletes_is_not_undone(
+    database, tmp_path
+):
+    site = str(notes_site(tmp_path, declared=False))
+    assert manypens(database, tmp_path, PYTHONPATH=site).returncode == 0
+    for extra in (["--yes"], ["--yes", "--discard"]):
+        proc = manypens(
+            database, tmp_path, "--to", "base", "--chain", "notes", *extra, PYTHONPATH=site
+        )
+        assert proc.returncode == 2, proc.stdout + proc.stderr
+        assert "  notes_0001: does not say what its downgrade deletes" in proc.stdout.splitlines()
+        assert proc.stderr == (
+            "manypens migrate: Going back over notes_0001 is refused: what it would delete cannot "
+            "be checked. Nothing changed. Restore a backup from before the update instead.\n"
+        )
+        assert versions(database)["notes_alembic_version"] == ["notes_0001"]
+
+
+def test_an_extension_that_says_what_it_deletes_goes_back(database, tmp_path):
+    site = str(notes_site(tmp_path, declared=True))
+    assert manypens(database, tmp_path, PYTHONPATH=site).returncode == 0
+    add(database)
+    notes = Table(
+        "notes_notes",
+        MetaData(),
+        Column("id", Uuid()),
+        Column("workspace_id", Uuid()),
+        Column("title", String(100)),
+        Column("text", String(2000)),
+    )
+    engine = make_engine(database)
+    try:
+        with engine.begin() as conn:
+            workspace = conn.execute(select(Workspace.id)).scalar_one()
+            conn.execute(
+                insert(notes).values(id=uuid.uuid4(), workspace_id=workspace, title="A", text="B")
+            )
+    finally:
+        engine.dispose()
+    args = ("--to", "base", "--chain", "notes", "--yes")
+    refused = manypens(database, tmp_path, *args, PYTHONPATH=site)
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    assert "  notes_0001: deletes 1 notes" in refused.stdout.splitlines()
+    assert refused.stderr == LOSS
+    proc = manypens(database, tmp_path, *args, "--discard", PYTHONPATH=site)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert versions(database)["notes_alembic_version"] == []
+    assert "notes_notes" not in versions(database)["tables"]
+
+
+def test_a_chain_without_tables_and_a_revision_between_from_base(database, tmp_path):
+    for args in (("--chain", "draw"), ("--chain", "core")):
+        assert manypens(database, tmp_path, "--to", "base", *args, "--yes").returncode == 0
+    same = manypens(database, tmp_path, "--to", "base", "--chain", "draw")
+    assert (
+        same.stdout.splitlines()[-1] == "The chain draw is without tables already. Nothing changed."
+    )
+    between = manypens(database, tmp_path, "--to", "core_0002")
+    assert between.returncode == 0, between.stdout + between.stderr
+    assert between.stdout.splitlines()[-1] == (
+        "The database went from no tables to revision core_0002 (2 migrations)."
+    )
+    assert versions(database)["alembic_version"] == ["core_0002"]
+
+
+def test_a_tool_is_not_migrated_before_the_platform_has_tables(database, tmp_path):
+    for args in (("--chain", "draw"), ("--chain", "core")):
+        assert manypens(database, tmp_path, "--to", "base", *args, "--yes").returncode == 0
+    proc = manypens(database, tmp_path, "--to", "draw_0001")
+    assert proc.returncode == 2
+    assert proc.stderr == (
+        "manypens migrate: The tables of the tool draw refer to those of the platform, which has "
+        "none: migrate the platform first (manypens migrate). Nothing changed.\n"
+    )
+    assert versions(database)["tables"] == []
+
+
+def test_the_platform_stays_while_a_tool_that_is_not_installed_has_tables(database, tmp_path):
+    site = str(notes_site(tmp_path, declared=True))
+    assert manypens(database, tmp_path, PYTHONPATH=site).returncode == 0
+    assert manypens(database, tmp_path, "--to", "base", "--chain", "draw", "--yes").returncode == 0
+    proc = manypens(
+        database, tmp_path, "--to", "base", "--chain", "core", "--yes"
+    )  # without the notes
+    assert proc.returncode == 2
+    assert proc.stderr == (
+        "manypens migrate: The tables of the tools refer to those of the platform: take the chain "
+        "of notes to base first. Nothing changed.\n"
+    )
+    assert versions(database)["alembic_version"] == ["core_0003"]
+
+
+BROKEN_DOWNGRADE = """
+
+def downgrade():
+    raise RuntimeError("broken downgrade")
+"""
+BROKEN_CHECK = """
+
+def downgrade_loses(connection):
+    raise ValueError("broken check")
+"""
+
+
+@pytest.mark.parametrize(
+    ("added", "message"),
+    [
+        (
+            NOTES_LOSES + BROKEN_DOWNGRADE,
+            "The migrations of the tool notes failed (chain notes, version table "
+            "notes_alembic_version, at revision notes_0001): RuntimeError: broken downgrade.",
+        ),
+        (
+            BROKEN_CHECK,
+            "The migration notes_0001 of the chain notes could not say what its downgrade deletes "
+            "(ValueError: broken check). Nothing changed.",
+        ),
+    ],
+    ids=["downgrade", "check"],
+)
+def test_a_failing_downgrade_or_check_changes_nothing_and_says_why(
+    database, tmp_path, added, message
+):
+    site = str(notes_site(tmp_path, declared=False))
+    migration = Path(site) / "notes" / "migrations" / "notes_0001.py"
+    migration.write_text(migration.read_text() + added)
+    assert manypens(database, tmp_path, PYTHONPATH=site).returncode == 0
+    before = versions(database)
+    proc = manypens(
+        database, tmp_path, "--to", "base", "--chain", "notes", "--yes", PYTHONPATH=site
+    )
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert proc.stderr == f"manypens migrate: {message}\n"
+    assert "Traceback" not in proc.stdout + proc.stderr
+    assert versions(database) == before

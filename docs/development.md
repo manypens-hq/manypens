@@ -374,7 +374,7 @@ is a trial only; what is on TestPyPI is not a release. The links and the
 image of the description lead to the files of the tag of the version; they
 work once that tag is public. After [the check](#the-check-before-every-upload),
 on a branch whose `pyproject.toml` says a version that is not on TestPyPI yet
-(for example `0.2.0.dev1`):
+(for example `0.3.0.dev1`):
 
 ```bash
 unset UV_PUBLISH_URL UV_PUBLISH_INDEX UV_PUBLISH_CHECK_URL UV_PUBLISH_TOKEN \
@@ -401,7 +401,7 @@ set, and otherwise to the real index.
 To try an installation, take only ManyPens from TestPyPI and its dependencies
 from the real index. Install it into a new virtual environment, outside the
 checkout and its `.venv`, as in [Installation](installation.md#install-and-start).
-Replace X.Y.Z with the version you uploaded, for example 0.2.0.dev1:
+Replace X.Y.Z with the version you uploaded, for example 0.3.0.dev1:
 
 ```bash
 version=X.Y.Z

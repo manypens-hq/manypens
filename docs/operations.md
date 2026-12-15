@@ -71,7 +71,8 @@ others see it.
 - **Events for slow receivers.** A [receiver of events](extending.md) gets
   the events after the request that reported them, from a queue. What it has
   not got when the time of the stop is over is not delivered; the log says
-  how many events that were.
+  how many events that were at most (the event a receiver was still busy
+  with counts among them).
 
 ## Mail and links without a mail server
 
@@ -281,9 +282,14 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
   previews are stored in the database, so a backup of the database holds
   them, and they are deleted with their board.
 - **Fonts in server-side PNGs**: the server draws text with the fonts that
-  come with ManyPens. Characters they do not contain (Chinese, Japanese, or
-  Korean text, for example) appear as empty boxes in a PNG rendered for an
-  agent, and emoji appear without color; in the browser both look right.
+  come with ManyPens (the handwriting font, Noto fonts for other scripts and
+  symbols, and Noto Color Emoji) and, for Chinese, Japanese, and Korean
+  text, with a font of the system if it has one (see
+  [Requirements](installation.md#requirements); the Docker image has none).
+  Characters that no font contains appear as empty boxes in a PNG rendered
+  for an agent; in the browser they look right. If a font of ManyPens is
+  missing (an incomplete installation), the server logs a warning when it
+  renders its first image.
 
 ## Exporting and importing single boards
 
@@ -308,6 +314,45 @@ new ids; groups and the bindings of arrows are kept.
 What a board file does not hold: members and roles, access keys, read links,
 and the action log. Those belong to the workspace and the installation, not
 to the board.
+
+## Going back to an earlier version
+
+A newer version of ManyPens migrates the database when it starts, and an
+older version does not open a database that a newer one has migrated. The
+safe way back is the [backup](installation.md#backups) from before the
+update. Without one, the newer version can take the database back to an
+earlier revision of its migrations, one chain at a time (`core` for the
+platform, `draw` for the whiteboard, or the name of an extension):
+
+```bash
+sudo systemctl stop manypens
+sudo -u manypens /opt/manypens/venv/bin/manypens migrate --data-dir /var/lib/manypens --chain core --to core_0002
+```
+
+`--to` takes a revision of the chain; a revision that no chain has is
+refused with the list of the revisions of every chain, and the changelog
+names the migrations of each release. `--chain` is needed only for
+`--to base`, which removes every table of the chain (the platform only after
+the tools, whose tables refer to its own, also those of a tool that is not
+installed any more). A later revision than the current one migrates forward,
+like `manypens migrate`; the chain of a tool only once the platform has
+tables.
+
+Going back lists the migrations it undoes and what each one deletes, names
+the command for a backup of the database, and asks for the name of the
+chain; `--yes` goes on without asking, for scripts. Nothing changes when:
+
+- a downgrade would delete data that the earlier revision cannot keep, such
+  as the OAuth connections when `core_0002` is undone, or the mark of the
+  reset links an administrator created when `core_0003` is undone. The list
+  names them. `--discard` goes back all the same and deletes them; it does
+  not replace the confirmation (`--yes --discard` in a script).
+- a migration to undo does not say what its downgrade deletes (an extension
+  that does not declare it, see [Extending](extending.md#tools)). Restore the
+  backup instead.
+
+Then start the older version. `manypens serve` and `manypens migrate` of the
+newer version would migrate the database forward again.
 
 ## Moving to another installation
 

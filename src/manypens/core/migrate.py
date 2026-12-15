@@ -21,6 +21,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from sqlalchemy import func, inspect, select, table
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
@@ -172,18 +173,24 @@ class Migration:
         return "\n".join(self.lines())
 
 
-def failed(settings: Settings, chain: Chain, revision: str | None, exc: Exception) -> str:
-    """Message for a chain whose migrations failed although the database could be reached: which chain, from which
-    revision, and the first line of the reason, without the URL and its password."""
-    what = "the platform" if chain.name == CORE else f"the tool {chain.name}"
+def reason_of(settings: Settings, exc: Exception) -> str:
+    """The type and the first line of an error, without the URL of the database and its password."""
     orig = getattr(exc, "orig", None)
     lines = str(orig if orig is not None else exc).strip().splitlines()
     reason = f"{type(orig if orig is not None else exc).__name__}: {lines[0] if lines else ''}".rstrip(": .")
     for secret in (settings.database_url, make_url(settings.database_url).password):
         if secret:
             reason = reason.replace(str(secret), "***")
+    return reason
+
+
+def failed(settings: Settings, chain: Chain, revision: str | None, exc: Exception, alone: bool = False) -> str:
+    """Message for a chain whose migrations failed although the database could be reached: which chain, from which
+    revision, and the first line of the reason, without the URL and its password. `alone`: only this chain ran."""
+    what = "the platform" if chain.name == CORE else f"the tool {chain.name}"
+    reason = reason_of(settings, exc)
     start = f"revision {revision}" if revision else "no tables yet"
-    earlier = " The chains before it are migrated." if chain.name != CORE else ""
+    earlier = " The chains before it are migrated." if chain.name != CORE and not alone else ""
     return (f"The migrations of {what} failed (chain {chain.name}, version table {chain.version_table}, at "
             f"{start}): {reason}.{earlier}")
 
@@ -227,3 +234,164 @@ def migrate(settings: Settings) -> Migration:
     found = chains()
     check_all(settings, found)
     return Migration([_upgrade(settings, chain) for chain in found])
+
+
+# --- Going to a given revision of one chain (manypens migrate --to) ---------------------------------------------------
+#
+# A chain can be taken back to an earlier revision, or to `base` (none of its tables), with the downgrades of its
+# migrations. A migration says what its downgrade would delete with a function `downgrade_loses(connection)` in its
+# module: a list of what the database holds that the earlier revision cannot keep, such as "3 boards" (empty: nothing,
+# or only what is rebuilt by itself). A migration without it cannot be checked, and going back over it is refused.
+
+BASE = "base"
+
+
+@dataclass
+class Undo:
+    """A migration that going back undoes, and what its downgrade would delete (None: it does not say)."""
+
+    revision: str
+    loses: list[str] | None
+
+
+@dataclass
+class Plan:
+    """What going to `target` (None: base) does to one chain, which is at `current`: the migrations it applies (up,
+    oldest first) or undoes (down, newest first)."""
+
+    chain: Chain
+    current: str | None
+    target: str | None
+    up: list[str]
+    down: list[Undo]
+
+    @property
+    def unchecked(self) -> list[str]:
+        """The migrations to undo that do not say what their downgrade deletes."""
+        return [undo.revision for undo in self.down if undo.loses is None]
+
+    @property
+    def losses(self) -> list[tuple[str, list[str]]]:
+        """The migrations to undo whose downgrade deletes data, with what it deletes."""
+        return [(undo.revision, undo.loses) for undo in self.down if undo.loses]
+
+    def summary(self) -> str:
+        """One line about what was done, once it was."""
+        what = "The database" if self.chain.name == CORE else f"The tables of the tool {self.chain.name}"
+        start = f"revision {self.current}" if self.current else "no tables"
+        end = f"revision {self.target}" if self.target else "no tables (base)"
+        count = len(self.up) or len(self.down)
+        migrations = f"{count} migration{'s' if count != 1 else ''}"
+        if self.down:
+            return f"{what} went back from {start} to {end} ({migrations} undone)."
+        return f"{what} went from {start} to {end} ({migrations})."
+
+
+def find_chain(target: str, name: str | None, found: list[Chain]) -> Chain:
+    """The chain named `name`, or without it the only chain that has the revision `target`. Raises ConfigError."""
+    names = ", ".join(c.name for c in found)
+    if name is not None:
+        for chain in found:
+            if chain.name == name:
+                return chain
+        raise ConfigError(f"There is no chain of migrations named {name} (chains: {names})")
+    if target == BASE:
+        raise ConfigError(f"--to {BASE} needs --chain with the name of the chain whose tables go (chains: {names})")
+    having = [c for c in found if target in revisions_of(c)]
+    if len(having) == 1:
+        return having[0]
+    if not having:
+        raise ConfigError(f"No chain of migrations has the revision {target} ({revision_list(found)})")
+    raise ConfigError(f"The revision {target} is in the chains {', '.join(c.name for c in having)}: name one with "
+                      "--chain")
+
+
+def revisions_of(chain: Chain) -> list[str]:
+    """The revisions of a chain, oldest first."""
+    script = ScriptDirectory.from_config(alembic_config(chain=chain))
+    return [r.revision for r in reversed(list(script.walk_revisions()))]
+
+
+def revision_list(found: list[Chain]) -> str:
+    return "; ".join(f"{c.name}: {', '.join(revisions_of(c))}" for c in found)
+
+
+def downgrade_loses(settings: Settings, chain: Chain, revision: str, connection) -> list[str] | None:
+    """What the downgrade of a migration would delete from the database as it is, with the newest schema of its
+    chain (`downgrade_loses` of its module), or None if the migration does not say. Raises ConfigError if the check
+    fails."""
+    script = ScriptDirectory.from_config(alembic_config(chain=chain))
+    check = getattr(script.get_revision(revision).module, "downgrade_loses", None)
+    if check is None:
+        return None
+    try:
+        return [str(item) for item in check(connection)]
+    except Exception as exc:
+        log.debug("downgrade_loses of %s failed", revision, exc_info=True)
+        raise ConfigError(f"The migration {revision} of the chain {chain.name} could not say what its downgrade "
+                          f"deletes ({reason_of(settings, exc)}). Nothing changed.") from None
+
+
+def later_chains(settings: Settings, found: list[Chain]) -> list[str]:
+    """The names of the chains other than the platform that have tables in the database, also those of tools that
+    are not installed any more (found by their version tables)."""
+    engine = make_engine(settings.database_url, poolclass=NullPool)
+    try:
+        with engine.connect() as connection:
+            names = inspect(connection).get_table_names()
+            tables = [n for n in names if n.endswith(f"_{VERSION_TABLE}")]
+            having = [t for t in tables if connection.execute(select(func.count()).select_from(table(t))).scalar()]
+    finally:
+        engine.dispose()
+    known = {c.version_table: c.name for c in found}
+    return sorted(known.get(t, t.removesuffix(f"_{VERSION_TABLE}")) for t in having)
+
+
+def plan(settings: Settings, target: str, chain_name: str | None = None) -> Plan:
+    """What going to the revision `target` (or `base`) of a chain would do, checked against the database, which stays
+    as it is. Raises ConfigError for an unknown chain or revision, and for going back with the platform to base while
+    a tool still has tables (they refer to those of the platform)."""
+    found = chains()
+    check_all(settings, found)
+    chain = find_chain(target, chain_name, found)
+    order = revisions_of(chain)
+    goal = None if target == BASE else target
+    if goal is not None and goal not in order:
+        raise ConfigError(f"The chain {chain.name} has no revision {target} (revisions: {', '.join(order)}, or "
+                          f"{BASE})")
+    current = current_revision(settings, chain)
+    at, to = (order.index(current) if current else -1), (order.index(goal) if goal else -1)
+    if to >= at:
+        if to > at and chain.name != CORE and current_revision(settings, core_chain()) is None:
+            raise ConfigError(f"The tables of the tool {chain.name} refer to those of the platform, which has none: "
+                              "migrate the platform first (manypens migrate). Nothing changed.")
+        return Plan(chain, current, goal, up=order[at + 1:to + 1], down=[])
+    if goal is None and chain.name == CORE:
+        others = later_chains(settings, found)
+        if others:
+            raise ConfigError(f"The tables of the tools refer to those of the platform: take the chain of "
+                              f"{', '.join(others)} to {BASE} first. Nothing changed.")
+    engine = make_engine(settings.database_url, poolclass=NullPool)
+    try:
+        with engine.connect() as connection:
+            down = [Undo(revision, downgrade_loses(settings, chain, revision, connection))
+                    for revision in reversed(order[to + 1:at + 1])]
+    finally:
+        engine.dispose()
+    return Plan(chain, current, goal, up=[], down=down)
+
+
+def go(settings: Settings, chosen: Plan) -> None:
+    """Applies a plan (see `plan`): upgrades or downgrades its chain to the target. Raises ConfigError if a migration
+    fails."""
+    config = alembic_config(settings, chosen.chain)
+    try:
+        if chosen.down:
+            command.downgrade(config, chosen.target or BASE)
+        elif chosen.up:
+            command.upgrade(config, chosen.target or BASE)
+    except ConfigError:
+        raise
+    except Exception as exc:
+        log.debug("The migrations of the chain %s failed", chosen.chain.name, exc_info=True)
+        raise ConfigError(failed(settings, chosen.chain, chosen.current, exc, alone=True)) from None

@@ -4,6 +4,7 @@ A session manager of the MCP SDK runs only once. Every lifespan takes a manager 
 when two start at the same moment in threads of their own; the newest one serves /mcp, an older
 one that ends does not stop it, and when the newest ends, the newest of the others serves."""
 
+import asyncio
 import contextlib
 import os
 import threading
@@ -143,3 +144,62 @@ def test_two_lifespans_that_start_at_the_same_moment_both_run(site):
             thread.join(60)
     assert not any(thread.is_alive() for thread in threads)
     assert not failed, failed
+
+
+async def lookups_that_wait(app) -> None:
+    """Takes every turn of the queue of throttled lookups, so that one more lookup waits for its
+    turn in the event loop that runs this, then gives them back."""
+    queue = app.state.mcp_endpoint.throttled_lookups
+    turns = app.state.settings.invalid_key_lookups
+    for _ in range(turns):
+        await queue.acquire()
+    waiting = asyncio.ensure_future(queue.acquire())
+    await asyncio.sleep(0)
+    queue.release()
+    await asyncio.wait_for(waiting, 5)
+    for _ in range(turns):
+        queue.release()
+
+
+def test_the_outer_lifespan_that_serves_again_has_a_queue_of_lookups_of_its_own(site):
+    """The inner lifespan runs in an event loop of its own; a lookup that waited there binds the
+    queue of throttled lookups to that loop. When /mcp goes back to the outer lifespan, lookups
+    wait in its loop without an error."""
+    app, _ = site
+    with TestClient(app) as outer:
+        with TestClient(app) as inner:
+            inner.portal.call(lookups_that_wait, app)
+        outer.portal.call(lookups_that_wait, app)
+
+
+def test_without_a_running_lifespan_mcp_answers_503(site):
+    app, key = site
+    headers = {**HEADERS, "Authorization": f"Bearer {key}"}
+    for _ in range(2):  # before the first start, and after the end
+        r = TestClient(app).post("/mcp", json=LIST_TOOLS, headers=headers)
+        assert r.status_code == 503, r.text
+        assert r.headers["Retry-After"] == "5"
+        assert r.json()["error"] == "temporarily_unavailable"
+        with TestClient(app) as client:
+            assert tools(client, key)
+
+
+def test_after_the_last_lifespan_the_next_start_takes_a_manager_that_has_not_run(site):
+    app, key = site
+    built = []
+    factory = app.state.mcp_endpoint.factory
+
+    def counted():
+        built.append(1)
+        return factory()
+
+    app.state.mcp_endpoint.factory = counted
+    with TestClient(app) as client:
+        assert tools(client, key)
+    waiting = app.state.mcp_endpoint.sdk_app
+    assert not app.state.mcp.session_manager._has_started
+    assert len(built) == 1
+    with TestClient(app) as client:
+        assert app.state.mcp_endpoint.sdk_app is waiting
+        assert tools(client, key)
+    assert len(built) == 2

@@ -39,7 +39,7 @@ server.
 
 ## What is stable
 
-Releases 0.2.x bring fixes. The parts under "Stable" are meant to be built
+Releases 0.3.x bring fixes. The parts under "Stable" are meant to be built
 on; if a later version changes one of them, the
 [changelog](../CHANGELOG.md) names the change. The parts under "Not stable"
 change without notice.
@@ -52,12 +52,15 @@ Stable:
 - **The board format** `manypens-board/v1`: its fields and their meaning.
   See [Board format](data-format.md).
 - **The commands** `manypens init`, `manypens serve`, and `manypens migrate`
-  with their options. See [Installation](installation.md).
+  with their options (`manypens migrate --to` is new in 0.3.0). See
+  [Installation](installation.md).
 - **The settings**: their names in `manypens.toml`, the `MP_*` variables, and
   their meaning. See [Configuration](configuration.md).
 - **The extension interface**: what `manypens.extensions` exports, with the
   version number of the tool interface (`TOOL_INTERFACE`, today 1), the names
-  of the entry points, and the events with their versions. See
+  of the entry points, and the events with their versions. Since 0.3.0 also
+  the optional fields `icon` and `count_path` of a tool interface and the
+  events `core.member.removed` and `draw.board.deleted`. See
   [Extending ManyPens](extending.md).
 - **Signing in to MCP with OAuth**, since 0.2.0: the addresses of the
   metadata and of the endpoints, dynamic client registration, the scope
@@ -68,7 +71,7 @@ Stable:
 Not stable:
 
 - **The HTTP API** under `/api/` and the realtime channel under `/ws/`. In
-  0.2.0 they are internal: the web interface uses them, and they change
+  0.3.0 they are internal: the web interface uses them, and they change
   together with it, without notice. Agents and scripts use MCP.
 - **The database schema.** Read and write the data through ManyPens, not
   through the database: tables and columns change with migrations.

@@ -204,3 +204,22 @@ def downgrade() -> None:
     op.drop_table("workspaces")
     op.drop_table("setup_state")
     op.drop_table("accounts")
+
+
+def downgrade_loses(connection: sa.Connection) -> list[str]:
+    """What the downgrade deletes from the database as it is: every account, workspace, key, and
+    entry of the logs (manypens.core.migrate asks before it goes back)."""
+    found = []
+    for table, one, many in (
+        ("accounts", "account", "accounts"),
+        ("workspaces", "workspace", "workspaces"),
+        ("invitations", "invitation", "invitations"),
+        ("api_keys", "access key or OAuth connection", "access keys and OAuth connections"),
+        ("agent_actions", "entry of the action log", "entries of the action log"),
+        ("admin_actions", "entry of the admin log", "entries of the admin log"),
+    ):
+        query = sa.select(sa.func.count()).select_from(sa.table(table))
+        count = connection.execute(query).scalar_one()
+        if count:
+            found.append(f"{count} {one if count == 1 else many}")
+    return found

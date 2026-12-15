@@ -9,6 +9,29 @@ release may change.
 
 ### Added
 
+- **Fingers and pens on the board.** Two fingers pan and zoom the board
+  around the point between them; a second finger drops what the first one
+  began. A touch that the system cancels changes nothing, and a pinch or a
+  double tap on the bars no longer zooms the page. Handles reach further for
+  a finger or a pen than for the mouse, and a finger that drifts a little
+  while tapping still taps. While a pen writes, and for a moment after, a
+  single finger is taken for the resting hand and draws nothing. A line or
+  an arrow drawn point by point with a finger or a pen shows itself between
+  the taps and ends with a tap on its last point. On a phone the style
+  panel folds into one button, a phone held across gets the small layout,
+  buttons and menu entries are at least 44 px for a finger, menus stay
+  inside the window, and the text being edited stays visible above the
+  on-screen keyboard.
+
+## 0.3.0
+
+A new shell with a sidebar and pages of their own for each workspace, previews
+of the boards, PNG images of the server with color emoji and Chinese,
+Japanese, and Korean text, a sturdier core, and a test script that runs every
+section and names those that fail.
+
+### Added
+
 - **Events for a removed member and a deleted board.** `core.member.removed`
   (actor, workspace, account, role_before) is reported when an owner
   removes a member or a member leaves a workspace, and the admin log keeps
@@ -41,19 +64,14 @@ release may change.
   answers `{"count": n}`. `GET /api/tools` lists them as `icon` and
   `countPath` only for a tool that names them; the tool interface stays at
   version 1. See [docs/extending.md](docs/extending.md).
-- **Fingers and pens on the board.** Two fingers pan and zoom the board
-  around the point between them; a second finger drops what the first one
-  began. A touch that the system cancels changes nothing, and a pinch or a
-  double tap on the bars no longer zooms the page. Handles reach further for
-  a finger or a pen than for the mouse, and a finger that drifts a little
-  while tapping still taps. While a pen writes, and for a moment after, a
-  single finger is taken for the resting hand and draws nothing. A line or
-  an arrow drawn point by point with a finger or a pen shows itself between
-  the taps and ends with a tap on its last point. On a phone the style
-  panel folds into one button, a phone held across gets the small layout,
-  buttons and menu entries are at least 44 px for a finger, menus stay
-  inside the window, and the text being edited stays visible above the
-  on-screen keyboard.
+- **`manypens migrate --to REVISION`** takes one chain of migrations
+  (`--chain core`, `draw`, or an extension) to a given revision, also back
+  to an earlier one or to `base`. Going back lists what each downgrade
+  deletes, asks for the name of the chain (`--yes` for scripts), and is
+  refused when data would be lost (`--discard` accepts that) or a migration
+  does not say what it deletes. Migrations declare that with
+  `downgrade_loses(connection)`. See
+  [docs/operations.md](docs/operations.md#going-back-to-an-earlier-version).
 
 ### Changed
 
@@ -115,6 +133,11 @@ release may change.
   and disabling an account ask first. Sign-in shows the mark and the host,
   and settings and administration use cards and tables. The admin log says
   when entries could not be written (`missedEntries`).
+- **PNG images of the server** draw emoji in color (Noto Color Emoji instead
+  of the one-color Noto Emoji; the package grows by about 3 MB) and Chinese,
+  Japanese, and Korean text with a font of the system, if it has one
+  (`fonts-noto-cjk` on Debian and Ubuntu). Text is measured with HarfBuzz
+  (new dependency `uharfbuzz`).
 
 ### Fixed
 
@@ -237,6 +260,38 @@ release may change.
   traceback when the reader closes the output. Its hint to the setup names
   the configured port, and that `serve --host` or `--port` changes the
   address.
+- **Emoji sequences in PNG images of the server** (families and other
+  sequences joined with ZWJ, skin tones, flags, keycaps) are drawn as emoji
+  within other text, no longer as empty boxes together with the other
+  characters of the line.
+- **The width of text in PNG images of the server** no longer depends on
+  the system library FriBiDi: the white area behind an arrow label fits the
+  label also where Pillow finds no FriBiDi (macOS on Apple silicon, slim
+  containers). Lines that mix text from right to left (Hebrew, Arabic) with
+  other scripts or emoji are ordered as in the browser.
+- **Rendering a PNG** checks `scale` before anything else and refuses `true`
+  and `false`; a missing font of ManyPens is logged as a warning instead of
+  silently drawing boxes.
+- **The hand-drawn shapes of a PNG** take their randomness from the element
+  alone, never from a source shared by the whole module, so renderings in
+  several threads at once draw the same shapes.
+- **Presence limits** count each connection once under its own account or
+  read link: a client ID that one connection removed and a connection of
+  another account took again left a count behind, so the first account
+  reached its limit of pointers earlier.
+- **Events at the end of the application**: an event reported while the end
+  waited for the others was neither delivered nor counted; it is counted
+  now, and the warning says at most how many events were not delivered.
+- **`/mcp` while no lifespan runs** answers 503 with `Retry-After` instead
+  of failing in a session manager that has stopped; the next start takes a
+  new one.
+- **Images on Windows** are written in binary mode (`os.O_BINARY`), byte for
+  byte.
+- **The warning about an open data directory** quotes the path in the
+  `chmod` command it proposes, so that a path with spaces can be copied.
+- **`manypens init` below a directory it may not enter** ends with a message
+  and exit code 2 instead of a traceback. The installation guide names the
+  mode (0700) of the parents of the data directory that `init` creates.
 
 ### Security
 

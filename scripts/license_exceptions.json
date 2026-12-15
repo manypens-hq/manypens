@@ -37,6 +37,12 @@
   },
   {
     "ecosystem": "python",
+    "name": "uharfbuzz",
+    "license": "Apache-2.0",
+    "reason": "The metadata names the license in words (License: Apache License 2.0), not as an SPDX expression. The license file in the wheel of version 0.57.0 is the Apache License 2.0, and so is the license of the project's repository. The HarfBuzz library compiled into it is under its own MIT-style license (scripts/binary_packages.toml)."
+  },
+  {
+    "ecosystem": "python",
     "name": "uvloop",
     "license": "MIT OR Apache-2.0",
     "reason": "The metadata has two license classifiers (MIT and Apache) and does not say whether both apply or one can be chosen. The project states a dual license, MIT or Apache-2.0 at the user's choice, and the wheel carries both texts (LICENSE-MIT, LICENSE-APACHE)."

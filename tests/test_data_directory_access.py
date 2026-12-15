@@ -417,3 +417,66 @@ def test_without_posix_modes_nothing_is_set_and_nothing_is_reported(
     found: list[str] = []
     cli.warn_about_access(Settings(secret_key=SECRET, data_dir=data), found.append)
     assert found == []
+
+
+@pytest.mark.parametrize(
+    "create",
+    [private.make_file, lambda path: private.write_file(path, b"x")],
+    ids=["make_file", "write_file"],
+)
+def test_a_new_file_is_opened_in_binary_mode_where_the_system_has_one(
+    create: Callable[[Path], object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows opens a descriptor in text mode unless os.O_BINARY is given, and would change the
+    line ends of an image as it is written. The flag is simulated here, where it does not exist."""
+    real_open = os.open
+    fake_binary = 1 << 30
+    flags_seen: list[int] = []
+
+    def watched_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        flags_seen.append(flags)
+        return real_open(path, flags & ~fake_binary, *args, **kwargs)
+
+    monkeypatch.setattr(os, "O_BINARY", fake_binary, raising=False)
+    monkeypatch.setattr(os, "open", watched_open)
+    create(tmp_path / "file")
+    monkeypatch.undo()
+    assert len(flags_seen) == 1
+    assert flags_seen[0] & fake_binary
+
+
+def test_the_bytes_of_an_image_are_written_as_they_are(tmp_path: Path) -> None:
+    content = bytes(range(256)) + b"\r\n\n\r\x1a"
+    private.write_file(tmp_path / "image", content)
+    assert (tmp_path / "image").read_bytes() == content
+
+
+def test_the_command_that_closes_a_path_with_spaces_can_be_copied(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    data = tmp_path / "my data; 'here'"
+    data.mkdir()
+    data.chmod(0o755)
+    r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    [found] = warnings(r.stderr)
+    command = found.split("Close it: ", 1)[1]
+    assert command == f"chmod 700 '{tmp_path}/my data; '\"'\"'here'\"'\"''"
+    subprocess.run(["sh", "-c", command], check=True)
+    assert mode(data) == 0o700
+    again = manypens("migrate", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert warnings(again.stdout + again.stderr) == []
+
+
+def test_missing_parents_of_the_data_directory_are_for_the_owner_only(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    """As the installation guide says; a parent that exists keeps its mode."""
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    existing.chmod(0o755)
+    data = existing / "new" / "deeper" / "manypens"
+    r = manypens("init", "--data-dir", str(data), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert [mode(data), mode(data.parent), mode(data.parent.parent)] == [0o700] * 3
+    assert mode(existing) == 0o755

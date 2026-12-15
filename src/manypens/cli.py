@@ -14,6 +14,7 @@ import secrets
 import shlex
 import signal
 import sqlite3
+import stat
 import sys
 import time
 from importlib.metadata import version
@@ -184,7 +185,17 @@ def cmd_init(args: argparse.Namespace) -> int:
     # An installed tool that cannot be used stops init before it creates anything, so that its message is not
     # preceded by the lines of a setup that seems to have worked.
     registry.installed()
-    if data_dir.exists() and not data_dir.is_dir():
+    try:
+        # os.stat and not Path.exists, which says False for a path it may not look at from Python 3.14 on
+        in_the_way = not stat.S_ISDIR(os.stat(data_dir).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        in_the_way = False  # missing, or a file on the way to it, which make_dir names
+    except OSError as exc:
+        # A directory on the way to it that this process may not enter: it can neither see nor create the directory
+        user = f" (this process runs as the user {os.getuid()})" if hasattr(os, "getuid") else ""
+        raise ConfigError(f"The data directory {data_dir} cannot be reached ({exc.strerror}). Every directory on the "
+                          f"way to it has to let the user who runs ManyPens enter it{user}.") from None
+    if in_the_way:
         raise ConfigError(f"The data directory {data_dir} cannot be created: a file is in the way")
     try:
         private.make_dir(data_dir)  # for the owner only; a directory that exists keeps its mode (see below)
@@ -283,10 +294,89 @@ def warn_about_access(settings: Settings, warn) -> None:
 
 
 def cmd_migrate(args: argparse.Namespace) -> int:
+    if args.to is None and (args.chain is not None or args.yes or args.discard):
+        raise ConfigError("--chain, --yes, and --discard go with --to")
     settings = load_settings(data_dir=data_dir_option(args.data_dir))
     warn_about_access(settings, lambda text: print(f"WARNING: {text}", file=sys.stderr))
+    if args.to is not None:
+        return migrate_to(settings, args)
     migrate_database(settings, print)
     return 0
+
+
+def migrate_to(settings: Settings, args: argparse.Namespace) -> int:
+    """`manypens migrate --to REVISION`: one chain to a given revision. Forward like a migration; back only after the
+    operator confirmed it, and only if every migration to undo says what its downgrade deletes and nothing would be
+    deleted, or --discard accepts what would."""
+    from .core import migrate
+
+    print(f"Database: {database_text(settings)}")
+    try:
+        chosen = migrate.plan(settings, args.to, args.chain)
+    except OperationalError as exc:
+        raise ConfigError(unreachable(settings, exc)) from None
+    chain = chosen.chain.name
+    if not chosen.up and not chosen.down:
+        at = f"at revision {chosen.current}" if chosen.current else "without tables"
+        print(f"The chain {chain} is {at} already. Nothing changed.")
+        return 0
+    if chosen.down:
+        start = chosen.current
+        end = chosen.target or f"{migrate.BASE} (none of its tables)"
+        print(f"Going back with the chain {chain} from revision {start} to {end} undoes:")
+        for undo in chosen.down:
+            if undo.loses is None:
+                said = "does not say what its downgrade deletes"
+            elif undo.loses:
+                said = f"deletes {', '.join(undo.loses)}"
+            else:
+                said = "deletes nothing the earlier revision cannot keep"
+            print(f"  {undo.revision}: {said}")
+        if chosen.unchecked:
+            raise ConfigError(f"Going back over {', '.join(chosen.unchecked)} is refused: what it would delete "
+                              "cannot be checked. Nothing changed. Restore a backup from before the update instead.")
+        if chosen.losses and not args.discard:
+            raise ConfigError("Going back would delete data that the earlier revision cannot keep (listed above). "
+                              "Nothing changed. Restore a backup from before the update instead, or add --discard to "
+                              "delete it.")
+        print(f"Stop the server first and make a backup of the database: {backup_command(settings)}")
+        print("Afterwards, start the version of ManyPens that belongs to the revision: manypens serve and manypens "
+              "migrate of this version would migrate the database forward again.")
+        if not confirmed(chain, args.yes):
+            print("Nothing changed.")
+            return 1
+    try:
+        migrate.go(settings, chosen)
+    except OperationalError as exc:
+        raise ConfigError(unreachable(settings, exc)) from None
+    print(chosen.summary())
+    return 0
+
+
+def backup_command(settings: Settings) -> str:
+    """The command that makes a backup of the database of the settings, to be run by the operator."""
+    url = make_url(settings.database_url)
+    if url.get_backend_name() == "sqlite":
+        database = str(url.database)
+        return f"cp -p {shlex.quote(database)} {shlex.quote(database + '.backup')}"
+    # The connection without its password, which pg_dump asks for or takes from ~/.pgpass
+    options = [f"{flag} {shlex.quote(str(value))}" for flag, value in
+               (("-h", url.host), ("-p", url.port), ("-U", url.username)) if value]
+    return f"(umask 077; pg_dump -Fc -f manypens.dump {' '.join([*options, shlex.quote(str(url.database))])})"
+
+
+def confirmed(chain: str, yes: bool) -> bool:
+    """Whether the operator confirmed going back: --yes, or the name of the chain typed in a terminal."""
+    if yes:
+        return True
+    if not sys.stdin.isatty():
+        raise ConfigError("Going back needs a confirmation: run the command in a terminal, or add --yes. Nothing "
+                          "changed.")
+    try:
+        answer = input(f"Type the name of the chain ({chain}) to go back: ")
+    except EOFError:
+        return False
+    return answer.strip() == chain
 
 
 def configure_logging() -> dict[str, Any]:
@@ -613,8 +703,18 @@ def parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, help="port (default: MP_PORT, else port in manypens.toml, else 8100)")
     serve.set_defaults(func=cmd_serve)
 
-    migrate = commands.add_parser("migrate", parents=[data_dir], help="migrate the database to the newest version",
-                                  description="Runs pending migrations of the database and says what it did.")
+    migrate = commands.add_parser(
+        "migrate", parents=[data_dir], help="migrate the database to the newest version",
+        description="Runs pending migrations of the database and says what it did. With --to, takes one chain of "
+                    "migrations (core, draw, or the name of an extension) to the given revision instead, also back "
+                    "to an earlier one.")
+    migrate.add_argument("--to", metavar="REVISION",
+                         help="the revision to go to, also an earlier one; base removes the tables of the chain")
+    migrate.add_argument("--chain", metavar="NAME",
+                         help="the chain of the revision (needed only for base, or if several chains have it)")
+    migrate.add_argument("--yes", action="store_true", help="go back without asking")
+    migrate.add_argument("--discard", action="store_true",
+                         help="go back even if that deletes data that the earlier revision cannot keep")
     migrate.set_defaults(func=cmd_migrate)
     return p
 

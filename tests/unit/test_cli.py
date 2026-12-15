@@ -107,14 +107,14 @@ def listening_from_lsof(port: int) -> set[str]:
 
 def test_version_comes_from_the_package_metadata(env, tmp_path):
     expected = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    assert expected == "0.2.0" == version("manypens")
+    assert expected == "0.3.0" == version("manypens")
     r = manypens("--version", env=env, cwd=tmp_path)
-    assert (r.returncode, r.stdout, r.stderr) == (0, "0.2.0\n", "")
+    assert (r.returncode, r.stdout, r.stderr) == (0, "0.3.0\n", "")
     r = subprocess.run([sys.executable, "-m", "manypens", "--version"], cwd=tmp_path, env=env, capture_output=True,
                        text=True, timeout=60)
-    assert (r.returncode, r.stdout) == (0, "0.2.0\n")
+    assert (r.returncode, r.stdout) == (0, "0.3.0\n")
     from manypens import __version__
-    assert __version__ == "0.2.0"
+    assert __version__ == "0.3.0"
 
 
 def test_without_a_command_the_help_is_shown(env, tmp_path):
@@ -234,6 +234,32 @@ def test_the_setup_address_of_init_has_the_configured_port_and_says_that_serve_m
     assert "--port" not in r.stdout
 
 
+def test_serve_writes_its_access_log_to_standard_output_as_it_is(monkeypatch):
+    """The output that turns a closed pipe into devnull is for the commands that print and end: the
+    access log of the server goes to standard output as it is, so that a closed one shows as an
+    error of the log."""
+    from manypens import cli
+
+    seen = {}
+
+    def record(name):
+        def command(args):
+            seen[name] = sys.stdout
+            return 0
+
+        return command
+
+    for name in ("serve", "migrate", "init"):
+        monkeypatch.setattr(cli, f"cmd_{name}", record(name))
+    stdout = sys.stdout
+    for name in ("serve", "migrate", "init"):
+        assert cli.main([name]) == 0
+    assert seen["serve"] is stdout
+    assert isinstance(seen["migrate"], cli.ReaderMayLeave)
+    assert isinstance(seen["init"], cli.ReaderMayLeave)
+    assert sys.stdout is stdout
+
+
 @pytest.mark.parametrize("unbuffered", ["", "1"])
 def test_init_whose_output_is_closed_by_its_reader_does_its_work_and_ends_without_a_traceback(
         env, tmp_path, unbuffered):
@@ -318,6 +344,58 @@ def test_init_in_a_data_directory_of_another_user_says_who_has_to_own_it(tmp_pat
     assert err == (f"manypens init: {data / 'manypens.toml'} cannot be created or read (Permission denied). The data "
                    f"directory and everything in it have to belong to the user who runs ManyPens (this process runs "
                    f"as the user {os.getuid()}).\n")
+
+
+def test_init_below_a_directory_this_user_may_not_enter_says_so(env, tmp_path):
+    """A data directory below a directory that the user of the process may not enter: init can neither see nor
+    create it and ends with a message and exit code 2, not with a traceback. As root, who may enter every directory,
+    the command runs as another user."""
+    as_root = os.geteuid() == 0
+    work = Path(tempfile.mkdtemp(prefix="manypens-closed-", dir="/tmp")) if as_root else tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    work.chmod(0o755)
+    closed = work / "closed"
+    closed.mkdir(mode=0o700)
+    closed.chmod(0o700 if as_root else 0o000)
+    uid, gid = (10001, 10001) if as_root else (os.getuid(), os.getgid())
+    home = work / "home"
+    home.mkdir()
+    if as_root:
+        os.chown(home, uid, gid)
+    data = closed / "data"
+    try:
+        r = subprocess.run([str(MANYPENS_COMMAND), "init", "--data-dir", str(data)], cwd=work,
+                           env={**env, "HOME": str(home)}, capture_output=True, text=True, timeout=120,
+                           **({"user": uid, "group": gid, "extra_groups": []} if as_root else {}))
+    finally:
+        closed.chmod(0o700)
+        if as_root:
+            shutil.rmtree(work, ignore_errors=True)
+    assert r.returncode == 2, (r.stdout, r.stderr)
+    assert r.stderr == (f"manypens init: The data directory {data} cannot be reached (Permission denied). Every "
+                        f"directory on the way to it has to let the user who runs ManyPens enter it (this process "
+                        f"runs as the user {uid}).\n"), r.stderr
+
+
+def test_init_below_a_closed_directory_says_so_where_exists_answers_false(tmp_path, monkeypatch, capsys):
+    """From Python 3.14 on, Path.exists answers False for a path it may not look at instead of raising; the message
+    stays the same. Simulated in this process: the path cannot be looked at, and Path.exists says False."""
+    from manypens import cli
+
+    data = tmp_path / "closed" / "data"
+    real_stat = os.stat
+
+    def refused(path, *args, **kwargs):
+        if Path(path) == data:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", refused)
+    monkeypatch.setattr(Path, "exists", lambda self, **kwargs: False)
+    assert cli.main(["init", "--data-dir", str(data)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"manypens init: The data directory {data} cannot be reached (Permission denied). Every "
+                          "directory on the way to it has to let the user who runs ManyPens enter it"), err
 
 
 def sqlite_refuses(monkeypatch, *refused: Path) -> None:
@@ -628,7 +706,7 @@ def test_serve_an_initialized_data_directory(env, tmp_path):
         log = (tmp_path / "serve.log").read_text()
         assert proc.poll() is None, log[-3000:]
         health = httpx.get(f"{url}/api/health", timeout=5)
-        assert health.json() == {"status": "ok", "database": "ok", "version": "0.2.0"}
+        assert health.json() == {"status": "ok", "database": "ok", "version": "0.3.0"}
         page = httpx.get(f"{url}/", timeout=5)
         assert page.status_code == 200 and "<title>ManyPens</title>" in page.text
         assert httpx.get(f"{url}/api/session", timeout=5).json()["setupRequired"] is True
