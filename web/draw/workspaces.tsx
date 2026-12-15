@@ -54,6 +54,9 @@ function NameDialog(props: {
   const formId = useId();
   async function submit(e: FormEvent) {
     e.preventDefault();
+    // The buttons are disabled while the name is sent, and a disabled button gives the focus away: it waits in the
+    // field instead, to correct the name after a refusal, and so that Escape still reaches the dialog
+    document.getElementById(props.fieldId)?.focus();
     setBusy(true);
     setError("");
     try {
@@ -61,9 +64,6 @@ function NameDialog(props: {
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
-      // The submit button was disabled while the name was sent and so gave the focus away: back into the field, to
-      // correct the name, and so that Escape still reaches the dialog
-      requestAnimationFrame(() => document.getElementById(props.fieldId)?.focus());
     }
   }
   return (
