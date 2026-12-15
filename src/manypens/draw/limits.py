@@ -11,6 +11,7 @@ schema validator checks that on import.
 
 import json
 import math
+import re
 from dataclasses import dataclass
 from functools import cache
 
@@ -39,6 +40,28 @@ def field_names() -> frozenset[str]:
 def id_pattern() -> str:
     """Format of the element ids (`$defs.uuid` in the schema)."""
     return schema()["$defs"]["uuid"]["pattern"]
+
+
+@dataclass(frozen=True)
+class StyleValues:
+    """The values the style of an element may take (`$defs.style` in the schema)."""
+
+    color: re.Pattern[str]  # of strokeColor and of the fill color
+    fill_patterns: tuple[str, ...]
+    stroke_widths: tuple[int, ...]
+    stroke_styles: tuple[str, ...]
+
+
+@cache
+def style_values() -> StyleValues:
+    d = schema()["$defs"]
+    style = d["style"]["properties"]
+    return StyleValues(
+        color=re.compile(d["color"]["pattern"]),
+        fill_patterns=tuple(style["fill"]["properties"]["pattern"]["enum"]),
+        stroke_widths=tuple(style["strokeWidth"]["enum"]),
+        stroke_styles=tuple(style["strokeStyle"]["enum"]),
+    )
 
 
 @dataclass(frozen=True)
@@ -121,6 +144,11 @@ def finite(v) -> bool:
         return math.isfinite(float(v))
     except OverflowError:
         return False
+
+
+def finite_number(v) -> bool:
+    """A number (not a bool) that is finite and fits in a float."""
+    return _num(v) and finite(v)
 
 
 def non_finite(value, path: Position = ()) -> Position | None:

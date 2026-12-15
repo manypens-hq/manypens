@@ -23,6 +23,14 @@ release may change.
   inside the window, and the text being edited stays visible above the
   on-screen keyboard.
 
+### Fixed
+
+- **Colors in upper case from other clients.** A board element whose color
+  another client stored in upper case (such as `#0B7285`) is no longer left
+  out of the export, of `draw_read_board`, and of the PNG images: it keeps
+  its color, written in lower case. A value that is no color at all falls
+  back to the default color, as in the editor.
+
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, previews

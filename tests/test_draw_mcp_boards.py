@@ -40,6 +40,7 @@ import pytest
 from conftest import ADMIN_PASSWORD, Instance, _instance, api_client
 from mcp_client import Agent, image_of, text_of
 from PIL import Image
+from pycrdt import Doc, Map
 from sqlalchemy.orm import Session as DbSession
 from tool_site import STANDIN, distribution, recorded
 
@@ -48,7 +49,7 @@ from manypens.draw import guide
 from manypens.draw.agent_edits import measure_text
 from manypens.draw.boardio import FORMAT
 from manypens.draw.limits import schema
-from manypens.draw.models import Board
+from manypens.draw.models import Board, BoardUpdate
 
 IMAGE_BYTES = 3000
 # Images of a workspace with room for large requests (BOARD_TEST_ROOMY): their requests may have
@@ -844,6 +845,46 @@ def test_a_name_stored_before_the_rule_keeps_working(team: Team) -> None:
         "direction of the text",
     )
     assert team.boards()[board] == stored
+
+
+def test_an_element_with_a_color_in_upper_case_stays_on_the_board(team: Team) -> None:
+    """A color in upper case, stored by a client other than the editor, is read in lower case:
+    the element is part of the board, not left out as invalid; what is no color at all gets the
+    default."""
+    board = team.board_named("Colors")
+    el = {
+        "id": "00000000-0000-4000-8000-0000000000c1",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 120,
+        "height": 60,
+        "angle": 0,
+        "z": 1,
+        "groupIds": [],
+        "seed": 7,
+    }
+    style = {
+        "strokeColor": "#0B7285",
+        "fill": {"color": "#ZZZZZZ", "pattern": "solid"},
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1,
+    }
+    doc = Doc()
+    doc["elements"] = elements = Map()
+    elements[el["id"]] = Map({**el, "style": Map(style)})
+    engine = make_engine(team.site.instance.database_url)
+    try:
+        with DbSession(engine) as db, db.begin():
+            db.add(BoardUpdate(board_id=uuid.UUID(board), data=doc.get_update()))
+    finally:
+        engine.dispose()
+    read = ok(team.viewer.call("draw_read_board", {"board_id": board}))["board"]
+    (stored,) = read["elements"]
+    assert stored["id"] == el["id"]
+    assert stored["style"]["strokeColor"] == "#0b7285"
+    assert stored["style"]["fill"] == {"color": None, "pattern": "solid"}
 
 
 def test_a_call_with_wrong_arguments_is_logged_with_the_message_alone(team: Team) -> None:

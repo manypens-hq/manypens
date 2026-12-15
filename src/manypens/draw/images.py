@@ -191,6 +191,14 @@ def keep_row(db: DbSession, image_id: str, mime: str, width: int, height: int, s
     db.execute(statement.on_conflict_do_update(index_elements=[Image.id], set_={"size": statement.excluded.size}))
 
 
+def add_to_board(db: DbSession, board_id: uuid.UUID, image_id: str, mime: str, width: int, height: int,
+                 size: int) -> None:
+    """The row of an image (keep_row) and its link to the board, in the transaction of `db`: what every way of
+    storing an image for a board does before its file is saved."""
+    keep_row(db, image_id, mime, width, height, size)
+    insert_ignore(db, BoardImage, board_id=board_id, image_id=image_id)
+
+
 @router.post("/boards/{board_id}/images", status_code=201, dependencies=[Depends(require_csrf)])
 async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
     """The image is the part `file` of a multipart form. The body is read only after the check of the role, and at
@@ -232,8 +240,7 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     def keep() -> str:
         board_for(db, me, board_id, Action.EDIT_CONTENT)  # again: the permissions may have changed in the meantime
         image_id = hashlib.sha256(content).hexdigest()
-        keep_row(db, image_id, mime, width, height, len(content))
-        insert_ignore(db, BoardImage, board_id=board_id, image_id=image_id)
+        add_to_board(db, board_id, image_id, mime, width, height, len(content))
         store(request).save(file_name(image_id, mime), content)
         db.commit()
         request.app.state.events.emitter("draw").emit(

@@ -481,8 +481,7 @@ class BoardTools(Tools):
                     if row is None or row.workspace_id != key["workspace_id"]:  # deleted meanwhile
                         raise Denied("not_found", f"Board {board_id} not found")
                     self.storing()
-                    images.keep_row(db, image_id, mime, width, height, len(content))
-                    insert_ignore(db, BoardImage, board_id=board[0], image_id=image_id)
+                    images.add_to_board(db, board[0], image_id, mime, width, height, len(content))
                     self.app.state.images.save(images.file_name(image_id, mime), content)
                     db.commit()
                 self.app.state.events.emitter("draw").emit(
