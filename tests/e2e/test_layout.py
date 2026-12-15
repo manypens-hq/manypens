@@ -587,30 +587,43 @@ def test_the_row_is_laid_out_again_when_the_head_grows(browser: Browser, fresh_i
     page.context.close()
 
 
-def test_the_shorter_row_settles_at_every_width(browser: Browser, fresh_instance):
-    """At the widths where the read links just fit with or without their text, the row settles on one form instead of
-    switching back and forth."""
-    setup = create_board(fresh_instance, ("Anna", "Ben"))
-    open_board(browser, setup, "Ben")
-    page = browser.new_context(viewport={"width": 1030, "height": 800}).new_page()
-    browser_login(page, setup.url, setup.emails["Anna"])
+@pytest.mark.parametrize(
+    ("finger", "name", "people"),
+    [(False, "Anna", 2), (True, "Anna", 1), (True, "Anna", 2), (True, "Ben", 3)],
+    ids=["mouse-owner-2", "finger-owner-1", "finger-owner-2", "finger-editor-3"],
+)
+def test_the_shorter_row_settles_at_every_width(browser: Browser, fresh_instance, finger, name, people):
+    """At the widths where the head and the read links just fit with or without their text, the row settles on one
+    form instead of switching back and forth, and no island covers another."""
+    names = ("Anna", "Ben", "Cleo")[: max(people, 2)]
+    setup = create_board(fresh_instance, names)
+    others = [open_board(browser, setup, n) for n in names[:people] if n != name]
+    page = browser.new_context(viewport={"width": 1000, "height": 800}, has_touch=finger, is_mobile=finger).new_page()
+    browser_login(page, setup.url, setup.emails[name])
     page.goto(f"{setup.url}/draw/b/{setup.board_id}")
     wait_synced(page)
-    expect(page.get_by_test_id("participant")).to_have_count(2)
-    for width in range(1030, 1062, 2):
+    expect(page.get_by_test_id("participant")).to_have_count(len(others) + 1)
+    for width in [*range(1000, 1190, 3), *range(1190, 1000, -5)]:
         page.set_viewport_size({"width": width, "height": 800})
-        page.wait_for_timeout(150)
+        page.wait_for_timeout(120)
         changes = page.evaluate(
             """() => new Promise((done) => {
                 let n = 0;
                 const watch = new MutationObserver((list) => { n += list.length; });
                 for (const el of document.querySelectorAll('.board-head, [data-testid=board-share]'))
                     watch.observe(el, { attributes: true, attributeFilter: ['class'] });
-                setTimeout(() => { watch.disconnect(); done(n); }, 400);
+                setTimeout(() => { watch.disconnect(); done(n); }, 300);
             })"""
         )
         assert changes == 0, (width, changes)
-        # With the circles of two participants the row fits from 1046 px on; below, the tools take the next row
-        if width >= 1046:
+        boxes = sorted(top_islands(page).values(), key=lambda b: b["x"])
+        for a, b in zip(boxes, boxes[1:], strict=False):
+            if abs(a["y"] - b["y"]) < 1:
+                assert a["x"] + a["width"] <= b["x"] + 0.5, (width, a, b)
+        # With the circles of two participants and a mouse the row fits from 1046 px on; below, the tools take the
+        # next row
+        if not finger and width >= 1046:
             assert {b["y"] for b in top_islands(page).values()} == {MARGIN}, width
     page.context.close()
+    for other in others:
+        other.context.close()

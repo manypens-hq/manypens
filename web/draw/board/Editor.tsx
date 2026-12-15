@@ -483,12 +483,20 @@ export function Editor(props: {
         sizes[id] = id === "toolbar" && toolbarVertical(layout.toolbar) ? { width: h, height: w } : { width: w, height: h };
       }
       // The head is placed first and never moves. Head and participants are measured with and without their texts:
-      // what a text takes is known from when it was shown last (6 px is the gap between arrow and name)
+      // what a text takes is known from when it was shown last.
       // Widths with their fractions, so that both forms give the same sums (whole pixels round apart)
       const width = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
       const head = { ...headBox(), width: width(headRef.current) || headBox().width };
       const name = backNameRef.current;
-      if (width(name) > 0) backNameWidth.current = width(name) + 6;
+      const back = name?.parentElement;
+      if (width(name) > 0 && back) {
+        // Without its name the back link keeps its padding and arrow, but never gets narrower than its min-width
+        // (with a coarse pointer that is a 44 px square, wider than arrow and padding)
+        const style = getComputedStyle(back);
+        const gap = parseFloat(style.columnGap) || 0;
+        const shortBack = Math.max(parseFloat(style.minWidth) || 0, width(back) - width(name) - gap);
+        backNameWidth.current = width(back) - shortBack;
+      }
       const nameShown = width(name) > 0 ? backNameWidth.current : 0;
       const participants = width(participantsRef.current);
       if (participants > 0) sizes.participants = { ...sizes.participants, width: participants };
