@@ -81,7 +81,7 @@ from manypens.core.realtime import (
     CLOSE_SESSION_ENDED,
     HEARTBEAT,
     HEARTBEAT_S,
-    _origin_ok,
+    origin_ok,
 )
 
 from . import boards, readlinks, yupdate
@@ -177,7 +177,8 @@ class GuestAllowances:
 
 class Room(foundation.Room):
     def __init__(self, board_id: uuid.UUID) -> None:
-        super().__init__(board_id)
+        # Pointers within the coordinates of the format (symmetric around 0, as the schema defines them)
+        super().__init__(board_id, pointer_limit=limits().coordinate.max)
         self.doc = Doc()
         self.shadow = Doc()  # shadow copy: an update is checked here before it reaches the room
         self.loaded = False
@@ -917,7 +918,7 @@ async def _heartbeat(ws: WebSocket) -> None:
 
 @router.websocket("/ws/boards/{board_id}")
 async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
-    if not _origin_ok(ws):
+    if not origin_ok(ws):
         await ws.close(code=CLOSE_FORBIDDEN)
         return
     role = await run_in_threadpool(_role_for, ws, board_id)

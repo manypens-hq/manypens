@@ -6,7 +6,7 @@ import * as Y from "yjs";
 import { api, apiWithHeaders, sessionEnded, uploadFile, Icon, type IconName, nightColor, NIGHT_CANVAS, useDark, KALAM_URL } from "@manypens/shell";
 import { errorMessage, locale, t, tCount, type TextKey } from "../i18n";
 import { importedElementIds, importFile } from "../importfile";
-import { corners, elementBox, insideBox, resize, rotationAngle, rotationHandle, topmostAt, unionBox, type Corner } from "./geometry";
+import { corners, elementBox, insideBox, intersects, resize, rotationAngle, rotationHandle, topmostAt, unionBox, type Corner } from "./geometry";
 import {
   FONT_FAMILY,
   LABEL_FONT_SIZE,
@@ -50,7 +50,6 @@ import {
 import { LayoutMenu } from "./LayoutMenu";
 import { Menu, type MenuItem } from "./Menu";
 import { makePayload, parsePayload, pasteElements, PASTE_OFFSET, type ClipPayload } from "./clipboard";
-import { intersects } from "./geometry";
 import { matchShortcut, type ShortcutAction } from "./shortcuts";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { Participants, peersFrom, Pointers, type Peer } from "./Presence";

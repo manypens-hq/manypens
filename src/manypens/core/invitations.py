@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 from . import security
 from .auth import (
     Db,
-    _check_account_fields,
     account_json,
+    check_account_fields,
     check_email,
     error,
     new_password,
@@ -177,7 +177,7 @@ def register(body: RegisterIn, request: Request, response: Response, db: Db) -> 
     if not body.token:
         raise error(403, "invitation_required")
     inv = _valid_invitation(db, body.token)
-    _check_account_fields(inv.email, body.name, password)
+    check_account_fields(inv.email, body.name, password)
     if db.scalar(select(Account).where(Account.email == inv.email)):
         raise error(403, "invitation_invalid")
     db.rollback()  # no transaction and no connection while hashing

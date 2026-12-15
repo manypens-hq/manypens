@@ -46,17 +46,16 @@ from starlette.requests import ClientDisconnect
 from manypens.core import bodylimit, security
 from manypens.core.auth import CurrentSession, Db, error, require_csrf
 from manypens.core.config import Settings
-from manypens.core.db import insert_ignore
 from manypens.core.models import Account, utcnow
 from manypens.core.permissions import Action, Forbidden, NotFound, check_workspace
 from manypens.core.quotas import Limit, exceeded
-from manypens.core.workspaces import NAME_MAX, Me, _name, _ws
+from manypens.core.workspaces import NAME_MAX, Me, checked_name, workspace_role
 
 from . import images, mcp_jobs
 from .boards import (
     TooManyBoards,
-    _board,
     board_created,
+    board_for,
     board_json,
     boards_limit,
     check_board,
@@ -64,7 +63,7 @@ from .boards import (
     make_room,
     too_many_boards,
 )
-from .limits import limits, non_finite, schema, violations
+from .limits import finite_number, limits, non_finite, schema, style_values, violations
 from .models import Board, BoardImage, Image
 from .readlinks import board_for_viewing
 
@@ -242,7 +241,7 @@ def _limit_of(el: dict, path: tuple) -> int | None:
     return None
 
 
-def _deepest(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
+def deepest_error(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
     """For oneOf/anyOf (element types) take the error of the matching branch, not "matches no type"."""
     while error.context:
         same_type = [e for e in error.context
@@ -252,7 +251,7 @@ def _deepest(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
 
 
 def schema_error(error: jsonschema.ValidationError) -> HTTPException:
-    error = _deepest(error)
+    error = deepest_error(error)
     parts = list(error.absolute_path)
     field = ""
     if error.validator == "required":
@@ -276,26 +275,33 @@ def schema_error(error: jsonschema.ValidationError) -> HTTPException:
 # --- Export -----------------------------------------------------------------------------------------------------
 
 
-def _number(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+def _color(value) -> str | None:
+    """A color of the format, in lower case (#ABCDEF is the color #abcdef); None for anything else."""
+    if not isinstance(value, str):
+        return None
+    color = value.lower()
+    return color if style_values().color.fullmatch(color) else None
 
 
 def _style(raw) -> dict:
-    """Like cleanStyle in the editor: invalid values fall back to the default."""
+    """Like cleanStyle in the editor: every value the schema allows is kept, any other falls back to the default."""
+    allowed = style_values()
     v = raw if isinstance(raw, dict) else {}
     fill = v.get("fill") if isinstance(v.get("fill"), dict) else {}
-    color_ok = isinstance(fill.get("color"), str) and len(fill["color"]) == 7 and fill["color"].startswith("#")
-    style = {
-        "strokeColor": v["strokeColor"] if isinstance(v.get("strokeColor"), str) and len(v["strokeColor"]) == 7
-        and v["strokeColor"].startswith("#") else DEFAULT_STYLE["strokeColor"],
-        "fill": {"color": fill["color"] if color_ok else None,
-                 "pattern": fill.get("pattern") if fill.get("pattern") in ("solid", "hachure", "cross-hatch", "dots")
-                 else "hachure"},
-        "strokeWidth": v["strokeWidth"] if v.get("strokeWidth") in (1, 2, 4) else 2,
-        "strokeStyle": v.get("strokeStyle") if v.get("strokeStyle") in ("solid", "dashed", "dotted") else "solid",
-        "opacity": v["opacity"] if _number(v.get("opacity")) and 0.1 <= v["opacity"] <= 1 else 1,
+    default = DEFAULT_STYLE
+
+    def one_of(value, values: tuple, fallback):
+        return value if value in values else fallback
+
+    opacity = v.get("opacity")
+    return {
+        "strokeColor": _color(v.get("strokeColor")) or default["strokeColor"],
+        "fill": {"color": _color(fill.get("color")),
+                 "pattern": one_of(fill.get("pattern"), allowed.fill_patterns, default["fill"]["pattern"])},
+        "strokeWidth": one_of(v.get("strokeWidth"), allowed.stroke_widths, default["strokeWidth"]),
+        "strokeStyle": one_of(v.get("strokeStyle"), allowed.stroke_styles, default["strokeStyle"]),
+        "opacity": opacity if finite_number(opacity) and limits().opacity.ok(opacity) else default["opacity"],
     }
-    return style
 
 
 def _int_if_whole(v):
@@ -316,7 +322,9 @@ def _in_order(value: Any) -> Any:
     return value
 
 
-def _clean(raw: dict, element_id: str) -> dict:
+def clean_element(raw: dict, element_id: str) -> dict:
+    """An element as the export writes it: with its ID, the complete style, whole numbers as integers, and its fields
+    in a fixed order (id and type first, then the others by name). Whether it is valid is checked afterwards."""
     el = _cleaned(raw, element_id)
     ordered = _in_order(el)
     return {**{key: ordered[key] for key in LEADING_FIELDS if key in ordered}, **ordered}
@@ -328,18 +336,13 @@ def _cleaned(raw: dict, element_id: str) -> dict:
     el["style"] = _style(raw.get("style"))
     el.setdefault("groupIds", [])
     angle = el.get("angle", 0)
-    el["angle"] = angle % TWO_PI if _number(angle) else 0
+    el["angle"] = angle % TWO_PI if finite_number(angle) else 0
     for key in ("seed", "z", "fontSize"):
         if key in el:
             el[key] = _int_if_whole(el[key])
     if isinstance(el.get("label"), dict) and "fontSize" in el["label"]:
         el["label"] = {**el["label"], "fontSize": _int_if_whole(el["label"]["fontSize"])}
     return el
-
-
-def elements_of(doc: Doc) -> list[dict]:
-    """All valid elements of the document, sorted by layer (with the number of skipped ones: `export_elements`)."""
-    return export_elements(doc)[0]
 
 
 def export_elements(doc: Doc) -> tuple[list[dict], int]:
@@ -362,7 +365,7 @@ def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
         if not isinstance(raw, dict):
             skipped += 1
             continue
-        el = _clean(raw, element_id)
+        el = clean_element(raw, element_id)
         # violations() also refuses non-finite numbers, which the schema validator would accept as numbers
         if not violations(el) and element_valid(el):
             out.append(el)
@@ -756,8 +759,8 @@ def check_document(doc) -> list[tuple[str, bytes]]:
                 raise import_error(json_path(parts), "invalid_value")
             raise import_error(json_path(parts), kind, limit=_limit_of(el, path))
     # An embedded image above the maximum size: report the size instead of "invalid value"
-    images_raw = doc.get("images") if isinstance(doc, dict) else None
-    for key, img in (images_raw.items() if isinstance(images_raw, dict) else []):
+    embedded_raw = doc.get("images") if isinstance(doc, dict) else None
+    for key, img in (embedded_raw.items() if isinstance(embedded_raw, dict) else []):
         data = img.get("data") if isinstance(img, dict) else None
         # Exact decoded length: 3 bytes per 4 characters, minus the padding characters "="
         too_big = isinstance(data, str) and (len(data) > limits().image_base64_length
@@ -767,7 +770,6 @@ def check_document(doc) -> list[tuple[str, bytes]]:
             raise import_error(json_path(["images", key, "data"]), "image_too_large")
     errors = sorted(validator().iter_errors(doc), key=lambda e: list(map(str, e.absolute_path)))
     # An image key that is not an imageId: the message names the key (otherwise only "$.images")
-    embedded_raw = doc.get("images") if isinstance(doc, dict) else None
     if errors and isinstance(embedded_raw, dict):
         for key in embedded_raw:
             if not re.search(schema()["$defs"]["imageId"]["pattern"], key):
@@ -829,14 +831,13 @@ def encode_images(embedded: list[tuple[str, bytes]]) -> list[EncodedImage]:
 def store_images(request: Request, db: DbSession, board_id: uuid.UUID,
                  encoded: list[EncodedImage]) -> Callable[[], None]:
     """The images of an import onto the board, in the transaction of `db` (the one of the elements, manypens.draw.
-    realtime.Hub.add): their rows now, held until the commit (images.keep_row; in the order of their ids, so that two
-    imports of the same images never wait for each other in turn); the result writes their files into the image store
-    (each under a name of its own and then renamed), which Hub.add calls after the last check, right before the
+    realtime.Hub.add): their rows now, held until the commit (images.add_to_board; in the order of their ids, so that
+    two imports of the same images never wait for each other in turn); the result writes their files into the image
+    store (each under a name of its own and then renamed), which Hub.add calls after the last check, right before the
     commit. The rows become visible only with the commit, so a stored row never lacks its file, and an import refused
     at the last check writes no file."""
     for image in sorted(encoded, key=lambda image: image.new_id):
-        images.keep_row(db, image.new_id, image.mime, image.width, image.height, len(image.content))
-        insert_ignore(db, BoardImage, board_id=board_id, image_id=image.new_id)
+        images.add_to_board(db, board_id, image.new_id, image.mime, image.width, image.height, len(image.content))
 
     def files() -> None:
         for image in encoded:
@@ -913,7 +914,7 @@ def _max_z(doc: Doc) -> float | None:
     zs = []
     for raw in doc.get("elements", type=Map).values():
         z = raw.get("z") if isinstance(raw, (Map, dict)) else None
-        if _number(z):
+        if finite_number(z):
             zs.append(z)
     return max(zs) if zs else None
 
@@ -1042,7 +1043,7 @@ async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     commitment = Commitment(imported)
 
     def check() -> tuple[Limit, Limit]:
-        board, _ = _board(db, me, board_id, Action.EDIT_CONTENT)
+        board, _ = board_for(db, me, board_id, Action.EDIT_CONTENT)
         return import_limits(request, board.workspace_id, me)
 
     async def work(body: bytearray) -> dict:
@@ -1058,8 +1059,8 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
     draw.boards (409 too_many_boards): checked before the file is read, and again when the board is created, under
     the lock of the workspace (manypens.draw.boards.make_room), in the transaction that stores the elements.
 
-    The name of the file follows the rule of names (manypens.core.workspaces._name) without the characters that a
-    name stored before that rule may still hold (security.without_name_controls), so that a file exported earlier
+    The name of the file follows the rule of names (manypens.core.workspaces.checked_name) without the characters
+    that a name stored before that rule may still hold (security.without_name_controls), so that a file exported earlier
     can be imported. A name made only of controls of the text direction (and white space) leaves nothing; the board
     is then named IMPORTED_NAME. Every other name is checked as it is: an empty one, for example, is refused with
     422 name_invalid, and one longer than a board name may be (NAME_MAX, while the format allows longer names) with
@@ -1069,7 +1070,7 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
     commitment = Commitment(lambda ids: {**board_json(board), **imported(ids)})
 
     def check() -> tuple[Limit, Limit]:
-        _ws(db, me, workspace_id, Action.EDIT_CONTENT)
+        workspace_role(db, me, workspace_id, Action.EDIT_CONTENT)
         boards.append(boards_limit(request.app, workspace_id, me.id))
         try:
             check_room(db, workspace_id, boards[0])
@@ -1084,7 +1085,7 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
             cleaned = IMPORTED_NAME
         if len(cleaned.strip()) > NAME_MAX:
             raise import_error("$.name", "too_long", limit=NAME_MAX)
-        board.name = _name(cleaned)
+        board.name = checked_name(cleaned)
         board.created_at = board.updated_at = utcnow()
         await import_into(request, board.id, doc, embedded, me, commitment, NewBoard(board, boards[0]))
         await run_in_threadpool(board_created, request, me, board)

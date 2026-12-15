@@ -36,7 +36,7 @@ from manypens.core.permissions import Action
 from manypens.core.quotas import Limit, exceeded
 from manypens.core.workspaces import Me
 
-from .boards import _board
+from .boards import board_for
 from .events import IMAGE_UPLOADED
 from .limits import limits
 from .models import BoardImage, Image
@@ -191,6 +191,14 @@ def keep_row(db: DbSession, image_id: str, mime: str, width: int, height: int, s
     db.execute(statement.on_conflict_do_update(index_elements=[Image.id], set_={"size": statement.excluded.size}))
 
 
+def add_to_board(db: DbSession, board_id: uuid.UUID, image_id: str, mime: str, width: int, height: int,
+                 size: int) -> None:
+    """The row of an image (keep_row) and its link to the board, in the transaction of `db`: what every way of
+    storing an image for a board does before its file is saved."""
+    keep_row(db, image_id, mime, width, height, size)
+    insert_ignore(db, BoardImage, board_id=board_id, image_id=image_id)
+
+
 @router.post("/boards/{board_id}/images", status_code=201, dependencies=[Depends(require_csrf)])
 async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
     """The image is the part `file` of a multipart form. The body is read only after the check of the role, and at
@@ -199,7 +207,7 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     # Every database access runs in the thread pool: storing waits for the write lock (see manypens.core.db), and in the
     # event loop that would stop the realtime channel of every board meanwhile.
     def check() -> tuple[uuid.UUID, Limit]:
-        board, _ = _board(db, me, board_id, Action.EDIT_CONTENT)
+        board, _ = board_for(db, me, board_id, Action.EDIT_CONTENT)
         limit = request.app.state.quotas.limit(QUOTA, MAX_BYTES, workspace_id=board.workspace_id, account_id=me.id)
         # Return the database connection before waiting and re-encoding: otherwise 15 waiting uploads would hold all
         # connections of the pool and every other request would stall (measured: 8–37 s from about 20 concurrent
@@ -230,10 +238,9 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
         raise error(422, "image_invalid") from None
 
     def keep() -> str:
-        _board(db, me, board_id, Action.EDIT_CONTENT)  # again: the permissions may have changed in the meantime
+        board_for(db, me, board_id, Action.EDIT_CONTENT)  # again: the permissions may have changed in the meantime
         image_id = hashlib.sha256(content).hexdigest()
-        keep_row(db, image_id, mime, width, height, len(content))
-        insert_ignore(db, BoardImage, board_id=board_id, image_id=image_id)
+        add_to_board(db, board_id, image_id, mime, width, height, len(content))
         store(request).save(file_name(image_id, mime), content)
         db.commit()
         request.app.state.events.emitter("draw").emit(
@@ -260,8 +267,8 @@ def copy_image(board_id: uuid.UUID, image_id: str, body: ImageCopy, db: Db, me: 
     """Make an image from a visible board available in the target board too (pasting into another board). Requires
     the right to edit the target and the right to view the source board that holds the image; the content stays the
     same."""
-    _board(db, me, board_id, Action.EDIT_CONTENT)
-    _board(db, me, body.sourceBoardId, Action.VIEW)
+    board_for(db, me, board_id, Action.EDIT_CONTENT)
+    board_for(db, me, body.sourceBoardId, Action.VIEW)
     if not _on_board(db, body.sourceBoardId, image_id):
         raise error(404, "not_found")
     image = db.get(Image, image_id)

@@ -24,7 +24,7 @@ Me = Annotated[Account, Depends(require_account)]
 NAME_MAX = 100
 
 
-def _name(value: str) -> str:
+def checked_name(value: str) -> str:
     """The name of a workspace or a board: without leading and trailing white space, 1 to NAME_MAX characters, and
     without control characters (422 name_control_characters): a name is one line of text, and a database cannot
     store every one of them (PostgreSQL no NUL, neither an unpaired surrogate). Neither may it hold a line or
@@ -39,7 +39,9 @@ def _name(value: str) -> str:
     return name
 
 
-def _ws(db: Db, me: Account, workspace_id: uuid.UUID, action: Action) -> Role:
+def workspace_role(db: Db, me: Account, workspace_id: uuid.UUID, action: Action) -> Role:
+    """The role of the account in the workspace if it may do `action` there; otherwise the answer of the API: 404
+    not_found for a workspace it cannot see, 403 forbidden for one it may not do this in."""
     try:
         return check_workspace(db, me.id, workspace_id, action)
     except NotFound:
@@ -86,7 +88,7 @@ def list_workspaces(db: Db, me: Me) -> dict:
 
 @router.post("/workspaces", status_code=201, dependencies=[Depends(require_csrf)])
 def create_workspace(body: NameIn, db: Db, me: Me) -> dict:
-    ws = Workspace(name=_name(body.name))
+    ws = Workspace(name=checked_name(body.name))
     db.add(ws)
     db.flush()
     db.add(Membership(workspace_id=ws.id, account_id=me.id, role=Role.OWNER))
@@ -96,7 +98,7 @@ def create_workspace(body: NameIn, db: Db, me: Me) -> dict:
 
 @router.get("/workspaces/{workspace_id}")
 def get_workspace(workspace_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
-    role = _ws(db, me, workspace_id, Action.VIEW)
+    role = workspace_role(db, me, workspace_id, Action.VIEW)
     ws = db.get(Workspace, workspace_id)
     content = request.app.state.registry.listing(db, workspace_id)  # what the tools hold in it
     return {"id": str(ws.id), "name": ws.name, "role": role, "members": members_json(db, workspace_id), **content}
@@ -146,7 +148,7 @@ def add_member(workspace_id: uuid.UUID, body: MemberIn, request: Request, db: Db
     404 no_addable_account. An address with a control character (NUL, ...) is invalid, 422 email_invalid, as
     everywhere else an address is entered; no account can have one. An account that is a member already gets 409
     already_member, also when a request at the same time added it between the check and the commit."""
-    _ws(db, me, workspace_id, Action.MANAGE)
+    workspace_role(db, me, workspace_id, Action.MANAGE)
     email = body.email.strip().lower()
     if security.has_control_characters(email):
         raise error(422, "email_invalid")
@@ -188,7 +190,7 @@ async def change_role(workspace_id: uuid.UUID, account_id: uuid.UUID, body: Role
     # of the database), and in the event loop that would stop every realtime channel meanwhile. The realtime
     # channels of the tools are told from the event loop after the commit.
     def store() -> tuple[str, list[str]]:
-        _ws(db, me, workspace_id, Action.MANAGE)
+        workspace_role(db, me, workspace_id, Action.MANAGE)
         owners = _lock_owners(db, workspace_id)
         m = _membership(db, workspace_id, account_id)
         if m.role == Role.OWNER and body.role != Role.OWNER and owners <= 1:
@@ -225,7 +227,7 @@ async def change_role(workspace_id: uuid.UUID, account_id: uuid.UUID, body: Role
 async def remove_member(workspace_id: uuid.UUID, account_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
     # Database work in the thread pool, the realtime channel is told from the event loop (as in change_role).
     def store() -> tuple[Role, list[str], dict, dict]:
-        _ws(db, me, workspace_id, Action.MANAGE)
+        workspace_role(db, me, workspace_id, Action.MANAGE)
         owners = _lock_owners(db, workspace_id)
         m = _membership(db, workspace_id, account_id)
         if m.role == Role.OWNER and owners <= 1:

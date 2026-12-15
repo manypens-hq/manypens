@@ -9,8 +9,9 @@ access key serves the MCP tools of every tool.
   401 names the metadata of the protected resource (RFC 9728). While the database cannot be reached for the lookup,
   the endpoint answers 503 with `Retry-After`. The endpoint hands the key it found on to the frame of the call (in
   the ASGI scope of the request, `SCOPE_KEY`), which counts the call against the limit of the key and records it
-  without looking the key up again. Every tool checks the key again when it runs (a key revoked during a session is
-  refused at the next call) and works with the role of the key in the workspace it is bound to.
+  without looking the key up again. A request for a prompt counts against the same limit and is not recorded.
+  Every tool checks the key again when it runs (a key revoked during a session is refused at the next call) and
+  works with the role of the key in the workspace it is bound to.
 - A tool may show the agent of a key to the people in its realtime channel (as a participant with a pointer,
   `Hub.agent_active`).
 - Every call is recorded in the action log (`AgentAction`), refused ones too: the key as its actor, the tool and the
@@ -64,6 +65,10 @@ REQUEST_BYTES = DEFAULT_MAX_REQUEST_BODY_SIZE
 # The entry of the ASGI scope in which the endpoint hands the key it found to the SDK and so to the frame of the call
 # (Audit). The scope is made by the server for each request; a client cannot set an entry of it.
 SCOPE_KEY = "manypens.mcp_key"
+
+# The JSON-RPC error code of a request above the limit of its key: one of the codes JSON-RPC leaves to the server
+# (-32000 to -32099).
+RATE_LIMITED = -32000
 
 # What a key cannot do when its role is below what an action needs, for the message of a refused call.
 _CANNOT = {Action.VIEW: "see this workspace", Action.EDIT_CONTENT: "make changes",
@@ -386,20 +391,35 @@ class Audit:
             return None
         return None
 
+    def _over_the_limit(self, key: dict) -> str | None:
+        """Count a request of the key against the limit of MCP requests per key. None: counted; otherwise the
+        message for the agent, with the time to wait."""
+        limiter = self.app.state.limits.mcp
+        if not (retry := limiter.hit(str(key["id"]))):
+            return None
+        return limiter.rule.message or (
+            f"Too many requests: at most {limiter.rule.limit} tool calls in "
+            f"{limiter.rule.window_s:g} s per access key. Try again in {retry} s.")
+
     async def __call__(self, ctx, call_next):
-        if getattr(ctx, "method", None) != "tools/call":
+        method = getattr(ctx, "method", None)
+        if method == "prompts/get":
+            # A prompt counts against the limit of the key like a tool call, so that asking for prompts cannot
+            # load the server without bound. It is not recorded: it changes nothing, and its text is that of a
+            # tool, whose calls are recorded. Above the limit the answer is a JSON-RPC error (a prompt has no
+            # result that could say it).
+            key = await self._key(ctx)
+            if key is not None and (message := self._over_the_limit(key)):
+                raise MCPError(RATE_LIMITED, message)
+            return await call_next(ctx)
+        if method != "tools/call":
             return await call_next(ctx)
         # Every tool call counts per key, also one with invalid arguments or for an unknown tool; above the limit it
         # does not run and is recorded as rate_limited.
         key = await self._key(ctx)
-        if key is not None:
-            limiter = self.app.state.limits.mcp
-            if retry := limiter.hit(str(key["id"])):
-                message = limiter.rule.message or (
-                    f"Too many requests: at most {limiter.rule.limit} tool calls in "
-                    f"{limiter.rule.window_s:g} s per access key. Try again in {retry} s.")
-                await self._refused(ctx, key, limiter.rule.window_s, message)
-                return _error(message)
+        if key is not None and (message := self._over_the_limit(key)):
+            await self._refused(ctx, key, self.app.state.limits.mcp.rule.window_s, message)
+            return _error(message)
         mark = {"logged": False}
         token = _logged.set(mark)
         params = dict(getattr(ctx, "params", None) or {})
@@ -638,7 +658,8 @@ def _without_values(text: str, arguments, *more) -> str | None:
 _DOC_LINK = re.compile(r"^[ \t]*For further information visit https?://\S+[ \t]*(?:\n|$)", re.MULTILINE)
 
 
-def _ok(text: str, structured: dict) -> CallToolResult:
+def tool_result(text: str, structured: dict) -> CallToolResult:
+    """The answer of a tool that succeeded: the text for the model and the same content as structured data."""
     return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=structured)
 
 

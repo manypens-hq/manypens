@@ -32,12 +32,12 @@ from starlette.concurrency import run_in_threadpool
 
 from manypens.core import events
 from manypens.core.db import insert_ignore
-from manypens.core.mcp_server import REQUEST_BYTES, Denied, Tools, _ok, new_server
+from manypens.core.mcp_server import REQUEST_BYTES, Denied, Tools, new_server, tool_result
 from manypens.core.models import ACTOR_KEY, utcnow
 from manypens.core.permissions import Action, allowed
 from manypens.core.quotas import Limit
 from manypens.core.values import kind_of
-from manypens.core.workspaces import NAME_MAX, _name
+from manypens.core.workspaces import NAME_MAX, checked_name
 
 from . import agent_edits, boardio, boards, guide, images, mcp_jobs, yupdate
 from .boardio import FORMAT
@@ -130,7 +130,7 @@ class BoardTools(Tools):
             text = f"{counted(len(boards), 'board')} in the workspace:\n" + "\n".join(lines)
             if any("url" not in b for b in boards):
                 text += "\n" + NO_LINKS
-            return _ok(text, {"boards": boards}), []
+            return tool_result(text, {"boards": boards}), []
 
         return await self.run(ctx, "draw_list_boards", Action.VIEW, None, work)
 
@@ -164,7 +164,7 @@ class BoardTools(Tools):
             url = self.link(board[0])
             structured = {"board": doc, "images": images, "summary": text} | _url(url)
             where = _where("the board", board[1], url)
-            return _ok(f"{text}\n\n{where}\n\nBoard as manypens-board/v1:\n{board_json}", structured), []
+            return tool_result(f"{text}\n\n{where}\n\nBoard as manypens-board/v1:\n{board_json}", structured), []
 
         return await self.run(ctx, "draw_read_board", Action.VIEW, board_id, work)
 
@@ -211,7 +211,7 @@ class BoardTools(Tools):
                 url = self.link(board[0])
                 data |= _url(url)
                 text += "\n" + _where("the board", board[1], url)
-            return _ok(text, data), res.ids
+            return tool_result(text, data), res.ids
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, board_id, work)
 
@@ -321,7 +321,7 @@ class BoardTools(Tools):
             text = (f'Board "{board.name}" created (id {board.id}). It is empty; add elements with '
                     f'draw_create_elements. {_where("the board", board.name, url)}')
             structured = {"id": str(board.id), "name": board.name} | _url(url)
-            return _ok(text, structured), [str(board.id)], (board.id, board.name)
+            return tool_result(text, structured), [str(board.id)], (board.id, board.name)
 
         return await self.run(ctx, "draw_create_board", Action.EDIT_CONTENT, None, work)
 
@@ -367,7 +367,7 @@ class BoardTools(Tools):
             url = self.link(board[0])
             text += " " + _where("the board", clean, url)
             structured = {"id": str(board[0]), "name": clean, "changed": before is not None} | _url(url)
-            return _ok(text, structured), [], (board[0], clean)
+            return tool_result(text, structured), [], (board[0], clean)
 
         return await self.run(ctx, "draw_rename_board", Action.EDIT_CONTENT, board_id, work)
 
@@ -418,7 +418,7 @@ class BoardTools(Tools):
             text += " " + _where("the copy", new.name, url)
             structured = {"id": str(new.id), "name": new.name, "source": {"id": str(board[0]), "name": board[1]},
                           "elements": count, "images": len(copy["images"]), "skipped": copy["skipped"]} | _url(url)
-            return _ok(text, structured), [str(new.id)]
+            return tool_result(text, structured), [str(new.id)]
 
         return await self.run(ctx, "draw_copy_board", Action.EDIT_CONTENT, board_id, work)
 
@@ -481,8 +481,7 @@ class BoardTools(Tools):
                     if row is None or row.workspace_id != key["workspace_id"]:  # deleted meanwhile
                         raise Denied("not_found", f"Board {board_id} not found")
                     self.storing()
-                    images.keep_row(db, image_id, mime, width, height, len(content))
-                    insert_ignore(db, BoardImage, board_id=board[0], image_id=image_id)
+                    images.add_to_board(db, board[0], image_id, mime, width, height, len(content))
                     self.app.state.images.save(images.file_name(image_id, mime), content)
                     db.commit()
                 self.app.state.events.emitter("draw").emit(
@@ -497,7 +496,7 @@ class BoardTools(Tools):
                     f'{width}, "height": {height}}} (scale width and height alike to keep its proportions).')
             structured = {"imageId": image_id, "mimeType": mime, "width": width, "height": height,
                           "size": len(content)}
-            return _ok(text, structured), [image_id]
+            return tool_result(text, structured), [image_id]
 
         return await self.run(ctx, "draw_upload_image", Action.EDIT_CONTENT, board_id, work)
 
@@ -529,11 +528,11 @@ def _url(url: str | None) -> dict[str, str]:
 
 
 def _board_name(name: str) -> str:
-    """The name of a board by the rules of the web interface (manypens.core.workspaces._name): without leading and
-    trailing spaces, 1 to NAME_MAX characters, no control characters (including the line and paragraph separators
-    and the controls that embed, override, or isolate a direction of the text)."""
+    """The name of a board by the rules of the web interface (manypens.core.workspaces.checked_name): without
+    leading and trailing spaces, 1 to NAME_MAX characters, no control characters (including the line and paragraph
+    separators and the controls that embed, override, or isolate a direction of the text)."""
     try:
-        return _name(name if isinstance(name, str) else "")
+        return checked_name(name if isinstance(name, str) else "")
     except HTTPException as exc:
         if getattr(exc, "detail", None) == {"code": "name_control_characters"}:
             raise Denied("invalid", "The name of a board is one line of text without control characters (such as "
@@ -560,6 +559,11 @@ def _within_call(elements: list) -> None:
 
 def _mb(size: int) -> str:
     return f"{size / 1_000_000:g} MB"
+
+
+def _range(limit) -> str:
+    """A range of the format as the descriptions write it, e.g. 8–200."""
+    return f"{limit.min:g}–{limit.max:g}"
 
 
 def _declared_type(data: str, mime_type: str | None) -> tuple[str | None, str]:
@@ -608,6 +612,7 @@ BoardId = Annotated[str, Field(description="ID of the board (a UUID, as returned
 BoardName = Annotated[str, Field(description=(
     f"Name of the board: 1 to {NAME_MAX} characters after leading and trailing spaces are removed (they are), one "
     "line without control characters. Names need not be unique."))]
+
 ElementList = Annotated[list[dict[str, Any]], Field(description=(
     "Elements in the manypens-board/v1 format, at least one. Required: type (rectangle, ellipse, diamond, line, "
     "arrow, freehand, text, image) and, depending on the type, x, y, width, height, or points, or text. points are "
@@ -618,8 +623,9 @@ ElementList = Annotated[list[dict[str, Any]], Field(description=(
     "unless width and height are given. Optional: id (a UUID or your own reference, valid only in this call), style "
     "{strokeColor '#rrggbb', fill {color '#rrggbb' or null, pattern solid|hachure|cross-hatch|dots} (drawn only for "
     "rectangle, ellipse, diamond; without effect for line and freehand), strokeWidth 1|2|4, strokeStyle "
-    "solid|dashed|dotted, opacity 0.1–1 (applies to the whole element and blends with what lies beneath it; for "
-    "strong colors use opacity 1 and a lighter color)}, fontSize 8–200 for text (default 20), label (a string or "
+    f"solid|dashed|dotted, opacity {_range(limits().opacity)} (applies to the whole element and blends with what "
+    "lies beneath it; for strong colors use opacity 1 and a lighter color)}, "
+    f"fontSize {_range(limits().font_size)} for text (default {agent_edits.TEXT_FONT_SIZE}), label (a string or "
     "{text, fontSize}) for shapes and arrows (in the color of strokeColor; on an arrow it sits centered on the line "
     "and covers its middle: label the arrow instead of adding a separate text, and leave at least 120 units between "
     "shapes for an arrow with a label, see draw_get_guide), startBinding/endBinding "
@@ -629,7 +635,8 @@ UpdateList = Annotated[list[dict[str, Any]], Field(description=(
     "Per element its id (the UUID; your own references are valid only while creating) and the fields to change, "
     "for example {\"id\": …, \"x\": 100, \"label\": \"New\", \"style\": {\"strokeColor\": \"#e03131\"}}. Fields not "
     "given keep their value; style is changed partially; type cannot be changed. label null or \"\" removes the "
-    "label; text \"\" deletes a text element; fontSize 8–200 changes the text size. x, y of a line, arrow, or "
+    f"label; text \"\" deletes a text element; fontSize {_range(limits().font_size)} changes the text size. x, y "
+    "of a line, arrow, or "
     "freehand element is the top left corner of its points (as in draw_read_board). Bound arrows follow a moved "
     "shape; an arrow that is moved without its shape loses the binding. One call takes at most "
     f"{ELEMENTS_BYTES:,} bytes ({ELEMENTS_BYTES / 2**20:g} MiB) of elements as JSON."))]
@@ -743,8 +750,9 @@ def add_tools(server, tools: BoardTools) -> None:
                  "size in pixels, the region in board units, the scale used, and the number of elements drawn. "
                  "Fails if area and element_ids are both given, if an element does not exist, or if the whole of an "
                  "empty board is asked for. Several calls of the same access key at the same time run one after "
-                 "another (at most 4 per key at once: one rendering, three waiting; the fifth is refused). A call "
-                 "that gets no free renderer within 60 s is refused; try again later.",
+                 f"another (at most {mcp_jobs.RENDER_QUEUE_PER_KEY} per key at once: one rendering, the others "
+                 "waiting; one more is refused). A call that gets no free renderer within "
+                 f"{mcp_jobs.RENDER_WAIT_S:g} s is refused; try again later.",
                  annotations=read_only, structured_output=False)
     async def render_png(board_id: BoardId, ctx: Context,
                          area: Annotated[dict[str, float] | None, Field(
@@ -800,7 +808,8 @@ def add_tools(server, tools: BoardTools) -> None:
 
     @server.tool(name="draw_upload_image",
                  description="Upload an image to a board, so that image elements can show it. PNG, JPEG, and WebP "
-                 "up to 10 MB (the workspace may have another limit), at most 40 million pixels; the type is "
+                 f"up to {images.MAX_BYTES // 1_000_000} MB (the workspace may have another limit), at most "
+                 f"{images.MAX_PIXELS // 1_000_000} million pixels; the type is "
                  "taken from the content, and the image is stored again without its metadata (EXIF, location). "
                  "Returns the imageId with type and size in pixels, as text and as structured content {imageId, "
                  "mimeType, width, height, size}; then create an element {type: image, imageId, x, y, width, "

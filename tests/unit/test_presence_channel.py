@@ -45,6 +45,36 @@ def test_invalid_pointer_becomes_none(raw):
     assert json.loads(presence.sanitize(raw, presence.Identity("k", "K")))["pointer"] is None
 
 
+def test_the_board_drops_pointers_beyond_the_limit_it_was_given():
+    board = presence.Board(pointer_limit=500)
+    anna, ben = object(), object()
+    who_a, who_b = presence.Identity("a", "Anna"), presence.Identity("b", "Ben")
+    assert board.receive(anna, who_a, awareness(1, 1, {"pointer": {"x": -500, "y": 500}}))
+    assert board.receive(ben, who_b, awareness(2, 1, {"pointer": {"x": 0, "y": 501}}))
+    assert json.loads(board.p.entries[1].state)["pointer"] == {"x": -500.0, "y": 500.0}
+    assert json.loads(board.p.entries[2].state)["pointer"] is None
+    board.put_agent(3, presence.Identity("agent:k", "Agent", agent=True), {"x": 501, "y": 0}, object())
+    assert json.loads(board.p.entries[3].state)["pointer"] is None
+
+
+def test_a_board_of_the_whiteboard_takes_its_pointer_limit_from_the_format(monkeypatch):
+    import dataclasses
+    import uuid
+
+    from manypens.draw import realtime
+    from manypens.draw.limits import limits
+
+    coordinate = limits().coordinate
+    assert coordinate.min == -coordinate.max  # one limit for both signs, as the presence checks it
+    assert realtime.Room(uuid.uuid4()).presence.pointer_limit == coordinate.max
+    # A format with another limit than the default of the core shows where the room takes it from.
+    other = dataclasses.replace(
+        limits(), coordinate=dataclasses.replace(coordinate, min=-500, max=500)
+    )
+    monkeypatch.setattr(realtime, "limits", lambda: other)
+    assert realtime.Room(uuid.uuid4()).presence.pointer_limit == 500
+
+
 def test_board_rejects_big_or_broken_messages_and_foreign_ids():
     board = presence.Board()
     anna, ben = object(), object()

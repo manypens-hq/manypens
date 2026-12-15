@@ -13,11 +13,13 @@ from pathlib import Path
 
 import httpx
 import pytest
+from mcp.shared.exceptions import MCPError
 from test_realtime_clients import Client, rect, uid
 
 from board_tools import login, read_elements
 from conftest import ADMIN_PASSWORD, Instance, _free_port, api_create_accounts, create_database, drop_database
 from leftovers import register_instance, unregister_instance
+from manypens.core.mcp_server import RATE_LIMITED
 from mcp_client import Agent, text_of
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -151,6 +153,33 @@ def test_mcp_limit_per_key(instance):
     assert not one.call("draw_list_boards").is_error
     log = anna.get(f"/api/workspaces/{ws}/agent-log", params={"key": keys[0]["id"]}).json()["actions"]
     # Refused calls of a key are recorded once per window (the second one is only counted)
+    assert [a["result"] for a in log].count("rate_limited") == 1
+
+
+@pytest.mark.parametrize("instance", [{"MP_MCP_RATE_LIMIT": "4", "MP_MCP_RATE_WINDOW_SECONDS": "60"}],
+                         indirect=True)
+def test_mcp_limit_counts_prompt_requests_without_recording_them(instance):
+    """A request for a prompt counts against the limit of the key, together with the tool calls: three prompts use up
+    three of four calls, so that the second tool call is refused; above the limit a prompt request gets a JSON-RPC
+    error with the time to wait. Prompt requests are not in the action log."""
+    emails = api_create_accounts(instance, ["Anna"])
+    anna = login(instance.url, emails["Anna"], ADMIN_PASSWORD)
+    ws = anna.post("/api/workspaces", json={"name": "Team"}, headers=csrf(anna)).json()["id"]
+    key = anna.post(f"/api/workspaces/{ws}/keys", json={"name": "One", "role": "viewer", "expiresInDays": 1},
+                    headers=csrf(anna)).json()
+    agent = Agent(instance.url, key["key"])
+    for _ in range(3):
+        assert agent.prompt("draw_guide").messages
+    assert not agent.call("draw_list_boards").is_error
+    refused = agent.call("draw_list_boards")
+    assert refused.is_error and "Too many requests" in text_of(refused)
+    with pytest.raises(ExceptionGroup) as raised:
+        agent.prompt("draw_guide")
+    assert raised.group_contains(MCPError, match=r"^Too many requests: .* Try again in \d+ s\.$", depth=2)
+    (group,) = raised.value.exceptions
+    assert [exc.error.code for exc in group.exceptions if isinstance(exc, MCPError)] == [RATE_LIMITED]
+    log = anna.get(f"/api/workspaces/{ws}/agent-log", params={"key": key["id"]}).json()["actions"]
+    assert [a["action"] for a in log] == ["draw_list_boards", "draw_list_boards"]
     assert [a["result"] for a in log].count("rate_limited") == 1
 
 

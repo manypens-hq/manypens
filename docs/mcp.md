@@ -527,7 +527,10 @@ The same text is available in two ways:
   running, the others waiting); a further one is refused at once.
 - **Calls per key**: 120 tool calls per minute by default (`mcp_rate_limit`,
   [Configuration](configuration.md#limits)). Above that a call is not run
-  and returns a tool error with the time to wait.
+  and returns a tool error with the time to wait. A request for a prompt
+  (`prompts/get`) counts against the same limit; above it, the answer is a
+  JSON-RPC error with the time to wait. Prompt requests are not recorded in
+  the action log: a prompt changes nothing.
 
 ## Errors
 

@@ -23,6 +23,7 @@ from pathlib import Path
 import resvg_py
 
 from . import freehand, rough, textlayout
+from .agent_edits import measure_text
 from .summary import counted
 
 PADDING = 40
@@ -82,8 +83,6 @@ def label_box(el: dict) -> tuple[float, float, float, float] | None:
     label = el.get("label")
     if not (isinstance(label, dict) and label.get("text")):
         return None
-    from .agent_edits import measure_text
-
     size = measure_text(label["text"], label.get("fontSize", LABEL_FONT_SIZE))
     cx, cy = el["x"] + el["width"] / 2, el["y"] + el["height"] / 2
     pts = el.get("points") or []

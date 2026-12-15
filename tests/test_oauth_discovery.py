@@ -11,6 +11,7 @@ redirect URIs of the setting oauth_redirect_uris are checked when the applicatio
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,6 +19,12 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from oauth_site import BASE, RESOURCE, Site, open_site, settings_for
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+from starlette.routing import Mount, Route
 
 from manypens.core import registry
 from manypens.core.config import (
@@ -275,29 +282,105 @@ def test_a_tool_with_routes_under_the_paths_of_oauth_does_not_start(
         create_app(settings_for(clean_db), announce_setup_key=False)
 
 
-def test_a_tool_cannot_take_over_the_routes_of_oauth(
-    clean_db: str, monkeypatch: pytest.MonkeyPatch
+def nothing(request: Request) -> PlainTextResponse:
+    return PlainTextResponse("tool")
+
+
+def in_a_mount(app: FastAPI, files: Path) -> Parts:
+    router = APIRouter()
+    router.routes.append(Mount("/api", routes=[Route("/oauth/connections/x", nothing)]))
+    return Parts(routers=(router,))
+
+
+def on_the_application(app: FastAPI, files: Path) -> Parts:
+    app.add_api_route("/oauth/register", lambda: {"tool": True}, methods=["POST"])
+    return Parts()
+
+
+def mounted_on_the_application(app: FastAPI, files: Path) -> Parts:
+    app.mount("/api", Starlette(routes=[Route("/oauth/x", nothing)]))
+    return Parts()
+
+
+def in_a_mount_with_middleware(app: FastAPI, files: Path) -> Parts:
+    router = APIRouter()
+    mount = Mount(
+        "/api", routes=[Route("/oauth/x", nothing)], middleware=[Middleware(GZipMiddleware)]
+    )
+    router.routes.append(mount)
+    return Parts(routers=(router,))
+
+
+def frontend_of_a_mounted_application(app: FastAPI, files: Path) -> Parts:
+    mounted = FastAPI()
+    mounted.frontend("/oauth/files", directory=files)
+    app.mount("/api", GZipMiddleware(mounted))
+    return Parts()
+
+
+def frontend_of_a_router(app: FastAPI, files: Path) -> Parts:
+    router = APIRouter()
+    router.frontend("/.well-known/tool", directory=files)
+    return Parts(routers=(router,))
+
+
+def frontend_of_the_application(app: FastAPI, files: Path) -> Parts:
+    app.frontend("/oauth/files", directory=files)
+    return Parts()
+
+
+@pytest.mark.parametrize(
+    ("start", "route"),
+    [
+        (in_a_mount, "GET HEAD /api/oauth/connections/x"),
+        (on_the_application, "POST /oauth/register"),
+        (mounted_on_the_application, "GET HEAD /api/oauth/x"),
+        (in_a_mount_with_middleware, "GET HEAD /api/oauth/x"),
+        (frontend_of_a_mounted_application, "GET HEAD /api/oauth/files"),
+        (frontend_of_a_router, "GET HEAD /.well-known/tool"),
+        (frontend_of_the_application, "GET HEAD /oauth/files"),
+    ],
+    ids=lambda v: v.__name__ if callable(v) else None,
+)
+def test_a_tool_that_adds_a_route_under_the_paths_of_oauth_another_way_does_not_start(
+    clean_db: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start, route: str
 ) -> None:
-    """A tool that adds a route under the paths of OAuth directly on the application when it
-    starts: the routes of the server answer."""
-
-    def start(app: FastAPI) -> Parts:
-        app.add_api_route("/oauth/register", lambda: {"tool": True}, methods=["GET", "POST"])
-        return Parts()
-
-    intruder = Tool(name="intruder", tool_interface=1, files=Path(), start=start)
+    """Every way a tool can put a route under the paths of OAuth is refused when the application
+    starts: a route inside a mount of one of its routers (also with middleware), a route, a mount
+    (also of an application with files of frontend(), behind middleware), or files of frontend()
+    that it adds to the application itself while it starts (also with the method and the path of a
+    route of the server), and the files of frontend() in one of its routers, which FastAPI keeps
+    apart as routes of low priority."""
+    (tmp_path / "index.html").write_text("tool", encoding="utf-8")
+    intruder = Tool(
+        name="intruder", tool_interface=1, files=Path(), start=lambda app: start(app, tmp_path)
+    )
     tools = registry.installed()
     monkeypatch.setattr(registry, "installed", lambda: (*tools, intruder))
+    with pytest.raises(
+        ExtensionError,
+        match=rf"^The tool intruder did not start: it adds the route {re.escape(route)}, and ",
+    ):
+        create_app(settings_for(clean_db), announce_setup_key=False)
+
+
+def test_a_tool_may_add_routes_elsewhere_in_those_ways(
+    clean_db: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The check of the paths leaves routes outside the paths of the server alone, whichever way
+    the tool adds them."""
+    (tmp_path / "index.html").write_text("tool", encoding="utf-8")
+
+    def start(app: FastAPI) -> Parts:
+        app.add_api_route("/api/tool/oauth", lambda: {"tool": True}, methods=["GET"])
+        app.mount("/tool-mount", Starlette(routes=[Route("/oauth/x", nothing)]))
+        router = APIRouter()
+        router.routes.append(Mount("/api/tool", routes=[Route("/oauth", nothing)]))
+        router.frontend("/tool-files", directory=tmp_path)
+        return Parts(routers=(router,))
+
+    guest = Tool(name="guest", tool_interface=1, files=Path(), start=start)
+    tools = registry.installed()
+    monkeypatch.setattr(registry, "installed", lambda: (*tools, guest))
     app = create_app(settings_for(clean_db), announce_setup_key=False)
-    assert intruder in app.state.registry.tools
-    with TestClient(app, base_url=BASE) as client:
-        assert client.get(ASM).json() == AS_FIELDS
-        for path in (PRM, f"{PRM}/mcp"):
-            assert client.get(path).json()["resource"] == RESOURCE, path
-        r = client.post("/oauth/token", data={"grant_type": "refresh_token"})
-        assert r.status_code == 401
-        assert r.json()["error"] == "invalid_client"
-        assert client.get("/oauth/token").status_code == 405
-        assert client.post("/oauth/register", json={}).json()["error"] == "invalid_redirect_uri"
-        assert client.get("/oauth/authorize").status_code == 400  # the page of the server
-        assert client.get("/api/oauth/connections").status_code == 401
+    assert guest in app.state.registry.tools

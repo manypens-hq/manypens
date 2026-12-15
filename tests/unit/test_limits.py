@@ -11,6 +11,7 @@ import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import jsonschema
 import pytest
 from pycrdt import Doc, Map, create_sync_message, create_update_message, handle_sync_message
 from sqlalchemy import insert
@@ -22,7 +23,7 @@ from test_workspaces import add, app, team  # noqa: F401  (fixtures)
 
 from manypens.core.db import make_engine
 from manypens.draw import boardio, realtime
-from manypens.draw.limits import limits, schema
+from manypens.draw.limits import finite_number, limits, schema
 from manypens.draw.models import BoardUpdate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -100,6 +101,59 @@ def test_limits_match_the_documented_values():
 def test_same_schema_as_the_editor_reads():
     assert schema() == json.loads((ROOT / "schema" / "manypens-board-v1.json").read_text(encoding="utf-8"))
     assert "manypens-board-v1.json" in (ROOT / "web" / "draw" / "board" / "limits.ts").read_text(encoding="utf-8")
+
+
+def style_validator() -> jsonschema.Draft202012Validator:
+    """A validator for the style of an element alone (`$defs.style` with the definitions it refers to)."""
+    return jsonschema.Draft202012Validator({"$defs": schema()["$defs"], "$ref": "#/$defs/style"})
+
+
+def allowed_styles() -> list[dict]:
+    """A style with each value the schema allows, property by property, the others at their defaults."""
+    props = schema()["$defs"]["style"]["properties"]
+    styles = []
+    for key in ("strokeWidth", "strokeStyle"):
+        styles += [{**boardio.DEFAULT_STYLE, key: value} for value in props[key]["enum"]]
+    for pattern in props["fill"]["properties"]["pattern"]["enum"]:
+        styles.append({**boardio.DEFAULT_STYLE, "fill": {"color": "#a5d8ff", "pattern": pattern}})
+    for opacity in (LIM.opacity.min, 0.5, LIM.opacity.max):
+        styles.append({**boardio.DEFAULT_STYLE, "opacity": opacity, "strokeColor": "#0b7285"})
+    return styles
+
+
+@pytest.mark.parametrize("style", allowed_styles(), ids=lambda s: json.dumps(s, separators=(",", ":")))
+def test_the_export_keeps_every_style_the_schema_allows(style):
+    style_validator().validate(style)
+    assert boardio._style(style) == style
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({"strokeWidth": 3}, {"strokeWidth": 2}),
+        ({"strokeStyle": "wavy"}, {"strokeStyle": "solid"}),
+        ({"fill": {"color": "#a5d8ff", "pattern": "zigzag"}}, {"fill": {"color": "#a5d8ff", "pattern": "hachure"}}),
+        ({"opacity": LIM.opacity.min / 2}, {"opacity": 1}),
+        ({"opacity": float("nan")}, {"opacity": 1}),
+        ({"strokeColor": "#ZZZZZZ"}, {"strokeColor": "#1e1e1e"}),
+        ({"strokeColor": "1e1e1e1"}, {"strokeColor": "#1e1e1e"}),
+        ({"fill": {"color": "#12345g", "pattern": "solid"}}, {"fill": {"color": None, "pattern": "solid"}}),
+        # a color in upper case is the same color: it is written in the lower case of the format
+        ({"strokeColor": "#0B7285"}, {"strokeColor": "#0b7285"}),
+        ({"fill": {"color": "#A5D8FF", "pattern": "solid"}}, {"fill": {"color": "#a5d8ff", "pattern": "solid"}}),
+    ],
+    ids=lambda v: json.dumps(v, separators=(",", ":")),
+)
+def test_the_export_replaces_what_the_schema_does_not_allow(given, expected):
+    cleaned = boardio._style({**boardio.DEFAULT_STYLE, **given})
+    assert cleaned == {**boardio.DEFAULT_STYLE, **expected}
+    style_validator().validate(cleaned)
+
+
+def test_a_number_too_large_for_a_float_is_no_finite_number():
+    assert finite_number(1.5) and finite_number(-(10**300))
+    assert not finite_number(10**400)
+    assert not finite_number(float("inf")) and not finite_number(True) and not finite_number("1")
 
 
 # --- Cases -----------------------------------------------------------------------------------------------------
@@ -324,6 +378,24 @@ def test_export_keeps_value_at_limit_and_reports_element_beyond(boards, clean_db
         else:
             assert el["id"] in ids
             assert r.headers["X-Manypens-Skipped"] == "0"
+
+
+def test_the_export_keeps_an_element_with_a_color_in_upper_case(boards, clean_db):  # noqa: F811
+    """A client other than the editor may store a color in upper case, which the schema does not allow: the export
+    writes it in lower case and keeps the element; a value that is no color at all gets the default."""
+    _, new, anna, *_ = boards
+    board = new()
+    el = base_element("rectangle")
+    el["id"] = str(uuid.uuid4())
+    el["style"] = {**el["style"], "strokeColor": "#0B7285", "fill": {"color": "#ZZZZZZ", "pattern": "solid"}}
+    stored_element(clean_db, board, el)
+    r = export(anna, board)
+    VALIDATOR.validate(r.json())
+    assert r.headers["X-Manypens-Skipped"] == "0"
+    (exported,) = r.json()["elements"]
+    assert exported["id"] == el["id"]
+    assert exported["style"]["strokeColor"] == "#0b7285"
+    assert exported["style"]["fill"] == {"color": None, "pattern": "solid"}
 
 
 # --- Realtime channel ------------------------------------------------------------------------------------------

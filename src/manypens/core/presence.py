@@ -5,7 +5,9 @@ nothing unchecked, though:
 
 - The server sets name, ID, and color from the connection (account or read link); whatever the client sends for
   them is dropped. Nobody appears under someone else's name.
-- Only `pointer` is taken from the client ({x, y} in board units, finite, within the limits) or null.
+- Only `pointer` is taken from the client ({x, y} in board units, finite, within the limit of the board) or null.
+  The limit comes from the tool that owns the board (Board(pointer_limit), manypens.core.realtime.Room); without
+  one it is POINTER_LIMIT.
 - An awareness message may be at most AWARENESS_MAX_BYTES long; larger ones are dropped.
 - A client ID belongs to the connection that uses it first; IDs of other connections are ignored, so nobody
   overwrites or removes the entry of someone else.
@@ -40,7 +42,9 @@ GROUP_MAX_ENTRIES = 5  # per account (about 5 tabs of one person)
 GUEST_MAX_PER_ADDRESS = 20  # guests of one read link from the same address (an office behind NAT)
 GUEST_MAX_PER_LINK = 200  # guests of one read link in total
 FLUSH_INTERVAL_S = 0.05  # at most 20 distributions per second and board
-COORD_LIMIT = 1e9  # same as x, y in the schema
+# Largest absolute pointer coordinate of a board whose tool sets no limit of its own: far beyond any drawing, and
+# small enough that a coordinate keeps its fractions as a float.
+POINTER_LIMIT = 1e9
 MESSAGE_AWARENESS = 1
 
 # Colors for pointers and the participant list. Every identity (account or read link) has a usual color derived
@@ -126,34 +130,35 @@ def encode(entries: list[tuple[int, int, str]]) -> bytes:
 
 def decode(message: bytes) -> list[tuple[int, int, str]]:
     """Entries of an awareness message; raises ydecode.Invalid if it cannot be read."""
-    r = ydecode._Reader(message)
+    r = ydecode.Reader(message)
     if r.uint() != MESSAGE_AWARENESS:
         raise ydecode.Invalid("not an awareness message")
-    inner = ydecode._Reader(r.take(r.uint()))
+    inner = ydecode.Reader(r.take(r.uint()))
     entries = []
     for _ in range(inner.uint()):
         entries.append((inner.uint(), inner.uint(), inner.string()))
     return entries
 
 
-def _pointer(value) -> dict | None:
+def _pointer(value, limit: float) -> dict | None:
     if not isinstance(value, dict):
         return None
     x, y = value.get("x"), value.get("y")
-    ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and abs(v) <= COORD_LIMIT
+    ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and abs(v) <= limit
              for v in (x, y))
     return {"x": float(x), "y": float(y)} if ok else None
 
 
-def sanitize(raw: str, who: Identity, color: str | None = None) -> str:
-    """State sent by the client → state the server distributes (color: the one assigned on the board)."""
+def sanitize(raw: str, who: Identity, color: str | None = None, pointer_limit: float = POINTER_LIMIT) -> str:
+    """State sent by the client → state the server distributes (color: the one assigned on the board; pointer_limit:
+    the largest absolute coordinate of a pointer on it)."""
     if raw == "null":
         return "null"
     try:
         data = json.loads(raw)
     except ValueError:
         data = None
-    pointer = _pointer(data.get("pointer")) if isinstance(data, dict) else None
+    pointer = _pointer(data.get("pointer"), pointer_limit) if isinstance(data, dict) else None
     user = who.user_with(color) if color else who.user
     return json.dumps({"user": user, "pointer": pointer}, separators=(",", ":"))
 
@@ -169,9 +174,11 @@ def _uncount(counts: collections.Counter[str], key: str) -> int:
 
 
 class Board:
-    """Awareness of a board: accept, batch, distribute."""
+    """Awareness of a board: accept, batch, distribute. A pointer beyond ±pointer_limit (board units) on either axis is
+    dropped: the tool of the board sets the limit of its coordinates."""
 
-    def __init__(self) -> None:
+    def __init__(self, pointer_limit: float = POINTER_LIMIT) -> None:
+        self.pointer_limit = pointer_limit
         self.p = Presence()
         self.owned: dict[int, int] = {}  # id(connection) → its only client ID
         # id(connection) → its group (account, or read link with address) and read link (guests). Kept per connection,
@@ -249,7 +256,8 @@ class Board:
                 continue
             if raw != "null":
                 self._person(cid, who.id)
-            self.p.entries[cid] = Entry(clock, sanitize(raw, who, self.color(who) if raw != "null" else None), owner)
+            self.p.entries[cid] = Entry(clock, sanitize(raw, who, self.color(who) if raw != "null" else None,
+                                                          self.pointer_limit), owner)
             self.p.dirty.add(cid)
         return True
 
@@ -257,7 +265,7 @@ class Board:
         """Entry of an agent: set by the server, pointer at the element it edited last."""
         current = self.p.entries.get(cid)
         self._person(cid, who.id)
-        state = json.dumps({"user": who.user_with(self.color(who)), "pointer": _pointer(pointer)},
+        state = json.dumps({"user": who.user_with(self.color(who)), "pointer": _pointer(pointer, self.pointer_limit)},
                            separators=(",", ":"))
         self.p.entries[cid] = Entry((current.clock + 1) if current else 1, state, owner)
         self.p.dirty.add(cid)

@@ -154,6 +154,35 @@ def test_every_tool_and_every_parameter_is_described():
             assert (schema.get("description") or "").strip(), f"{name}: {parameter}"
 
 
+def test_the_numbers_in_the_descriptions_are_those_of_the_code():
+    """Every limit a description states is the constant the code uses: a changed constant shows here, also where the
+    text cannot be built from it (the renderer is loaded only in its worker processes, not with the server)."""
+    from manypens.draw import images, mcp_jobs, render
+    from manypens.draw.agent_edits import TEXT_FONT_SIZE
+    from manypens.draw.limits import limits
+
+    tools = {tool.name: tool for tool in _tools()}
+    font, opacity = limits().font_size, limits().opacity
+    font_range = f"fontSize {font.min:g}\N{EN DASH}{font.max:g}"
+    create = tools["draw_create_elements"].input_schema["properties"]["elements"]["description"]
+    assert f"{font_range} for text (default {TEXT_FONT_SIZE})" in create
+    assert f"opacity {opacity.min:g}\N{EN DASH}{opacity.max:g} " in create
+    update = tools["draw_update_elements"].input_schema["properties"]["elements"]["description"]
+    assert f"{font_range} changes the text size" in update
+    png = tools["draw_render_png"]
+    assert f"a margin of {render.PADDING} board units" in png.description
+    assert f"at most {mcp_jobs.RENDER_QUEUE_PER_KEY} per key at once" in png.description
+    assert f"no free renderer within {mcp_jobs.RENDER_WAIT_S:g} s" in png.description
+    scale = png.input_schema["properties"]["scale"]["description"]
+    assert render.MAX_AREA % 1_000_000 == 0
+    assert (f"limited to {render.MAX_EDGE} px per edge and {render.MAX_AREA // 1_000_000} million pixels in "
+            "total") in scale
+    upload = tools["draw_upload_image"].description
+    assert images.MAX_BYTES % 1_000_000 == 0 and images.MAX_PIXELS % 1_000_000 == 0
+    assert f"up to {images.MAX_BYTES // 1_000_000} MB" in upload
+    assert f"at most {images.MAX_PIXELS // 1_000_000} million pixels" in upload
+
+
 def test_a_tool_that_changes_names_the_role_an_access_key_has():
     """Access keys have the role editor or viewer (manypens.core.apikeys.KEY_ROLES): a tool that changes something
     needs an editor key and says so; no text names another role of a key."""

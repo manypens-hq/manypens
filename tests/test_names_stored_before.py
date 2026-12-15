@@ -136,14 +136,14 @@ def test_over_rest_the_name_stored_when_the_board_is_locked_counts(
     """The board is renamed by someone else after the request read it: the name it had is no
     longer the current one, and it has to follow the rule."""
     site.set_name(STORED)
-    read_board = boards._board
+    read_board = boards.board_for
 
     def read_then_renamed_elsewhere(*args: Any, **kwargs: Any):
         found = read_board(*args, **kwargs)
         site.set_name("Renamed meanwhile")
         return found
 
-    monkeypatch.setattr(boards, "_board", read_then_renamed_elsewhere)
+    monkeypatch.setattr(boards, "board_for", read_then_renamed_elsewhere)
     r = site.client.patch(f"/api/boards/{site.board}", json={"name": STORED})
     assert (r.status_code, r.json()) == (422, NAME_REFUSED)
     monkeypatch.undo()

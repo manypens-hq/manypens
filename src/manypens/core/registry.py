@@ -26,6 +26,7 @@ their own after those of the platform (manypens.core.migrate).
 
 from __future__ import annotations
 
+import collections
 import functools
 import logging
 import posixpath
@@ -40,7 +41,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, Protocol
 
 from sqlalchemy import Table
-from starlette.routing import WebSocketRoute
+from starlette.routing import Mount, WebSocketRoute
 
 from . import models as core_models
 from .config import ConfigError
@@ -553,16 +554,37 @@ class _Registrar:
         return add
 
 
+def _routes_of(router: Any) -> list[Any]:
+    """The routes of a router or an application (through its router): the usual ones and those of
+    low priority, which FastAPI (from 0.165 on) keeps apart, such as the files that `frontend()`
+    serves. An application without routes of its own (any other ASGI app) has none."""
+    router = getattr(router, "router", router)
+    return [*getattr(router, "routes", ()), *getattr(router, "_low_priority_routes", ())]
+
+
 def _route_paths(routes: Sequence[Any], prefix: str = "") -> list[tuple[str, str]]:
     """(methods, path) of every route, also of the routers included in a router: FastAPI keeps such
     a router as one route of its own (with the router and the prefix it was included with) or, in
-    older versions, copies its routes with the prefix already in their paths."""
+    older versions, copies its routes with the prefix already in their paths. A mount counts with
+    its own path and with every route of the application it mounts, below that path; a group of
+    routes without a path of its own (the low-priority files of `frontend()`) with its routes."""
     found = []
     for route in routes:
         included = getattr(route, "original_router", None)
         if included is not None:
             context = getattr(route, "include_context", None)
-            found += _route_paths(included.routes, prefix + getattr(context, "prefix", ""))
+            found += _route_paths(_routes_of(included), prefix + getattr(context, "prefix", ""))
+        elif isinstance(route, Mount):
+            found.append(("*", prefix + route.path))
+            mounted = route.app
+            # A mount with middleware wraps its application: each middleware keeps the next in .app.
+            while not hasattr(mounted, "routes") and hasattr(mounted, "app"):
+                mounted = mounted.app
+            found += _route_paths(_routes_of(mounted), prefix + route.path)
+        elif not isinstance(getattr(route, "path", None), str) and isinstance(
+            getattr(route, "routes", None), list
+        ):
+            found += _route_paths(route.routes, prefix)
         elif isinstance(getattr(route, "path", None), str):
             methods = getattr(route, "methods", None)
             if methods:
@@ -573,17 +595,19 @@ def _route_paths(routes: Sequence[Any], prefix: str = "") -> list[tuple[str, str
     return found
 
 
-def _check_paths(name: str, parts: Parts) -> None:
+def _check_paths(name: str, parts: Parts, added: Sequence[tuple[str, str]] = ()) -> None:
     """Refuse a tool whose routes or channels lie at or below a path of the server
-    (SERVER_PREFIXES)."""
+    (SERVER_PREFIXES), and one that put such a route on the application itself while it started
+    (`added`, the routes of the application that were not there before)."""
     server = f"{', '.join(SERVER_PREFIXES[:-1])}, and {SERVER_PREFIXES[-1]}"
-    for router in (*parts.routers, *parts.channels):
-        for methods, path in _route_paths(router.routes):
-            if any(path == p or path.startswith(p + "/") for p in SERVER_PREFIXES):
-                raise ExtensionError(
-                    f"The tool {name} did not start: it adds the route {methods} {path}, and "
-                    f"the paths under {server} belong to the server"
-                )
+    routers = (*parts.routers, *parts.channels)
+    paths = [p for router in routers for p in _route_paths(_routes_of(router))]
+    for methods, path in (*paths, *added):
+        if any(path == p or path.startswith(p + "/") for p in SERVER_PREFIXES):
+            raise ExtensionError(
+                f"The tool {name} did not start: it adds the route {methods} {path}, and "
+                f"the paths under {server} belong to the server"
+            )
 
 
 def _raise_first(event: str, failures: list[tuple[str, Exception]]) -> None:
@@ -609,6 +633,9 @@ class Registry:
         ExtensionError that names it (the traceback goes to the debug log)."""
         parts = []
         for tool in tools:
+            # The routes of the application before the tool starts, counted: a route the tool adds
+            # with the method and the path of one that is there already counts as well.
+            before = collections.Counter(_route_paths(_routes_of(app)))
             try:
                 started = tool.start(app)
             except ExtensionError:
@@ -620,7 +647,8 @@ class Registry:
                 ) from None
             if not isinstance(started, Parts):
                 raise ExtensionError(f"The tool {tool.name} did not start: start returned no Parts")
-            _check_paths(tool.name, started)
+            added = collections.Counter(_route_paths(_routes_of(app))) - before
+            _check_paths(tool.name, started, list(added))
             parts.append(started)
         return cls(tools, parts)
 

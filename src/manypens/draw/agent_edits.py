@@ -33,8 +33,8 @@ from pycrdt import Doc, Map
 
 from manypens.core.values import kind_of
 
-from .boardio import DEFAULT_STYLE, STYLE_KEYS, _clean, _deepest, element_valid, element_validator
-from .limits import id_pattern, limits, schema, violations
+from .boardio import DEFAULT_STYLE, STYLE_KEYS, clean_element, deepest_error, element_valid, element_validator
+from .limits import finite_number, id_pattern, limits, schema, violations
 from .resources import FONT_FILE, fonts_dir
 
 SHAPES = ("rectangle", "ellipse", "diamond")
@@ -80,7 +80,7 @@ def _points(pts, kind: str, path: str) -> list:
         raise EditError(f"{path}.points", f"points must be a list of points {POINT_FORMAT[kind]}")
     out = []
     for j, p in enumerate(pts):
-        ok = isinstance(p, list) and all(_number(v) for v in p) and (
+        ok = isinstance(p, list) and all(finite_number(v) for v in p) and (
             len(p) == 2 or (kind == "freehand" and len(p) == 3 and 0 <= p[2] <= 1))
         if not ok:
             raise EditError(f"{path}.points[{j}]", f"expected {POINT_FORMAT[kind]} (coordinates relative to x, y), "
@@ -114,7 +114,7 @@ def _moved_hint(el: dict, spec: dict) -> str | None:
     if el["type"] not in LINEAR or not isinstance(spec.get("points"), list):
         return None
     gx, gy = spec.get("x", 0), spec.get("y", 0)
-    if not (_number(gx) and _number(gy)) or (abs(el["x"] - gx) < 0.01 and abs(el["y"] - gy) < 0.01):
+    if not (finite_number(gx) and finite_number(gy)) or (abs(el["x"] - gx) < 0.01 and abs(el["y"] - gy) < 0.01):
         return None
     return (f"Element {el['id']} ({el['type']}): stored with x {el['x']:g}, y {el['y']:g} (top left corner of the "
             f"points, given was {gx:g}, {gy:g}); points are shifted accordingly. Later changes of x, y refer to this "
@@ -136,7 +136,7 @@ def current(doc: Doc) -> dict[str, dict]:
     out = {}
     for element_id, raw in target.to_py().items():
         if isinstance(raw, dict) and isinstance(raw.get("type"), str):
-            out[element_id] = _clean(raw, element_id)
+            out[element_id] = clean_element(raw, element_id)
     return out
 
 
@@ -145,7 +145,7 @@ def next_z(els: dict[str, dict]) -> float:
     z = 0
     for el in els.values():
         v = el.get("z")
-        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > z:
+        if finite_number(v) and v > z:
             z = v
     return z + 1
 
@@ -276,13 +276,11 @@ def _is_uuid(v) -> bool:
     return isinstance(v, str) and re.fullmatch(id_pattern(), v) is not None
 
 
-def _number(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
 def check(el: dict, path: str) -> None:
     """Check an element against schema and limits; raises EditError with the place otherwise."""
-    for where, what in violations(el):
+    found = violations(el)
+    if found:  # the first violation is the one reported
+        where, what = found[0]
         if what == "not_finite":  # NaN, infinity, or an integer too large for a float, wherever it is
             raise EditError(path + _place(where), "numbers must be finite")
         raise EditError(path + _place(where), f"outside the limits of the format ({what})")
@@ -293,7 +291,7 @@ def check(el: dict, path: str) -> None:
         # As in the import: "unevaluated" only follows from the actual error of a part.
         primary = [e for e in errors if e.validator != "unevaluatedProperties"
                    and not any(c.validator == "unevaluatedProperties" for c in (e.context or []))] or errors
-        err = _deepest(jsonschema.exceptions.best_match(primary))
+        err = deepest_error(jsonschema.exceptions.best_match(primary))
         where, rule = _schema_rule(err)
         raise EditError(path + _place(where), rule)
 
@@ -443,7 +441,7 @@ def _bind_target(els: dict[str, dict], binding: dict, path: str) -> dict:
     if shape["type"] not in SHAPES:
         raise EditError(f"{path}.elementId", "arrows bind only to a rectangle, ellipse, or diamond")
     a = binding["anchor"]
-    if not (isinstance(a, list) and len(a) == 2 and all(_number(v) and 0 <= v <= 1 for v in a)):
+    if not (isinstance(a, list) and len(a) == 2 and all(finite_number(v) and 0 <= v <= 1 for v in a)):
         raise EditError(f"{path}.anchor", "anchor must be [x, y] with values from 0 to 1")
     return shape
 
@@ -497,7 +495,7 @@ def _complete(spec: dict, els: dict[str, dict], refs: dict[str, str], z: float, 
         el["text"] = text.replace("\r\n", "\n").replace("\r", "\n")
         el.setdefault("fontSize", TEXT_FONT_SIZE)
         el.setdefault("textAlign", "left")
-        if _number(el["fontSize"]) and 8 <= el["fontSize"] <= 200:
+        if finite_number(el["fontSize"]) and limits().font_size.ok(el["fontSize"]):
             size = measure_text(el["text"], el["fontSize"])
             el.setdefault("width", size["width"])
             el.setdefault("height", size["height"])
@@ -518,7 +516,7 @@ def _complete(spec: dict, els: dict[str, dict], refs: dict[str, str], z: float, 
         if not isinstance(pts, list) or not pts:
             if kind != "arrow" or not (el.get("startBinding") or el.get("endBinding")):
                 raise EditError(f"{path}.points", f"points is missing (list of points {POINT_FORMAT[kind]})")
-        elif all(isinstance(p, list) and len(p) >= 2 and all(_number(v) for v in p) for p in pts):
+        elif all(isinstance(p, list) and len(p) >= 2 and all(finite_number(v) for v in p) for p in pts):
             el.setdefault("x", 0)
             el.setdefault("y", 0)
             el.setdefault("width", 0)
@@ -640,14 +638,14 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
         # New text or new font size: the bounding box follows from the font. Otherwise a changed fontSize alone would
         # keep the old size, and a rendering limited to this element would cut off the text.
         if (old["type"] == "text" and ("text" in patch or "fontSize" in patch) and "width" not in patch
-                and _number(el.get("fontSize")) and 8 <= el["fontSize"] <= 200):
+                and finite_number(el.get("fontSize")) and limits().font_size.ok(el["fontSize"])):
             size = measure_text(el["text"], el["fontSize"])
             el.update(size)
             fields.update(size)
         if old["type"] in LINEAR and "points" in patch:
             el["points"] = fields["points"] = _points(patch["points"], old["type"], path)
         if old["type"] in LINEAR and "points" in patch and isinstance(el.get("points"), list) and el["points"] and all(
-                isinstance(p, list) and len(p) >= 2 and all(_number(v) for v in p) for p in el["points"]):
+                isinstance(p, list) and len(p) >= 2 and all(finite_number(v) for v in p) for p in el["points"]):
             norm = normalize_points(world_points({**el, "angle": 0}))
             el.update(norm)
             fields.update(norm)
@@ -679,7 +677,7 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
         ends = [e for e in ("start", "end") if patch.get(f"{e}Binding")]
         if ends:
             snapped = _snap_bound(els[eid], els, f"$.elements[{i}]", ends)
-            geo = {k: snapped[k] for k in ("x", "y", "width", "height", "angle", "points")}
+            geo = {k: snapped[k] for k in GEOMETRY}
             els[eid].update(geo)
             changes[eid].update(geo)
     # Bound arrows follow changed shapes.

@@ -11,6 +11,7 @@ schema validator checks that on import.
 
 import json
 import math
+import re
 from dataclasses import dataclass
 from functools import cache
 
@@ -42,6 +43,28 @@ def id_pattern() -> str:
 
 
 @dataclass(frozen=True)
+class StyleValues:
+    """The values the style of an element may take (`$defs.style` in the schema)."""
+
+    color: re.Pattern[str]  # of strokeColor and of the fill color
+    fill_patterns: tuple[str, ...]
+    stroke_widths: tuple[int, ...]
+    stroke_styles: tuple[str, ...]
+
+
+@cache
+def style_values() -> StyleValues:
+    d = schema()["$defs"]
+    style = d["style"]["properties"]
+    return StyleValues(
+        color=re.compile(d["color"]["pattern"]),
+        fill_patterns=tuple(style["fill"]["properties"]["pattern"]["enum"]),
+        stroke_widths=tuple(style["strokeWidth"]["enum"]),
+        stroke_styles=tuple(style["strokeStyle"]["enum"]),
+    )
+
+
+@dataclass(frozen=True)
 class Range:
     min: float
     max: float
@@ -52,7 +75,9 @@ class Range:
 
 
 @dataclass(frozen=True)
-class Limits:
+class FormatLimits:
+    """The limits of the manypens-board/v1 format, as limits() reads them from the schema."""
+
     coordinate: Range
     size: Range
     angle: Range
@@ -79,11 +104,11 @@ def _range(node: dict) -> Range:
 
 
 @cache
-def limits() -> Limits:
+def limits() -> FormatLimits:
     s = schema()
     d = s["$defs"]
     base = d["base"]["properties"]
-    return Limits(
+    return FormatLimits(
         coordinate=_range(d["coordinate"]),
         size=_range(d["size"]),
         angle=_range(base["angle"]),
@@ -106,7 +131,7 @@ def limits() -> Limits:
 
 # --- Checks -----------------------------------------------------------------------------------------------------
 
-Path_ = tuple  # position in the element, for example ("points", 3, 0)
+Position = tuple[str | int, ...]  # position in the element, for example ("points", 3, 0)
 
 
 def _num(v) -> bool:
@@ -121,7 +146,12 @@ def finite(v) -> bool:
         return False
 
 
-def non_finite(value, path: Path_ = ()) -> Path_ | None:
+def finite_number(v) -> bool:
+    """A number (not a bool) that is finite and fits in a float."""
+    return _num(v) and finite(v)
+
+
+def non_finite(value, path: Position = ()) -> Position | None:
     """First position with a non-finite number (NaN, ±infinity, 1e999, huge integer)."""
     if _num(value):
         return None if finite(value) else path
@@ -136,15 +166,15 @@ def non_finite(value, path: Path_ = ()) -> Path_ | None:
     return None
 
 
-def violations(el: dict) -> list[tuple[Path_, str]]:
+def violations(el: dict) -> list[tuple[Position, str]]:
     """All limit violations of an element as (position, kind). Kind: not_finite, out_of_range, too_many, too_long."""
     lim = limits()
-    out: list[tuple[Path_, str]] = []
+    out: list[tuple[Position, str]] = []
     if (p := non_finite(el)) is not None:
         out.append((p, "not_finite"))
         return out
 
-    def rng(path: Path_, v, r: Range) -> None:
+    def rng(path: Position, v, r: Range) -> None:
         if _num(v) and not r.ok(v):
             out.append((path, "out_of_range"))
 

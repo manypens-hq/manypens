@@ -46,7 +46,6 @@ import contextlib
 import os
 import sqlite3
 import threading
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -57,7 +56,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session
 
 from . import private
-from .config import REQUEST_THREADS, ConfigError, get_settings
+from .config import REQUEST_THREADS, ConfigError
 
 
 class Base(DeclarativeBase):
@@ -167,11 +166,6 @@ def _is_file_database(url: str) -> bool:
     memory (that gets one connection per thread)."""
     parsed = make_url(url)
     return bool(parsed.database) and parsed.database != ":memory:" and parsed.query.get("mode") != "memory"
-
-
-@lru_cache
-def get_engine() -> Engine:
-    return make_engine(get_settings().database_url)
 
 
 def write_lock(url: str) -> threading.Lock:
