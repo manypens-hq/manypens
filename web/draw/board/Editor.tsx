@@ -434,7 +434,6 @@ export function Editor(props: {
   // computer keeps it open as before
   const [styleOpen, setStyleOpen] = useState(false);
   // Upright only if the toolbar then fits into the area; otherwise flat (in low windows it would reach out at the
-  // bottom)
   // bottom). With 44 px tools for fingers the toolbar is longer by the same factor, and it has to fit below the
   // 52 px head, else it would be placed next to the head in the middle of the screen.
   const toolbarRoom = coarse ? EDGE + 52 + PANEL_GAP + (NOMINAL.toolbar.width * 44) / 36 + EDGE : NOMINAL.toolbar.width + 2 * EDGE;
