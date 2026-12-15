@@ -347,11 +347,11 @@ checked. Its tags:
 | Tag | Image |
 |---|---|
 | `latest` | the newest release |
-| `0.2.0` (a version) | that release; it stays the same |
+| `0.3.0` (a version) | that release; it stays the same |
 
 A release gets these tags when its GitHub release is published, after the
 package is on the package index; until then its image is only
-`0.2.0-candidate`, which is not for use.
+`0.3.0-candidate`, which is not for use.
 
 Start it with a volume for the data, reachable from this machine only:
 
@@ -380,7 +380,7 @@ without it. Set it in the file `.env` next to `docker-compose.yml`, so that
 every later `docker compose` command takes the same tag:
 
 ```bash
-echo MANYPENS_TAG=0.2.0 > .env
+echo MANYPENS_TAG=0.3.0 > .env
 docker compose up -d
 ```
 
@@ -454,11 +454,12 @@ directory of its own; run the `docker compose` commands there.
 
 1. **Choose the version.** `/opt/manypens/venv/bin/manypens --version` says
    the version of the installation. Choose the same version or a newer one
-   in `.env`, for example `echo MANYPENS_TAG=0.2.0 > .env`. A newer version
+   in `.env`, for example `echo MANYPENS_TAG=0.3.0 > .env`. A newer version
    migrates the database at its first start, and an older one does not open
-   it afterwards ([Updating](#updating)); from 0.1.0 to 0.2.0 this is the
-   migration `core_0002`. The way back to 0.1.0 is then only the old data
-   directory, which the steps below leave as it is, or a backup from before.
+   it afterwards ([Updating](#updating)); from 0.2.0 to 0.3.0 these are the
+   migrations `core_0003` and `draw_0002`. The way back to 0.2.0 is then only
+   the old data directory, which the steps below leave as it is, or a backup
+   from before.
 
 2. **Check `manypens.toml`.** It moves along and counts in the container as
    well, below the `MP_*` variables of `docker-compose.yml` and of the image

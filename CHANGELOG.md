@@ -5,7 +5,12 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## Unreleased
+## 0.3.0
+
+A new shell with a sidebar and pages of their own for each workspace, previews
+of the boards, PNG images of the server with color emoji and Chinese,
+Japanese, and Korean text, a sturdier core, and a test script that runs every
+section and names those that fail.
 
 ### Added
 

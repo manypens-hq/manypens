@@ -124,9 +124,11 @@ The [documentation](docs/index.md) is part of this repository:
 - [Extending ManyPens](docs/extending.md)
 - [Development](docs/development.md)
 
-This is version 0.2.0. The MCP tools with signing in to them by OAuth, the
-board format, the commands, and the settings are stable; the HTTP API behind
-the web interface is internal and may change. [What is stable](docs/index.md#what-is-stable)
+This is version 0.3.0. It brings a sidebar with the tools, pages of their own
+for each workspace, previews of the boards, and PNG images of the server with
+color emoji and Chinese, Japanese, and Korean text. The MCP tools with
+signing in to them by OAuth, the board format, the commands, and the settings
+are stable; the HTTP API behind the web interface is internal and may change. [What is stable](docs/index.md#what-is-stable)
 has the details.
 
 ## Open source promise
