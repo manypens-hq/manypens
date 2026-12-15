@@ -2,28 +2,37 @@
    links. Loaded by the shell after its own style sheet (web/src/styles.css), whose colors, fonts, and components
    apply here as well; the order of the rules is the one they had there. */
 
-/* The head of a board in the top bar of the shell (index.tsx, Layout.head) */
-.topbar .board-head { flex: 1; min-width: 0; height: auto; padding: 0; background: transparent; border: none; }
+/* A board fills the window (index.tsx, Layout.full); the shell shows no sidebar there */
 .board-page { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.board-head { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 24px; background: var(--surface);
-  border-bottom: 1px solid var(--line); position: relative; }
-.board-head > a { color: var(--text-2); font-size: 14px; text-decoration: none; padding: 4px 8px; margin-left: -8px;
-  border-radius: var(--r-control); transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
-.board-head > a:hover { background: var(--surface-2); color: var(--text); }
-.board-head h1 { font-size: 15px; font-weight: 600; letter-spacing: 0; margin: 0; padding-left: 12px; border-left: 1px solid var(--line); line-height: 20px; }
-.board-head h1:first-child { padding-left: 0; border-left: none; }
-.board-head .muted { font-size: 13px; }
+/* The head of the board: the first island at the top left, fixed in its place. The way back to the workspace, the
+   name of the board, and the menus, separated by fine rules. */
+.board-head { position: absolute; top: 16px; left: 16px; z-index: 4; display: flex; align-items: center; gap: 4px; height: 44px;
+  max-width: calc(100% - 32px); padding: 0 6px; background: var(--island); border-radius: var(--r-panel);
+  box-shadow: 0 1px 2px rgba(27, 26, 24, 0.06), 0 0 0 1px var(--line), 0 6px 18px rgba(27, 26, 24, 0.06);
+  user-select: none; -webkit-user-select: none; }
+:root[data-theme="dark"] .board-head { box-shadow: var(--shadow-float); border: 1px solid var(--line); }
+.board-back { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px;
+  border-radius: 8px; font-size: 13px; color: var(--text-2); text-decoration: none;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.board-back .icon { flex: none; opacity: 0.6; }
+.board-back:hover { background: var(--island-hover); color: var(--text); }
+.board-back:focus-visible { outline-offset: -2px; }
+.board-back-name, .board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-head-rule { flex: none; width: 1px; height: 20px; background: var(--line-strong); opacity: 0.6; }
+.board-head h1.board-name { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0;
+  line-height: 20px; }
+.board-role { flex: none; padding: 0 9px; font-size: 13px; color: var(--text-3); white-space: nowrap; }
 /* Bars above the canvas: dragging does not select text */
 .toolbar, .viewbar, .style-panel, .menubar { user-select: none; -webkit-user-select: none; }
 
 /* Islands above the canvas: same surface, edge, shadow, and rounding */
-.menubar, .toolbar, .viewbar, .style-panel, .participants {
+.toolbar, .viewbar, .style-panel, .participants {
   background: var(--island); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-float); }
 /* While somebody draws or moves elements on the canvas or drags the view, the bars step back: almost transparent
    and without catching the pointer, so that nothing covers the content. Only after a moment, so that a simple
    click makes nothing flicker; on release they are back at once. */
-.menubar, .toolbar, .viewbar, .participants, .style-panel { transition: opacity 140ms var(--ease); }
-.editor:has(.board-canvas:active) :is(.menubar, .toolbar, .viewbar, .participants, .style-panel) { opacity: 0.22; pointer-events: none;
+.board-head, .toolbar, .viewbar, .participants, .style-panel { transition: opacity 140ms var(--ease); }
+.editor:has(.board-canvas:active) :is(.board-head, .toolbar, .viewbar, .participants, .style-panel) { opacity: 0.22; pointer-events: none;
   transition: opacity 200ms var(--ease) 220ms; }
 /* Grip of a bar (layout.ts): a short round stroke by which it can be dragged across the canvas. In bars that lie
    horizontally it is on the left; in upright bars and in panels at the top. */
@@ -37,22 +46,21 @@
 .bar-grip:hover::before, .bar-grip:focus-visible::before, .dragging > .bar-grip::before { background: var(--text-2); }
 .bar-grip:active:not(:disabled) { transform: none; }
 .dragging > .bar-grip { cursor: grabbing; }
-.menubar.dragging, .toolbar.dragging, .viewbar.dragging, .participants.dragging { box-shadow: var(--shadow-pop); }
+.toolbar.dragging, .viewbar.dragging, .participants.dragging { box-shadow: var(--shadow-pop); }
 .viewbar > .bar-grip, .toolbar.upright > .bar-grip { width: 100%; height: 12px; }
 .viewbar > .bar-grip::before, .toolbar.upright > .bar-grip::before { width: 24px; height: 4px; }
 .viewbar > .bar-grip { grid-column: 1 / -1; }
 .participants > .bar-grip { height: 28px; }
-.menubar { position: absolute; top: 12px; left: 12px; z-index: 4; display: flex; align-items: center; gap: 2px; padding: 4px; }
+/* The menus in the head */
+.menubar { flex: none; display: flex; align-items: center; gap: 0; }
 .menu { position: relative; }
-.menu-button { height: 36px; padding: 0 12px; background: transparent; color: var(--text-2); border-color: transparent; font-size: 14px; box-shadow: none; }
+.menu-button { height: 32px; padding: 0 9px; background: transparent; color: var(--text-2); border-color: transparent; font-size: 13px;
+  font-weight: 400; border-radius: 8px; box-shadow: none; }
 .menu-button:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
 .menu-button[aria-expanded="true"], .menu-button[aria-expanded="true"]:hover:not(:disabled) { background: var(--island-active); color: var(--text); }
 .menu-list { position: absolute; top: calc(100% + 8px); left: -4px; min-width: 240px; display: flex; flex-direction: column;
   padding: 6px; background: var(--island); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
   animation: pop-in 140ms var(--ease); transform-origin: top left; }
-/* If the menu bar is at the bottom or on the right (layout.ts), the menus open toward the free side */
-.menubar.drop-up .menu-list { top: auto; bottom: calc(100% + 8px); transform-origin: bottom left; animation-name: pop-up; }
-.menubar.drop-left .menu-list { left: auto; right: -4px; }
 .menu-list button { display: flex; justify-content: space-between; align-items: center; gap: 24px; height: 32px; padding: 0 10px;
   background: transparent; color: var(--text); border: none; border-radius: 6px; text-align: left; font-size: 13.5px; font-weight: 400; box-shadow: none; }
 .menu-list button:hover:not(:disabled), .menu-list button:focus-visible { background: var(--island-hover); }
@@ -64,7 +72,7 @@
 .menu-list kbd { min-width: 0; padding: 0; border: none; background: none; font-size: 12px; color: var(--text-3); }
 
 .editor { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
-.toolbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; }
+.toolbar { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; }
 .toolbar .tool { position: relative; width: 36px; height: 36px; padding: 0; background: transparent; color: var(--text-2);
   border-color: transparent; box-shadow: none; }
 .toolbar .tool:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
@@ -79,8 +87,7 @@
 
 /* The canvas fits into the window, even in low windows (with a minimum of 400 px, bars stuck out at the bottom
    below a window height of 453 px) */
-.canvas-wrap { flex: 1; position: relative; overflow: hidden; min-height: 200px; height: calc(100vh - 96px); background: var(--canvas); }
-.in-board .canvas-wrap { height: calc(100vh - 53px); }
+.canvas-wrap { flex: 1; position: relative; overflow: hidden; min-height: 200px; height: 100vh; height: 100dvh; background: var(--canvas); }
 .board-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
 .board-canvas.tool-hand, .board-canvas.panning { cursor: grab; }
 .board-canvas.tool-rectangle, .board-canvas.tool-ellipse, .board-canvas.tool-diamond, .board-canvas.tool-line,
@@ -100,7 +107,7 @@
 
 /* View bar: a small panel of icons, two rows of three: zoom out, zoom level, zoom in; below them back to 100 %,
    zoom to content, dot grid. Without a choice at the bottom left. The area belongs to the board. */
-.viewbar { position: absolute; left: 12px; bottom: 12px; z-index: 2; display: grid; grid-template-columns: repeat(3, 34px);
+.viewbar { position: absolute; left: 16px; bottom: 16px; z-index: 2; display: grid; grid-template-columns: repeat(3, 34px);
   gap: 2px; padding: 2px 4px 4px; color: var(--text-2); }
 .viewbar button { width: 34px; height: 34px; padding: 0; background: transparent; color: var(--text-2); border-color: transparent; box-shadow: none; }
 .viewbar button:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
@@ -110,13 +117,13 @@
 .viewbar [data-testid="grid-toggle"][aria-pressed="true"], .viewbar [data-testid="grid-toggle"][aria-pressed="true"]:hover:not(:disabled) {
   background: var(--accent-wash); color: var(--accent-ink); }
 /* Connection state next to the view bar: appears only as long as not everything is saved */
-.sync-state { position: absolute; left: 138px; bottom: 12px; z-index: 2; display: inline-flex; align-items: center; gap: 8px;
+.sync-state { position: absolute; left: 142px; bottom: 16px; z-index: 2; display: inline-flex; align-items: center; gap: 8px;
   max-width: calc(100% - 150px); padding: 8px 12px; font-size: 13px; line-height: 18px; color: var(--text-2);
   background: var(--island); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-float); }
 .sync-state::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--pending); }
 .sync-state.visually-hidden { padding: 0; border: none; box-shadow: none; }
 
-.editor-message, .editor-offline { position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 3;
+.editor-message, .editor-offline { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 3;
   display: flex; gap: 12px; align-items: center; margin: 0; padding: 8px 8px 8px 14px; font-size: 14px;
   background: var(--island); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-pop); }
 .editor-message { color: var(--danger); border-color: var(--danger-line); }
@@ -125,15 +132,15 @@
 .editor-message button:hover:not(:disabled) { background: var(--island-hover); border-color: transparent; color: var(--text); }
 /* The notice stays on one line and flat: elements that can be clicked offline, too, lie below it.
    Display only: clicks go to the canvas below (a higher notice covered shapes on Linux) */
-.editor-offline { pointer-events: none; top: 64px; padding: 8px 14px; font-size: 13px; line-height: 1.4; white-space: nowrap;
+.editor-offline { pointer-events: none; top: 72px; padding: 8px 14px; font-size: 13px; line-height: 1.4; white-space: nowrap;
   color: var(--warning); background: var(--warning-wash); border-color: var(--warning-line); }
 @media (max-width: 1023px) { .editor-offline { white-space: normal; width: max-content; max-width: calc(100% - 24px); } }
 
 /* Fixed footprint (196 px wide, compact rows): tests and users reach for the canvas right next to it */
-.style-panel { position: absolute; top: 72px; left: 12px; z-index: 2; width: 196px; display: flex; flex-direction: column; gap: 10px;
+.style-panel { position: absolute; top: 80px; left: 16px; z-index: 2; width: 196px; display: flex; flex-direction: column; gap: 10px;
   padding: 10px; font-size: 12px; line-height: 1.2; animation: pop-in 140ms var(--ease); transform-origin: top left;
   /* In low windows the panel ends above the view bar (106 px high including the gap) and scrolls in itself */
-  max-height: calc(100% - 72px - 118px); overflow-y: auto; }
+  max-height: calc(100% - 80px - 122px); overflow-y: auto; }
 .style-panel .row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .style-panel .style-label { color: var(--text-3); font-weight: 500; }
 .style-panel .swatch { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line-strong); border-radius: 7px;
@@ -188,7 +195,11 @@
 
 /* Presence: participant list at the top right, pointers of the others above the canvas */
 /* Circles with initials instead of a list of names: oneself first, the others in their color, slightly overlapping */
-.participants { position: absolute; top: 12px; right: 12px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; }
+.participants { position: absolute; top: 16px; right: 16px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; }
+/* Controls of the board after the circles: the layout choice and, for owners, the read links */
+.participants-controls { display: flex; align-items: center; gap: 4px; margin-left: 4px; }
+.participants.alone .participants-toggle { display: none; }
+.participants.alone .participants-controls { margin-left: 0; }
 .participants-toggle { display: flex; align-items: center; padding: 0 2px; margin: 0; border: 0; background: none; color: inherit;
   font: inherit; cursor: pointer; border-radius: 16px; }
 .participants-toggle:focus-visible { outline: 2px solid var(--mp-coral); outline-offset: 2px; }
@@ -196,8 +207,8 @@
 .participants .dots > span { display: flex; }
 .participants .dots > span + span { margin-left: -6px; }
 .participants .dots > span.beyond { display: none; }
-/* Alone in the board: no list, the own initials are already in the top bar */
-.participants.alone { display: none; }
+/* Alone in the board and nothing else to show: no island */
+.participants.empty { display: none; }
 /* When open, the list lies above all bars, including the menu */
 .participants.open { z-index: 5; }
 /* Open list with the full names */
@@ -221,12 +232,12 @@
 .pointer-name { position: absolute; left: 11px; top: 14px; color: #fff; font-size: 12px; line-height: 16px; font-weight: 500;
   padding: 2px 9px; border-radius: 3px 10px 10px 10px; white-space: nowrap; box-shadow: 0 0 0 1.5px var(--canvas); }
 
-/* Layout of the bars: a button in the board head, below it the choice (LayoutMenu.tsx) */
-.board-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.board-tools + .board-share { margin-left: 0; }
+/* Layout of the bars: a button next to the participants, below it the choice (LayoutMenu.tsx) */
 .layout-menu { position: relative; display: flex; }
-.board-layout { width: 30px; height: 30px; padding: 0; }
-.board-layout[aria-expanded="true"], .board-layout[aria-expanded="true"]:hover:not(:disabled) { background: var(--surface-3); }
+.layout-menu .board-layout { width: 36px; height: 32px; padding: 0; background: transparent; color: var(--text-2); border-color: transparent;
+  border-radius: 8px; box-shadow: none; }
+.layout-menu .board-layout:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
+.layout-menu .board-layout[aria-expanded="true"], .layout-menu .board-layout[aria-expanded="true"]:hover:not(:disabled) { background: var(--island-active); }
 .layout-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 6; width: 296px; display: flex; flex-direction: column; gap: 2px;
   padding: 8px; background: var(--island); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
   animation: pop-in 140ms var(--ease); transform-origin: top right;
@@ -256,7 +267,8 @@
 .layout-pop .hint { margin: 8px 8px 4px; font-size: 12px; line-height: 1.45; }
 
 /* Read links */
-.board-share { margin-left: auto; height: 30px; padding: 0 10px; font-size: 13.5px; }
+/* The read links of an owner: the one dark button of the board */
+.board-share { height: 32px; padding: 0 12px; font-size: 13px; font-weight: 500; }
 .share-dialog { width: 560px; }
 .share-dialog > p.muted { font-size: 14px; }
 .share-list { list-style: none; padding: 0; margin: 8px 0 20px; }
@@ -283,29 +295,22 @@
 
 
 /* ── Small screens ── */
-/* Narrow window: the toolbar would stand centered above the menu; it moves to its usual place to the right of
-   the menu. Applies only as long as it has not been moved (then the editor sets its position itself). */
-@media (min-width: 721px) and (max-width: 1160px) {
-  .toolbar:not(.upright) { left: 368px; transform: none; }
-}
 @media (max-width: 720px) {
-  .in-board .canvas-wrap { height: calc(100vh - 93px); }
-  .board-head { padding: 0 16px; gap: 8px; }
-  .board-head .muted { flex: none; }
-  .board-head > a, .board-head h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .board-head > a { flex: 0 1 auto; max-width: 38%; }
-  .board-head h1 { flex: 1 1 auto; }
-  .board-share { flex: none; }
   .shortcut-help td.keys { white-space: normal; }
-  /* Canvas on the phone: menu at the top, tools at the bottom, the view panel above them on the left, participants
-     below the menu. The toolbar scrolls in itself if it is wider than the screen. The top bar has two lines
-     here (101 px). */
-  .canvas-wrap { height: calc(100vh - 145px); min-height: 200px; }
+  /* Canvas on the phone: the head at the top, the tools at the bottom, the view panel above them on the left,
+     participants below the head. The head shows the arrow back without the name of the workspace; the name of the
+     board gives way first. The toolbar scrolls in itself if it is wider than the screen. */
+  .board-head { top: 12px; left: 12px; max-width: calc(100% - 24px); }
+  .board-back-name { display: none; }
+  .board-back { padding: 0 6px; }
+  .board-head h1.board-name { padding: 0 6px; }
+  .menu-button { padding: 0 7px; }
   .toolbar { top: auto; bottom: 12px; max-width: calc(100% - 24px); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .toolbar .tool { flex: none; }
-  .participants { top: 68px; }
-  .viewbar { bottom: 68px; }
-  .sync-state { bottom: 68px; }
+  .participants { top: 68px; right: 12px; }
+  .viewbar { left: 12px; bottom: 68px; }
+  .sync-state { left: 138px; bottom: 68px; }
+  .style-panel { top: 120px; left: 12px; }
   /* Moving bars and layouts do not exist here: on the phone this fixed layout applies */
-  .bar-grip, .board-tools { display: none; }
+  .bar-grip { display: none; }
 }

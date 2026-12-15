@@ -319,9 +319,9 @@ def tool(page: Page, name: str) -> None:
 
 
 def canvas_pixels(page: Page) -> np.ndarray:
-    """Only the canvas: the menu bar, the tool bar, the view controls, the participant list and the pointers of
+    """Only the canvas: the head of the board, the tool bar, the view controls, the participant list and the pointers of
     others lie above it and are hidden."""
-    overlays = "document.querySelectorAll('.menubar, .toolbar, .viewbar, .participants, .pointers')"
+    overlays = "document.querySelectorAll('.board-head, .toolbar, .viewbar, .participants, .pointers')"
     page.evaluate(f"{overlays}.forEach(e => e.style.visibility = 'hidden')")
     try:
         png = page.get_by_test_id("board-canvas").screenshot()

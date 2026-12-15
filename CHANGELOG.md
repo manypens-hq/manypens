@@ -82,6 +82,19 @@ release may change.
   step darker still, and muted text reaches 4.5:1 on all of them in both
   schemes. Identifiers, key prefixes, times, and counts use Geist Mono
   (OFL-1.1), which the server sends like the other fonts.
+- **Sidebar instead of the top bar.** The tools with their icon and count,
+  the workspace switcher with the role, the pages of the workspace by role,
+  settings, administration, and the account sit in a sidebar of 240 px that
+  folds to a rail of 64 px, unfolds over the page in medium windows, and is
+  a drawer below a top bar on phones. The browser remembers the workspace
+  and the folded rail; switching the workspace stays in the same tool.
+- **The head of a board** is the first island in the editor: the way back
+  to the workspace, the name, and the menus, at the top left. Saved layouts
+  whose panels lay there move below it.
+- **For extension authors:** the shell no longer has a top bar. `head` in
+  the layout of a tool and `context.head` stay, but the slot is always
+  `null`; a tool's entry in the sidebar leads to `<path>/w/<id>` once a
+  workspace is known. See [docs/extending.md](docs/extending.md).
 
 ### Fixed
 

@@ -375,7 +375,7 @@ def test_the_shell_runs_without_a_tool_in_the_browser(platform_only, database, t
         page.locator("button[type=submit]").click()
         expect(page).to_have_url(f"{instance.url}/admin")
 
-        page.locator("header.topbar nav a").first.click()  # Home
+        page.get_by_test_id("header-logo").click()  # Home
         expect(page).to_have_url(f"{instance.url}/")
         expect(page.get_by_test_id("no-tools")).to_have_text(
             "No tool is installed on this server yet."

@@ -1,0 +1,430 @@
+// The navigation of the shell: a sidebar on the left that every tool shares. From the top: the mark (to the start
+// page), the workspace switcher, the installed tools with their icon and count, the pages of the workspace, and at
+// the bottom the administration, the settings, and the account with its sign-out.
+//
+// It has three forms, chosen by the width of the window (styles.css):
+// - from 1280 px a column of 240 px that folds to a rail of 64 px; the browser keeps that choice (nav.ts);
+// - from 720 to 1279 px the rail, which unfolds over the page and folds again after a choice;
+// - below 720 px a top bar of 56 px whose button opens the sidebar as a drawer.
+// In the rail the names are tooltips (tooltip.ts) and the initials open a small menu with the sign-out.
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { Account } from "./api";
+import { initials } from "./avatar";
+import { t, tCount, type TextKey } from "./i18n";
+import { Icon, type IconName } from "./icons";
+import { Menu } from "./menu";
+import {
+  toolWorkspacePath,
+  workspaceViewAt,
+  workspaceViewPath,
+  workspaceViews,
+  type WorkspaceEntry,
+  type WorkspaceView,
+} from "./nav";
+import { SketchTile } from "./sketch";
+import { toolIcon, toolTitle, type ToolManifest } from "./tools";
+import { APP_NAME } from "./version";
+
+/** The form of the sidebar at the width of the window. */
+export type SidebarForm = "wide" | "medium" | "small";
+
+const WIDE = "(min-width: 1280px)";
+const MEDIUM = "(min-width: 720px)";
+
+function currentForm(): SidebarForm {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "wide";
+  return window.matchMedia(WIDE).matches ? "wide" : window.matchMedia(MEDIUM).matches ? "medium" : "small";
+}
+
+/** The form of the sidebar, following changes of the width of the window. */
+export function useSidebarForm(): SidebarForm {
+  const [form, setForm] = useState<SidebarForm>(currentForm);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const queries = [window.matchMedia(WIDE), window.matchMedia(MEDIUM)];
+    const update = () => setForm(currentForm());
+    queries.forEach((q) => q.addEventListener("change", update));
+    return () => queries.forEach((q) => q.removeEventListener("change", update));
+  }, []);
+  return form;
+}
+
+const VIEW_TEXT: Record<WorkspaceView, TextKey> = { members: "nav.members", keys: "nav.keys", log: "nav.log" };
+const VIEW_ICON: Record<WorkspaceView, IconName> = { members: "users", keys: "key", log: "log" };
+const ROLE_TEXT: Record<WorkspaceEntry["role"], TextKey> = { owner: "role.owner", editor: "role.editor", viewer: "role.viewer" };
+
+export type SidebarProps = {
+  account: Account;
+  path: string;
+  nav: (path: string) => void;
+  tools: ToolManifest[];
+  language: string;
+  /** The tool of the page, if it belongs to one. */
+  currentTool: string | null;
+  /** The workspaces of the account; null while they load. */
+  workspaces: WorkspaceEntry[] | null;
+  /** The workspace the person works in, if one is known. */
+  workspace: string | null;
+  /** Choose another workspace (the switcher). */
+  onSwitch: (target: WorkspaceEntry) => void;
+  /** The counts of the tools in the workspace, by the name of the tool (tools.ts, useToolCounts). */
+  counts: Record<string, number>;
+  /** The main section of the page, marked in the navigation. */
+  section: "admin" | "settings" | null;
+  form: SidebarForm;
+  /** Folded to a rail by choice (wide windows only). */
+  rail: boolean;
+  onRail: (rail: boolean) => void;
+  /** Unfolded over the page (medium windows) or open as a drawer (small windows). */
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  onLogout: () => void;
+  logoutError: string;
+};
+
+/** One entry of the sidebar: a link with an icon. In the rail the name is a tooltip and the label of the link. */
+function Entry(props: {
+  to: string;
+  icon: IconName;
+  label: string;
+  current: boolean;
+  rail: boolean;
+  go: (to: string) => void;
+  testId?: string;
+  extra?: ReactNode;
+  /** The name in the rail, where only the icon is shown (with what the extra says, such as a count). */
+  railName?: string;
+}) {
+  return (
+    <a
+      href={props.to}
+      className="side-entry"
+      aria-current={props.current ? "page" : undefined}
+      aria-label={props.rail ? props.railName ?? props.label : undefined}
+      data-tip={props.rail ? props.label : undefined}
+      data-testid={props.testId}
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        props.go(props.to);
+      }}
+    >
+      <Icon name={props.icon} size={16} />
+      <span className="side-label">{props.label}</span>
+      {props.extra}
+    </a>
+  );
+}
+
+/** The count of a tool: a plain number after a small coral dot; in the rail only the dot. Nothing at zero. */
+function Count(props: { count: number | undefined }) {
+  const count = props.count ?? 0;
+  if (count <= 0) return null;
+  return (
+    <span className="side-count" data-testid="side-count">
+      <span className="side-count-dot" aria-hidden="true" />
+      <span className="side-count-number" aria-hidden="true">{count}</span>
+      <span className="visually-hidden">{tCount("nav.count", count)}</span>
+    </span>
+  );
+}
+
+/** The workspace switcher: the workspace of the page with the role in it; its list names every workspace of the
+ * account with the role there, and a link to all of them. A list of links in a popup, operated like a menu: the
+ * arrow keys move, Escape and a click elsewhere close it, and the focus returns to its button. */
+function Switcher(props: {
+  workspaces: WorkspaceEntry[] | null;
+  current: WorkspaceEntry | null;
+  rail: boolean;
+  onSwitch: (target: WorkspaceEntry) => void;
+  onAll: () => void;
+}) {
+  const { workspaces, current, rail } = props;
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const entries = () => [...(list.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? [])];
+  const close = (focusButton: boolean) => {
+    setOpen(false);
+    if (focusButton) button.current?.focus();
+  };
+  useEffect(() => {
+    if (!open) return;
+    const found = entries();
+    (found.find((b) => b.getAttribute("aria-current") === "true") ?? found[0])?.focus();
+    const outside = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("pointerdown", outside, true);
+    return () => window.removeEventListener("pointerdown", outside, true);
+  }, [open]);
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const found = entries();
+    const at = found.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (i: number) => found[(i + found.length) % found.length]?.focus();
+    if (e.key === "ArrowDown") go(at + 1);
+    else if (e.key === "ArrowUp") go(at < 0 ? -1 : at - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(-1);
+    else if (e.key === "Escape") close(true);
+    else if (e.key === "Tab") {
+      close(true);
+      return;
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const name = current?.name ?? t("nav.chooseWorkspace");
+  const detail = current ? t(ROLE_TEXT[current.role]) : workspaces ? tCount("nav.workspaceCount", workspaces.length) : "";
+  const label = current ? t("nav.workspaceOf", { name: current.name, role: t(ROLE_TEXT[current.role]) }) : t("nav.chooseWorkspace");
+  return (
+    <div className="switcher" ref={root}>
+      <button
+        ref={button}
+        type="button"
+        className={current ? "switcher-button" : "switcher-button none"}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={label}
+        data-tip={rail ? label : undefined}
+        data-testid="workspace-switcher"
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        {current && <SketchTile id={current.id} name={current.name} size={32} />}
+        <span className="switcher-text">
+          <span className="switcher-name" data-testid="workspace-name">{name}</span>
+          <span className="switcher-role">{detail}</span>
+        </span>
+        <Icon name="chevronsUpDown" size={15} className="switcher-chevrons" />
+      </button>
+      {open && (
+        <div className="switcher-list" role="menu" id={listId} aria-label={t("nav.workspaces")} ref={list} tabIndex={-1} onKeyDown={onKey}
+          data-testid="workspace-list-menu">
+          {(workspaces ?? []).map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              aria-current={w.id === current?.id ? "true" : undefined}
+              data-testid="workspace-choice"
+              onClick={() => {
+                close(true);
+                if (w.id !== current?.id) props.onSwitch(w);
+              }}
+            >
+              <span className="switcher-choice-name">{w.name}</span>
+              <span className="switcher-choice-role">{t(ROLE_TEXT[w.role])}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className="switcher-all"
+            data-testid="workspace-all"
+            onClick={() => {
+              close(true);
+              props.onAll();
+            }}
+          >
+            {t("nav.allWorkspaces")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The mark of the brand: the disc with the three strokes of the logo (public/logo-horizontal.svg). */
+function Mark() {
+  return (
+    <svg className="side-mark-image" viewBox="0 0 109 109" width="22" height="22" aria-hidden="true" focusable="false">
+      <path fill="#1b1a18" fillRule="evenodd" d="M0.19 54.5A54.15 54.15 0 1 0 108.49 54.5A54.15 54.15 0 1 0 0.19 54.5ZM45.1 70.29L71.49 48.14A6.15 6.15 0 0 0 63.58 38.71L37.18 60.86A6.15 6.15 0 0 0 45.1 70.29Z" />
+      <path fill="#ec5d4b" d="M28.36 61.84L66.07 30.19A6.15 6.15 0 0 0 58.16 20.77L20.45 52.41A6.15 6.15 0 0 0 28.36 61.84Z" />
+      <path fill="#3186e9" d="M50.51 88.23L88.22 56.59A6.15 6.15 0 0 0 80.31 47.16L42.6 78.81A6.15 6.15 0 0 0 50.51 88.23Z" />
+    </svg>
+  );
+}
+
+export function Sidebar(props: SidebarProps) {
+  const { account, path, tools, workspaces, form } = props;
+  // In the rail the names are tooltips; unfolded over the page or as a drawer the sidebar is complete
+  const rail = form === "wide" ? props.rail : form === "medium" ? !props.open : false;
+  const current = (props.workspace && workspaces?.find((w) => w.id === props.workspace)) || null;
+  const views = workspaceViews(current?.role);
+  const shownView = workspaceViewAt(path);
+  const aside = useRef<HTMLElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const foldButton = useRef<HTMLButtonElement>(null);
+  const overlay = form !== "wide" && props.open;
+  // A choice in the sidebar folds it again where it lies over the page
+  const go = (to: string) => {
+    if (form !== "wide") props.onOpen(false);
+    props.nav(to);
+  };
+  // Closed with Escape or a click next to it, the focus returns to the button that opened it
+  const dismiss = () => {
+    props.onOpen(false);
+    requestAnimationFrame(() => (form === "small" ? openButton : foldButton).current?.focus());
+  };
+  // Over the page: Escape closes it, and the focus goes into it when it opens
+  useEffect(() => {
+    if (!overlay) return;
+    aside.current?.querySelector<HTMLElement>("a, button")?.focus();
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) dismiss();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlay]);
+  const foldLabel = t(rail ? "nav.expand" : "nav.collapse");
+  const fold = form === "wide" ? (
+    <button type="button" className="side-fold ghost" aria-label={foldLabel} aria-expanded={!rail} data-tip={foldLabel}
+      data-testid="sidebar-fold" ref={foldButton} onClick={() => props.onRail(!props.rail)}>
+      <Icon name="sidebar" size={16} />
+    </button>
+  ) : form === "medium" ? (
+    <button type="button" className="side-fold ghost" aria-label={foldLabel} aria-expanded={props.open} data-tip={rail ? foldLabel : undefined}
+      data-testid="sidebar-fold" ref={foldButton} onClick={() => props.onOpen(!props.open)}>
+      <Icon name="sidebar" size={16} />
+    </button>
+  ) : null;
+  const mark = (
+    <a href="/" className="side-mark" aria-label={t("nav.home", { name: APP_NAME })} data-tip={rail ? APP_NAME : undefined} data-testid="header-logo"
+      onClick={(e) => {
+        e.preventDefault();
+        go("/");
+      }}>
+      <Mark />
+      <span className="side-label side-brand">{APP_NAME}</span>
+    </a>
+  );
+  const sidebar = (
+    <aside
+      ref={aside}
+      className={`sidebar${rail ? " rail" : ""}${overlay ? " overlay" : ""}`}
+      aria-label={t("nav.sidebar")}
+      data-testid="sidebar"
+      data-form={form}
+      id="sidebar"
+    >
+      <div className="side-top">
+        {mark}
+        {fold}
+      </div>
+      <Switcher
+        workspaces={workspaces}
+        current={current}
+        rail={rail}
+        onSwitch={(w) => {
+          if (form !== "wide") props.onOpen(false);
+          props.onSwitch(w);
+        }}
+        onAll={() => go("/")}
+      />
+      <nav className="side-nav" aria-label={t("nav.label")}>
+        {tools.length > 0 && (
+          <div className="side-group" role="group" aria-label={t("nav.tools")} data-testid="tool-switcher">
+            <span className="side-heading" aria-hidden="true">{t("nav.tools")}</span>
+            {tools.map((tool) => {
+              const title = toolTitle(tool, props.language);
+              const to = current ? toolWorkspacePath(tool, current.id) : tool.path;
+              const count = props.counts[tool.name];
+              return (
+                <Entry
+                  key={tool.name}
+                  to={to}
+                  icon={toolIcon(tool)}
+                  label={title}
+                  current={props.currentTool === tool.name}
+                  rail={rail}
+                  go={go}
+                  testId={`tool-${tool.name}`}
+                  extra={<Count count={count} />}
+                  railName={count && count > 0 ? `${title}, ${tCount("nav.count", count)}` : undefined}
+                />
+              );
+            })}
+          </div>
+        )}
+        {current && views.length > 0 && (
+          <div className="side-group" role="group" aria-label={t("nav.workspace")} data-testid="workspace-pages">
+            <span className="side-heading" aria-hidden="true">{t("nav.workspace")}</span>
+            {views.map((view) => (
+              <Entry
+                key={view}
+                to={workspaceViewPath(current.id, view)}
+                icon={VIEW_ICON[view]}
+                label={t(VIEW_TEXT[view])}
+                current={shownView?.view === view && shownView.id === current.id}
+                rail={rail}
+                go={go}
+                testId={`nav-${view}`}
+              />
+            ))}
+          </div>
+        )}
+        <div className="side-group side-bottom">
+          {account.isAdmin && (
+            <Entry to="/admin" icon="shield" label={t("app.admin")} current={props.section === "admin"} rail={rail} go={go} testId="nav-admin" />
+          )}
+          <Entry to="/settings" icon="settings" label={t("app.settings")} current={props.section === "settings"} rail={rail} go={go} testId="nav-settings" />
+        </div>
+      </nav>
+      <div className="side-account">
+        {props.logoutError && (
+          <p className="error side-error" role="alert" data-testid="logout-error">
+            {props.logoutError}
+          </p>
+        )}
+        {rail ? (
+          <Menu
+            items={[{ id: "logout", label: t("app.logout") }]}
+            onSelect={() => props.onLogout()}
+            label={t("nav.account", { name: account.name })}
+            trigger={<span className="side-initials" aria-hidden="true">{initials(account.name)}</span>}
+            align="start"
+            testId="account-menu"
+          />
+        ) : (
+          <>
+            <span className="side-initials" aria-hidden="true">{initials(account.name)}</span>
+            <span className="side-name account-name">{account.name}</span>
+            <button type="button" className="side-logout ghost" aria-label={t("app.logout")} data-tip={t("app.logout")} data-testid="logout"
+              onClick={() => props.onLogout()}>
+              <Icon name="logOut" size={15} />
+            </button>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+  return (
+    <>
+      {form === "small" && (
+        <header className="side-topbar" data-testid="side-topbar">
+          <button type="button" className="ghost side-open" aria-label={t("nav.open")} aria-expanded={props.open} aria-controls="sidebar"
+            data-testid="sidebar-open" ref={openButton} onClick={() => props.onOpen(true)}>
+            <Icon name="menu" size={18} />
+          </button>
+          <a href="/" className="side-topbar-mark" onClick={(e) => { e.preventDefault(); go("/"); }}>
+            <Mark />
+            <span>{APP_NAME}</span>
+          </a>
+        </header>
+      )}
+      {(form !== "small" || props.open) && sidebar}
+      {overlay && <div className="side-backdrop" aria-hidden="true" data-testid="sidebar-backdrop" onPointerDown={dismiss} />}
+    </>
+  );
+}
