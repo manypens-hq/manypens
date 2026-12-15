@@ -282,7 +282,9 @@ def _number(v) -> bool:
 
 def check(el: dict, path: str) -> None:
     """Check an element against schema and limits; raises EditError with the place otherwise."""
-    for where, what in violations(el):
+    found = violations(el)
+    if found:  # the first violation is the one reported
+        where, what = found[0]
         if what == "not_finite":  # NaN, infinity, or an integer too large for a float, wherever it is
             raise EditError(path + _place(where), "numbers must be finite")
         raise EditError(path + _place(where), f"outside the limits of the format ({what})")
