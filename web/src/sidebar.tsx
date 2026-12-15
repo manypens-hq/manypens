@@ -6,6 +6,8 @@
 // - from 1280 px a column of 240 px that folds to a rail of 64 px; the browser keeps that choice (nav.ts);
 // - from 720 to 1279 px the rail, which unfolds over the page and folds again after a choice;
 // - below 720 px a top bar of 56 px whose button opens the sidebar as a drawer.
+// Next to a page that fills the window (a board, Layout.rail) it is always the rail that unfolds over the page; below
+// 720 px that page has no top bar but a button of its own for the drawer (ToolContext.openSidebar).
 // In the rail the names are tooltips (tooltip.ts) and the initials open a small menu with the sign-out.
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Account } from "./api";
@@ -73,6 +75,8 @@ export type SidebarProps = {
   /** The main section of the page, marked in the navigation. */
   section: "admin" | "settings" | null;
   form: SidebarForm;
+  /** The top bar with the button for the drawer below 720 px; without it the page opens the drawer itself. */
+  topbar?: boolean;
   /** Folded to a rail by choice (wide windows only). */
   rail: boolean;
   onRail: (rail: boolean) => void;
@@ -264,6 +268,8 @@ export function Sidebar(props: SidebarProps) {
   const openButton = useRef<HTMLButtonElement>(null);
   const foldButton = useRef<HTMLButtonElement>(null);
   const overlay = form !== "wide" && props.open;
+  // What had the focus when the sidebar opened over the page: the button of the page if the page opened it
+  const opener = useRef<HTMLElement | null>(null);
   // A choice in the sidebar folds it again where it lies over the page
   const go = (to: string) => {
     if (form !== "wide") props.onOpen(false);
@@ -271,12 +277,14 @@ export function Sidebar(props: SidebarProps) {
   };
   // Closed with Escape or a click next to it, the focus returns to the button that opened it
   const dismiss = () => {
+    const back = (form === "small" ? openButton : foldButton).current ?? opener.current;
     props.onOpen(false);
-    requestAnimationFrame(() => (form === "small" ? openButton : foldButton).current?.focus());
+    requestAnimationFrame(() => back?.isConnected && back.focus());
   };
   // Over the page: Escape closes it, and the focus goes into it when it opens
   useEffect(() => {
     if (!overlay) return;
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     aside.current?.querySelector<HTMLElement>("a, button")?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) dismiss();
@@ -414,7 +422,7 @@ export function Sidebar(props: SidebarProps) {
   );
   return (
     <>
-      {form === "small" && (
+      {form === "small" && props.topbar !== false && (
         // While the drawer is open, it alone takes input: the top bar behind the backdrop is inert like the page
         <header className="side-topbar" data-testid="side-topbar" inert={props.open ? true : undefined}>
           <button type="button" className="ghost side-open" aria-label={t("nav.open")} aria-expanded={props.open} aria-controls="sidebar"

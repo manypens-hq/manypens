@@ -166,4 +166,21 @@ describe("A dropped bar covers no other one", () => {
     const spot = freeSpot({ left: 150, top: 110, width: 120, height: 36 }, [a, b], area);
     expect(spot).toEqual({ left: 150, top: 158 }); // below a (48 px) is nearer than above it (54 px)
   });
+
+  it("keeps its row when asked to and there is room beside the covered bar", () => {
+    // The tools at the top center of a narrow area overlap the head at the top left: below the head is nearer (52 px)
+    // than beside it (61 px), but in the same row the bars stay level
+    const narrow = { width: 960, height: 704 };
+    const head = { left: 16, top: 16, width: 323, height: 44 };
+    const tools = { left: 286, top: 16, width: 388, height: 44 };
+    expect(freeSpot(tools, [head], narrow)).toEqual({ left: 286, top: 68 });
+    expect(freeSpot(tools, [head], narrow, PANEL_GAP, true)).toEqual({ left: 347, top: 16 });
+  });
+
+  it("leaves its row when there is no room in it", () => {
+    const narrow = { width: 700, height: 704 };
+    const head = { left: 16, top: 16, width: 323, height: 44 };
+    const tools = { left: 156, top: 16, width: 388, height: 44 };
+    expect(freeSpot(tools, [head], narrow, PANEL_GAP, true)).toEqual({ left: 156, top: 68 });
+  });
 });

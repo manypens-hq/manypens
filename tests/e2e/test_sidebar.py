@@ -1,6 +1,7 @@
 """The sidebar of the shell: the workspace switcher with the role, the pages of a workspace by role, the workspace
 remembered in this browser, the three forms (wide and foldable to a rail, a rail that unfolds over the page, a
-drawer below a top bar), and the head of a board, which takes the place of the sidebar there.
+drawer below a top bar), and a board, which always has the rail beside its head (in narrow windows a button of its
+head opens the drawer) and a read link, which shows nothing of the workspace.
 """
 
 import re
@@ -30,7 +31,9 @@ def team(instance) -> tuple[dict[str, str], dict[str, str]]:
     emails = api_create_accounts(instance, ["Olga", "Ed", "Vera"])
     members = {emails["Ed"]: "editor", emails["Vera"]: "viewer"}
     studio = api_create_workspace(instance.url, "Studio", emails["Olga"], members)
-    research = api_create_workspace(instance.url, "Research", emails["Vera"], {emails["Olga"]: "editor"})
+    research = api_create_workspace(
+        instance.url, "Research", emails["Vera"], {emails["Olga"]: "editor"}
+    )
     return emails, {"Studio": studio, "Research": research}
 
 
@@ -61,7 +64,9 @@ def test_the_pages_of_a_workspace_follow_the_role(browser: Browser, fresh_instan
         pages = page.get_by_test_id("workspace-pages")
         expect(pages.get_by_role("link")).to_have_count(len(views))
         for view in views:
-            expect(page.get_by_test_id(f"nav-{view}")).to_have_attribute("href", f"/w/{studio}/{view}")
+            expect(page.get_by_test_id(f"nav-{view}")).to_have_attribute(
+                "href", f"/w/{studio}/{view}"
+            )
         # The administration only for administrators
         expect(page.get_by_test_id("nav-admin")).to_have_count(0)
         page.context.close()
@@ -100,7 +105,9 @@ def test_the_links_of_a_workspace_lead_to_its_pages(browser: Browser, fresh_inst
     page.context.close()
 
 
-def test_the_switcher_lists_every_workspace_and_switching_stays_in_the_tool(browser: Browser, fresh_instance):
+def test_the_switcher_lists_every_workspace_and_switching_stays_in_the_tool(
+    browser: Browser, fresh_instance
+):
     emails, ws = team(fresh_instance)
     page = signed_in(browser, fresh_instance, emails["Olga"])
     page.goto(f"{fresh_instance.url}/draw/w/{ws['Studio']}")
@@ -159,8 +166,14 @@ def test_the_workspace_is_remembered_in_this_browser(browser: Browser, fresh_ins
         vera.post(
             "/api/auth/login", json={"email": emails["Vera"], "password": "a-really-long-password"}
         ).raise_for_status()
-        olga = next(m for m in vera.get(f"/api/workspaces/{ws['Research']}").json()["members"] if m["name"] == "Olga")
-        vera.delete(f"/api/workspaces/{ws['Research']}/members/{olga['accountId']}").raise_for_status()
+        olga = next(
+            m
+            for m in vera.get(f"/api/workspaces/{ws['Research']}").json()["members"]
+            if m["name"] == "Olga"
+        )
+        vera.delete(
+            f"/api/workspaces/{ws['Research']}/members/{olga['accountId']}"
+        ).raise_for_status()
     finally:
         vera.close()
     page.reload()
@@ -227,7 +240,9 @@ def test_in_a_medium_window_the_rail_unfolds_over_the_page(browser: Browser, fre
     page.get_by_test_id("sidebar-fold").click()
     expect(sidebar).to_have_class(re.compile(r"\boverlay\b"))
     assert sidebar.bounding_box()["width"] == pytest.approx(240, abs=0.5)
-    assert page.locator("main").first.bounding_box()["x"] == pytest.approx(main["x"], abs=0.5)  # over the page
+    assert page.locator("main").first.bounding_box()["x"] == pytest.approx(
+        main["x"], abs=0.5
+    )  # over the page
     # The page behind it is out of reach while it is open: Tab stays in the sidebar
     expect(page.locator("main").first).to_have_attribute("inert", "")
     for _ in range(20):
@@ -248,7 +263,9 @@ def test_in_a_medium_window_the_rail_unfolds_over_the_page(browser: Browser, fre
     page.context.close()
 
 
-def test_in_a_small_window_the_sidebar_is_a_drawer_below_a_top_bar(browser: Browser, fresh_instance):
+def test_in_a_small_window_the_sidebar_is_a_drawer_below_a_top_bar(
+    browser: Browser, fresh_instance
+):
     page = browser.new_context(viewport=SMALL).new_page()
     browser_setup_admin(page, fresh_instance)
     top = page.get_by_test_id("side-topbar")
@@ -288,38 +305,175 @@ def test_the_sidebar_follows_the_language_of_the_account(browser: Browser, fresh
     german = interface_texts("de")
     expect(page.get_by_test_id("workspace-name")).to_have_text(german["nav.chooseWorkspace"])
     expect(page.get_by_role("group", name=german["nav.tools"])).to_be_visible()
-    expect(page.get_by_test_id("sidebar-fold")).to_have_attribute("aria-label", german["nav.collapse"])
+    expect(page.get_by_test_id("sidebar-fold")).to_have_attribute(
+        "aria-label", german["nav.collapse"]
+    )
     page.context.close()
 
 
-def test_a_board_has_its_head_instead_of_the_sidebar(browser: Browser, fresh_instance):
+def canvas(page: Page) -> dict:
+    return page.get_by_test_id("board-canvas").bounding_box()
+
+
+def canvas_pixels(page: Page) -> list[int]:
+    """The size of the drawing surface of the canvas in pixels (not its box on the page)."""
+    return page.get_by_test_id("board-canvas").evaluate("c => [c.width, c.height]")
+
+
+@pytest.mark.parametrize("viewport", [WIDE, MEDIUM], ids=["wide", "medium"])
+def test_a_board_keeps_the_rail_beside_its_head(browser: Browser, fresh_instance, viewport):
     setup = create_board(fresh_instance, ("Anna", "Ben"), roles={"Ben": "viewer"})
-    anna = open_board(browser, setup, "Anna")
-    expect(anna.get_by_test_id("sidebar")).to_have_count(0)
+    anna = open_board(browser, setup, "Anna", viewport=viewport)
+    sidebar = anna.get_by_test_id("sidebar")
+    expect(sidebar).to_have_class(re.compile(r"\brail\b"))
+    assert sidebar.bounding_box()["width"] == pytest.approx(64, abs=0.5)
+    # The canvas lies right of the rail, the head at its usual distance from the edge of the canvas
+    board = canvas(anna)
+    assert board["x"] == pytest.approx(64, abs=0.5) and board["width"] == pytest.approx(
+        viewport["width"] - 64, abs=0.5
+    )
     head = anna.get_by_test_id("board-head")
-    expect(head.get_by_test_id("board-back")).to_have_attribute("href", f"/draw/w/{setup.workspace_id}")
-    expect(head.get_by_test_id("board-back")).to_contain_text("Team A")
+    box = head.bounding_box()
+    assert box["x"] == pytest.approx(64 + 16, abs=1) and box["y"] == pytest.approx(16, abs=1)
+    expect(head.get_by_test_id("board-back")).to_have_attribute(
+        "href", f"/draw/w/{setup.workspace_id}"
+    )
     expect(head.get_by_role("link", name="Back to Team A")).to_be_visible()
     expect(head.get_by_test_id("menu-edit")).to_be_visible()
     expect(head.get_by_test_id("board-role")).to_have_count(0)
+    expect(head.get_by_test_id("board-sidebar-open")).to_have_count(0)
     expect(anna.get_by_test_id("board-share")).to_be_visible()
-    box = head.bounding_box()
-    assert box["x"] == pytest.approx(16, abs=1) and box["y"] == pytest.approx(16, abs=1)
-    assert box["height"] == pytest.approx(44, abs=1)
+    # The rail is the one of the workspace: its tools and pages, the tool of the page marked
+    expect(anna.get_by_test_id("workspace-switcher")).to_have_attribute(
+        "aria-label", re.compile("Team A")
+    )
+    expect(anna.get_by_test_id("tool-draw")).to_have_attribute("aria-current", "page")
+    expect(anna.get_by_test_id("nav-keys")).to_be_visible()
 
-    ben = open_board(browser, setup, "Ben")
+    ben = open_board(browser, setup, "Ben", viewport=viewport)
     head = ben.get_by_test_id("board-head")
     expect(head.get_by_test_id("board-role")).to_have_text("View only")
     expect(head.get_by_test_id("menu-edit")).to_have_count(0)
     expect(head.get_by_test_id("menu-file")).to_be_visible()
     expect(ben.get_by_test_id("board-share")).to_have_count(0)
-    # Back to the workspace, where the sidebar is again
+    expect(ben.get_by_test_id("nav-members")).to_be_visible()
+    expect(ben.get_by_test_id("nav-keys")).to_have_count(0)
+    # Back to the workspace, where the sidebar has its usual form again
     ben.get_by_test_id("board-back").click()
     expect(ben).to_have_url(f"{setup.url}/draw/w/{setup.workspace_id}")
-    expect(ben.get_by_test_id("sidebar")).to_be_visible()
     expect(ben.get_by_test_id("workspace-name")).to_have_text("Team A")
+    if viewport is WIDE:
+        assert ben.get_by_test_id("sidebar").bounding_box()["width"] == pytest.approx(240, abs=0.5)
     for p in (anna, ben):
         p.context.close()
+
+
+@pytest.mark.parametrize("stored_rail", [False, True], ids=["unfolded", "rail"])
+def test_the_choice_of_the_other_pages_does_not_change_the_board(
+    browser: Browser, fresh_instance, stored_rail
+):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup, "Anna", viewport=WIDE)
+    if stored_rail:
+        page.evaluate("localStorage.setItem('manypens.sidebar', 'rail')")
+    page.reload()
+    sidebar = page.get_by_test_id("sidebar")
+    expect(sidebar).to_have_class(re.compile(r"\brail\b"))
+    assert sidebar.bounding_box()["width"] == pytest.approx(64, abs=0.5)
+    assert canvas(page)["x"] == pytest.approx(64, abs=0.5)
+    # Unfolding it on the board changes nothing that the other pages remember
+    page.get_by_test_id("sidebar-fold").click()
+    expect(sidebar).to_have_class(re.compile(r"\boverlay\b"))
+    page.keyboard.press("Escape")
+    assert stored(page, "manypens.sidebar") == ("rail" if stored_rail else None)
+    page.get_by_test_id("board-back").click()
+    expect(page).to_have_url(f"{setup.url}/draw/w/{setup.workspace_id}")
+    assert sidebar.bounding_box()["width"] == pytest.approx(64 if stored_rail else 240, abs=0.5)
+    page.context.close()
+
+
+@pytest.mark.parametrize("viewport", [WIDE, MEDIUM], ids=["wide", "medium"])
+def test_on_a_board_the_rail_unfolds_over_the_canvas(browser: Browser, fresh_instance, viewport):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup, "Anna", viewport=viewport)
+    sidebar = page.get_by_test_id("sidebar")
+    before = canvas(page)
+    size = canvas_pixels(page)
+    fold = page.get_by_test_id("sidebar-fold")
+    fold.click()
+    expect(sidebar).to_have_class(re.compile(r"\boverlay\b"))
+    assert sidebar.bounding_box()["width"] == pytest.approx(240, abs=0.5)
+    # Over the board: the canvas keeps its place and its size, the board is out of reach meanwhile
+    assert canvas(page) == before
+    assert canvas_pixels(page) == size
+    expect(page.locator("main").first).to_have_attribute("inert", "")
+    # Escape closes it, and the focus is back on the button
+    page.keyboard.press("Escape")
+    expect(sidebar).not_to_have_class(re.compile(r"\boverlay\b"))
+    expect(fold).to_be_focused()
+    expect(page.locator("main").first).not_to_have_attribute("inert", "")
+    # So does a click next to it, which leaves the board as it was
+    fold.click()
+    page.get_by_test_id("sidebar-backdrop").click(position={"x": before["x"] + 400, "y": 300})
+    expect(sidebar).not_to_have_class(re.compile(r"\boverlay\b"))
+    assert canvas(page) == before
+    # And following one of its links
+    fold.click()
+    page.get_by_test_id("nav-members").click()
+    expect(page).to_have_url(f"{setup.url}/w/{setup.workspace_id}/members")
+    expect(sidebar).not_to_have_class(re.compile(r"\boverlay\b"))
+    page.context.close()
+
+
+def test_on_a_narrow_board_a_button_in_its_head_opens_the_drawer(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup, "Anna", viewport=SMALL)
+    # No rail and no top bar: the canvas has the whole window
+    expect(page.get_by_test_id("sidebar")).to_have_count(0)
+    expect(page.get_by_test_id("side-topbar")).to_have_count(0)
+    assert canvas(page) == {"x": 0, "y": 0, "width": SMALL["width"], "height": SMALL["height"]}
+    head = page.get_by_test_id("board-head")
+    opener = head.get_by_test_id("board-sidebar-open")
+    expect(opener).to_have_accessible_name("Open menu")
+    assert head.bounding_box()["x"] == pytest.approx(12, abs=1)
+    opener.click()
+    drawer = page.get_by_test_id("sidebar")
+    expect(drawer).to_be_visible()
+    assert drawer.bounding_box()["width"] == pytest.approx(min(300, SMALL["width"] * 0.85), abs=0.5)
+    assert page.evaluate("!!document.activeElement.closest('[data-testid=sidebar]')")
+    expect(page.locator("main").first).to_have_attribute("inert", "")
+    page.keyboard.press("Escape")
+    expect(drawer).to_have_count(0)
+    expect(opener).to_be_focused()
+    opener.click()
+    page.get_by_test_id("sidebar-backdrop").click(position={"x": 370, "y": 400})
+    expect(drawer).to_have_count(0)
+    expect(opener).to_be_focused()
+    opener.click()
+    page.get_by_test_id("nav-settings").click()
+    expect(page).to_have_url(f"{setup.url}/settings")
+    expect(drawer).to_have_count(0)
+    page.context.close()
+
+
+@pytest.mark.parametrize("viewport", [WIDE, SMALL], ids=["wide", "small"])
+def test_a_read_link_shows_nothing_of_the_workspace(browser: Browser, fresh_instance, viewport):
+    setup = create_board(fresh_instance, ("Anna",))
+    owner = setup.client("Anna")
+    csrf = {"X-CSRF-Token": owner.get("/api/session").json()["csrfToken"]}
+    token = owner.post(f"/api/boards/{setup.board_id}/read-links", headers=csrf).json()["token"]
+    owner.close()
+    # Signed in as a member as well: a read link still opens without the sidebar
+    page = browser.new_context(viewport=viewport).new_page()
+    browser_login(page, setup.url, setup.emails["Anna"])
+    page.goto(f"{setup.url}/draw/r#{token}")
+    expect(page.get_by_test_id("board-sync")).to_have_attribute("data-synced", "true")
+    expect(page.get_by_test_id("sidebar")).to_have_count(0)
+    expect(page.get_by_test_id("side-topbar")).to_have_count(0)
+    expect(page.get_by_test_id("board-sidebar-open")).to_have_count(0)
+    expect(page.get_by_test_id("board-back")).to_have_count(0)
+    assert canvas(page)["x"] == 0
+    page.context.close()
 
 
 @pytest.mark.parametrize("rail", [False, True])

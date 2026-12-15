@@ -2,11 +2,14 @@
    links. Loaded by the shell after its own style sheet (web/src/styles.css), whose colors, fonts, and components
    apply here as well; the order of the rules is the one they had there. */
 
-/* A board fills the window (index.tsx, Layout.full); the shell shows no sidebar there */
+/* A board fills the window next to the rail of the sidebar (index.tsx, Layout.full and rail); a read link fills it
+   without the sidebar */
 .board-page { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+/* The islands at the top (head, tools lying flat, participants) share one height and one top edge */
+.editor { --island-height: 44px; }
 /* The head of the board: the first island at the top left, fixed in its place. The way back to the workspace, the
    name of the board, and the menus, separated by fine rules. */
-.board-head { position: absolute; top: 16px; left: 16px; z-index: 4; display: flex; align-items: center; gap: 4px; height: 44px;
+.board-head { position: absolute; top: 16px; left: 16px; z-index: 4; display: flex; align-items: center; gap: 4px; height: var(--island-height);
   max-width: calc(100% - 32px); padding: 0 6px; background: var(--island); border-radius: var(--r-panel);
   box-shadow: 0 1px 2px rgba(27, 26, 24, 0.06), 0 0 0 1px var(--line), 0 6px 18px rgba(27, 26, 24, 0.06);
   user-select: none; -webkit-user-select: none; }
@@ -18,6 +21,12 @@
 .board-back:hover { background: var(--island-hover); color: var(--text); }
 .board-back:focus-visible { outline-offset: -2px; }
 .board-back-name, .board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where the bars at the top would not fit next to it, the head shows only the arrow back (Editor.tsx, shortHead) */
+.board-head.short .board-back-name { display: none; }
+/* The button for the sidebar as a drawer (narrow windows, where the shell shows no rail) */
+.board-sidebar { flex: none; width: 32px; height: 32px; padding: 0; background: transparent; color: var(--text-2); border-color: transparent;
+  border-radius: 8px; box-shadow: none; }
+.board-sidebar:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
 .board-head-rule { flex: none; width: 1px; height: 20px; background: var(--line-strong); opacity: 0.6; }
 .board-head h1.board-name { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0;
   line-height: 20px; }
@@ -79,6 +88,7 @@
 .editor { touch-action: pan-x pan-y; }
 .canvas-wrap { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .toolbar { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; }
+.toolbar:not(.upright) { height: var(--island-height); padding-block: 0; }
 .toolbar .tool { position: relative; width: 34px; height: 34px; padding: 0; background: transparent; color: var(--text-2);
   border-color: transparent; box-shadow: none; }
 .toolbar .tool:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
@@ -201,7 +211,8 @@
 
 /* Presence: participant list at the top right, pointers of the others above the canvas */
 /* Circles with initials instead of a list of names: oneself first, the others in their color, slightly overlapping */
-.participants { position: absolute; top: 16px; right: 16px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 5px 4px; }
+.participants { position: absolute; top: 16px; right: 16px; z-index: 2; display: flex; align-items: center; gap: 2px; height: var(--island-height);
+  padding: 0 4px; }
 /* Controls of the board after the circles: the layout choice and, for owners, the read links */
 .participants-controls { display: flex; align-items: center; gap: 4px; margin-left: 4px; }
 .participants.alone .participants-toggle { display: none; }
@@ -277,6 +288,9 @@
 /* Read links */
 /* The read links of an owner: the one dark button of the board */
 .board-share { height: 32px; padding: 0 12px; font-size: 13px; font-weight: 500; }
+/* Where the bars at the top would not fit in one row, it shows only its icon (Editor.tsx, shortTop) */
+.board-share.short { width: 32px; padding: 0; justify-content: center; }
+.board-share.short .island-label { display: none; }
 .share-dialog { width: 560px; }
 .share-dialog > p.muted { font-size: 14px; }
 .share-list { list-style: none; padding: 0; margin: 8px 0 20px; }
@@ -339,7 +353,8 @@
 
 /* Fingers: every button of the bars, the head, and the menus is at least 44 px, the size a fingertip hits safely */
 @media (pointer: coarse) {
-  .board-head { height: 52px; }
+  .editor { --island-height: 52px; }
+  .board-sidebar { width: 44px; height: 44px; }
   .board-back, .menu-button, .menu-list button, .style-toggle { height: 44px; min-width: 44px; justify-content: center; }
   .menu-list button { justify-content: space-between; }
   .toolbar .tool { width: 44px; height: 44px; }

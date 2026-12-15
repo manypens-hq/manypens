@@ -479,13 +479,18 @@ export function App() {
     };
   }, [tool, module]);
   const layout: Layout = (tool && module?.layout?.(route?.path ?? "/")) || {};
+  // A page that fills the window next to the rail (a board): there the sidebar is always the rail, unfolding over the
+  // page, whatever was chosen on the other pages; below 720 px the page has the button for the drawer
+  const besideRail = !!layout.full && !!layout.rail;
+  const sidebarForm = besideRail && form === "wide" ? "medium" : form;
+  const openSidebar = useMemo(() => (besideRail && form === "small" ? () => setSidebarOpen(true) : null), [besideRail, form]);
   const context = useMemo<ToolContext | null>(
     () =>
       tool && session
         ? // The shell has no top bar any more, so it offers no slot for a head (Layout.head): context.head stays null
-          { base: tool.path, path: route?.path ?? "/", session, language: lang, navigate: nav, workspace, setWorkspace, head: null }
+          { base: tool.path, path: route?.path ?? "/", session, language: lang, navigate: nav, workspace, setWorkspace, head: null, openSidebar }
         : null,
-    [tool, route?.path, session, lang, nav, workspace, setWorkspace],
+    [tool, route?.path, session, lang, nav, workspace, setWorkspace, openSidebar],
   );
 
   async function logout() {
@@ -624,11 +629,11 @@ export function App() {
   const section = page === "admin" ? "admin" : page === "settings" ? "settings" : null;
   // Pages without an account get the drawing next to the form
   const auth = !!page && AUTH_PAGES.includes(page) && !session?.account;
-  // The sidebar: on every page of an account, except one that fills the window (a board)
-  const sidebar = !!session?.account && !!route && !layout.full;
+  // The sidebar: on every page of an account, except one that fills the window without it (a read link)
+  const sidebar = !!session?.account && !!route && (!layout.full || besideRail);
 
   return (
-    <div className={sidebar ? `app with-sidebar${rail ? " rail" : ""}` : "app"} data-sidebar-form={sidebar ? form : undefined}>
+    <div className={sidebar ? `app with-sidebar${rail && !besideRail ? " rail" : ""}` : "app"} data-sidebar-form={sidebar ? sidebarForm : undefined}>
       {sidebar && session?.account && (
         <Sidebar
           account={session.account}
@@ -645,7 +650,8 @@ export function App() {
           }}
           counts={counts}
           section={section}
-          form={form}
+          form={sidebarForm}
+          topbar={!besideRail}
           rail={rail}
           onRail={chooseRail}
           open={sidebarOpen}
@@ -656,7 +662,7 @@ export function App() {
         />
       )}
       <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}
-        inert={sidebar && sidebarOpen && form !== "wide" ? true : undefined}>
+        inert={sidebar && sidebarOpen && sidebarForm !== "wide" ? true : undefined}>
         {auth ? (
           <div className="auth-layout">
             <div className="auth-form">{content}</div>

@@ -176,7 +176,8 @@ main { flex: 1; display: flex; justify-content: center; align-items: flex-start;
 .tool-host, .tool-root { display: contents; }
 
 /* ── Sidebar (sidebar.tsx) ──────────────────────────────────────────────────────────────────────── */
-/* The navigation lies on the left of every page of an account, except a page that fills the window (a board). From
+/* The navigation lies on the left of every page of an account, except a page that fills the window without it (a
+   read link); beside a board it is always the rail that unfolds over the page (data-sidebar-form "medium"). From
    1280 px it is a column of 240 px, folded to a rail of 64 px by choice (data-sidebar on the root element, set by
    public/theme.js before the first paint); from 720 to 1279 px the rail, unfolding over the page; below 720 px a top
    bar of 56 px that opens it as a drawer. */

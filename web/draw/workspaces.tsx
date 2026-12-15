@@ -417,7 +417,13 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
 
 type BoardDetail = BoardItem & { workspaceName: string; role: Role };
 
-export function BoardPage(props: { id: string; nav: Nav; setWorkspace: (id: string | null) => void }) {
+export function BoardPage(props: {
+  id: string;
+  nav: Nav;
+  setWorkspace: (id: string | null) => void;
+  /** Opens the sidebar of the shell as a drawer, where the shell shows no rail (narrow windows). */
+  openSidebar: (() => void) | null;
+}) {
   const [board, setBoard] = useState<BoardDetail | null>(null);
   const [missing, setMissing] = useState(false);
   // Why the board could not be loaded (no connection, a limit): not a missing right (refused)
@@ -467,11 +473,13 @@ export function BoardPage(props: { id: string; nav: Nav; setWorkspace: (id: stri
           },
         }}
         roleText={t("editor.readOnly")}
-        side={
+        openSidebar={props.openSidebar}
+        side={(short) =>
           board.role === "owner" ? (
-            <button type="button" className="board-share" onClick={() => setSharing(true)} data-testid="board-share">
+            <button type="button" className={short ? "board-share short" : "board-share"} onClick={() => setSharing(true)}
+              aria-label={short ? t("share.open") : undefined} data-tip={short ? t("share.open") : undefined} data-testid="board-share">
               <Icon name="share" size={14} />
-              {t("share.open")}
+              <span className="island-label">{t("share.open")}</span>
             </button>
           ) : null
         }

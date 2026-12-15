@@ -55,7 +55,9 @@ def test_view_controls_can_be_dragged_and_stay_where_dropped(browser: Browser, f
 
     # Initial position: bottom left
     home = gaps(page)
-    assert home["left"] == pytest.approx(MARGIN, abs=1) and home["bottom"] == pytest.approx(MARGIN, abs=1)
+    assert home["left"] == pytest.approx(MARGIN, abs=1) and home["bottom"] == pytest.approx(
+        MARGIN, abs=1
+    )
 
     # drag it by the grip up and to the right: the panel follows by exactly this distance
     before = bar(page)
@@ -73,7 +75,9 @@ def test_view_controls_can_be_dragged_and_stay_where_dropped(browser: Browser, f
     page.reload()
     wait_synced(page)
     again = bar(page)
-    assert again["x"] == pytest.approx(moved["x"], abs=1) and again["y"] == pytest.approx(moved["y"], abs=1)
+    assert again["x"] == pytest.approx(moved["x"], abs=1) and again["y"] == pytest.approx(
+        moved["y"], abs=1
+    )
 
     # It is attached to the nearer corner (top right): in a narrower window the distance to the right and to the top
     # stays the same
@@ -98,7 +102,9 @@ def test_view_controls_can_be_dragged_and_stay_where_dropped(browser: Browser, f
     # Double click on the grip: back to the bottom left
     page.get_by_test_id("viewbar-grip").dblclick()
     back = gaps(page)
-    assert back["left"] == pytest.approx(MARGIN, abs=1) and back["bottom"] == pytest.approx(MARGIN, abs=1)
+    assert back["left"] == pytest.approx(MARGIN, abs=1) and back["bottom"] == pytest.approx(
+        MARGIN, abs=1
+    )
 
     # While the grip has the focus the arrow keys move it step by step (with Shift further), Home resets it
     page.get_by_test_id("viewbar-grip").focus()
@@ -115,7 +121,9 @@ def test_view_controls_can_be_dragged_and_stay_where_dropped(browser: Browser, f
     page.context.close()
 
 
-def test_bar_lands_at_the_pointer_when_the_release_follows_the_last_move_at_once(browser: Browser, fresh_instance):
+def test_bar_lands_at_the_pointer_when_the_release_follows_the_last_move_at_once(
+    browser: Browser, fresh_instance
+):
     """In a full run with parallel workers (Firefox) the view controls once landed one mouse move before the place
     of the pointer (787 instead of 900). The release arrived before the interface had drawn the last move, and took
     the place of the one before. Here the last move and the release arrive one after the other without a pause; the
@@ -144,7 +152,9 @@ def test_bar_lands_at_the_pointer_when_the_release_follows_the_last_move_at_once
     page.context.close()
 
 
-def test_tool_bar_stands_upright_at_the_edge_and_layouts_can_be_chosen_and_saved(browser: Browser, fresh_instance):
+def test_tool_bar_stands_upright_at_the_edge_and_layouts_can_be_chosen_and_saved(
+    browser: Browser, fresh_instance
+):
     setup = create_board(fresh_instance, ("Anna",))
     page = open_board(browser, setup)
     toolbar = page.locator(".toolbar")
@@ -180,7 +190,9 @@ def test_tool_bar_stands_upright_at_the_edge_and_layouts_can_be_chosen_and_saved
     expect(page.get_by_test_id("layout-toolsBottom")).to_have_attribute("aria-pressed", "true")
     expect(toolbar).not_to_have_class(UPRIGHT)
     low = gaps(page, "toolbar")
-    assert low["bottom"] == pytest.approx(MARGIN, abs=1) and low["left"] == pytest.approx(low["right"], abs=1)
+    assert low["bottom"] == pytest.approx(MARGIN, abs=1) and low["left"] == pytest.approx(
+        low["right"], abs=1
+    )
 
     # The layout and the saved entry survive a reload
     page.reload()
@@ -197,7 +209,9 @@ def test_tool_bar_stands_upright_at_the_edge_and_layouts_can_be_chosen_and_saved
     page.get_by_test_id("layout-standard").click()
     expect(toolbar).not_to_have_class(UPRIGHT)
     home = toolbar.bounding_box()
-    assert home["x"] == pytest.approx(flat["x"], abs=1) and home["y"] == pytest.approx(flat["y"], abs=1)
+    assert home["x"] == pytest.approx(flat["x"], abs=1) and home["y"] == pytest.approx(
+        flat["y"], abs=1
+    )
     page.keyboard.press("Escape")
     expect(pop).to_have_count(0)
 
@@ -205,11 +219,15 @@ def test_tool_bar_stands_upright_at_the_edge_and_layouts_can_be_chosen_and_saved
     page.context.close()
 
 
-def test_the_head_of_the_board_stays_at_the_top_left_and_its_menus_open_downward(browser: Browser, fresh_instance):
+def test_the_head_of_the_board_stays_at_the_top_left_and_its_menus_open_downward(
+    browser: Browser, fresh_instance
+):
     setup = create_board(fresh_instance, ("Anna",))
     page = open_board(browser, setup)
     head = gaps(page, "board-head")
-    assert head["left"] == pytest.approx(MARGIN, abs=1) and head["top"] == pytest.approx(MARGIN, abs=1)
+    assert head["left"] == pytest.approx(MARGIN, abs=1) and head["top"] == pytest.approx(
+        MARGIN, abs=1
+    )
     # The head has no grip: it is not one of the panels that move
     expect(page.get_by_test_id("board-head").locator(".bar-grip")).to_have_count(0)
     expect(page.get_by_test_id("menubar-grip")).to_have_count(0)
@@ -238,7 +256,9 @@ def test_bars_move_with_the_keyboard_alone(browser: Browser, fresh_instance):
     home = bar(page)
     grip = page.get_by_test_id("viewbar-grip")
     expect(grip).to_have_attribute("aria-label", "Move panel")
-    expect(grip).to_have_attribute("aria-description", "Arrow keys move, with Shift further, Home resets")
+    expect(grip).to_have_attribute(
+        "aria-description", "Arrow keys move, with Shift further, Home resets"
+    )
     page.locator("body").focus()
     for _ in range(80):
         page.keyboard.press("Tab")
@@ -250,7 +270,9 @@ def test_bars_move_with_the_keyboard_alone(browser: Browser, fresh_instance):
     page.keyboard.press("ArrowRight")
     page.keyboard.press("ArrowUp")
     moved = bar(page)
-    assert moved["x"] == pytest.approx(home["x"] + 16, abs=1) and moved["y"] == pytest.approx(home["y"] - 16, abs=1)
+    assert moved["x"] == pytest.approx(home["x"] + 16, abs=1) and moved["y"] == pytest.approx(
+        home["y"] - 16, abs=1
+    )
     page.keyboard.press("Shift+ArrowRight")
     assert bar(page)["x"] == pytest.approx(home["x"] + 16 + 64, abs=1)
     # The panel stays in place after a reload, Home resets it
@@ -259,11 +281,15 @@ def test_bars_move_with_the_keyboard_alone(browser: Browser, fresh_instance):
     assert bar(page)["x"] == pytest.approx(home["x"] + 80, abs=2)
     page.get_by_test_id("viewbar-grip").focus()
     page.keyboard.press("Home")
-    assert bar(page)["x"] == pytest.approx(home["x"], abs=1) and bar(page)["y"] == pytest.approx(home["y"], abs=1)
+    assert bar(page)["x"] == pytest.approx(home["x"], abs=1) and bar(page)["y"] == pytest.approx(
+        home["y"], abs=1
+    )
     page.context.close()
 
 
-def test_layout_menu_marks_the_active_layout_and_fits_the_window_with_many_saved(browser: Browser, fresh_instance):
+def test_layout_menu_marks_the_active_layout_and_fits_the_window_with_many_saved(
+    browser: Browser, fresh_instance
+):
     """The chosen layout is highlighted, and with 12 saved layouts the menu still fits the window (in Firefox the
     name field once stayed invisible)."""
     setup = create_board(fresh_instance, ("Anna",))
@@ -305,7 +331,9 @@ def test_layout_menu_marks_the_active_layout_and_fits_the_window_with_many_saved
     page.context.close()
 
 
-def test_saving_or_deleting_a_layout_with_the_keyboard_keeps_the_focus_in_the_menu(browser: Browser, fresh_instance):
+def test_saving_or_deleting_a_layout_with_the_keyboard_keeps_the_focus_in_the_menu(
+    browser: Browser, fresh_instance
+):
     """After saving (button) or deleting with the keyboard the focus stays in the menu; otherwise Esc would no
     longer close the menu and Tab would skip it."""
     setup = create_board(fresh_instance, ("Anna",))
@@ -323,7 +351,9 @@ def test_saving_or_deleting_a_layout_with_the_keyboard_keeps_the_focus_in_the_me
         page.get_by_test_id("layout-name").focus()
 
     # Deleting with the keyboard: the focus goes to the next entry, after the last one into the name field
-    page.locator('[data-testid="layout-saved"][data-name="First"] ~ [data-testid="layout-delete"]').focus()
+    page.locator(
+        '[data-testid="layout-saved"][data-name="First"] ~ [data-testid="layout-delete"]'
+    ).focus()
     page.keyboard.press("Enter")
     assert page.evaluate(focused) == "layout-saved|Second"
     page.locator('[data-testid="layout-delete"]').focus()
@@ -368,7 +398,9 @@ def test_a_long_hint_wraps_instead_of_being_cut(browser: Browser, fresh_instance
 
 
 @pytest.mark.parametrize("height", [300, 380, 452])
-def test_low_windows_keep_every_bar_inside_in_every_layout(browser: Browser, fresh_instance, height):
+def test_low_windows_keep_every_bar_inside_in_every_layout(
+    browser: Browser, fresh_instance, height
+):
     """Below a window height of 453 px the view controls and the upright tool bar once stuck out at the bottom of
     the window (the canvas was at least 400 px high); in Firefox the focus was then on invisible buttons."""
     setup = create_board(fresh_instance, ("Anna", "Ben"))
@@ -380,9 +412,17 @@ def test_low_windows_keep_every_bar_inside_in_every_layout(browser: Browser, fre
         page.get_by_test_id(f"layout-{preset}").click()
         page.keyboard.press("Escape")
         wait_drawn(page)
-        boxes = {p: page.locator(f".{p}").bounding_box() for p in ("board-head", "toolbar", "viewbar", "participants")}
+        boxes = {
+            p: page.locator(f".{p}").bounding_box()
+            for p in ("board-head", "toolbar", "viewbar", "participants")
+        }
         for name, b in boxes.items():
-            assert b["y"] >= 0 and b["y"] + b["height"] <= height and b["x"] >= 0 and b["x"] + b["width"] <= 1280, (
+            assert (
+                b["y"] >= 0
+                and b["y"] + b["height"] <= height
+                and b["x"] >= 0
+                and b["x"] + b["width"] <= 1280
+            ), (
                 preset,
                 height,
                 name,
@@ -423,7 +463,9 @@ def test_the_saved_state_sits_in_the_island_of_the_participants(browser: Browser
     box, at = island.bounding_box(), state.bounding_box()
     # Top right, like the participants, and the state inside the island
     assert box["x"] + box["width"] == pytest.approx(1440 - MARGIN, abs=1), box
-    assert box["y"] == pytest.approx(MARGIN, abs=1) and box["height"] == pytest.approx(44, abs=1), box
+    assert box["y"] == pytest.approx(MARGIN, abs=1) and box["height"] == pytest.approx(44, abs=1), (
+        box
+    )
     assert box["x"] <= at["x"] and at["x"] + at["width"] <= box["x"] + box["width"], (box, at)
     assert bar(anna, "toolbar")["height"] == pytest.approx(44, abs=1)
 
@@ -435,7 +477,9 @@ def test_the_saved_state_sits_in_the_island_of_the_participants(browser: Browser
         p.context.close()
 
 
-def test_a_closed_connection_says_so_in_the_island_and_above_the_board(browser: Browser, fresh_instance):
+def test_a_closed_connection_says_so_in_the_island_and_above_the_board(
+    browser: Browser, fresh_instance
+):
     setup = create_board(fresh_instance, ("Anna",))
     page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
     browser_login(page, setup.url, setup.emails["Anna"])
@@ -454,4 +498,140 @@ def test_a_closed_connection_says_so_in_the_island_and_above_the_board(browser: 
     state = page.get_by_test_id("participants").get_by_test_id("board-sync")
     expect(state).to_have_text(texts["editor.closedShort"])
     expect(page.get_by_test_id("closed-hint")).to_have_text(texts["editor.closed"])
+    page.context.close()
+
+
+def top_islands(page: Page) -> dict[str, dict]:
+    return {
+        name: page.locator(selector).bounding_box()
+        for name, selector in (
+            ("head", ".board-head"),
+            ("tools", ".toolbar"),
+            ("participants", ".participants"),
+        )
+    }
+
+
+@pytest.mark.parametrize("width", [1920, 1440, 1024])
+@pytest.mark.parametrize("finger", [False, True], ids=["mouse", "finger"])
+def test_the_islands_at_the_top_share_one_height_and_one_top_edge(
+    browser: Browser, fresh_instance, width, finger
+):
+    """Head, tools, and participants are islands of the same height (44 px, 52 px for a finger) at the same distance
+    from the top of the canvas, as long as they fit side by side; where the tools with their larger buttons for a
+    finger do not, they take the next row, still with the same height."""
+    setup = create_board(fresh_instance, ("Anna", "Ben"))
+    page = browser.new_context(
+        viewport={"width": width, "height": 800}, has_touch=finger, is_mobile=finger
+    ).new_page()
+    browser_login(page, setup.url, setup.emails["Anna"])
+    page.evaluate("localStorage.setItem('manypens.grid', 'off')")
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(page)
+    height = 52 if finger else 44
+    islands = top_islands(page)
+    for name, box in islands.items():
+        assert box["height"] == pytest.approx(height, abs=0.5), (name, box)
+    level = not (finger and width == 1024)
+    for name, box in islands.items():
+        if name == "tools" and not level:
+            assert box["y"] == pytest.approx(MARGIN + height + 8, abs=1), box
+        else:
+            assert box["y"] == pytest.approx(MARGIN, abs=0.5), (name, box)
+    # Side by side, none covering another
+    row = sorted((b for n, b in islands.items() if level or n != "tools"), key=lambda b: b["x"])
+    for a, b in zip(row, row[1:], strict=False):
+        assert a["x"] + a["width"] <= b["x"], (a, b)
+    page.context.close()
+
+
+def test_where_the_row_is_tight_the_head_and_the_read_links_get_shorter(
+    browser: Browser, fresh_instance
+):
+    """In a window too narrow for the three islands side by side, the head shows only the arrow back and then the
+    read links only their icon, as far as that keeps them in one row; both keep their names for screen readers and
+    as tooltips. Wide windows show both names."""
+    setup = create_board(fresh_instance, ("Anna", "Ben"))
+    page = browser.new_context(viewport={"width": 1440, "height": 800}).new_page()
+    browser_login(page, setup.url, setup.emails["Anna"])
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(page)
+    back, share = page.get_by_test_id("board-back"), page.get_by_test_id("board-share")
+    expect(back).to_contain_text("Team A")
+    expect(share).to_have_text("Read links")
+    expect(back).not_to_have_attribute("data-tip", re.compile("."))
+    # 1060 px: the short head is enough
+    page.set_viewport_size({"width": 1060, "height": 800})
+    expect(back.locator(".board-back-name")).to_be_hidden()
+    expect(back).to_have_accessible_name("Back to Team A")
+    expect(back).to_have_attribute("data-tip", "Back to Team A")
+    expect(share.locator(".island-label")).to_be_visible()
+    assert {b["y"] for b in top_islands(page).values()} == {MARGIN}
+    # 1024 px: the read links show only their icon as well
+    page.set_viewport_size({"width": 1024, "height": 800})
+    expect(share.locator(".island-label")).to_be_hidden()
+    expect(share).to_have_accessible_name("Read links")
+    expect(share).to_have_attribute("data-tip", "Read links")
+    assert {b["y"] for b in top_islands(page).values()} == {MARGIN}
+    # Back in a wide window, both names return
+    page.set_viewport_size({"width": 1440, "height": 800})
+    expect(back.locator(".board-back-name")).to_be_visible()
+    expect(share.locator(".island-label")).to_be_visible()
+    # Opened at once in such a window: the island of the participants gets wider after the first sync (the state
+    # of the connection), and the row is laid out again
+    direct = browser.new_context(viewport={"width": 1000, "height": 800}).new_page()
+    browser_login(direct, setup.url, setup.emails["Anna"])
+    direct.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(direct)
+    expect(direct.get_by_test_id("board-share").locator(".island-label")).to_be_hidden()
+    assert {b["y"] for b in top_islands(direct).values()} == {MARGIN}
+    direct.context.close()
+    # An editor has no read links: the short head keeps the row at 1024 px
+    ben = browser.new_context(viewport={"width": 1024, "height": 800}).new_page()
+    browser_login(ben, setup.url, setup.emails["Ben"])
+    ben.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(ben)
+    expect(ben.get_by_test_id("board-back")).to_have_accessible_name("Back to Team A")
+    assert {b["y"] for b in top_islands(ben).values()} == {MARGIN}
+    for p in (page, ben):
+        p.context.close()
+
+
+@pytest.mark.parametrize("preset", ["standard", "toolsLeft"])
+def test_bars_at_the_left_edge_stay_clear_of_the_rail(browser: Browser, fresh_instance, preset):
+    """The canvas begins right of the rail of the sidebar: bars at the left edge, in a built-in or a stored
+    arrangement, keep their distance from it instead of lying under it."""
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup, viewport={"width": 1440, "height": 900})
+    rail = page.get_by_test_id("sidebar").bounding_box()
+    page.get_by_test_id("layout-open").click()
+    page.get_by_test_id(f"layout-{preset}").click()
+    page.keyboard.press("Escape")
+    page.reload()
+    wait_synced(page)
+    at_left = 0
+    for name in ("toolbar", "viewbar"):
+        b = bar(page, name)
+        if b["x"] < rail["width"] + 100:  # at the left edge of the canvas
+            assert b["x"] == pytest.approx(rail["x"] + rail["width"] + MARGIN, abs=1), (name, b)
+            at_left += 1
+    assert at_left >= 1
+    head = page.get_by_test_id("board-head").bounding_box()
+    assert head["x"] == pytest.approx(rail["width"] + MARGIN, abs=1)
+    page.context.close()
+
+
+def test_the_row_is_laid_out_again_when_the_head_grows(browser: Browser, fresh_instance):
+    """The head can get wider by itself (a late font, a longer name): the tools then make room instead of lying
+    under it."""
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup, viewport={"width": 1440, "height": 800})
+    longer = "A board with a much longer name than before"
+    page.get_by_test_id("board-name").evaluate("(el, name) => { el.textContent = name; }", longer)
+    head = page.get_by_test_id("board-head").bounding_box()
+
+    def apart(tools: dict) -> bool:
+        return tools["x"] >= head["x"] + head["width"] or tools["y"] >= head["y"] + head["height"]
+
+    eventually(lambda: bar(page, "toolbar"), apart, timeout=3, page=page)
     page.context.close()

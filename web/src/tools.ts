@@ -13,8 +13,11 @@
 //   or the workspace changes, and unmount() once when its pages are left (outside a render
 //   of the shell; the element is removed afterward).
 // - layout: how the shell frames the page at a path, decided before the page renders: `full` gives the page
-//   the whole window without the sidebar and without padding (a canvas). `head` is still accepted, but the shell
-//   has no top bar any more and gives no slot for it (context.head stays null).
+//   the whole window without the sidebar and without padding (a canvas). With `rail` as well, the page keeps the
+//   sidebar as a rail of 64 px on its left, whatever the person chose on other pages; unfolded, the sidebar lies over
+//   the page without moving it. Below 720 px there is no rail: the page offers a button for the drawer instead
+//   (context.openSidebar). `head` is still accepted, but the shell has no top bar any more and gives no slot for it
+//   (context.head stays null).
 // - The libraries that exist only once (React, ReactDOM, Yjs, y-protocols, lib0) and the parts of the shell a
 //   tool may use (sdk.ts) come from the shell: modules.ts.
 // - This interface has a version (TOOL_INTERFACE in shared-modules.ts). A tool names the version it is built for in
@@ -47,7 +50,7 @@ export type ToolManifest = {
   countPath?: string;
 };
 
-export type Layout = { full?: boolean; head?: boolean };
+export type Layout = { full?: boolean; rail?: boolean; head?: boolean };
 
 export type ToolContext = {
   /** The path of the tool ("/draw"). */
@@ -66,6 +69,10 @@ export type ToolContext = {
   setWorkspace: (id: string | null) => void;
   /** Always null: the shell has no top bar any more. Kept so that tools built against it still type-check. */
   head: HTMLElement | null;
+  /** Open the sidebar as a drawer: given on a page with `full` and `rail` in a window narrower than 720 px, where
+   * the shell shows neither the rail nor its top bar and the page needs a button of its own; null otherwise. Absent
+   * in shells from before it existed. */
+  openSidebar?: (() => void) | null;
 };
 
 export type ToolView = { update: (context: ToolContext) => void; unmount: () => void };
