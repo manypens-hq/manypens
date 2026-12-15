@@ -1,9 +1,9 @@
 // Changing the role of a member or removing the member: the confirmation names what the server revokes with it, the
 // access keys of a former owner and the connected apps above the new role.
 import { afterEach, describe, expect, it } from "vitest";
-import { getLanguage, setLanguage } from "../src/i18n";
-import { dictionaries } from "./i18n";
-import { memberChangeWarning, type Member } from "./workspaces";
+import { dictionaries, getLanguage, setLanguage, tCount } from "./i18n";
+import { memberChangeWarning, removeQuestion } from "./members";
+import type { Member } from "./workspace";
 
 const before = getLanguage();
 afterEach(() => setLanguage(before));
@@ -74,5 +74,59 @@ describe("The confirmation of a change of a member", () => {
     for (const key of ["members.confirmRemoveBothButton", "members.confirmDemoteBothButton"] as const) {
       expect(de[key]).not.toBe(en[key]);
     }
+  });
+});
+
+describe("The question before removing a member", () => {
+  it("always comes, and names the member and what ends", () => {
+    setLanguage("en");
+    // Nothing else ends: the member loses access, the button says Remove
+    expect(removeQuestion(ben({}))).toEqual({ title: "Remove Ben?", text: "Ben loses access to this workspace.", confirm: "Remove" });
+    // Keys or apps end with it: the warning and its button
+    expect(removeQuestion(ben({ activeConnections: { editor: 1 } }))).toEqual({
+      title: "Remove Ben?",
+      text: "Ben connected 1 app to this workspace. Removing them disconnects it.",
+      confirm: "Remove and disconnect apps",
+    });
+    setLanguage("de");
+    expect(removeQuestion(ben({})).title).toBe(dictionaries.de["members.removeTitle"].replace("{name}", "Ben"));
+  });
+});
+
+describe("The texts of the members", () => {
+  it("tell in the form for new members and in its error whom one can add", () => {
+    // Only accounts that already share a workspace with the owner; anyone else through an administrator. In both
+    // languages the hint of the form and the error say it in the same words.
+    const common = (a: string, b: string) => {
+      let best = "";
+      for (let i = 0; i < a.length; i++) {
+        for (let j = i + best.length + 1; j <= a.length && b.includes(a.slice(i, j)); j++) best = a.slice(i, j);
+      }
+      return best;
+    };
+    expect(dictionaries.en["members.addIntro"]).toContain("already share a workspace with you");
+    expect(dictionaries.en["members.addIntro"]).not.toMatch(/invitation/i);
+    for (const lang of ["en", "de"] as const) {
+      const intro = dictionaries[lang]["members.addIntro"];
+      expect(common(intro, dictionaries[lang]["error.no_addable_account"]).length, lang).toBeGreaterThan(30);
+      expect(intro).toMatch(/\b[Aa]dministrator\b/);
+    }
+  });
+
+  it("name one access key in the singular, more in the plural", () => {
+    const before = getLanguage();
+    setLanguage("en");
+    expect(tCount("members.confirmRemove", 1, { name: "Ben" })).toMatch(/^Ben created 1 valid access key in this workspace\. .* revokes this key;/);
+    expect(tCount("members.confirmRemove", 2, { name: "Ben" })).toMatch(/^Ben created 2 valid access keys in this workspace\. .* revokes these keys;/);
+    expect(tCount("members.confirmDemote", 1, { name: "Ben" })).toMatch(/^Ben created 1 valid access key in this workspace\. .* it is revoked;/);
+    setLanguage("de");
+    const { de } = dictionaries;
+    for (const key of ["members.confirmRemove", "members.confirmDemote"] as const) {
+      expect(tCount(key, 1, { name: "Ben" })).toBe(de[`${key}One`].replace("{name}", "Ben"));
+      expect(tCount(key, 3, { name: "Ben" })).toBe(de[key].replace("{name}", "Ben").replace("{count}", "3"));
+      // German says one key in other words than "1" with the plural
+      expect(de[`${key}One`]).not.toBe(de[key].replace("{count}", "1"));
+    }
+    setLanguage(before);
   });
 });

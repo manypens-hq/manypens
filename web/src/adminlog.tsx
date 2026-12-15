@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { errorMessage, formatDate, t, tCount, type TextKey } from "./i18n";
-import { InfoTip } from "./pages";
+import { SectionHead } from "./pagehead";
 
 export type AdminAction = {
   id: number;
@@ -26,6 +26,17 @@ export const ADMIN_ACTIONS = [
 export const ADMIN_LOG_COLUMNS = ["admin.log.time", "admin.log.actor", "admin.log.action", "admin.log.target", "admin.log.details"] as const;
 // The newest entries the server sends
 const LOG_ENTRIES = 500;
+
+/** The entries of the admin log the server could not write since it started: how many, and when the last one was
+ * due (null if none). */
+export type MissedEntries = { count: number; lastAt: string | null };
+
+/** The notice about entries that are missing from the log, or "" if none are: the log then is not complete. */
+export function missedText(missed: MissedEntries | null | undefined): string {
+  if (!missed || typeof missed.count !== "number" || missed.count <= 0) return "";
+  const text = tCount("admin.log.missed", missed.count);
+  return missed.lastAt ? `${text} ${t("admin.log.missedLast", { time: formatDate(missed.lastAt) })}` : text;
+}
 
 /** The action of an entry in the current language; an unknown code unchanged. */
 export function adminActionText(entry: Pick<AdminAction, "action">): string {
@@ -63,33 +74,43 @@ export function adminDetailsText(entry: Pick<AdminAction, "action" | "details">)
 /** The admin log; `version` changes when the page did something that adds an entry, which loads the log again. */
 export function AdminLog(props: { version: number }) {
   const [items, setItems] = useState<AdminAction[] | null>(null);
+  const [missed, setMissed] = useState<MissedEntries | null>(null);
   const [error, setError] = useState("");
   const load = () => {
-    api<{ actions: AdminAction[] }>("GET", "/api/admin/actions")
+    api<{ actions: AdminAction[]; missedEntries?: MissedEntries }>("GET", "/api/admin/actions")
       .then((r) => {
         setError("");
         setItems(r.actions);
+        setMissed(r.missedEntries ?? null);
       })
       .catch((e) => setError(errorMessage(e)));
   };
   useEffect(load, [props.version]);
+  const notice = missedText(missed);
   return (
-    <section data-testid="admin-log">
-      <h2>
-        {t("admin.log.title")}
-        <InfoTip text={t("admin.log.intro")} />
-      </h2>
+    <section className="card table-card admin-section" data-testid="admin-log">
+      <SectionHead
+        title={t("admin.log.title")}
+        lead={t("admin.log.intro")}
+        action={
+          <button type="button" className="secondary" onClick={load} data-testid="admin-log-reload">
+            {t("admin.log.reload")}
+          </button>
+        }
+      />
+      {notice && (
+        <p className="warning-note" role="status" data-testid="admin-log-missed">
+          {notice}
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <button type="button" className="secondary" onClick={load} data-testid="admin-log-reload">
-        {t("admin.log.reload")}
-      </button>
-      {items && items.length === 0 && <p className="muted">{t("admin.log.none")}</p>}
+      {items && items.length === 0 && <p className="muted table-empty">{t("admin.log.none")}</p>}
       {items && items.length > 0 && (
-        <table className="list" data-testid="admin-log-list">
+        <table className="list admin-log-table" data-testid="admin-log-list">
           <thead>
             <tr>
               {ADMIN_LOG_COLUMNS.map((column) => (
@@ -100,17 +121,17 @@ export function AdminLog(props: { version: number }) {
           <tbody>
             {items.map((entry) => (
               <tr key={entry.id} data-testid="admin-log-row" data-action={entry.action}>
-                <td>{formatDate(entry.createdAt)}</td>
+                <td className="mono">{formatDate(entry.createdAt)}</td>
                 <td data-actor={entry.actor.kind}>{entry.actor.name}</td>
                 <td>{adminActionText(entry)}</td>
                 <td>{entry.target.name ?? (entry.target.id ? entry.target.id.slice(0, 8) : "–")}</td>
-                <td>{adminDetailsText(entry) || "–"}</td>
+                <td className="secondary-text">{adminDetailsText(entry) || "–"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {items && items.length >= LOG_ENTRIES && <p className="muted">{t("admin.log.more")}</p>}
+      {items && items.length >= LOG_ENTRIES && <p className="muted table-note">{t("admin.log.more")}</p>}
     </section>
   );
 }

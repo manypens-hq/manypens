@@ -52,40 +52,10 @@ describe("German and English texts of Draw", () => {
     expect(Object.keys(dictionaries.en).filter((key) => key in shellDictionaries.en)).toEqual([]);
   });
 
-  it("tell in the form for new members and in its error whom one can add", () => {
-    // Only accounts that already share a workspace with the owner; anyone else through an administrator. In both
-    // languages the hint of the form and the error say it in the same words.
-    const common = (a: string, b: string) => {
-      let best = "";
-      for (let i = 0; i < a.length; i++) {
-        for (let j = i + best.length + 1; j <= a.length && b.includes(a.slice(i, j)); j++) best = a.slice(i, j);
-      }
-      return best;
-    };
-    expect(dictionaries.en["members.addIntro"]).toContain("already share a workspace with you");
-    expect(dictionaries.en["members.addIntro"]).not.toMatch(/invitation/i);
-    for (const lang of ["en", "de"] as const) {
-      const intro = dictionaries[lang]["members.addIntro"];
-      expect(common(intro, shellDictionaries[lang]["error.no_addable_account"]).length, lang).toBeGreaterThan(30);
-      expect(intro).toMatch(/\b[Aa]dministrator\b/);
-    }
-  });
-
-  it("name one access key or one element in the singular, more in the plural", () => {
+  it("name one element in the singular, more in the plural", () => {
     const before = getLanguage();
     setLanguage("en");
-    expect(tCount("members.confirmRemove", 1, { name: "Ben" })).toMatch(/^Ben created 1 valid access key in this workspace\. .* revokes this key;/);
-    expect(tCount("members.confirmRemove", 2, { name: "Ben" })).toMatch(/^Ben created 2 valid access keys in this workspace\. .* revokes these keys;/);
-    expect(tCount("members.confirmDemote", 1, { name: "Ben" })).toMatch(/^Ben created 1 valid access key in this workspace\. .* it is revoked;/);
     expect(tCount("file.exportSkipped", 1)).toBe(dictionaries.en["file.exportSkippedOne"]);
-    setLanguage("de");
-    const { de } = dictionaries;
-    for (const key of ["members.confirmRemove", "members.confirmDemote"] as const) {
-      expect(tCount(key, 1, { name: "Ben" })).toBe(de[`${key}One`].replace("{name}", "Ben"));
-      expect(tCount(key, 3, { name: "Ben" })).toBe(de[key].replace("{name}", "Ben").replace("{count}", "3"));
-      // German says one key in other words than "1" with the plural
-      expect(de[`${key}One`]).not.toBe(de[key].replace("{count}", "1"));
-    }
     setLanguage(before);
   });
 

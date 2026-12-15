@@ -1,10 +1,10 @@
 """Layout of the panels above the canvas.
 
-Menu, tools, view controls and participant list can be dragged across the canvas by their grip. Every panel is
-attached to the nearer edge and stays there when the window gets smaller; a double click on the grip resets it. At
-the left or right edge the tool bar stands upright. In the head of the board one of the built-in layouts can be
-chosen and the current one can be saved under a name. Everything applies to this browser and changes nothing in the
-board.
+Tools, view controls and participant list can be dragged across the canvas by their grip; the head of the board
+with the name and the menus stays at the top left. Every panel is attached to the nearer edge and stays there when
+the window gets smaller; a double click on the grip resets it. At the left or right edge the tool bar stands
+upright. Next to the participants one of the built-in layouts can be chosen and the current one can be saved under
+a name. Everything applies to this browser and changes nothing in the board.
 """
 
 import re
@@ -25,7 +25,7 @@ from playwright.sync_api import Browser, Page, expect
 from conftest import interface_texts
 
 pytestmark = pytest.mark.e2e
-MARGIN = 12
+MARGIN = 16
 UPRIGHT = re.compile(r"\bupright\b")
 
 
@@ -205,32 +205,28 @@ def test_tool_bar_stands_upright_at_the_edge_and_layouts_can_be_chosen_and_saved
     page.context.close()
 
 
-def test_menus_open_towards_the_free_side_when_the_menu_bar_is_moved(browser: Browser, fresh_instance):
+def test_the_head_of_the_board_stays_at_the_top_left_and_its_menus_open_downward(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
     page = open_board(browser, setup)
-    box = canvas_box(page)
+    head = gaps(page, "board-head")
+    assert head["left"] == pytest.approx(MARGIN, abs=1) and head["top"] == pytest.approx(MARGIN, abs=1)
+    # The head has no grip: it is not one of the panels that move
+    expect(page.get_by_test_id("board-head").locator(".bar-grip")).to_have_count(0)
+    expect(page.get_by_test_id("menubar-grip")).to_have_count(0)
 
-    # in its usual place at the top left a menu opens downward
     page.get_by_test_id("menu-file").click()
     menu = page.locator("[role=menu]")
-    assert menu.bounding_box()["y"] > bar(page, "menubar")["y"]
-    page.keyboard.press("Escape")
-
-    # at the bottom right it opens upward and stays on the page completely
-    drag(page, grip_center(page, "menubar"), (box["x"] + box["width"] - 60, box["y"] + box["height"] - 30))
-    placed = bar(page, "menubar")
-    page.get_by_test_id("menu-file").click()
     page.get_by_test_id("menu-exportJson").wait_for()
-    wait_animations(page, "[role=menu]")  # the menu slides into place briefly when it opens
-    m = menu.bounding_box()
-    assert m["y"] + m["height"] <= placed["y"]
-    assert m["x"] >= 0 and m["x"] + m["width"] <= box["x"] + box["width"] + 1
+    wait_animations(page, "[role=menu]")
+    head_box = bar(page, "board-head")
+    assert menu.bounding_box()["y"] >= head_box["y"] + head_box["height"] - 1
     page.keyboard.press("Escape")
 
-    # Double click on the grip: back to the top left
-    page.get_by_test_id("menubar-grip").dblclick()
-    back = gaps(page, "menubar")
-    assert back["left"] == pytest.approx(MARGIN, abs=1) and back["top"] == pytest.approx(MARGIN, abs=1)
+    # A panel dragged onto the head is pushed off it
+    box = canvas_box(page)
+    drag(page, grip_center(page, "viewbar"), (box["x"] + 40, box["y"] + 30))
+    v, h = bar(page), bar(page, "board-head")
+    assert v["y"] >= h["y"] + h["height"] or v["x"] >= h["x"] + h["width"], (v, h)
     page.context.close()
 
 
@@ -276,7 +272,6 @@ def test_layout_menu_marks_the_active_layout_and_fits_the_window_with_many_saved
         {
             "name": f"Layout {i}",
             "layout": {
-                "menubar": {"h": "start", "x": 12, "v": "start", "y": 12},
                 "toolbar": {"h": "center", "x": 0, "v": "start", "y": 12},
                 "viewbar": {"h": "start", "x": 12, "v": "end", "y": 12},
                 "participants": {"h": "end", "x": 12, "v": "start", "y": 12},
@@ -385,7 +380,7 @@ def test_low_windows_keep_every_bar_inside_in_every_layout(browser: Browser, fre
         page.get_by_test_id(f"layout-{preset}").click()
         page.keyboard.press("Escape")
         wait_drawn(page)
-        boxes = {p: page.locator(f".{p}").bounding_box() for p in ("menubar", "toolbar", "viewbar", "participants")}
+        boxes = {p: page.locator(f".{p}").bounding_box() for p in ("board-head", "toolbar", "viewbar", "participants")}
         for name, b in boxes.items():
             assert b["y"] >= 0 and b["y"] + b["height"] <= height and b["x"] >= 0 and b["x"] + b["width"] <= 1280, (
                 preset,
@@ -407,7 +402,7 @@ def test_low_windows_keep_every_bar_inside_in_every_layout(browser: Browser, fre
         # every control in the panels that can get the focus lies visibly inside the window
         hidden = page.evaluate(
             """h => [...document.querySelectorAll(
-            '.menubar button, .toolbar button, .viewbar button, .participants button')]
+            '.board-head button, .toolbar button, .viewbar button, .participants button')]
             .filter(e => e.offsetParent !== null && e.tabIndex >= 0)
             .map(e => [e.dataset.testid || e.getAttribute('aria-label'), e.getBoundingClientRect()])
             .filter(([, r]) => r.top < 0 || r.bottom > h).map(([n]) => n)""",

@@ -470,8 +470,9 @@ def browser_steps(page: Page, url: str, key: str, report: Callable[[str], None])
     expect(page.get_by_test_id("nav-settings")).to_be_visible()
     report("    signed in on the start page")
 
+    page.get_by_test_id("create-workspace-open").click()
     page.locator("#ws-name").fill(WORKSPACE)
-    page.get_by_test_id("home").locator("form button[type=submit]").click()
+    page.get_by_test_id("create-workspace").locator("button[type=submit]").click()
     expect(page.get_by_role("heading", name=WORKSPACE)).to_be_visible()
     expect(page).to_have_url(re.compile(f"{re.escape(url)}/draw/w/{UUID}$"))
     workspace_id = page.url.rsplit("/", 1)[1]

@@ -1,4 +1,4 @@
-"""The ManyPens brand in the interface: favicon, logo on the sign-in page and in the header, colors."""
+"""The ManyPens brand in the interface: favicon, logo on the sign-in page, the mark in the sidebar, colors."""
 
 import re
 from pathlib import Path
@@ -11,6 +11,7 @@ from conftest import api_create_accounts, browser_setup_admin
 
 pytestmark = pytest.mark.e2e
 BRAND = Path(__file__).resolve().parents[2] / "brand" / "manypens-brand"
+STYLES = Path(__file__).resolve().parents[2] / "web" / "src" / "styles.css"
 
 
 def image_box(page: Page, test_id: str) -> dict:
@@ -32,7 +33,10 @@ def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
         "els => els.map(e => [e.rel, e.getAttribute('href')])",
     )
     assert ["icon", "/favicon.ico"] in icons and ["icon", "/favicon.svg"] in icons
-    assert ["apple-touch-icon", "/apple-touch-icon.png"] in icons and ["manifest", "/manifest.webmanifest"] in icons
+    assert ["apple-touch-icon", "/apple-touch-icon.png"] in icons and [
+        "manifest",
+        "/manifest.webmanifest",
+    ] in icons
     # Served as in the brand package (ICO and PNG byte for byte)
     for name, src, kind in [
         ("favicon.ico", "favicon/favicon.ico", "image/"),
@@ -52,17 +56,19 @@ def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
     )
 
 
-def test_login_page_shows_stacked_logo_with_clear_space(page: Page, fresh_instance):
+def test_login_page_shows_the_mark_with_clear_space(page: Page, fresh_instance):
     # An instance of its own with completed setup; otherwise /login redirects to /setup
     api_create_accounts(fresh_instance, [])
     page.goto(f"{fresh_instance.url}/login")
     logo = page.get_by_test_id("login-logo")
     expect(logo).to_be_visible()
     expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
-    # Right after it appears the card still moves by a few pixels under load (logo and heading were once measured
-    # in two queries at different times). So wait until the position stays the same across two frames, and measure
-    # logo, card and heading in one step.
-    box, card, heading = page.evaluate("""async () => {
+    # Below the heading: where people sign in, the name of the application and the host of this instance
+    host = fresh_instance.url.split("://", 1)[1]
+    expect(page.get_by_test_id("login-host")).to_have_text(f"ManyPens on {host}")
+    # Right after it appears the form may still move by a few pixels under load. So wait until the position stays
+    # the same across two frames, and measure mark, column and heading in one step.
+    box, column, heading = page.evaluate("""async () => {
         const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const img = document.querySelector('[data-testid="login-logo"]');
         const at = () => JSON.stringify([img.getBoundingClientRect(), document.querySelector('form.card h1')
@@ -72,43 +78,56 @@ def test_login_page_shows_stacked_logo_with_clear_space(page: Page, fresh_instan
         }
         const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width }; };
         const r = img.getBoundingClientRect();
-        return [{ width: r.width, natural: img.naturalWidth, complete: img.complete, src: img.getAttribute('src'),
-                  alt: img.alt, top: r.top, left: r.left, bottom: r.bottom, right: r.right },
-                rect(document.querySelector('form.card')), rect(document.querySelector('form.card h1'))];
+        return [{ width: r.width, height: r.height, natural: img.naturalWidth, complete: img.complete,
+                  src: img.getAttribute('src'), alt: img.alt, top: r.top, left: r.left, bottom: r.bottom },
+                rect(document.querySelector('.auth-form')), rect(document.querySelector('form.card h1'))];
     }""")
     assert box["complete"] and box["natural"] > 0 and box["alt"] == "ManyPens"
-    assert box["src"] == "/logo-stacked.svg"
-    assert box["width"] == pytest.approx(160, abs=0.5)  # minimum width of the stacked logo: 96 px
-    clear = 0.21 * box["width"]  # radius of the disc = 42 % / 2 of the width
-    assert box["top"] - card["y"] >= clear - 0.5
+    assert box["src"] == "/logo-mark.svg"
+    assert box["width"] == pytest.approx(44, abs=0.5) and box["height"] == pytest.approx(44, abs=0.5)
+    clear = box["width"] / 2  # clear space: the radius of the disc
     assert heading["y"] - box["bottom"] >= clear - 0.5
-    assert box["left"] - card["x"] >= clear and card["x"] + card["width"] - box["right"] >= clear
+    assert box["left"] - column["x"] >= clear
 
 
-def test_header_shows_horizontal_logo_and_brand_colors(page: Page, fresh_instance):
+def test_login_page_shows_the_light_mark_in_the_dark(browser, fresh_instance):
+    api_create_accounts(fresh_instance, [])
+    page = browser.new_context().new_page()
+    page.goto(f"{fresh_instance.url}/login")
+    expect(page.get_by_test_id("login-logo")).to_have_attribute("src", "/logo-mark.svg")
+    # The dark scheme applies once it is chosen (it is kept in the browser)
+    page.evaluate("localStorage.setItem('manypens.theme', 'dark')")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(page.get_by_test_id("login-logo")).to_have_attribute("src", "/logo-mark-reversed.svg")
+    page.context.close()
+
+
+def test_sidebar_shows_the_mark_and_brand_colors(page: Page, fresh_instance):
     browser_setup_admin(page, fresh_instance)
     link = page.get_by_test_id("header-logo")
     expect(link).to_be_visible()
-    box = image_box(page, "header-logo")
-    assert box["complete"] and box["natural"] > 0 and box["src"] == "/logo-horizontal.svg"
-    assert box["width"] >= 140  # minimum width of the horizontal logo
-    clear = box["height"] / 2  # radius of the disc = half the height of the combination
-    header = page.locator("header.topbar").bounding_box()
-    nav = page.locator("header.topbar nav").bounding_box()
-    assert box["top"] - header["y"] >= clear - 0.5 and header["y"] + header["height"] - box["bottom"] >= clear - 0.5
-    assert box["left"] - header["x"] >= clear and nav["x"] - box["right"] >= clear
+    expect(link).to_have_text("ManyPens")
+    expect(link.locator(".side-mark-image")).to_have_attribute("src", "/logo-mark.svg")
+    mark = link.locator(".side-mark-image").bounding_box()
+    assert mark["width"] == pytest.approx(22, abs=0.5) and mark["height"] == pytest.approx(22, abs=0.5)
+    # The mark stands inside the sidebar, clear of its edges
+    side = page.get_by_test_id("sidebar").bounding_box()
+    assert mark["x"] - side["x"] >= 14 and mark["y"] - side["y"] >= 14
     # The logo leads to the start page
     link.click()
     expect(page).to_have_url(re.compile(r"/draw$"))
-    # Colors from tokens.css: page in paper, buttons in ink
+    # Colors: the page in the page color of the interface (a gray a step below the paper of the brand, so that
+    # white cards stand out), buttons in the ink of tokens.css
     tokens = dict(re.findall(r"(--mp-[a-z]+):\s*(#[0-9a-f]{6})", (BRAND / "tokens.css").read_text()))
+    page_color = re.search(r"--bg:\s*(#[0-9a-f]{6})", STYLES.read_text())[1]
 
     def rgb(hex_color: str) -> str:
         return "rgb({}, {}, {})".format(*(int(hex_color[i : i + 2], 16) for i in (1, 3, 5)))
 
-    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == rgb(tokens["--mp-paper"])
+    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == rgb(page_color)
     # Main button of the page (create workspace): ink; signing out is a quiet button without a background
-    primary = page.get_by_test_id("home").locator("button[type=submit]")
+    primary = page.get_by_test_id("create-workspace-open")
     expect(primary).to_have_text("Create workspace")
     assert primary.evaluate("e => getComputedStyle(e).backgroundColor") == rgb(tokens["--mp-ink"])
     assert page.get_by_test_id("logout").evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"

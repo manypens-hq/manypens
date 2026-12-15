@@ -1,8 +1,9 @@
 """The web interfaces of the tools for the shell, the web interface of the platform (web/src).
 
 GET /api/tools lists the manifest of every tool with an interface whose bundle is there (name,
-display name per language, path, entry module, style sheets, pages open without an account, and the
-version of the tool interface it is built for), in the order of the tools; it needs no account,
+display name per language, path, entry module, style sheets, pages open without an account, the
+version of the tool interface it is built for, and, if the tool names them, its icon and the address
+of its count), in the order of the tools; it needs no account,
 because the pages of a read link load a tool as well. The bundle of a tool (the directory of its
 entry, manypens.core.registry.Interface) is served at /assets/tools/<name>/. Its entry and style
 sheets keep their names from one version to the next, so every answer asks the browser to check for
@@ -70,8 +71,10 @@ def served(tools: Sequence[Tool]) -> list[tuple[Tool, Interface, str]]:
 
 
 def manifest(tool: Tool, interface: Interface, entry: str) -> dict[str, Any]:
-    """The manifest of a tool for the shell (web/src/tools.ts, ToolManifest)."""
-    return {
+    """The manifest of a tool for the shell (web/src/tools.ts, ToolManifest). The optional fields
+    (icon, countPath) are there only when the tool names them, so the manifest of a tool without
+    them stays as it was."""
+    found: dict[str, Any] = {
         "name": tool.name,
         "title": dict(interface.title),
         "path": interface.path,
@@ -80,6 +83,11 @@ def manifest(tool: Tool, interface: Interface, entry: str) -> dict[str, Any]:
         "public": list(interface.public),
         "toolInterface": tool.tool_interface,
     }
+    if interface.icon is not None:
+        found["icon"] = interface.icon
+    if interface.count_path is not None:
+        found["countPath"] = interface.count_path
+    return found
 
 
 def install(app: FastAPI, tools: Sequence[Tool]) -> None:

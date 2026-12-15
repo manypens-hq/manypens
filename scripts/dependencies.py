@@ -45,7 +45,7 @@ COMMAND = "uv run python scripts/dependencies.py"
 
 # The fonts under assets/fonts: (file, name and version from the font's name table, copyright
 # notice, license text, use). The wheel carries them as manypens/draw/fonts, the web interface
-# carries the first two again in its bundle.
+# carries the first three again in its bundle.
 FONTS: tuple[tuple[str, str, str, str, str], ...] = (
     (
         "Kalam-Regular.ttf",
@@ -60,6 +60,14 @@ FONTS: tuple[tuple[str, str, str, str, str], ...] = (
         "Copyright 2023 The Schibsted-Grotesk Project Authors",
         "OFL-SchibstedGrotesk.txt",
         "the font of the web interface",
+    ),
+    (
+        "GeistMono-Variable.ttf",
+        "Geist Mono 1.900",
+        "Copyright (c) 2023 Vercel, in collaboration with basement.studio; the font file itself "
+        "says: Copyright 2024 The Geist Project Authors",
+        "OFL-GeistMono.txt",
+        "the monospace font of the web interface (identifiers, key prefixes, times, and counts)",
     ),
     (
         "fallback/NotoSans-Regular.ttf",
@@ -91,11 +99,12 @@ FONTS: tuple[tuple[str, str, str, str, str], ...] = (
         "fallback in rendered PNG images (mathematical signs)",
     ),
     (
-        "fallback/NotoEmoji-Regular.ttf",
-        "Noto Emoji Regular 3.002",
-        "Copyright 2013 Google LLC",
+        "fallback/NotoColorEmoji-Regular.ttf",
+        "Noto Color Emoji Regular 2.055",
+        "Copyright 2022 Google Inc.",
         "fallback/OFL.txt",
-        "fallback in rendered PNG images (emoji, in one color)",
+        "fallback in rendered PNG images (emoji, in color; COLRv1, without the SVG table of the "
+        "font as published)",
     ),
 )
 OFL_TITLE = "SIL OPEN FONT LICENSE Version 1.1"
@@ -421,7 +430,7 @@ def render_list(state: State) -> str:
     lines += ["## Fonts", ""]
     lines += [
         "The fonts are in `assets/fonts`; the wheel carries them, with their license texts, as "
-        "`manypens/draw/fonts`, and the web interface carries the first two again in its bundle. "
+        "`manypens/draw/fonts`, and the web interface carries the first three again in its bundle. "
         "All are under the SIL Open Font License 1.1 (`OFL-1.1`). None of the license texts "
         "declares a Reserved Font Name.",
         "",
@@ -607,7 +616,7 @@ def render_notices(state: State) -> str:
         lines += _notice(package, _Texts())  # every text in full
     lines += ["### Fonts", ""]
     lines += [
-        "The package contains these fonts (`manypens/draw/fonts`, and the first two again in the "
+        "The package contains these fonts (`manypens/draw/fonts`, and the first three again in the "
         "web interface), all under the SIL Open Font License, Version 1.1.",
         "",
     ]

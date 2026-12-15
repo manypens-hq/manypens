@@ -29,8 +29,9 @@ Behind a reverse proxy the endpoint needs https and a correct `base_url`; see
 
 Only an owner of a workspace can create keys.
 
-1. Open the workspace in the web interface.
-2. Under "Access keys for agents (MCP)", give the new key a name (the agent
+1. Open the workspace in the web interface and choose "Access keys", or go to
+   `/w/<workspace id>/keys`.
+2. Choose "Create key", and in the dialog give the new key a name (the agent
    appears under this name on the boards), a role, and a lifetime of 1 to 365
    days, and choose "Create key".
 3. Copy the key. It starts with `mp_` and is shown only this once.
@@ -40,7 +41,8 @@ Only an owner of a workspace can create keys.
 | `viewer` | list and read boards, render them as PNG, read the drawing guide |
 | `editor` | all of that, and create, change, and delete elements, create, rename, and copy boards, and upload images |
 
-The same list shows every key with its state, and "Revoke" ends one at once.
+The same page lists every key with its state. "Revoke" asks first and then
+ends the key at once.
 A key also ends when it expires, and when the account that created it is
 disabled, leaves the workspace, or is no longer an owner there.
 
@@ -569,7 +571,8 @@ address, an IPv6 client per /64 network. They never lock out a valid key:
 ## The action log
 
 Every tool call is recorded in the action log of the workspace, which its
-owners see under "Agent activity log" in the web interface: the time, the key, the
+owners see under "Agent log" of the workspace (the page "Agent activity log" at
+`/w/<workspace id>/log`): the time, the key, the
 tool, the board, the elements touched, and the result.
 
 | Result | Shown as | Meaning |

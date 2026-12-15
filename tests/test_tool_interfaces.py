@@ -2,8 +2,10 @@
 
 - The manifest of a tool names its display name per language (English at least), its path, its
   entry module, its style sheets, and the pages open without an account; its files lie in the
-  directory of the entry (its bundle). An interface that breaks these rules, or a path of the
-  shell or a former address of the whiteboard as its path, stops the platform with a message.
+  directory of the entry (its bundle). It may name an icon of the shell and the API path of a
+  count per workspace; a manifest without them is as before. An interface that breaks these rules,
+  or a path of the shell or a former address of the whiteboard as its path, stops the platform
+  with a message.
 - GET /api/tools lists the manifest of every tool whose bundle is there, without an account; a tool
   whose bundle is missing is named in the log and not listed. The bundle is served under
   /assets/tools/<name>/ and checked again by the browser on every load (Cache-Control: no-cache);
@@ -80,6 +82,37 @@ def test_an_interface_names_itself_its_bundle_and_its_open_pages(load):
     assert bare.interface.bundle is None
 
 
+def test_an_interface_may_name_an_icon_and_the_address_of_its_count(load):
+    count = "'/api/gadget/workspaces/{workspace}/open'"
+    (tool,) = load(f"{VALID}, icon='kanban', count_path={count}")
+    assert tool.interface is not None
+    assert tool.interface.icon == "kanban"
+    assert tool.interface.count_path == "/api/gadget/workspaces/{workspace}/open"
+    found = interfaces.manifest(tool, tool.interface, "web/gadget.js")
+    assert found["icon"] == "kanban"
+    assert found["countPath"] == "/api/gadget/workspaces/{workspace}/open"
+    # A name the shell does not know is no error: the shell shows a neutral icon for it
+    (later,) = load(f"{VALID}, icon='someLaterIcon'")
+    assert later.interface is not None
+    assert later.interface.icon == "someLaterIcon"
+
+
+def test_the_manifest_of_a_tool_without_icon_and_count_stays_as_it_was(load):
+    (tool,) = load(VALID)
+    assert tool.interface is not None
+    assert tool.interface.icon is None
+    assert tool.interface.count_path is None
+    assert interfaces.manifest(tool, tool.interface, "web/gadget.js") == {
+        "name": "gadget",
+        "title": TITLE,
+        "path": "/gadget",
+        "entry": "/assets/tools/gadget/gadget.js",
+        "css": ["/assets/tools/gadget/gadget.css"],
+        "public": ["/x"],
+        "toolInterface": 1,
+    }
+
+
 INVALID = {
     "no title": ("path='/gadget', entry='web/gadget.js'", r"has to name it in English at least"),
     "no English title": (
@@ -121,6 +154,37 @@ INVALID = {
     "open page not below the path": (
         "path='/gadget', title={'en': 'G'}, entry='web/gadget.js', public=('x',)",
         r"'x' cannot be a page of its interface open without an account",
+    ),
+    "icon not a name": (f"{VALID}, icon='<svg/>'", r"'<svg/>' cannot be the icon of its interface"),
+    "icon as a path": (f"{VALID}, icon='/icons/a.svg'", r"cannot be the icon of its interface"),
+    "icon not a string": (f"{VALID}, icon=3", r"3 cannot be the icon of its interface"),
+    "count without the workspace": (
+        f"{VALID}, count_path='/api/gadget/open'",
+        r"'/api/gadget/open' cannot be the address of its count",
+    ),
+    "count with the workspace twice": (
+        f"{VALID}, count_path='/api/{{workspace}}/{{workspace}}'",
+        r"cannot be the address of its count",
+    ),
+    "count on another server": (
+        f"{VALID}, count_path='https://example.com/api/{{workspace}}'",
+        r"cannot be the address of its count",
+    ),
+    "count protocol-relative": (
+        f"{VALID}, count_path='//example.com/api/{{workspace}}'",
+        r"cannot be the address of its count",
+    ),
+    "count outside the API": (
+        f"{VALID}, count_path='/gadget/{{workspace}}/count'",
+        r"cannot be the address of its count",
+    ),
+    "count with ..": (
+        f"{VALID}, count_path='/api/../admin/{{workspace}}'",
+        r"cannot be the address of its count",
+    ),
+    "count with a query": (
+        f"{VALID}, count_path='/api/gadget/{{workspace}}?all=1'",
+        r"cannot be the address of its count",
     ),
 }
 
@@ -179,6 +243,7 @@ def test_the_tools_are_listed_with_their_manifest_without_an_account(client):
                 "css": ["/assets/tools/draw/draw.css"],
                 "public": ["/r"],
                 "toolInterface": 1,
+                "icon": "pen",
             }
         ]
     }

@@ -282,9 +282,14 @@ bursts of sign-ins or run in a container with a tight memory limit, plan for
   previews are stored in the database, so a backup of the database holds
   them, and they are deleted with their board.
 - **Fonts in server-side PNGs**: the server draws text with the fonts that
-  come with ManyPens. Characters they do not contain (Chinese, Japanese, or
-  Korean text, for example) appear as empty boxes in a PNG rendered for an
-  agent, and emoji appear without color; in the browser both look right.
+  come with ManyPens (the handwriting font, Noto fonts for other scripts and
+  symbols, and Noto Color Emoji) and, for Chinese, Japanese, and Korean
+  text, with a font of the system if it has one (see
+  [Requirements](installation.md#requirements); the Docker image has none).
+  Characters that no font contains appear as empty boxes in a PNG rendered
+  for an agent; in the browser they look right. If a font of ManyPens is
+  missing (an incomplete installation), the server logs a warning when it
+  renders its first image.
 
 ## Exporting and importing single boards
 

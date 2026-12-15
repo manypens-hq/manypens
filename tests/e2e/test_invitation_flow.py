@@ -18,11 +18,17 @@ def test_invitation_allows_exactly_one_registration(page: Page, browser: Browser
     browser_setup_admin(page, fresh_instance)
 
     # 1. Create the invitation: it appears in the list, a mail with the link is in the test mailbox
+    # Inviting opens a dialog with the focus in the email field; after sending, the dialog closes
+    page.get_by_test_id("invite-open").click()
+    dialog = page.get_by_test_id("invite-form")
+    expect(dialog).to_have_accessible_name("Invite someone")
     expect(page.locator("#invite-email")).to_have_accessible_name("Email")
+    expect(page.locator("#invite-email")).to_be_focused()
     page.locator("#invite-email").fill(anna)
-    invite = page.get_by_test_id("invite-form").locator("button[type=submit]")
+    invite = dialog.locator("button[type=submit]")
     expect(invite).to_have_text("Invite")
     invite.click()
+    expect(dialog).to_have_count(0)
     expect(page.get_by_test_id("invite-sent")).to_have_text(f"Invitation sent to {anna}.")
     expect(page.get_by_test_id("invitation-row").filter(has_text=anna)).to_contain_text("open")
     mail = wait_for_mail(anna)
