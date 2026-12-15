@@ -173,7 +173,11 @@ def open_database_connections() -> int:
     if psycopg is None:  # not imported: no connection was made
         return 0
     gc.collect()
-    return sum(1 for o in gc.get_objects() if isinstance(o, psycopg.Connection) and not o.closed)
+    # The type is checked with type(), not isinstance(): isinstance() asks a weak reference proxy for the class of
+    # its object, which raises ReferenceError once that object is gone. Such proxies come up here when a thread of
+    # a test still ends while the objects are walked (websockets keeps weakref.proxy(connection) for its logger).
+    # A live proxy of a connection is not a connection of its own either and must not count twice.
+    return sum(1 for o in gc.get_objects() if issubclass(type(o), psycopg.Connection) and not o.closed)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -360,6 +364,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_migrate_to.py",
         "test_member_lookup.py",
         "test_oauth_discovery.py",
+        "test_open_connections_count.py",
         "test_rename_a_deleted_board.py",
         "test_stand_in_providers.py",
         "test_stop_while_the_own_name_is_looked_up.py",
