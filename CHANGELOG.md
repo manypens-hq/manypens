@@ -47,7 +47,9 @@ release may change.
   double tap on the bars no longer zooms the page. Handles reach further for
   a finger or a pen than for the mouse, and a finger that drifts a little
   while tapping still taps. While a pen writes, and for a moment after, a
-  single finger is taken for the resting hand and draws nothing.
+  single finger is taken for the resting hand and draws nothing. A line or
+  an arrow drawn point by point with a finger or a pen shows itself between
+  the taps and ends with a tap on its last point.
 
 ### Changed
 

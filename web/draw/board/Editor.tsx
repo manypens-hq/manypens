@@ -1366,7 +1366,18 @@ export function Editor(props: {
         if (linePtsRef.current) {
           const pts = linePtsRef.current;
           const last = pts[pts.length - 1];
-          if (Math.hypot((last[0] - bx) * v.zoom, (last[1] - by) * v.zoom) > 2) pts.push([round2(bx), round2(by)]);
+          const off = Math.hypot((last[0] - bx) * v.zoom, (last[1] - by) * v.zoom);
+          // A finger or a pen cannot double-click reliably and has no hover: a tap on the last point ends the line,
+          // and the line drawn so far stays visible between the taps
+          if (kind !== "mouse" && pts.length >= 2 && off <= handleReach(kind)) {
+            finishLine();
+            return;
+          }
+          if (off > 2) pts.push([round2(bx), round2(by)]);
+          if (kind !== "mouse") {
+            draftRef.current = arrowDraft(tool, pts);
+            schedule();
+          }
           return;
         }
         gestureRef.current = { kind: "create", type: tool, bx, by, sx, sy, moved: false };

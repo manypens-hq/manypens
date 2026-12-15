@@ -339,3 +339,34 @@ def test_the_pen_takes_back_a_point_the_hand_set(browser: Browser, fresh_instanc
     els = wait_elements(setup, lambda els: len(els) == 2, page=page)
     line = next(el for el in els.values() if el["type"] == "line")
     assert len(line["points"]) == 3
+
+
+@pytest.mark.parametrize("kind", ["finger", "pen"])
+def test_a_tap_on_the_last_point_ends_a_line(browser: Browser, fresh_instance, kind):
+    """A line point by point with a finger or a pen: each tap sets a point, the line so far stays visible, and a tap
+    on the last point ends it (a finger cannot double-click, and there is no hover to show where the line goes)."""
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
+    page.get_by_test_id("tool-line").tap()
+    fingers, pen = Fingers(page), Pen(page)
+
+    def tap(p):
+        if kind == "finger":
+            fingers.tap(p)
+        else:
+            pen.stroke([p])
+        page.wait_for_timeout(700)  # no double tap
+
+    canvas = page.get_by_test_id("board-canvas")
+    tap(screen(page, 0, 200))
+    tap(screen(page, 150, 200))
+    tap(screen(page, 150, 300))
+    # the line so far is drawn between the taps: the middle of its first segment is no longer the canvas color
+    box = canvas.bounding_box()
+    x, y = screen(page, 75, 200)
+    pixel = canvas_pixels(page)[round(y - box["y"]), round(x - box["x"])].tolist()
+    assert pixel != [255, 255, 255]
+    end = screen(page, 150, 300)
+    tap((end[0] + 6, end[1] - 5))
+    els = wait_elements(setup, lambda els: len(els) == 2, page=page)
+    line = next(el for el in els.values() if el["type"] == "line")
+    assert len(line["points"]) == 3
