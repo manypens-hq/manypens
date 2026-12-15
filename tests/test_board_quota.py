@@ -31,7 +31,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from mcp_client import Agent, text_of
 from sqlalchemy.orm import Session as DbSession
-from tool_site import STANDIN, STANDIN_ENTRY_POINTS, distribution, standin_in_process
+from tool_site import STANDIN, STANDIN_ENTRY_POINTS, distribution, recorded, standin_in_process
 
 from manypens.core import auth
 from manypens.core.config import Settings
@@ -81,15 +81,18 @@ class Site:
         r.raise_for_status()
         return Agent(self.url, r.json()["key"])
 
-    def created(self, ws: str) -> list[dict]:
-        """The data of the events draw.board.created of the workspace."""
-        lines = self.events.read_text(encoding="utf-8").splitlines()
-        found = [json.loads(line) for line in lines]
-        return [
-            e["data"]
-            for e in found
-            if e["name"] == "draw.board.created" and e["data"]["workspace_id"] == ws
-        ]
+    def created(self, ws: str, at_least: int = 0) -> list[dict]:
+        """The data of the events draw.board.created of the workspace, once at least `at_least`
+        of them are written."""
+
+        def of_ws(events: list[dict]) -> list[dict]:
+            return [
+                e["data"]
+                for e in events
+                if e["name"] == "draw.board.created" and e["data"]["workspace_id"] == ws
+            ]
+
+        return of_ws(recorded(self.events, lambda events: len(of_ws(events)) >= at_least))
 
     def asked(self, ws: str) -> list[tuple[Any, ...]]:
         """The questions for draw.boards in the workspace: (built-in value, account)."""
@@ -160,7 +163,7 @@ def test_the_web_interface_creates_boards_up_to_the_limit(site: Site) -> None:
     r = site.create(ws, "One too many")
     assert (r.status_code, r.json()) == (409, {"detail": REFUSED})
     assert sorted(site.boards(ws)) == sorted(made)
-    assert [e["board"]["name"] for e in site.created(ws)] == ["Board 0", "Board 1"]
+    assert [e["board"]["name"] for e in site.created(ws, 2)] == ["Board 0", "Board 1"]
     # The policy was asked with the workspace and the account, with the built-in value
     assert site.asked(ws) == [(boards.UNLIMITED_BOARDS, site.admin_id)] * (LIMIT + 1)
 
@@ -189,7 +192,7 @@ def test_an_import_as_a_new_board_stops_at_the_limit(site: Site) -> None:
     )
     assert (r.status_code, r.json()) == (409, {"detail": REFUSED})
     assert sorted(site.boards(ws).values()) == ["Imported", "Second"]
-    created = site.created(ws)
+    created = site.created(ws, 2)
     assert [e["board"]["name"] for e in created] == ["Imported", "Second"]
     assert all("copied_from" not in e for e in created)
 
@@ -209,7 +212,7 @@ def test_draw_create_board_stops_at_the_limit_with_the_message_of_the_policy(sit
     assert sorted(site.boards(ws).values()) == ["First", "Second"]
     logged = [(a["action"], a["result"]) for a in site.log(ws)]
     assert logged == [("draw_create_board", "invalid"), ("draw_create_board", "ok")]
-    created = site.created(ws)
+    created = site.created(ws, 2)
     assert [e["board"]["name"] for e in created] == ["First", "Second"]
     assert all("copied_from" not in e for e in created)
     # Asked for the workspace of the key, which is no account
@@ -230,7 +233,7 @@ def test_draw_copy_board_stops_at_the_limit_and_names_the_original(site: Site) -
     logged = [(a["action"], a["result"]) for a in site.log(ws)]
     assert logged == [("draw_copy_board", "invalid"), ("draw_copy_board", "ok")]
     # Only the copy names its original
-    created = {e["board"]["id"]: e for e in site.created(ws)}
+    created = {e["board"]["id"]: e for e in site.created(ws, 2)}
     assert set(created) == {original, copy_id}
     assert "copied_from" not in created[original]
     assert created[copy_id]["copied_from"] == original
@@ -346,7 +349,7 @@ def test_boards_created_at_the_same_time_do_not_pass_the_limit(site: Site) -> No
         answers = sorted(pool.map(create, range(12)))
     assert answers == [201] * LIMIT + [409] * (12 - LIMIT)
     assert len(site.boards(ws)) == LIMIT
-    assert len(site.created(ws)) == LIMIT
+    assert len(site.created(ws, LIMIT)) == LIMIT
 
 
 # --- In this process: the standard answer, the built-in policy, an account without a password -

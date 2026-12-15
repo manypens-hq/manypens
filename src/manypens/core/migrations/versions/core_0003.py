@@ -28,3 +28,16 @@ def upgrade() -> None:
 def downgrade() -> None:
     with op.batch_alter_table("password_resets") as batch:
         batch.drop_column("by_admin")
+
+
+def downgrade_loses(connection: sa.Connection) -> list[str]:
+    """What the downgrade deletes from the database as it is: which unused password reset links an
+    administrator created; without the column they count as links of a request, which a request
+    "forgot password" replaces (manypens.core.migrate asks before it goes back)."""
+    count = connection.execute(
+        sa.text("SELECT COUNT(*) FROM password_resets WHERE by_admin AND used_at IS NULL")
+    ).scalar_one()
+    if not count:
+        return []
+    links = "password reset link" if count == 1 else "password reset links"
+    return [f"the mark of {count} unused {links} created by an administrator"]

@@ -100,3 +100,19 @@ def downgrade() -> None:
     op.drop_table("draw_board_images")
     op.drop_table("draw_boards")
     op.drop_table("draw_images")
+
+
+def downgrade_loses(connection: sa.Connection) -> list[str]:
+    """What the downgrade deletes from the database as it is: every board with its content, image,
+    and read link (manypens.core.migrate asks before it goes back)."""
+    found = []
+    for table, one, many in (
+        ("draw_boards", "board", "boards"),
+        ("draw_images", "image", "images"),
+        ("draw_read_links", "read link", "read links"),
+    ):
+        query = sa.select(sa.func.count()).select_from(sa.table(table))
+        count = connection.execute(query).scalar_one()
+        if count:
+            found.append(f"{count} {one if count == 1 else many}")
+    return found

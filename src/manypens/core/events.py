@@ -22,7 +22,7 @@ entry with the answer. Every other receiver gets it from a thread of the applica
 the events one after the other, in the order they were reported: a slow receiver does not hold up
 a request. That thread keeps at most QUEUE_MAX events that wait for it; once they are that many, a
 further event is dropped, with a warning in the log. When the application ends, it waits up to
-DRAIN_S for the events that still wait, and logs how many it could not deliver.
+DRAIN_S for the events that still wait, and logs how many it may not have delivered.
 """
 
 from __future__ import annotations
@@ -185,6 +185,18 @@ def ref(item_id: object | None, name: str | None) -> dict[str, Any]:
 _STOP = object()  # tells the delivery thread to end
 
 
+class _Delivery:
+    """The queue of one delivery thread, and under `lock` whether the application ended for it.
+    The thread decides under the lock whether to hand on the next event, and close ends it and
+    counts the events left under the same lock, so that no event is left out of the count without
+    being handed on."""
+
+    def __init__(self, maxsize: int) -> None:
+        self.queue: queue.Queue = queue.Queue(maxsize=maxsize)
+        self.lock = threading.Lock()
+        self.ended = False
+
+
 class Bus:
     """The events of an application (app.state.events): the declared event types and the
     receivers: `immediate` within the request that reports an event (the admin log), `sinks`
@@ -212,10 +224,8 @@ class Bus:
         # The events that wait for the delivery thread, and the thread; it starts with the first
         # event, and again after the end of the application (close) with a queue of its own
         self._lock = threading.Lock()
-        self._queue: queue.Queue = queue.Queue(maxsize=queue_max)
+        self._delivery = _Delivery(queue_max)
         self._thread: threading.Thread | None = None
-        # Set by close: the thread of this queue delivers no further event
-        self._ended = threading.Event()
         # Events dropped because the queue was full: since the start, since the last line in the
         # log about it, and when that line was written
         self.dropped = 0
@@ -258,13 +268,13 @@ class Bus:
             if self._thread is None:
                 self._thread = threading.Thread(
                     target=self._run,
-                    args=(self._queue, self._ended),
+                    args=(self._delivery,),
                     name="events",
                     daemon=True,
                 )
                 self._thread.start()
             try:
-                self._queue.put_nowait(event)
+                self._delivery.queue.put_nowait(event)
                 return
             except queue.Full:
                 self.dropped += 1
@@ -284,17 +294,19 @@ class Bus:
             total,
         )
 
-    def _run(self, events: queue.Queue, ended: threading.Event) -> None:
+    def _run(self, delivery: _Delivery) -> None:
         """The delivery thread: the events of its queue to the receivers, one after the other,
-        until it is told to end. Once `ended` is set, it delivers none of the events left in its
-        queue: they are counted as not delivered, and a thread of the next start of the
-        application may run already (two threads would hand events to the same receivers at once,
-        out of order)."""
+        until it is told to end. Once the application ended for it, it delivers none of the
+        events left in its queue: they are counted as not delivered, and a thread of the next
+        start of the application may run already (two threads would hand events to the same
+        receivers at once, out of order)."""
+        events = delivery.queue
         while True:
             event = events.get()
             try:
-                if event is _STOP or ended.is_set():
-                    return
+                with delivery.lock:
+                    if event is _STOP or delivery.ended:
+                        return
                 self._hand(self.sinks, event)
             finally:
                 events.task_done()
@@ -302,7 +314,7 @@ class Bus:
     def wait_delivered(self, timeout: float) -> int:
         """Wait up to `timeout` seconds until the receivers got every event put in the queue so
         far. The number of events that still wait (0: all delivered)."""
-        events = self._queue
+        events = self._delivery.queue
         deadline = time.monotonic() + timeout
         with events.all_tasks_done:
             while events.unfinished_tasks and (left := deadline - time.monotonic()) > 0:
@@ -319,22 +331,26 @@ class Bus:
         """At the end of the application: wait up to `timeout` seconds for the events that still
         wait, but not beyond the end of the process after a stop signal (stop_limit); log how many
         could not be delivered, and end the delivery thread. An event reported after that starts a
-        new one (an application may start again). The number not delivered."""
+        new one (an application may start again). The number of events that may not have been
+        delivered: those still in the queue, including those reported during the wait, and the one
+        a receiver may hold (the process may end before it is handed on), so never too few."""
         with self._lock:
             ends_by, self._ends_by = self._ends_by, None
         if ends_by is not None:
             timeout = max(0.0, min(timeout, ends_by - time.monotonic()))
-        left = self.wait_delivered(timeout)
+        self.wait_delivered(timeout)
         with self._lock:
-            events, thread, ended = self._queue, self._thread, self._ended
-            ended.set()
-            self._queue = queue.Queue(maxsize=self.queue_max)
+            # From here on, new events go to the queue of a new thread
+            delivery, thread = self._delivery, self._thread
+            self._delivery = _Delivery(self.queue_max)
             self._thread = None
-            self._ended = threading.Event()
+        with delivery.lock:
+            delivery.ended = True
+            left = delivery.queue.unfinished_tasks
         if left:
             log.warning(
-                "%d event(s) not delivered to the receivers: the application ended before they "
-                "were",
+                "At most %d event(s) not delivered to the receivers: the application ended before "
+                "they were",
                 left,
             )
         if thread is not None:
@@ -343,7 +359,7 @@ class Bus:
             # an event gets _STOP; a full queue needs none, the thread finds `ended` at the next
             # event. The thread is a daemon: the process does not wait for it.
             with contextlib.suppress(queue.Full):
-                events.put_nowait(_STOP)
+                delivery.queue.put_nowait(_STOP)
             if not left:
                 thread.join(timeout)
         return left

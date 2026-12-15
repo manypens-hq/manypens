@@ -174,8 +174,11 @@ class Board:
     def __init__(self) -> None:
         self.p = Presence()
         self.owned: dict[int, int] = {}  # id(connection) → its only client ID
-        self.groups: dict[int, str] = {}  # client ID → group (account, or read link with address)
-        self.outers: dict[int, str] = {}  # client ID → read link (guests)
+        # id(connection) → its group (account, or read link with address) and read link (guests). Kept per connection,
+        # not per client ID: a client ID that one connection removed may be taken by a connection of another account,
+        # and each connection has to give back what it was counted for
+        self.groups: dict[int, str] = {}
+        self.outers: dict[int, str] = {}
         self.people: dict[int, str] = {}  # client ID → person (Identity.id), as long as the entry exists
         self.colors: dict[str, str] = {}  # person → their color on this board, as long as they have an entry
         # How many client IDs each group, read link, and person has in the maps above, so that a new entry is
@@ -237,10 +240,10 @@ class Board:
                         who.outer and self.outer_count(who.outer) >= who.outer_max):
                     continue  # too many pointers of this account or these guests; once there is room, the next counts
                 self.owned[id(owner)] = cid
-                self.groups[cid] = who.limit_key
+                self.groups[id(owner)] = who.limit_key
                 self.group_counts[who.limit_key] += 1
                 if who.outer:
-                    self.outers[cid] = who.outer
+                    self.outers[id(owner)] = who.outer
                     self.outer_counts[who.outer] += 1
             if current is not None and clock < current.clock:
                 continue
@@ -288,10 +291,10 @@ class Board:
         cid = self.owned.pop(id(owner), None)
         if cid is None:
             return False
-        group = self.groups.pop(cid, None)
+        group = self.groups.pop(id(owner), None)
         if group is not None:
             _uncount(self.group_counts, group)
-        outer = self.outers.pop(cid, None)
+        outer = self.outers.pop(id(owner), None)
         if outer is not None:
             _uncount(self.outer_counts, outer)
         e = self.p.entries.get(cid)

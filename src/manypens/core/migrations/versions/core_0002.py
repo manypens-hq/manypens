@@ -134,3 +134,25 @@ def downgrade() -> None:
         batch.drop_column("resource")
         batch.drop_column("client_id")
     op.drop_table("api_oauth_clients")
+
+
+def downgrade_loses(connection: sa.Connection) -> list[str]:
+    """What the downgrade deletes from the database as it is: the OAuth connections (with their
+    tokens) and the registered clients (manypens.core.migrate asks before it goes back)."""
+    found = []
+    for query, one, many in (
+        (
+            "SELECT COUNT(*) FROM api_keys WHERE resource IS NOT NULL",
+            "OAuth connection",
+            "OAuth connections",
+        ),
+        (
+            "SELECT COUNT(*) FROM api_oauth_clients",
+            "registered OAuth client",
+            "registered OAuth clients",
+        ),
+    ):
+        count = connection.execute(sa.text(query)).scalar_one()
+        if count:
+            found.append(f"{count} {one if count == 1 else many}")
+    return found

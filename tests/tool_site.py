@@ -9,8 +9,10 @@ entry_points.txt) and the Python packages and modules it brings.
 
 from __future__ import annotations
 
+import json
 import shutil
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,22 @@ STANDIN_ENTRY_POINTS = {
     "events.broken": "standin.sinks:Broken",
     "events.slow": "standin.sinks:Slow",
 }
+
+
+def recorded(
+    path: Path, enough: Callable[[list[dict]], bool] = lambda _: True, seconds: float = 10
+) -> list[dict]:
+    """The events the stand-in recorder wrote to `path`, as JSON. A server delivers events from a
+    thread of its own, also after it answered the request that reported them: this waits until
+    `enough` holds for the events written (at most `seconds`), then returns them."""
+    deadline = time.monotonic() + seconds
+    while True:
+        text = path.read_text(encoding="utf-8")
+        # Only whole lines: the recorder may be writing the last one
+        events = [json.loads(line) for line in text[: text.rfind("\n") + 1].splitlines()]
+        if enough(events) or time.monotonic() >= deadline:
+            return events
+        time.sleep(0.05)
 
 
 def distribution(

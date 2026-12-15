@@ -175,7 +175,8 @@ def test_the_end_waits_for_the_rest_up_to_its_time_and_logs_what_is_left(
     assert 0 < left < 20
     lines = [r.getMessage() for r in caplog.records if r.name == "manypens.events"]
     assert lines == [
-        f"{left} event(s) not delivered to the receivers: the application ended before they were"
+        f"At most {left} event(s) not delivered to the receivers: the application ended before "
+        "they were"
     ]
     # After the end the bus starts a new delivery thread for new events
     recorder = Recorder()
@@ -236,6 +237,54 @@ def test_the_end_after_a_stop_signal_waits_only_until_the_end_of_the_process() -
     report(bus, 2)
     assert bus.close() == 0
     assert slow.got == ["draw.thing.done"]
+
+
+def test_an_event_reported_while_the_end_waits_is_counted_and_not_delivered(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An event that comes after the wait for the others, just before the thread is told to end:
+    the old thread does not deliver it, so it is counted as not delivered."""
+    recorder = Recorder()
+    bus = Bus([THING], [recorder])
+    report(bus, 1)
+    assert bus.wait_delivered(10) == 0
+    wait = bus.wait_delivered
+
+    def wait_then_report(timeout: float) -> int:
+        left = wait(timeout)
+        report(bus, 2)
+        return left
+
+    bus.wait_delivered = wait_then_report  # type: ignore[method-assign]
+    with caplog.at_level(logging.WARNING, logger="manypens.events"):
+        assert bus.close() == 1
+    time.sleep(0.3)
+    assert recorder.counts == [1]
+    lines = [r.getMessage() for r in caplog.records if r.name == "manypens.events"]
+    assert lines == [
+        "At most 1 event(s) not delivered to the receivers: the application ended before they were"
+    ]
+
+
+def test_the_end_with_a_full_queue_counts_every_event_and_the_old_thread_ends() -> None:
+    """No room for the signal to end: the old thread finds the end at its next event, delivers
+    none of those that waited, and ends."""
+    gate, recorder = Gate(), Recorder()
+    bus = Bus([THING], [gate, recorder], queue_max=3)
+    report(bus, 0)
+    assert gate.waiting.wait(10)
+    report(bus, 1, 2, 3)
+    thread = bus._thread
+    assert thread is not None
+    assert bus.close(timeout=0.1) == 4  # with the one the receiver holds
+    gate.open.set()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert recorder.counts == [0]
+    report(bus, 4)
+    assert bus.wait_delivered(10) == 0
+    assert recorder.counts == [0, 4]
+    bus.close()
 
 
 def test_an_event_that_waits_keeps_its_data_as_it_was_reported() -> None:

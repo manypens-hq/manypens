@@ -36,3 +36,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("draw_board_previews")
+
+
+def downgrade_loses(connection: sa.Connection) -> list[str]:
+    """Nothing that is not rebuilt: a preview is drawn again when it is asked for
+    (manypens.core.migrate asks before it goes back)."""
+    return []

@@ -128,7 +128,10 @@ access keys, and the content of every board. Everything ManyPens creates
 there is for its owner only, whatever the umask of the process is: the
 directory itself if it does not exist yet (mode 0700), `manypens.toml`, the
 database file with the two files next to it (0600), the directory `images/`
-(0700), and the images (0600).
+(0700), and the images (0600). Parents of the data directory that do not
+exist yet are created with mode 0700 as well: for `--data-dir
+/srv/new/manypens`, `/srv/new` too. Create a parent yourself first if other
+users have to enter it.
 
 The two files next to the database file (`-wal` and `-shm`) are created by
 SQLite with the mode of the database file. Next to a database file that
@@ -277,7 +280,9 @@ The tables of the tool draw were migrated from revision draw_0001 to revision dr
 
 Make a [backup](#backups) before an update. A database that a newer version of
 ManyPens has migrated is not opened by an older one: the server stops with a
-message instead of changing anything.
+message instead of changing anything. To go back, restore the backup, or take the database
+back with the newer version first
+([Going back to an earlier version](operations.md#going-back-to-an-earlier-version)).
 
 ## Running as a service
 
@@ -413,10 +418,11 @@ docker compose up -d
   seconds, inside the 10 seconds Docker waits.
 - **Updating:** make a backup, pull the new image, and create the container
   again (`docker compose pull && docker compose up -d`). The server runs the
-  pending migrations when it starts. There is no way back to an older
-  version: a database that a newer version has migrated is not opened by an
-  older one, so a change of `MANYPENS_TAG` to an older version, or from a
-  pre-release back to `latest`, needs the backup from before.
+  pending migrations when it starts. A database that a newer version has
+  migrated is not opened by an older one, so a change of `MANYPENS_TAG` to
+  an older version, or from a pre-release back to `latest`, needs the backup
+  from before, or the newer version takes the database back first
+  ([Going back to an earlier version](operations.md#going-back-to-an-earlier-version)).
 - **Backups:** the volume is the data directory. Copy it while the container
   is stopped:
 
