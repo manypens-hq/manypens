@@ -523,9 +523,11 @@ def test_the_edited_text_stays_visible_above_the_keyboard(browser: Browser, fres
     expect(editor).to_have_value("Note")
 
 
-def test_tools_at_the_left_edge_of_a_low_tablet_stay_at_the_edge(browser: Browser, fresh_instance):
-    """With fingers the tools are larger: the toolbar stands upright only if it then still fits at the edge."""
-    _setup, page = board_with_rect(browser, fresh_instance, {**TABLET, "viewport": {"width": 1024, "height": 520}})
+@pytest.mark.parametrize("height", [520, 560, 600])
+def test_tools_at_the_left_edge_of_a_low_tablet_stay_at_the_edge(browser: Browser, fresh_instance, height):
+    """With fingers the tools are larger: the toolbar stands upright only if it then still fits at the edge, below
+    the head."""
+    _setup, page = board_with_rect(browser, fresh_instance, {**TABLET, "viewport": {"width": 1024, "height": height}})
     left = {
         "toolbar": {"h": "start", "x": 12, "v": "center", "y": 0},
         "viewbar": {"h": "end", "x": 12, "v": "end", "y": 12},

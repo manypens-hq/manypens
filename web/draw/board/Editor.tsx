@@ -42,7 +42,7 @@ import { mergeStyle, StylePanel, type StylePatch } from "./StylePanel";
 import { align, expandToGroups, group, reorder, ungroup, outerGroup, type Align, type Layer } from "./arrange";
 import { gridStored, storeGrid } from "./grid";
 import {
-  DEFAULT_LAYOUT, dockAt, dockOrigin, EDGE, freeSpot, HEAD, loadLayout, loadSaved, NOMINAL, panelBoxes, PANELS, sameDock, storeLayout,
+  DEFAULT_LAYOUT, dockAt, dockOrigin, EDGE, freeSpot, HEAD, loadLayout, loadSaved, NOMINAL, PANEL_GAP, panelBoxes, PANELS, sameDock, storeLayout,
   storeSaved,
   toolbarVertical,
   withSaved, type Layout, type PanelId, type SavedLayout,
@@ -435,9 +435,10 @@ export function Editor(props: {
   const [styleOpen, setStyleOpen] = useState(false);
   // Upright only if the toolbar then fits into the area; otherwise flat (in low windows it would reach out at the
   // bottom)
-  // (with 44 px tools for fingers the toolbar is longer by the same factor)
-  const toolbarLength = coarse ? (NOMINAL.toolbar.width * 44) / 36 : NOMINAL.toolbar.width;
-  const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= toolbarLength + 2 * EDGE;
+  // bottom). With 44 px tools for fingers the toolbar is longer by the same factor, and it has to fit below the
+  // 52 px head, else it would be placed next to the head in the middle of the screen.
+  const toolbarRoom = coarse ? EDGE + 52 + PANEL_GAP + (NOMINAL.toolbar.width * 44) / 36 + EDGE : NOMINAL.toolbar.width + 2 * EDGE;
+  const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= toolbarRoom;
   // Draw once more after a change of the arrangement: only then are the bars measured in their new shape
   // (at the edge the toolbar changes between flat and upright)
   const [measured, setMeasured] = useState(0);
