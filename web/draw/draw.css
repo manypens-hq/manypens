@@ -314,3 +314,20 @@
   /* Moving bars and layouts do not exist here: on the phone this fixed layout applies */
   .bar-grip { display: none; }
 }
+
+/* The workspaces: cards in a grid, each with its tile, its name, and the own role; the whole card leads to it */
+.workspace-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.workspace-card { position: relative; display: flex; align-items: center; gap: 16px; padding: 18px; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-card);
+  transition: border-color var(--fast) var(--ease); }
+.workspace-card:hover { border-color: var(--line-hover); }
+.workspace-card:has(a:focus-visible) { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+.workspace-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.workspace-card-text a { font-size: 16px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.workspace-card-text a:hover { color: var(--text); }
+.workspace-card-text a:focus-visible { outline: none; }
+.workspace-card-text a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.workspace-card-role { font-size: 13px; color: var(--text-3); }
+.workspace-card:hover .row-chevron { transform: translateX(2px); color: var(--text-2); }
+@media (max-width: 1100px) { .workspace-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .workspace-cards { grid-template-columns: minmax(0, 1fr); } }

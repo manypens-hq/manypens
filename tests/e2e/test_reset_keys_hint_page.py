@@ -131,7 +131,7 @@ def test_the_page_after_the_reset_mentions_valid_access_keys(request, browser: B
             expect(page.get_by_text("access keys", exact=False)).to_have_count(0)
 
         # Signing in with the new password: the hint goes with the page; the interface has the language of the
-        # account, the section the hint names is in the workspace, and the key in it is as it was
+        # account, the page the hint names belongs to the workspace, and the key in it is as it was
         page.locator("#email").fill(emails[name])
         page.locator("#password").fill(NEW_PASSWORD)
         page.locator("button[type=submit]").click()
@@ -139,9 +139,9 @@ def test_the_page_after_the_reset_mentions_valid_access_keys(request, browser: B
         expect(page.locator("html")).to_have_attribute("lang", language)
         expect(page.get_by_test_id("login-keys-hint")).to_have_count(0)
         if kind != "none":
-            page.goto(f"{url}/draw/w/{workspaces[name]}")
+            page.goto(f"{url}/w/{workspaces[name]}/keys")
             section = page.get_by_test_id("api-keys")
-            expect(section.locator("h2").first).to_have_text(texts["keys.title"])
+            expect(section.locator("h1")).to_have_text(texts["keys.title"])
             status = "keys.status.active" if kind == "valid" else "keys.status.revoked"
             expect(section.get_by_test_id("key-status")).to_have_text(texts[status])
         ctx.close()

@@ -22,6 +22,7 @@ import {
   type WorkspaceView,
 } from "./nav";
 import { SketchTile } from "./sketch";
+import { useDark } from "./theme";
 import { toolIcon, toolTitle, type ToolManifest } from "./tools";
 import { APP_NAME } from "./version";
 
@@ -245,15 +246,10 @@ function Switcher(props: {
   );
 }
 
-/** The mark of the brand: the disc with the three strokes of the logo (public/logo-horizontal.svg). */
+/** The mark of the brand: the disc with the three strokes of the logo, in its light form on a dark scheme. */
 function Mark() {
-  return (
-    <svg className="side-mark-image" viewBox="0 0 109 109" width="22" height="22" aria-hidden="true" focusable="false">
-      <path fill="#1b1a18" fillRule="evenodd" d="M0.19 54.5A54.15 54.15 0 1 0 108.49 54.5A54.15 54.15 0 1 0 0.19 54.5ZM45.1 70.29L71.49 48.14A6.15 6.15 0 0 0 63.58 38.71L37.18 60.86A6.15 6.15 0 0 0 45.1 70.29Z" />
-      <path fill="#ec5d4b" d="M28.36 61.84L66.07 30.19A6.15 6.15 0 0 0 58.16 20.77L20.45 52.41A6.15 6.15 0 0 0 28.36 61.84Z" />
-      <path fill="#3186e9" d="M50.51 88.23L88.22 56.59A6.15 6.15 0 0 0 80.31 47.16L42.6 78.81A6.15 6.15 0 0 0 50.51 88.23Z" />
-    </svg>
-  );
+  const dark = useDark();
+  return <img className="side-mark-image" src={dark ? "/logo-mark-reversed.svg" : "/logo-mark.svg"} width="22" height="22" alt="" />;
 }
 
 export function Sidebar(props: SidebarProps) {

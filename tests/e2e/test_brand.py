@@ -33,7 +33,10 @@ def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
         "els => els.map(e => [e.rel, e.getAttribute('href')])",
     )
     assert ["icon", "/favicon.ico"] in icons and ["icon", "/favicon.svg"] in icons
-    assert ["apple-touch-icon", "/apple-touch-icon.png"] in icons and ["manifest", "/manifest.webmanifest"] in icons
+    assert ["apple-touch-icon", "/apple-touch-icon.png"] in icons and [
+        "manifest",
+        "/manifest.webmanifest",
+    ] in icons
     # Served as in the brand package (ICO and PNG byte for byte)
     for name, src, kind in [
         ("favicon.ico", "favicon/favicon.ico", "image/"),
@@ -53,17 +56,19 @@ def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
     )
 
 
-def test_login_page_shows_stacked_logo_with_clear_space(page: Page, fresh_instance):
+def test_login_page_shows_the_mark_with_clear_space(page: Page, fresh_instance):
     # An instance of its own with completed setup; otherwise /login redirects to /setup
     api_create_accounts(fresh_instance, [])
     page.goto(f"{fresh_instance.url}/login")
     logo = page.get_by_test_id("login-logo")
     expect(logo).to_be_visible()
     expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
-    # Right after it appears the card still moves by a few pixels under load (logo and heading were once measured
-    # in two queries at different times). So wait until the position stays the same across two frames, and measure
-    # logo, card and heading in one step.
-    box, card, heading = page.evaluate("""async () => {
+    # Below the heading: where people sign in, the name of the application and the host of this instance
+    host = fresh_instance.url.split("://", 1)[1]
+    expect(page.get_by_test_id("login-host")).to_have_text(f"ManyPens on {host}")
+    # Right after it appears the form may still move by a few pixels under load. So wait until the position stays
+    # the same across two frames, and measure mark, column and heading in one step.
+    box, column, heading = page.evaluate("""async () => {
         const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const img = document.querySelector('[data-testid="login-logo"]');
         const at = () => JSON.stringify([img.getBoundingClientRect(), document.querySelector('form.card h1')
@@ -73,17 +78,29 @@ def test_login_page_shows_stacked_logo_with_clear_space(page: Page, fresh_instan
         }
         const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width }; };
         const r = img.getBoundingClientRect();
-        return [{ width: r.width, natural: img.naturalWidth, complete: img.complete, src: img.getAttribute('src'),
-                  alt: img.alt, top: r.top, left: r.left, bottom: r.bottom, right: r.right },
-                rect(document.querySelector('form.card')), rect(document.querySelector('form.card h1'))];
+        return [{ width: r.width, height: r.height, natural: img.naturalWidth, complete: img.complete,
+                  src: img.getAttribute('src'), alt: img.alt, top: r.top, left: r.left, bottom: r.bottom },
+                rect(document.querySelector('.auth-form')), rect(document.querySelector('form.card h1'))];
     }""")
     assert box["complete"] and box["natural"] > 0 and box["alt"] == "ManyPens"
-    assert box["src"] == "/logo-stacked.svg"
-    assert box["width"] == pytest.approx(160, abs=0.5)  # minimum width of the stacked logo: 96 px
-    clear = 0.21 * box["width"]  # radius of the disc = 42 % / 2 of the width
-    assert box["top"] - card["y"] >= clear - 0.5
+    assert box["src"] == "/logo-mark.svg"
+    assert box["width"] == pytest.approx(44, abs=0.5) and box["height"] == pytest.approx(44, abs=0.5)
+    clear = box["width"] / 2  # clear space: the radius of the disc
     assert heading["y"] - box["bottom"] >= clear - 0.5
-    assert box["left"] - card["x"] >= clear and card["x"] + card["width"] - box["right"] >= clear
+    assert box["left"] - column["x"] >= clear
+
+
+def test_login_page_shows_the_light_mark_in_the_dark(browser, fresh_instance):
+    api_create_accounts(fresh_instance, [])
+    page = browser.new_context().new_page()
+    page.goto(f"{fresh_instance.url}/login")
+    expect(page.get_by_test_id("login-logo")).to_have_attribute("src", "/logo-mark.svg")
+    # The dark scheme applies once it is chosen (it is kept in the browser)
+    page.evaluate("localStorage.setItem('manypens.theme', 'dark')")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(page.get_by_test_id("login-logo")).to_have_attribute("src", "/logo-mark-reversed.svg")
+    page.context.close()
 
 
 def test_sidebar_shows_the_mark_and_brand_colors(page: Page, fresh_instance):
@@ -91,7 +108,8 @@ def test_sidebar_shows_the_mark_and_brand_colors(page: Page, fresh_instance):
     link = page.get_by_test_id("header-logo")
     expect(link).to_be_visible()
     expect(link).to_have_text("ManyPens")
-    mark = link.locator("svg").bounding_box()
+    expect(link.locator(".side-mark-image")).to_have_attribute("src", "/logo-mark.svg")
+    mark = link.locator(".side-mark-image").bounding_box()
     assert mark["width"] == pytest.approx(22, abs=0.5) and mark["height"] == pytest.approx(22, abs=0.5)
     # The mark stands inside the sidebar, clear of its edges
     side = page.get_by_test_id("sidebar").bounding_box()
@@ -109,7 +127,7 @@ def test_sidebar_shows_the_mark_and_brand_colors(page: Page, fresh_instance):
 
     assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == rgb(page_color)
     # Main button of the page (create workspace): ink; signing out is a quiet button without a background
-    primary = page.get_by_test_id("home").locator("button[type=submit]")
+    primary = page.get_by_test_id("create-workspace-open")
     expect(primary).to_have_text("Create workspace")
     assert primary.evaluate("e => getComputedStyle(e).backgroundColor") == rgb(tokens["--mp-ink"])
     assert page.get_by_test_id("logout").evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"

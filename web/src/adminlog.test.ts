@@ -1,7 +1,7 @@
 // Admin log: the actions and details the platform writes are shown in the chosen language; an unknown code as it is.
 import { afterEach, describe, expect, it } from "vitest";
-import { ADMIN_ACTIONS, ADMIN_LOG_COLUMNS, adminActionText, adminDetailsText } from "./adminlog";
-import { DEFAULT_LANGUAGE, dictionaries, setLanguage } from "./i18n";
+import { ADMIN_ACTIONS, ADMIN_LOG_COLUMNS, adminActionText, adminDetailsText, missedText } from "./adminlog";
+import { DEFAULT_LANGUAGE, dictionaries, formatDate, setLanguage } from "./i18n";
 
 afterEach(() => setLanguage(DEFAULT_LANGUAGE));
 
@@ -52,5 +52,29 @@ describe("Admin log", () => {
       expect(dictionaries.en[column].trim()).not.toBe("");
       expect(dictionaries.de[column].trim()).not.toBe("");
     }
+  });
+});
+
+describe("Entries missing from the admin log", () => {
+  it("says nothing while every entry was written", () => {
+    expect(missedText({ count: 0, lastAt: null })).toBe("");
+    expect(missedText(null)).toBe("");
+    expect(missedText(undefined)).toBe("");
+  });
+
+  it("says how many entries are missing and when the last one was due", () => {
+    setLanguage("en");
+    const at = "2026-03-02T10:15:00Z";
+    expect(missedText({ count: 3, lastAt: at })).toBe(
+      "3 entries could not be written to the log since the server started, so it is incomplete. " +
+        `The last one was due at ${formatDate(at)}.`,
+    );
+    expect(missedText({ count: 1, lastAt: null })).toBe(dictionaries.en["admin.log.missedOne"]);
+  });
+
+  it("says it in German as well", () => {
+    setLanguage("de");
+    expect(missedText({ count: 1, lastAt: null })).toBe(dictionaries.de["admin.log.missedOne"]);
+    expect(missedText({ count: 2, lastAt: null })).toBe(dictionaries.de["admin.log.missed"].replace("{count}", "2"));
   });
 });

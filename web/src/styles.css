@@ -192,8 +192,6 @@ main { flex: 1; display: flex; justify-content: center; align-items: flex-start;
   border-radius: var(--r-control); }
 .side-mark:hover { color: var(--text); }
 .side-mark-image { flex: none; display: block; width: 22px; height: 22px; border-radius: 50%; }
-/* On the dark side the mark sits on paper, with a fine ring */
-:root[data-theme="dark"] .side-mark-image { background: var(--mp-paper); box-shadow: 0 0 0 1.5px rgba(246, 244, 239, 0.35); }
 .side-brand { font-size: 14.5px; font-weight: 600; white-space: nowrap; }
 .side-fold { flex: none; width: 28px; height: 28px; margin: -3px -4px -3px 0; padding: 0; border-radius: 8px; }
 .side-fold .icon, .side-logout .icon { opacity: 0.65; }
@@ -305,9 +303,8 @@ main { flex: 1; display: flex; justify-content: center; align-items: flex-start;
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 24px;
   width: 100%; max-width: 420px; box-shadow: var(--shadow-card); }
 .card h1 { margin: 0 0 20px; font-size: 24px; }
-/* Logo of the login page: stacked lockup, 160 px wide (minimum width 96 px);
-   clear space = radius of the disc = 0.21 x width = 34 px (padding of the card + margin of the logo). */
-.brand-stacked { display: block; width: 160px; height: auto; margin: 4px auto 36px; }
+/* Mark of the sign-in: the round mark alone, 44 px; clear space = its radius, 22 px (the gap to the heading is 28 px) */
+.brand-mark { display: block; width: 44px; height: 44px; }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
 .field label { font-size: 13px; font-weight: 500; color: var(--text-2); }
@@ -500,14 +497,14 @@ table.list td.status[data-status="off"]::before, table.list td.status[data-statu
   border-radius: var(--r-card); box-shadow: var(--shadow-card); }
 
 /* Settings: per row the label on the left, the choice on the right */
-.page > .card.settings { max-width: 640px; padding: 4px 24px; }
+.page > .card.settings { max-width: 1080px; padding: 4px 22px; border-radius: 16px; }
 .settings > .field { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px;
   min-height: 72px; margin: 0; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .settings > .field:last-of-type { border-bottom: none; }
 .settings > .field > label, .settings .field-label { display: flex; flex-direction: column; gap: 2px; font-size: 15px;
   font-weight: 500; color: var(--text); }
 .settings .field-label .hint { font-weight: 400; }
-.settings select { min-width: 200px; }
+.settings select { min-width: 180px; height: 36px; border-radius: 9px; }
 .settings > .error { margin: 0 0 16px; }
 .settings .field-value { font-family: var(--mono); font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 /* Choice among a few options side by side (color scheme) */
@@ -533,13 +530,26 @@ table.list td.status[data-status="off"]::before, table.list td.status[data-statu
 
 /* ── Login, setup: form next to a drawing ──────────────────────────────────────────────────────── */
 main.auth { padding: 0; align-items: stretch; }
-.auth-layout { flex: 1; display: grid; grid-template-columns: minmax(400px, 1fr) minmax(0, 1.15fr); min-height: 100vh; }
-.auth-form { display: flex; align-items: center; justify-content: center; padding: 48px 32px; }
-.auth-form .card { max-width: 400px; padding: 32px; border: none; background: transparent; box-shadow: none; }
-.auth-form .card .brand-stacked { margin-top: 2px; }
-.auth-form .card h1 { font-size: 26px; }
-.auth-form form.card > button[type="submit"] { width: 100%; height: 44px; font-size: 15px; margin-top: 8px; }
-.auth-form .field input { height: 44px; }
+.auth-layout { flex: 1; display: grid; grid-template-columns: 560px minmax(0, 1fr); min-height: 100vh; }
+/* The form in a column of its own at the left, in the middle of the height */
+.auth-form { display: flex; flex-direction: column; justify-content: center; padding: 48px 88px; }
+.auth-form .card { display: flex; flex-direction: column; gap: 16px; max-width: 384px; padding: 0; border: none; background: transparent;
+  box-shadow: none; }
+.auth-form .card > .brand-mark { margin-bottom: 12px; }
+.auth-form .card > .auth-heading, .auth-form .card > h1 { margin-bottom: 12px; }
+.auth-heading { display: flex; flex-direction: column; gap: 8px; }
+.auth-form .card h1 { margin: 0; font-size: 34px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+.auth-host { margin: 0; font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }
+.auth-form .card > p { margin: 0; }
+.auth-form .field { margin-bottom: 0; }
+.auth-form .field input { height: 44px; padding: 0 14px; border-radius: 10px; }
+.auth-form .field-reveal input { padding-right: 44px; }
+.auth-form form.card > button[type="submit"], .auth-form .card > button { width: 100%; height: 44px; margin-top: 6px; font-size: 15px;
+  border-radius: 10px; }
+.auth-form .card .form-after { margin: 0; }
+.auth-form .card .form-after a, .auth-form .card > a { font-size: 14px; color: var(--text-2); text-decoration: underline;
+  text-decoration-color: var(--mp-coral); text-underline-offset: 3px; }
+.auth-form .card .form-after a:hover, .auth-form .card > a:hover { color: var(--text); }
 .auth-scene { position: relative; margin: 16px 16px 16px 0; border-radius: 20px; background-color: var(--scene);
   border: 1px solid var(--line); overflow: hidden; display: flex; align-items: center; justify-content: center; }
 /* Dot grid as on the canvas (same spacing, same color). It lies on a layer of its own with a margin to the edge
@@ -682,11 +692,15 @@ main:not(.full) > *, main:not(.full) > .tool-host > .tool-root > * { animation: 
 @media (max-width: 1023px) {
   .auth-layout { grid-template-columns: 1fr; }
   .auth-scene { display: none; }
+  .auth-form { align-items: center; }
+  .auth-form .card { width: 100%; }
   .split { grid-template-columns: 1fr; }
   .split > form.card { position: static; }
 }
 @media (max-width: 720px) {
   main { padding: 24px 16px 48px; }
+  .auth-form { padding: 40px 24px; }
+  .auth-form .card h1 { font-size: 30px; }
   .page, .split, .split > *, .card { min-width: 0; }
   .inline-form { flex-wrap: wrap; }
   h1 { font-size: 24px; }

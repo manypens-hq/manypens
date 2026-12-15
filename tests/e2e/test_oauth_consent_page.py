@@ -294,17 +294,18 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     assert boards_of(url, tokens["access_token"]) == [BOARD_NAME]
 
     # The call is in the action log of the workspace, with the app as the actor
-    anna.goto(f"{url}/draw/w/{team.workspace_id}")
+    anna.goto(f"{url}/w/{team.workspace_id}/log")
     call = anna.locator('[data-testid="log-row"][data-action="draw_list_boards"]').first
     expect(call.get_by_test_id("log-actor")).to_contain_text(name)
     expect(call.get_by_test_id("log-actor").locator("b", has_text="Sketch")).to_have_count(0)
     expect(call.get_by_test_id("log-actor")).to_have_attribute("data-actor", "key")
     # Among the keys as a connected app of Anna, with the host it returns to
+    anna.goto(f"{url}/w/{team.workspace_id}/keys")
     row = anna.locator('[data-testid="key-row"][data-kind="oauth"]')
     expect(row).to_contain_text("Connected app")
     expect(row).to_contain_text(name)
     expect(row.locator("b", has_text="Sketch")).to_have_count(0)
-    expect(row.get_by_test_id("key-connection-detail")).to_have_text(f"by Anna · {host}")
+    expect(row.get_by_test_id("key-connection-detail")).to_have_text(f"Connected app · by Anna · {host}")
 
     # The settings list it, last used just now
     anna.goto(f"{url}/settings")
@@ -322,13 +323,16 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     disconnect = entry.get_by_test_id("app-disconnect")
     expect(disconnect).to_have_accessible_name(f"Disconnect {name}")
     disconnect.click()
-    confirm = apps.get_by_test_id("app-confirm")
+    confirm = anna.get_by_test_id("app-confirm")
+    expect(confirm).to_have_accessible_name(f"Disconnect {name}")
     expect(confirm).to_contain_text(f"Disconnect {name} from Team A?")
-    confirm.get_by_test_id("app-confirm-cancel").click()
+    confirm.get_by_role("button", name="Cancel").click()
+    expect(confirm).to_have_count(0)
     expect(apps.get_by_test_id("app-row")).to_have_count(1)
     assert boards_of(url, tokens["access_token"]) == [BOARD_NAME]
     disconnect.click()
-    apps.get_by_test_id("app-confirm-accept").click()
+    confirm.get_by_role("button", name="Disconnect", exact=True).click()
+    expect(confirm).to_have_count(0)
     expect(apps.get_by_test_id("app-row")).to_have_count(0)
     expect(apps.get_by_test_id("apps-empty")).to_contain_text("No connected apps.")
     expect(apps.get_by_test_id("apps-empty")).to_contain_text(EN["apps.noneHint"])
@@ -345,7 +349,7 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     assert r.status_code == 400
     assert r.json()["error"] == "invalid_grant"
     # The action log names the disconnection by hand
-    anna.goto(f"{url}/draw/w/{team.workspace_id}")
+    anna.goto(f"{url}/w/{team.workspace_id}/log")
     entry = anna.locator('[data-testid="log-row"][data-action="key_revoked"]')
     expect(entry).to_contain_text("App disconnected")
     expect(entry).to_contain_text("revoked: By hand")
@@ -442,26 +446,38 @@ def test_an_owner_revokes_the_app_of_a_member_among_the_keys(
     tokens = connect_without_browser(team, app, "Ben")
     assert boards_of(url, tokens["access_token"]) == [BOARD_NAME]
     anna = signed_in(browser, team, "Anna")
-    anna.goto(f"{url}/draw/w/{team.workspace_id}")
-    # Removing Ben would disconnect his app: the confirmation says so (canceled here)
+    anna.goto(f"{url}/w/{team.workspace_id}/members")
+    # Removing Ben would disconnect his app: the question says so (canceled here)
     members = anna.get_by_test_id("members")
     members.get_by_test_id("member-row").filter(has_text=team.emails["Ben"]).get_by_test_id("member-remove").click()
-    confirm = members.get_by_test_id("member-confirm")
+    confirm = anna.get_by_test_id("member-confirm")
     expect(confirm).to_contain_text("Ben connected 1 app to this workspace. Removing them disconnects it.")
-    expect(confirm.get_by_test_id("member-confirm-accept")).to_have_text("Remove and disconnect apps")
-    confirm.get_by_test_id("member-confirm-cancel").click()
+    expect(confirm.get_by_role("button", name="Remove and disconnect apps")).to_be_visible()
+    confirm.get_by_role("button", name="Cancel").click()
     # The app among the keys, with the person and the host it returns to
+    anna.goto(f"{url}/w/{team.workspace_id}/keys")
     row = anna.locator('[data-testid="key-row"][data-kind="oauth"]')
     expect(row).to_have_count(1)
     expect(row).to_contain_text("Connected app")
     expect(row).to_contain_text("Ben's helper")
-    expect(row.get_by_test_id("key-connection-detail")).to_have_text(f"by Ben · {urlsplit(callback.url).netloc}")
+    expect(row.get_by_test_id("key-connection-detail")).to_have_text(
+        f"Connected app · by Ben · {urlsplit(callback.url).netloc}"
+    )
     revoke = row.get_by_test_id("key-revoke")
     expect(revoke).to_have_accessible_name("Revoke the connection of Ben")
+    # Revoking asks first and names the app and the person
     revoke.click()
+    question = anna.get_by_test_id("key-revoke-confirm")
+    expect(question).to_have_accessible_name("Disconnect Ben's helper?")
+    expect(question).to_contain_text("Ben's helper, connected by Ben, loses access to this workspace at once.")
+    question.get_by_role("button", name="Cancel").click()
+    expect(row.get_by_test_id("key-status")).to_have_text("active")
+    assert not refused_at_mcp(url, tokens["access_token"])
+    revoke.click()
+    question.get_by_role("button", name="Revoke").click()
     expect(row.get_by_test_id("key-status")).to_have_text("revoked")
     assert refused_at_mcp(url, tokens["access_token"])
-    anna.reload()
+    anna.goto(f"{url}/w/{team.workspace_id}/log")
     entry = anna.locator('[data-testid="log-row"][data-action="key_revoked"]')
     expect(entry).to_contain_text("App disconnected")
     expect(entry.get_by_test_id("log-actor")).to_contain_text("Account Anna")

@@ -109,14 +109,16 @@ def test_sign_in_create_a_board_and_draw_with_the_german_interface(browser: Brow
         page.unroute("**/api/boards/*/export")
 
     # A key of the workspace: active, then revoked
-    page.goto(f"{url}/draw/w/{setup.workspace_id}")
+    page.goto(f"{url}/w/{setup.workspace_id}/keys")
     keys = page.get_by_test_id("api-keys")
-    keys.locator("#key-name").fill("Planning bot")
-    keys.get_by_test_id("create-key").locator("button[type=submit]").click()
-    keys.get_by_test_id("key-done").click()
+    keys.get_by_test_id("create-key-open").click()
+    page.get_by_test_id("create-key").locator("#key-name").fill("Planning bot")
+    page.get_by_test_id("create-key").locator("button[type=submit]").click()
+    page.get_by_test_id("key-done").click()
     status = keys.get_by_test_id("key-row").get_by_test_id("key-status")
     expect(status).to_have_text(text("keys.status.active"))
     keys.get_by_test_id("key-revoke").click()
+    page.get_by_test_id("key-revoke-confirm").get_by_role("button", name=text("keys.revoke")).click()
     expect(status).to_have_text(text("keys.status.revoked"))
 
     # The settings are German and show German as the chosen language

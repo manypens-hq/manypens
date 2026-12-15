@@ -4,10 +4,14 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api";
-import { errorMessage, formatDate, t, type TextKey } from "./i18n";
-import { InfoTip, Loading } from "./pages";
+import { errorMessage, t, type TextKey } from "./i18n";
+import { Loading } from "./pages";
 import { EmptyState } from "./sketch";
 import { useTitle } from "./title";
+import { Avatar } from "./avatar";
+import { ConfirmDialog } from "./dialog";
+import { SectionHead } from "./pagehead";
+import { isoDay } from "./apikeys";
 
 type Role = "owner" | "editor" | "viewer";
 /** The roles an app can get: never owner. */
@@ -351,25 +355,21 @@ export function ConnectedApps() {
     void load();
   }, []);
 
+  /** Ends the connection; throws if the server refuses, so that the question shows why. The list loads again. */
   async function disconnect(c: Connection) {
     setError("");
-    setConfirming(null);
     try {
       await api("DELETE", `/api/oauth/connections/${c.id}`);
-    } catch (e) {
-      setError(errorMessage(e));
+    } finally {
+      await load();
     }
-    await load();
   }
 
   if (off) return null;
   const workspaceName = (c: Connection) => c.workspace.name ?? c.workspace.id.slice(0, 8);
   return (
-    <section className="card" data-testid="connected-apps">
-      <h2>
-        {t("apps.title")}
-        <InfoTip text={t("apps.intro")} />
-      </h2>
+    <section className="card table-card settings-section" data-testid="connected-apps">
+      <SectionHead title={t("apps.title")} lead={t("apps.intro")} />
       {error && (
         <p className="error" role="alert" data-testid="apps-error">
           {error}
@@ -381,7 +381,7 @@ export function ConnectedApps() {
         </div>
       )}
       {items && items.length > 0 && (
-        <table className="list" data-testid="app-list">
+        <table className="list apps-table" data-testid="app-list">
           <thead>
             <tr>
               <th>{t("apps.app")}</th>
@@ -391,21 +391,28 @@ export function ConnectedApps() {
               <th>{t("apps.connected")}</th>
               <th>{t("apps.lastUsed")}</th>
               <th>{t("keys.expires")}</th>
-              <th />
+              <th className="actions-column">
+                <span className="visually-hidden">{t("apps.disconnect")}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {items.map((c) => (
               <tr key={c.id} data-testid="app-row" data-id={c.id}>
-                <td data-testid="app-client">{c.client}</td>
-                <td>{c.redirectHost ? <code>{c.redirectHost}</code> : "–"}</td>
+                <td>
+                  <span className="who">
+                    <Avatar name={c.client} kind="agent" size="sm" />
+                    <span data-testid="app-client">{c.client}</span>
+                  </span>
+                </td>
+                <td className="mono">{c.redirectHost ? <code>{c.redirectHost}</code> : "–"}</td>
                 <td data-testid="app-workspace">{workspaceName(c)}</td>
                 <td data-testid="app-role">{t(`role.${c.role}` as TextKey)}</td>
-                <td>{formatDate(c.connectedAt)}</td>
-                <td data-testid="app-last-used">{c.lastUsedAt ? formatDate(c.lastUsedAt) : t("apps.never")}</td>
-                <td>{formatDate(c.expiresAt)}</td>
+                <td className="mono">{isoDay(c.connectedAt)}</td>
+                <td className="mono" data-testid="app-last-used">{c.lastUsedAt ? isoDay(c.lastUsedAt) : t("apps.never")}</td>
+                <td className="mono">{isoDay(c.expiresAt)}</td>
                 <td>
-                  <button type="button" className="danger" aria-label={t("apps.disconnectOf", { name: c.client })} data-testid="app-disconnect" onClick={() => setConfirming(c)}>
+                  <button type="button" className="link-button" aria-label={t("apps.disconnectOf", { name: c.client })} data-testid="app-disconnect" onClick={() => setConfirming(c)}>
                     {t("apps.disconnect")}
                   </button>
                 </td>
@@ -415,15 +422,15 @@ export function ConnectedApps() {
         </table>
       )}
       {confirming && (
-        <div className="confirm" role="alertdialog" aria-label={t("apps.disconnectOf", { name: confirming.client })} data-testid="app-confirm">
-          <p>{t("apps.confirm", { name: confirming.client, workspace: workspaceName(confirming) })}</p>
-          <button type="button" className="danger" data-testid="app-confirm-accept" onClick={() => void disconnect(confirming)}>
-            {t("apps.disconnect")}
-          </button>
-          <button type="button" className="secondary" data-testid="app-confirm-cancel" onClick={() => setConfirming(null)}>
-            {t("app.cancel")}
-          </button>
-        </div>
+        <ConfirmDialog
+          title={t("apps.disconnectOf", { name: confirming.client })}
+          message={t("apps.confirm", { name: confirming.client, workspace: workspaceName(confirming) })}
+          confirmLabel={t("apps.disconnect")}
+          danger
+          testId="app-confirm"
+          onConfirm={() => disconnect(confirming)}
+          onClose={() => setConfirming(null)}
+        />
       )}
     </section>
   );

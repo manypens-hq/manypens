@@ -360,9 +360,9 @@ def serving(bin_dir: Path, database: str | None, tmp_path: Path) -> Iterator[Ins
 
 @pytest.mark.e2e
 def test_the_shell_runs_without_a_tool_in_the_browser(platform_only, database, tmp_path, browser):
-    """Sign-in, the start page with its notice instead of an error, settings, and the administration
-    work in the browser; there is no tool, so no switcher and nothing under the former path of the
-    whiteboard."""
+    """Sign-in, the start page with its notice instead of an error, the pages of a workspace,
+    settings, and the administration work in the browser; there is no tool, so no switcher and
+    nothing under the former path of the whiteboard."""
     with serving(platform_only, database, tmp_path) as instance:
         assert httpx.get(f"{instance.url}/api/tools", timeout=5).json() == {"tools": []}
         page = browser.new_context().new_page()
@@ -385,6 +385,18 @@ def test_the_shell_runs_without_a_tool_in_the_browser(platform_only, database, t
         page.goto(f"{instance.url}/draw/b/{uuid.uuid4()}")
         expect(page).to_have_url(f"{instance.url}/")
         expect(page.get_by_test_id("no-tools")).to_be_visible()
+
+        # The members of a workspace are a page of the shell: they need no tool
+        admin = api_client(instance.url)
+        admin.post(
+            "/api/auth/login", json={"email": "admin@example.test", "password": ADMIN_PASSWORD}
+        ).raise_for_status()
+        workspace = admin.post("/api/workspaces", json={"name": "Without tools"}).json()["id"]
+        admin.close()
+        page.goto(f"{instance.url}/w/{workspace}/members")
+        expect(page.get_by_test_id("member-row")).to_contain_text("admin@example.test")
+        page.goto(f"{instance.url}/w/{workspace}/keys")
+        expect(page.get_by_test_id("key-list-empty")).to_be_visible()
 
         page.get_by_test_id("nav-settings").click()
         expect(page).to_have_url(f"{instance.url}/settings")

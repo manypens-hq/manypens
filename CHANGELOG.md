@@ -95,6 +95,13 @@ release may change.
   the layout of a tool and `context.head` stay, but the slot is always
   `null`; a tool's entry in the sidebar leads to `<path>/w/<id>` once a
   workspace is known. See [docs/extending.md](docs/extending.md).
+- **Workspace pages of their own.** Members, access keys, and the action
+  log of the agents are pages of the shell at `/w/<id>/members`, `/keys`,
+  and `/log`. Adding a member, creating a key, inviting someone, and
+  creating a workspace open as dialogs; removing a member, revoking a key,
+  and disabling an account ask first. Sign-in shows the mark and the host,
+  and settings and administration use cards and tables. The admin log says
+  when entries could not be written (`missedEntries`).
 
 ### Fixed
 
