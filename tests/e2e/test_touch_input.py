@@ -376,3 +376,125 @@ def test_a_tap_on_the_last_point_ends_a_line(browser: Browser, fresh_instance, k
     els = wait_elements(setup, lambda els: len(els) == 2, page=page)
     line = next(el for el in els.values() if el["type"] == "line")
     assert len(line["points"]) == 3
+
+
+# Small screens: what a finger has to hit and what must stay inside the window
+PHONE_ACROSS = {**PHONE, "viewport": {"width": 839, "height": 412}}
+DESKTOP_NARROW = {"viewport": {"width": 600, "height": 800}}
+BARS = [".board-head", ".toolbar", ".viewbar", ".style-panel"]
+
+
+def boxes(page: Page, selectors: list[str]) -> dict:
+    return {s: page.locator(s).bounding_box() for s in selectors}
+
+
+def overlap(a: dict, b: dict) -> bool:
+    return (
+        a["x"] < b["x"] + b["width"]
+        and b["x"] < a["x"] + a["width"]
+        and a["y"] < b["y"] + b["height"]
+        and b["y"] < a["y"] + a["height"]
+    )
+
+
+def inside_window(page: Page, box: dict) -> bool:
+    w, h = page.viewport_size["width"], page.viewport_size["height"]
+    return (
+        box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= w + 0.5 and box["y"] + box["height"] <= h + 0.5
+    )
+
+
+def test_the_style_panel_on_a_phone_folds_into_one_button(browser: Browser, fresh_instance):
+    _setup, page = board_with_rect(browser, fresh_instance, PHONE)
+    Fingers(page).tap(screen(page, 60, 35))  # the selected rectangle shows its style
+    toggle = page.get_by_test_id("style-toggle")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    folded = page.get_by_test_id("style-panel").bounding_box()
+    assert folded["height"] <= 56 and folded["width"] <= 140
+    expect(page.get_by_test_id("style-fill-none")).to_have_count(0)
+    toggle.tap()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_test_id("style-fill-none")).to_be_visible()
+    toggle.tap()
+    expect(page.get_by_test_id("style-fill-none")).to_have_count(0)
+
+
+def test_a_narrow_window_with_a_mouse_keeps_the_open_style_panel(browser: Browser, fresh_instance):
+    _setup, page = board_with_rect(browser, fresh_instance, DESKTOP_NARROW)
+    page.mouse.click(*screen(page, 60, 35))
+    expect(page.get_by_test_id("style-fill-none")).to_be_visible()
+    expect(page.get_by_test_id("style-toggle")).to_have_count(0)
+    assert page.get_by_test_id("tool-select").bounding_box()["height"] == pytest.approx(36, abs=0.5)
+
+
+def test_a_phone_held_across_gets_the_small_arrangement_without_overlaps(browser: Browser, fresh_instance):
+    _setup, page = board_with_rect(browser, fresh_instance, PHONE_ACROSS, {"x": -300, "y": -150, "zoom": 1})
+    Fingers(page).tap(screen(page, 60, 35))
+    found = boxes(page, BARS)
+    # the toolbar sits at the bottom, as on a phone held upright
+    assert found[".toolbar"]["y"] + found[".toolbar"]["height"] > 412 - 24
+    for i, a in enumerate(BARS):
+        assert inside_window(page, found[a]), a
+        for b in BARS[i + 1 :]:
+            assert not overlap(found[a], found[b]), (a, b)
+
+
+@pytest.mark.parametrize("device", [PHONE, TABLET], ids=["phone", "tablet"])
+def test_buttons_are_large_enough_for_a_finger(browser: Browser, fresh_instance, device):
+    _setup, page = board_with_rect(browser, fresh_instance, device)
+    Fingers(page).tap(screen(page, 60, 35))
+    targets = page.locator(
+        ".toolbar .tool, .viewbar button:not(.bar-grip), .board-head .menu-button, [data-testid=style-toggle]"
+    )
+    sizes = targets.evaluate_all(
+        "els => els.map(e => [e.getAttribute('aria-label') || e.textContent, e.getBoundingClientRect().width,"
+        " e.getBoundingClientRect().height])"
+    )
+    assert len(sizes) > 10
+    assert [s for s in sizes if s[1] < 44 or s[2] < 44] == []
+    page.get_by_test_id("menu-arrange").tap()
+    items = page.locator(".menu-list button").evaluate_all("els => els.map(e => e.getBoundingClientRect().height)")
+    assert items and min(items) >= 44
+
+
+def test_every_menu_on_a_phone_stays_inside_the_window(browser: Browser, fresh_instance):
+    _setup, page = board_with_rect(browser, fresh_instance, PHONE)
+    buttons = page.locator(".board-head .menu-button")
+    for i in range(buttons.count()):
+        buttons.nth(i).tap()
+        menu = page.locator(".menu-list")
+        expect(menu).to_be_visible()
+        found = menu.bounding_box()
+        assert inside_window(page, found), buttons.nth(i).text_content()
+        # the entries keep their width: no text is cut off
+        cut = menu.locator("button").evaluate_all("els => els.filter(e => e.scrollWidth > e.clientWidth + 1).length")
+        assert cut == 0
+        buttons.nth(i).tap()
+        expect(menu).to_have_count(0)
+
+
+def test_a_swipe_on_the_toolbar_brings_its_last_tool_into_reach(browser: Browser, fresh_instance):
+    _setup, page = board_with_rect(browser, fresh_instance, {**PHONE, "viewport": {"width": 360, "height": 780}})
+    bar = page.locator(".toolbar").bounding_box()
+    last = page.locator(".toolbar .tool").last
+    assert not inside_window(page, last.bounding_box())
+    y = bar["y"] + bar["height"] / 2
+    Fingers(page).drag((bar["x"] + bar["width"] - 20, y), (bar["x"] + 20, y))
+    page.wait_for_timeout(300)
+    assert inside_window(page, last.bounding_box())
+
+
+def test_the_edited_text_stays_visible_above_the_keyboard(browser: Browser, fresh_instance):
+    _setup, page = board_with_rect(browser, fresh_instance, PHONE)
+    page.get_by_test_id("tool-text").tap()
+    box = page.get_by_test_id("board-canvas").bounding_box()
+    Fingers(page).tap((box["x"] + 230, box["y"] + 640))
+    editor = page.get_by_test_id("text-editor")
+    expect(editor).to_be_focused()
+    page.keyboard.type("Note")
+    # the keyboard of the system takes the lower half of the window
+    page.set_viewport_size({"width": 412, "height": 420})
+    page.wait_for_timeout(300)
+    shown = editor.bounding_box()
+    assert shown["y"] >= 0 and shown["y"] + shown["height"] <= 420
+    expect(editor).to_have_value("Note")

@@ -94,6 +94,10 @@ export function StylePanel(props: {
   onChange: (patch: StylePatch) => void;
   /** Distance from the left edge when a bar stands there; otherwise the usual place from the stylesheet. */
   left?: number;
+  /** On a small screen the panel would cover much of the canvas: it folds up into one button that opens it.
+   * `open` says whether it is unfolded, `onToggle` switches; without `onToggle` the panel is always open. */
+  open?: boolean;
+  onToggle?: () => void;
 }) {
   const { elements, types, current, onChange } = props;
   // Swatches show the color the way the canvas draws it (converted in the dark scheme)
@@ -126,8 +130,24 @@ export function StylePanel(props: {
     </button>
   );
 
+  const foldable = props.onToggle !== undefined;
+  const toggle = foldable && (
+    <button type="button" className="style-toggle" aria-expanded={!!props.open} data-testid="style-toggle" onClick={props.onToggle}>
+      <span className="style-toggle-swatch" aria-hidden="true" style={{ background: stroke ? (night ? nightColor(stroke) : stroke) : undefined }} />
+      {t("style.title")}
+    </button>
+  );
+  const place = props.left === undefined ? undefined : { left: props.left };
+  if (foldable && !props.open)
+    return (
+      <aside className="style-panel folded" aria-label={t("style.title")} data-testid="style-panel" data-tip-zone="" style={place}>
+        {toggle}
+      </aside>
+    );
+
   return (
-    <aside className="style-panel" aria-label={t("style.title")} data-testid="style-panel" data-tip-zone="" style={props.left === undefined ? undefined : { left: props.left }}>
+    <aside className="style-panel" aria-label={t("style.title")} data-testid="style-panel" data-tip-zone="" style={place}>
+      {toggle}
       <div role="group" aria-label={t("style.stroke")}>
         <span className="style-label visually-hidden">{t("style.stroke")}</span>
         <div className="row">

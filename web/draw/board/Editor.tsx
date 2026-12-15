@@ -61,6 +61,7 @@ import {
   formatZoom,
   NO_INSETS,
   pan,
+  revealView,
   sanitizeView,
   stepZoom,
   toBoard,
@@ -424,8 +425,14 @@ export function Editor(props: {
     }
   }, []);
   const [size, setSize] = useState({ width: 800, height: 600 });
-  // Narrow screens: arrangement of the stylesheet, no handles (styles.css, up to 720 px)
-  const compact = size.width <= 720;
+  // Narrow screens: arrangement of the stylesheet, no handles (draw.css, "Small screens")
+  // A touch screen that is low (a phone held across) gets the same arrangement: the bars would otherwise cover most
+  // of the canvas. Same condition as the stylesheet.
+  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const compact = size.width <= 720 || (coarse && size.height <= 480);
+  // In the compact arrangement on a touch screen the style panel is folded until it is opened; a narrow window on a
+  // computer keeps it open as before
+  const [styleOpen, setStyleOpen] = useState(false);
   // Upright only if the toolbar then fits into the area; otherwise flat (in low windows it would reach out at the
   // bottom)
   const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= NOMINAL.toolbar.width + 2 * EDGE;
@@ -1214,6 +1221,38 @@ export function Editor(props: {
   useEffect(() => {
     schedule();
   }, [editing, schedule]);
+  // The on-screen keyboard of a phone or tablet covers the lower part of the window (the visual viewport shrinks;
+  // on some systems the window itself). While a text is being edited, the view then moves so that the input stays
+  // in the part that can still be seen.
+  useEffect(() => {
+    if (!editingOpen) return;
+    const vv = window.visualViewport;
+    let frame = 0;
+    const reveal = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const ta = textRef.current;
+        const canvas = canvasRef.current;
+        if (!ta || !canvas) return;
+        const r = canvas.getBoundingClientRect();
+        const box = ta.getBoundingClientRect();
+        const top = Math.max(r.top, vv ? vv.offsetTop : 0);
+        const bottom = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight);
+        const v = viewRef.current;
+        const next = revealView(v, box.top - r.top, box.bottom - r.top, top - r.top, bottom - r.top);
+        if (next !== v) setViewRef.current(next);
+      });
+    };
+    vv?.addEventListener("resize", reveal);
+    vv?.addEventListener("scroll", reveal);
+    window.addEventListener("resize", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      vv?.removeEventListener("resize", reveal);
+      vv?.removeEventListener("scroll", reveal);
+      window.removeEventListener("resize", reveal);
+    };
+  }, [editingOpen]);
 
   // --- Images -----------------------------------------------------------------------------------------------
 
@@ -2135,6 +2174,8 @@ export function Editor(props: {
             onChange={applyStyle}
             // if the toolbar stands upright at the left edge, the style panel moves next to it
             left={toolbarUpright && layout.toolbar.h === "start" ? layout.toolbar.x + 56 : undefined}
+            open={styleOpen}
+            onToggle={compact && coarse ? () => setStyleOpen((o) => !o) : undefined}
           />
         )}
         {editing && (

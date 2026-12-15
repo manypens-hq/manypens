@@ -49,7 +49,11 @@ release may change.
   while tapping still taps. While a pen writes, and for a moment after, a
   single finger is taken for the resting hand and draws nothing. A line or
   an arrow drawn point by point with a finger or a pen shows itself between
-  the taps and ends with a tap on its last point.
+  the taps and ends with a tap on its last point. On a phone the style
+  panel folds into one button, a phone held across gets the small layout,
+  buttons and menu entries are at least 44 px for a finger, menus stay
+  inside the window, and the text being edited stays visible above the
+  on-screen keyboard.
 
 ### Changed
 
