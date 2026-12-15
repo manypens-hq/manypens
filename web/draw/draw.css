@@ -369,3 +369,66 @@
 .workspace-card:hover .row-chevron { transform: translateX(2px); color: var(--text-2); }
 @media (max-width: 1100px) { .workspace-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .workspace-cards { grid-template-columns: minmax(0, 1fr); } }
+
+/* The boards of a workspace: the head with Import and Create, the choice of view and order, then cards with a preview
+   or compact rows. The whole card or row leads to the board; its "···" menu lies above the link. */
+.boards-page { gap: 22px; }
+.page-actions { flex: none; display: flex; flex-wrap: wrap; gap: 10px; }
+.page-action.file-action { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; background: var(--surface);
+  color: var(--text); border: 1px solid var(--line-strong); font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+.page-action.file-action:hover { background: var(--surface-2); border-color: var(--line-hover); }
+.page-action.file-action:focus-within { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+.page-action.file-action .icon { opacity: 0.7; }
+.board-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.board-controls .segment span { gap: 6px; height: 28px; padding: 0 12px; font-size: 13px; }
+.board-controls .segment .icon { opacity: 0.7; }
+select.board-sort { height: 34px; padding: 0 32px 0 12px; border-radius: 9px; border-color: var(--line-strong); background-color: var(--surface);
+  font-size: 13px; font-weight: 500; }
+
+.board-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+.board-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 8px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 16px; transition: border-color var(--fast) var(--ease); }
+.board-card:hover { border-color: var(--line-hover); }
+.board-card:has(.board-link:focus-visible), .board-row:has(.board-link:focus-visible) { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+.board-preview { height: 158px; display: grid; place-items: center; overflow: hidden; padding: 12px; border-radius: 10px;
+  background-color: var(--surface-2); background-image: radial-gradient(circle, rgba(27, 26, 24, 0.12) 1px, transparent 1.5px);
+  background-size: 14px 14px; }
+:root[data-theme="dark"] .board-preview { background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.5px); }
+/* The server draws the preview on white: blended so that the dot grid shows through the white, and in the dark scheme
+   turned into light lines on dark like the canvas at night */
+.board-preview img { display: block; max-width: 100%; max-height: 134px; object-fit: contain; user-select: none; -webkit-user-select: none;
+  mix-blend-mode: multiply; }
+:root[data-theme="dark"] .board-preview img { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
+.board-preview > span { padding: 3px 8px; font-size: 13px; color: var(--text-2); background: var(--surface-2); text-align: center; }
+.board-card-foot { display: flex; align-items: center; gap: 8px; padding: 0 6px 6px; }
+.board-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.board-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 600;
+  color: var(--text); text-decoration: none; }
+.board-link:hover { color: var(--text); }
+.board-link:focus-visible { outline: none; }
+.board-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.board-when { font-size: 12.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-card .action-menu, .board-row .action-menu { position: relative; z-index: 1; flex: none; }
+.board-card .action-menu-button.icon-only { width: 26px; height: 26px; }
+
+.board-rows { list-style: none; margin: 0; padding: 6px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.board-row { position: relative; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0;
+  border-bottom: 1px solid var(--line); border-radius: 0; }
+.board-row:last-child { border-bottom: none; }
+.board-row .board-link { flex: 1; font-size: 14px; font-weight: 500; }
+.board-row .board-when { flex: none; font-family: var(--mono); font-size: 12.5px; }
+
+/* With a finger: the menu of a card and the rows get a target of at least 44 px */
+@media (pointer: coarse) {
+  .board-card .action-menu-button.icon-only, .board-row .action-menu-button.icon-only { width: 44px; height: 44px; }
+  .board-card-foot { padding: 0 0 0 6px; }
+  .board-controls .segment span { height: 38px; }
+  select.board-sort { height: 44px; }
+}
+@media (max-width: 720px) {
+  .page-actions { width: 100%; }
+  .page-actions .page-action { flex: 1 1 auto; justify-content: center; }
+  .board-cards { grid-template-columns: minmax(0, 1fr); }
+  .board-rows { padding: 4px 16px; }
+}

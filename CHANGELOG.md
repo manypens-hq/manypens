@@ -22,6 +22,12 @@ release may change.
   buttons and menu entries are at least 44 px for a finger, menus stay
   inside the window, and the text being edited stays visible above the
   on-screen keyboard.
+- **Boards as cards.** The page of a workspace shows its boards as cards with
+  a preview and the time of the last change, sorted by it, or as a compact
+  list; name and newest first are the other orders, and the browser keeps the
+  choice. Until a preview is drawn, the card says why there is none. Creating
+  and renaming a board happen in a dialog, and deleting one asks first; both
+  are in the "···" menu of the board.
 
 ## 0.3.0
 

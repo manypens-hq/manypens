@@ -1,17 +1,29 @@
 // Workspaces, members, and boards. What the interface offers follows the role; the actual check is done by
 // the server.
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Editor } from "./board/Editor";
-import { api, refused, type SessionState, Dialog, Field, Form, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
+import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ShareDialog } from "./readlinks";
 import { errorMessage, t, tCount, type TextKey } from "./i18n";
 import { importedBoardId, importFile } from "./importfile";
 import { LoadError, useLoadAttempts } from "./loaderror";
+import { BoardList, type BoardAction } from "./boardgrid";
+import {
+  BOARD_SORTS,
+  boardCount,
+  sortBoards,
+  storedSort,
+  storedView,
+  storeSort,
+  storeView,
+  type BoardItem,
+  type BoardSort,
+  type BoardView,
+} from "./boardlist";
 
 export type Role = "owner" | "editor" | "viewer";
 type WorkspaceItem = { id: string; name: string; role: Role };
-type BoardItem = { id: string; workspaceId: string; name: string };
 type WorkspaceDetail = { id: string; name: string; role: Role; boards: BoardItem[] };
 
 export const canEdit = (r: Role) => r === "owner" || r === "editor";
@@ -24,43 +36,56 @@ function Link(props: { to: string; nav: Nav; children: string; testId?: string }
   );
 }
 
-/** Creating a workspace: one field in a dialog. While it is sent the buttons wait; if it fails, the dialog stays open
- * and says why. */
-function CreateWorkspaceDialog(props: { onCreated: (w: WorkspaceItem) => void; onClose: () => void }) {
-  const [name, setName] = useState("");
+/** A name in a dialog: creating a workspace or a board, renaming a board. While it is sent the buttons wait; if it
+ * fails, the dialog stays open and says why. */
+function NameDialog(props: {
+  title: string;
+  label: string;
+  submit: string;
+  fieldId: string;
+  initial?: string;
+  testId: string;
+  onSubmit: (name: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(props.initial ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const formId = useId();
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      props.onCreated(await api<WorkspaceItem>("POST", "/api/workspaces", { name }));
+      await props.onSubmit(name);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
+      // The submit button was disabled while the name was sent and so gave the focus away: back into the field, to
+      // correct the name, and so that Escape still reaches the dialog
+      requestAnimationFrame(() => document.getElementById(props.fieldId)?.focus());
     }
   }
   return (
     <Dialog
-      title={t("ws.create")}
+      title={props.title}
       onClose={() => {
         if (!busy) props.onClose();
       }}
-      testId="create-workspace"
+      testId={props.testId}
       actions={
         <>
           <button type="button" className="secondary" disabled={busy} onClick={props.onClose}>
             {t("app.cancel")}
           </button>
-          <button type="submit" form="create-workspace-form" disabled={busy} aria-busy={busy}>
-            {t("ws.createSubmit")}
+          <button type="submit" form={formId} disabled={busy} aria-busy={busy}>
+            {props.submit}
           </button>
         </>
       }
     >
-      <form id="create-workspace-form" className="modal-form" onSubmit={submit} noValidate>
-        <Field id="ws-name" label={t("ws.newName")} value={name} onChange={setName} autoComplete="off" />
+      <form id={formId} className="modal-form" onSubmit={submit} noValidate>
+        <Field id={props.fieldId} label={props.label} value={name} onChange={setName} autoComplete="off" />
         {error && (
           <p className="error" role="alert" data-testid="form-error">
             {error}
@@ -130,7 +155,20 @@ export function HomePage(props: { nav: Nav }) {
           ))}
         </ul>
       )}
-      {creating && <CreateWorkspaceDialog onClose={() => setCreating(false)} onCreated={(w) => props.nav(`/w/${w.id}`)} />}
+      {creating && (
+        <NameDialog
+          title={t("ws.create")}
+          label={t("ws.newName")}
+          submit={t("ws.createSubmit")}
+          fieldId="ws-name"
+          testId="create-workspace"
+          onClose={() => setCreating(false)}
+          onSubmit={async (name) => {
+            const w = await api<WorkspaceItem>("POST", "/api/workspaces", { name });
+            props.nav(`/w/${w.id}`);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -158,66 +196,6 @@ function ErrorLine(props: { error: string }) {
   ) : null;
 }
 
-function BoardRow(props: { board: BoardItem; role: Role; nav: Nav; reload: () => Promise<void>; onError: (e: unknown) => void }) {
-  const { board } = props;
-  const [renaming, setRenaming] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [name, setName] = useState(board.name);
-  async function run(fn: () => Promise<unknown>) {
-    try {
-      await fn();
-      setRenaming(false);
-      setConfirming(false);
-      await props.reload();
-    } catch (e) {
-      props.onError(e);
-    }
-  }
-  return (
-    <li data-testid="board-row" className="row">
-      {renaming ? (
-        <form className="inline-form" onSubmit={(e) => { e.preventDefault(); run(() => api("PATCH", `/api/boards/${board.id}`, { name })); }}>
-          <label htmlFor={`rename-${board.id}`} className="visually-hidden">
-            {t("boards.renameLabel", { name: board.name })}
-          </label>
-          <input id={`rename-${board.id}`} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-          <button type="submit">{t("boards.save")}</button>
-          <button type="button" className="secondary" onClick={() => { setRenaming(false); setName(board.name); }}>
-            {t("app.cancel")}
-          </button>
-        </form>
-      ) : (
-        <>
-          <Icon name="shapes" className="row-icon" />
-          <Link to={`/b/${board.id}`} nav={props.nav}>{board.name}</Link>
-        </>
-      )}
-      <span className="actions">
-        {canEdit(props.role) && !renaming && (
-          <button type="button" className="ghost" aria-label={`${t("boards.rename")}: ${board.name}`} data-testid="board-rename" onClick={() => setRenaming(true)}>
-            {t("boards.rename")}
-          </button>
-        )}
-        {canManage(props.role) &&
-          (confirming ? (
-            <>
-              <button type="button" className="danger" data-testid="board-delete-confirm" onClick={() => run(() => api("DELETE", `/api/boards/${board.id}`))}>
-                {t("boards.confirmDelete", { name: board.name })}
-              </button>
-              <button type="button" className="secondary" onClick={() => setConfirming(false)}>
-                {t("app.cancel")}
-              </button>
-            </>
-          ) : (
-            <button type="button" className="ghost danger" aria-label={`${t("boards.delete")}: ${board.name}`} data-testid="board-delete" onClick={() => setConfirming(true)}>
-              {t("boards.delete")}
-            </button>
-          ))}
-      </span>
-    </li>
-  );
-}
-
 export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: string | null) => void }) {
   const [ws, setWs] = useState<WorkspaceDetail | null>(null);
   const [missing, setMissing] = useState(false);
@@ -228,7 +206,10 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   // Whether the failed load of the workspace was started with the button of its message, which then takes the focus
   const [failedOnRetry, setFailedOnRetry] = useState(false);
   const [error, setError] = useState("");
-  const [boardName, setBoardName] = useState("");
+  const [view, setView] = useState<BoardView>(storedView);
+  const [sort, setSort] = useState<BoardSort>(storedSort);
+  // The dialog that is open: creating a board, or renaming or deleting one
+  const [dialog, setDialog] = useState<{ kind: "create" } | { kind: BoardAction; board: BoardItem } | null>(null);
   const load = useCallback(
     (onRetry: boolean) =>
       api<WorkspaceDetail>("GET", `/api/workspaces/${props.id}`)
@@ -265,7 +246,6 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     // Loading again shows the loading state until the answer is there, as on the first load (the effect above)
     return <LoadError text={failure} onRetry={retry} retried={attempt > 0} toHome={() => props.nav("/")} />;
   }
-  const onError = (e: unknown) => setError(errorMessage(e));
   // The workspace is shown, but loading it again failed: what is shown may be out of date. Trying again loads only
   // the data; the page and what it shows stay until the answer is there.
   const reloadFailure = failure ? (
@@ -279,66 +259,147 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
       }}
     />
   ) : null;
+  const editor = canEdit(ws.role);
+  const boards = sortBoards(ws.boards, sort);
+  const importBoard = async (file: File) => {
+    setError("");
+    // An answer without the id of the new board gets the general message and leads nowhere
+    const failure = await importFile<unknown>(`/api/workspaces/${ws.id}/boards/import`, file, (answer) =>
+      props.nav(`/b/${importedBoardId(answer)}`),
+    );
+    if (failure) setError(failure);
+  };
   return (
-    <section className="page" data-testid="workspace">
-      <header className="page-head with-tile">
-        <SketchTile id={ws.id} name={ws.name} size={48} />
-        <h1>{ws.name}</h1>
-      </header>
-      <div className={canEdit(ws.role) ? "split" : undefined}>
-      <section className="card">
-        <h2>{t("boards.title")}</h2>
-        {reloadFailure}
-        <ErrorLine error={error} />
-        {ws.boards.length === 0 ? (
-          <EmptyState text={t("boards.none")} hint={canEdit(ws.role) ? t("boards.noneHint") : undefined} />
-        ) : (
-          <ul className="plain" data-testid="board-list">
-            {ws.boards.map((b) => (
-              <BoardRow key={b.id + b.name} board={b} role={ws.role} nav={props.nav} reload={reload} onError={onError} />
-            ))}
-          </ul>
-        )}
-      </section>
-      {canEdit(ws.role) && (
-        <Form
-          title={t("boards.create")}
-          submit={t("boards.create")}
-          heading="h2"
-          testId="create-board"
-          errorMessage={errorMessage}
-          onSubmit={async () => {
-            await api("POST", `/api/workspaces/${ws.id}/boards`, { name: boardName });
-            setBoardName("");
-            await reload();
-          }}
-        >
-          <Field id="board-name" label={t("boards.newName")} value={boardName} onChange={setBoardName} autoComplete="off" />
-          <p className="form-after">
-            <label className="file-button" data-testid="import-board">
+    <section className="page boards-page" data-testid="workspace">
+      <header className="page-head with-action">
+        <div className="page-head-text">
+          <h1>{t("boards.title")}</h1>
+          <p className="page-lead" data-testid="board-count">{boardCount(ws.boards.length)}</p>
+        </div>
+        {editor && (
+          <span className="page-actions">
+            {/* The file selection as a white button; the input stays reachable by keyboard */}
+            <label className="page-action file-action" data-testid="import-board">
+              <Icon name="fileUp" size={15} />
               {t("boards.import")}
               <input
                 type="file"
                 accept=".json,application/json"
                 className="visually-hidden"
                 data-testid="import-board-input"
-                onChange={async (e) => {
+                onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  if (!file) return;
-                  setError("");
-                  // An answer without the id of the new board gets the general message and leads nowhere
-                  const failure = await importFile<unknown>(`/api/workspaces/${ws.id}/boards/import`, file, (answer) =>
-                    props.nav(`/b/${importedBoardId(answer)}`),
-                  );
-                  if (failure) setError(failure);
+                  if (file) void importBoard(file);
                 }}
               />
             </label>
-          </p>
-        </Form>
+            <button type="button" className="page-action" data-testid="create-board-open" onClick={() => setDialog({ kind: "create" })}>
+              <Icon name="plus" size={15} />
+              {t("boards.create")}
+            </button>
+          </span>
+        )}
+      </header>
+      {ws.boards.length > 0 && (
+        <div className="board-controls">
+          <span className="segmented" role="radiogroup" aria-label={t("boards.view")}>
+            {(["grid", "list"] as const).map((v) => (
+              <label key={v} className="segment">
+                <input
+                  type="radio"
+                  name="board-view"
+                  value={v}
+                  checked={view === v}
+                  data-testid={`board-view-${v}`}
+                  onChange={() => {
+                    setView(v);
+                    storeView(v);
+                  }}
+                />
+                <span>
+                  <Icon name={v === "grid" ? "layoutGrid" : "list"} size={14} />
+                  {t(v === "grid" ? "boards.viewGrid" : "boards.viewList")}
+                </span>
+              </label>
+            ))}
+          </span>
+          <label className="visually-hidden" htmlFor="board-sort">
+            {t("boards.sort")}
+          </label>
+          <select
+            id="board-sort"
+            className="board-sort"
+            data-testid="board-sort"
+            value={sort}
+            onChange={(e) => {
+              const next = e.target.value as BoardSort;
+              setSort(next);
+              storeSort(next);
+            }}
+          >
+            {BOARD_SORTS.map((s) => (
+              <option key={s} value={s}>
+                {t(s === "changed" ? "boards.sortChanged" : s === "name" ? "boards.sortName" : "boards.sortCreated")}
+              </option>
+            ))}
+          </select>
+        </div>
       )}
-      </div>
+      {reloadFailure}
+      <ErrorLine error={error} />
+      {ws.boards.length === 0 ? (
+        <section className="card">
+          <EmptyState text={t("boards.none")} hint={editor ? t("boards.noneHint") : undefined} />
+        </section>
+      ) : (
+        <BoardList boards={boards} view={view} role={ws.role} nav={props.nav} onAction={(kind, board) => setDialog({ kind, board })} />
+      )}
+      {dialog?.kind === "create" && (
+        <NameDialog
+          title={t("boards.create")}
+          label={t("boards.newName")}
+          submit={t("boards.createSubmit")}
+          fieldId="board-name"
+          testId="create-board"
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            await api("POST", `/api/workspaces/${ws.id}/boards`, { name });
+            setDialog(null);
+            await reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "rename" && (
+        <NameDialog
+          title={t("boards.renameTitle")}
+          label={t("boards.newName")}
+          submit={t("boards.save")}
+          fieldId="rename-board-name"
+          initial={dialog.board.name}
+          testId="rename-board"
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            await api("PATCH", `/api/boards/${dialog.board.id}`, { name });
+            setDialog(null);
+            await reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "delete" && (
+        <ConfirmDialog
+          title={t("boards.deleteTitle")}
+          message={t("boards.deleteQuestion", { name: dialog.board.name })}
+          confirmLabel={t("boards.delete")}
+          danger
+          testId="delete-board"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await api("DELETE", `/api/boards/${dialog.board.id}`);
+            await reload();
+          }}
+        />
+      )}
     </section>
   );
 }

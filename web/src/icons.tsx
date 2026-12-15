@@ -45,6 +45,9 @@ const PATHS = {
   close: ["M6.5 6.5l11 11", "M17.5 6.5l-11 11"],
   search: [ellipse(10.5, 10.5, 6, 6), "m15 15 5 5"],
   menu: ["M4.5 7h15", "M4.5 12h15", "M4.5 17h15"],
+  // The boards as cards, and a file to upload (import)
+  layoutGrid: [rect(4, 4, 7, 7, 1.5), rect(13, 4, 7, 7, 1.5), rect(13, 13, 7, 7, 1.5), rect(4, 13, 7, 7, 1.5)],
+  fileUp: ["M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5Z", "M14 3.5v5h5", "M12 17.5v-6", "m9.5 14 2.5-2.5 2.5 2.5"],
   list: ["M9 7h11", "M9 12h11", "M9 17h11", "M4.5 7h.01", "M4.5 12h.01", "M4.5 17h.01"],
   // The side bar folded and unfolded: a frame with a narrow column on the left
   sidebar: [rect(3.5, 4.5, 17, 15, 2.5), "M9.5 4.5v15"],
