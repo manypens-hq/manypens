@@ -108,7 +108,8 @@ def test_sidebar_shows_the_mark_and_brand_colors(page: Page, fresh_instance):
     link = page.get_by_test_id("header-logo")
     expect(link).to_be_visible()
     expect(link).to_have_text("ManyPens")
-    mark = link.locator("svg").bounding_box()
+    expect(link.locator(".side-mark-image")).to_have_attribute("src", "/logo-mark.svg")
+    mark = link.locator(".side-mark-image").bounding_box()
     assert mark["width"] == pytest.approx(22, abs=0.5) and mark["height"] == pytest.approx(22, abs=0.5)
     # The mark stands inside the sidebar, clear of its edges
     side = page.get_by_test_id("sidebar").bounding_box()

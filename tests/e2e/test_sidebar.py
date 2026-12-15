@@ -78,6 +78,28 @@ def test_the_pages_of_a_workspace_follow_the_role(browser: Browser, fresh_instan
     admin.context.close()
 
 
+def test_the_links_of_a_workspace_lead_to_its_pages(browser: Browser, fresh_instance):
+    emails, ws = team(fresh_instance)
+    studio = ws["Studio"]
+    page = signed_in(browser, fresh_instance, emails["Olga"])
+    page.goto(f"{fresh_instance.url}/draw/w/{studio}")
+    expect(page.get_by_test_id("workspace")).to_be_visible()
+    pages = {
+        "members": ("members", "Members"),
+        "keys": ("api-keys", "Access keys"),
+        "log": ("agent-log", "Agent activity log"),
+    }
+    for view, (content, heading) in pages.items():
+        page.get_by_test_id(f"nav-{view}").click()
+        expect(page).to_have_url(f"{fresh_instance.url}/w/{studio}/{view}")
+        expect(page.get_by_test_id("workspace-page")).to_have_attribute("data-view", view)
+        expect(page.get_by_test_id(content)).to_be_visible()
+        expect(page.get_by_role("heading", level=1)).to_contain_text(heading)
+        expect(page.get_by_test_id(f"nav-{view}")).to_have_attribute("aria-current", "page")
+        expect(page.get_by_test_id("workspace-name")).to_have_text("Studio")
+    page.context.close()
+
+
 def test_the_switcher_lists_every_workspace_and_switching_stays_in_the_tool(browser: Browser, fresh_instance):
     emails, ws = team(fresh_instance)
     page = signed_in(browser, fresh_instance, emails["Olga"])
