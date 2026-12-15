@@ -435,7 +435,9 @@ export function Editor(props: {
   const [styleOpen, setStyleOpen] = useState(false);
   // Upright only if the toolbar then fits into the area; otherwise flat (in low windows it would reach out at the
   // bottom)
-  const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= NOMINAL.toolbar.width + 2 * EDGE;
+  // (with 44 px tools for fingers the toolbar is longer by the same factor)
+  const toolbarLength = coarse ? (NOMINAL.toolbar.width * 44) / 36 : NOMINAL.toolbar.width;
+  const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= toolbarLength + 2 * EDGE;
   // Draw once more after a change of the arrangement: only then are the bars measured in their new shape
   // (at the edge the toolbar changes between flat and upright)
   const [measured, setMeasured] = useState(0);
@@ -1237,7 +1239,10 @@ export function Editor(props: {
         const r = canvas.getBoundingClientRect();
         const box = ta.getBoundingClientRect();
         const top = Math.max(r.top, vv ? vv.offsetTop : 0);
-        const bottom = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight);
+        let bottom = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight);
+        // A toolbar at the bottom (small screens) covers the band as well
+        const bar = toolbarRef.current?.getBoundingClientRect();
+        if (bar && bar.top > (top + bottom) / 2 && bar.top < bottom) bottom = bar.top;
         const v = viewRef.current;
         const next = revealView(v, box.top - r.top, box.bottom - r.top, top - r.top, bottom - r.top);
         if (next !== v) setViewRef.current(next);
@@ -1317,6 +1322,8 @@ export function Editor(props: {
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.classList.remove("keyboard-focus");
+    // Work on the canvas folds an opened style panel up again (small screens)
+    setStyleOpen(false);
     const kind = pointerKind(e.pointerType);
     if (kind === "touch" && touchDown(e, local(e))) {
       canvasRef.current!.setPointerCapture(e.pointerId);

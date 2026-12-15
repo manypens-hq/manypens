@@ -322,7 +322,8 @@
   .bar-grip { display: none; }
   /* A menu opens below the whole head and stays inside the window; a long one scrolls in itself */
   .menu { position: static; }
-  .menu-list { left: 0; min-width: 0; width: max-content; max-width: 100%; max-height: calc(100dvh - 80px); overflow-y: auto; }
+  .menu-list { left: 0; min-width: 0; width: max-content; max-width: calc(100vw - 24px); max-height: calc(100dvh - 80px);
+    overflow-y: auto; }
 }
 
 /* The folded style panel (small screens): one button with the current stroke color that opens the panel */

@@ -2,7 +2,7 @@
 is covered by the other editor tests, in Chromium and Firefox."""
 
 import pytest
-from editor_helpers import canvas_pixels, create_board, wait_elements
+from editor_helpers import canvas_pixels, create_board, wait_elements, wait_synced
 from playwright.sync_api import Browser, Page, expect
 from touch_helpers import PHONE, TABLET, Fingers, Pen, open_touch_board, shown_view
 
@@ -417,6 +417,14 @@ def test_the_style_panel_on_a_phone_folds_into_one_button(browser: Browser, fres
     expect(page.get_by_test_id("style-fill-none")).to_be_visible()
     toggle.tap()
     expect(page.get_by_test_id("style-fill-none")).to_have_count(0)
+    # work on the canvas folds an opened panel up again
+    toggle.tap()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    fingers = Fingers(page)
+    fingers.tap(screen(page, 300, 500))
+    page.wait_for_timeout(700)  # no double tap
+    fingers.tap(screen(page, 60, 35))
+    expect(page.get_by_test_id("style-toggle")).to_have_attribute("aria-expanded", "false")
 
 
 def test_a_narrow_window_with_a_mouse_keeps_the_open_style_panel(browser: Browser, fresh_instance):
@@ -447,18 +455,31 @@ def test_buttons_are_large_enough_for_a_finger(browser: Browser, fresh_instance,
         ".toolbar .tool, .viewbar button:not(.bar-grip), .board-head .menu-button, [data-testid=style-toggle]"
     )
     sizes = targets.evaluate_all(
-        "els => els.map(e => [e.getAttribute('aria-label') || e.textContent, e.getBoundingClientRect().width,"
-        " e.getBoundingClientRect().height])"
+        "els => els.map(e => [e.getAttribute('aria-label') || e.textContent, e.offsetWidth, e.offsetHeight])"
     )
     assert len(sizes) > 10
     assert [s for s in sizes if s[1] < 44 or s[2] < 44] == []
     page.get_by_test_id("menu-arrange").tap()
-    items = page.locator(".menu-list button").evaluate_all("els => els.map(e => e.getBoundingClientRect().height)")
+    items = page.locator(".menu-list button").evaluate_all("els => els.map(e => e.offsetHeight)")
     assert items and min(items) >= 44
 
 
-def test_every_menu_on_a_phone_stays_inside_the_window(browser: Browser, fresh_instance):
-    _setup, page = board_with_rect(browser, fresh_instance, PHONE)
+@pytest.mark.parametrize("name", ["Sketch", "B"])
+def test_every_menu_on_a_phone_stays_inside_the_window(browser: Browser, fresh_instance, name):
+    setup, page = board_with_rect(browser, fresh_instance, PHONE)
+    # a short name makes the head narrow; a menu may still be wider than the head
+    status = page.evaluate(
+        """async ([id, name]) => {
+            const token = (await (await fetch("/api/session")).json()).csrfToken;
+            const r = await fetch(`/api/boards/${id}`, {method: "PATCH", body: JSON.stringify({name}),
+                headers: {"Content-Type": "application/json", "X-CSRF-Token": token}});
+            return r.status;
+        }""",
+        [setup.board_id, name],
+    )
+    assert status == 200
+    page.reload()
+    wait_synced(page)
     buttons = page.locator(".board-head .menu-button")
     for i in range(buttons.count()):
         buttons.nth(i).tap()
@@ -496,5 +517,24 @@ def test_the_edited_text_stays_visible_above_the_keyboard(browser: Browser, fres
     page.set_viewport_size({"width": 412, "height": 420})
     page.wait_for_timeout(300)
     shown = editor.bounding_box()
-    assert shown["y"] >= 0 and shown["y"] + shown["height"] <= 420
+    bar = page.locator(".toolbar").bounding_box()
+    # above the keyboard and above the toolbar at the bottom
+    assert shown["y"] >= 0 and shown["y"] + shown["height"] <= bar["y"]
     expect(editor).to_have_value("Note")
+
+
+def test_tools_at_the_left_edge_of_a_low_tablet_stay_at_the_edge(browser: Browser, fresh_instance):
+    """With fingers the tools are larger: the toolbar stands upright only if it then still fits at the edge."""
+    _setup, page = board_with_rect(browser, fresh_instance, {**TABLET, "viewport": {"width": 1024, "height": 520}})
+    left = {
+        "toolbar": {"h": "start", "x": 12, "v": "center", "y": 0},
+        "viewbar": {"h": "end", "x": 12, "v": "end", "y": 12},
+        "participants": {"h": "end", "x": 12, "v": "start", "y": 12},
+    }
+    page.evaluate("v => localStorage.setItem('manypens.layout', JSON.stringify(v))", left)
+    page.reload()
+    wait_synced(page)
+    bar = page.locator(".toolbar").bounding_box()
+    assert inside_window(page, bar)
+    # flat at the top, or upright at the left edge; not upright somewhere in the middle
+    assert bar["width"] > bar["height"] or bar["x"] < 40, bar
