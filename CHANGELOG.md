@@ -29,6 +29,9 @@ release may change.
   route under `/oauth`, `/api/oauth`, or `/.well-known` no longer starts,
   however it adds the route: inside a mount, as files of `frontend()`, or
   directly on the application while it starts.
+- **Prompts count against the limit of a key.** A request for an MCP
+  prompt counts against the calls per access key like a tool call; above
+  the limit it gets an error with the time to wait.
 
 ### Fixed
 
