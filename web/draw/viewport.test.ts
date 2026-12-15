@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampZoom, fitView, stepZoom, toBoard, wheelZoom, zoomAt } from "./board/viewport";
+import { clampZoom, fitView, revealView, stepZoom, toBoard, wheelZoom, zoomAt } from "./board/viewport";
 import { normalizePoints } from "./board/model";
 
 describe("View", () => {
@@ -86,5 +86,23 @@ describe("Foreign data", () => {
     m.set("style", style);
     elementsMap(doc).set("broken", m);
     expect(readAll(doc)[0].style.fill).toEqual({ color: null, pattern: "hachure" });
+  });
+});
+
+describe("Revealing a box above the on-screen keyboard", () => {
+  const view = { x: 100, y: 200, zoom: 2 };
+  it("leaves the view alone while the box is visible", () => {
+    expect(revealView(view, 100, 140, 0, 400)).toBe(view);
+  });
+  it("moves the view up by the covered part plus the margin", () => {
+    // the box ends at 380, the band at 300: 80 + 16 screen pixels, 48 board units at 200 %
+    expect(revealView(view, 340, 380, 0, 300)).toEqual({ x: 100, y: 248, zoom: 2 });
+  });
+  it("moves the view down when the box lies above the band", () => {
+    expect(revealView(view, 20, 60, 100, 400)).toEqual({ x: 100, y: 152, zoom: 2 });
+  });
+  it("keeps the top of a box that is higher than the band", () => {
+    // the top lands at the margin below the top of the band
+    expect(revealView(view, 200, 900, 0, 300)).toEqual({ x: 100, y: 292, zoom: 2 });
   });
 });

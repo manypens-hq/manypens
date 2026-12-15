@@ -72,6 +72,11 @@
 .menu-list kbd { min-width: 0; padding: 0; border: none; background: none; font-size: 12px; color: var(--text-3); }
 
 .editor { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+/* Fingers zoom the board, never the page: no pinch zoom and no double-tap zoom of the browser anywhere in the editor,
+   while lists inside it (a long style panel, a menu) still scroll. The canvas itself takes every touch (touch-action:
+   none below). Long presses on the canvas select nothing and open no callout of the system. */
+.editor { touch-action: pan-x pan-y; }
+.canvas-wrap { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .toolbar { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; }
 .toolbar .tool { position: relative; width: 36px; height: 36px; padding: 0; background: transparent; color: var(--text-2);
   border-color: transparent; box-shadow: none; }
@@ -295,7 +300,9 @@
 
 
 /* ── Small screens ── */
-@media (max-width: 720px) {
+/* Narrow windows, and touch screens that are low (a phone held across): there the bars of the large layout would
+   cover most of the canvas. Same condition as in the editor (Editor.tsx, compact). */
+@media (max-width: 720px), (max-height: 480px) and (pointer: coarse) {
   .shortcut-help td.keys { white-space: normal; }
   /* Canvas on the phone: the head at the top, the tools at the bottom, the view panel above them on the left,
      participants below the head. The head shows the arrow back without the name of the workspace; the name of the
@@ -313,6 +320,37 @@
   .style-panel { top: 120px; left: 12px; }
   /* Moving bars and layouts do not exist here: on the phone this fixed layout applies */
   .bar-grip { display: none; }
+  /* A menu opens below the whole head and stays inside the window; a long one scrolls in itself */
+  .menu { position: static; }
+  .menu-list { left: 0; min-width: 0; width: max-content; max-width: calc(100vw - 24px); max-height: calc(100dvh - 80px);
+    overflow-y: auto; }
+}
+
+/* The folded style panel (small screens): one button with the current stroke color that opens the panel */
+.style-toggle { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; background: transparent;
+  color: var(--text-2); border-color: transparent; box-shadow: none; font-size: 12px; font-weight: 500; }
+.style-toggle:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
+.style-toggle-swatch { flex: none; width: 16px; height: 16px; border-radius: 5px; border: 1px solid var(--line-strong);
+  background: var(--island); }
+.style-panel.folded { width: auto; padding: 4px; }
+.style-panel:not(.folded) > .style-toggle { align-self: flex-start; margin: -4px 0 0 -4px; }
+
+/* Fingers: every button of the bars, the head, and the menus is at least 44 px, the size a fingertip hits safely */
+@media (pointer: coarse) {
+  .board-head { height: 52px; }
+  .board-back, .menu-button, .menu-list button, .style-toggle { height: 44px; min-width: 44px; justify-content: center; }
+  .menu-list button { justify-content: space-between; }
+  .toolbar .tool { width: 44px; height: 44px; }
+  .toolbar [data-testid="tool-hand"]:not(:last-child)::before { top: 10px; bottom: 10px; }
+  .viewbar { grid-template-columns: repeat(3, 44px); }
+  .viewbar button { width: 44px; height: 44px; }
+  .sync-state { left: 172px; }
+}
+@media (max-width: 720px) and (pointer: coarse), (max-height: 480px) and (pointer: coarse) {
+  .participants { top: 76px; }
+  .viewbar { bottom: 80px; }
+  .sync-state { left: 168px; bottom: 80px; }
+  .style-panel { top: 128px; }
 }
 
 /* The workspaces: cards in a grid, each with its tile, its name, and the own role; the whole card leads to it */

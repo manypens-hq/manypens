@@ -42,7 +42,7 @@ import { mergeStyle, StylePanel, type StylePatch } from "./StylePanel";
 import { align, expandToGroups, group, reorder, ungroup, outerGroup, type Align, type Layer } from "./arrange";
 import { gridStored, storeGrid } from "./grid";
 import {
-  DEFAULT_LAYOUT, dockAt, dockOrigin, EDGE, freeSpot, HEAD, loadLayout, loadSaved, NOMINAL, panelBoxes, PANELS, sameDock, storeLayout,
+  DEFAULT_LAYOUT, dockAt, dockOrigin, EDGE, freeSpot, HEAD, loadLayout, loadSaved, NOMINAL, PANEL_GAP, panelBoxes, PANELS, sameDock, storeLayout,
   storeSaved,
   toolbarVertical,
   withSaved, type Layout, type PanelId, type SavedLayout,
@@ -55,11 +55,13 @@ import { matchShortcut, type ShortcutAction } from "./shortcuts";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { Participants, peersFrom, Pointers, type Peer } from "./Presence";
 import { exposeBoard, probeChanges } from "./testHooks";
+import { dragDistance, fingerMayDraw, handleReach, pinchView, pointerKind, type PointerKind, type Point } from "./gestures";
 import {
   fitView,
   formatZoom,
   NO_INSETS,
   pan,
+  revealView,
   sanitizeView,
   stepZoom,
   toBoard,
@@ -88,7 +90,7 @@ const TOOLS: { tool: Tool; label: TextKey; icon: IconName; key: string }[] = [
 ];
 const VIEW_TOOLS: Tool[] = ["select", "hand"];
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-const DRAG_THRESHOLD = 4; // screen pixels
+// Size of the handles as drawn; how far from them a press still hits depends on the pointer (gestures.ts)
 const HANDLE = 8;
 const ROTATE_OFFSET = 24; // screen pixels above the top edge
 const DEFAULT_SIZE = { width: 120, height: 80 };
@@ -423,11 +425,19 @@ export function Editor(props: {
     }
   }, []);
   const [size, setSize] = useState({ width: 800, height: 600 });
-  // Narrow screens: arrangement of the stylesheet, no handles (styles.css, up to 720 px)
-  const compact = size.width <= 720;
+  // Narrow screens: arrangement of the stylesheet, no handles (draw.css, "Small screens")
+  // A touch screen that is low (a phone held across) gets the same arrangement: the bars would otherwise cover most
+  // of the canvas. Same condition as the stylesheet.
+  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const compact = size.width <= 720 || (coarse && size.height <= 480);
+  // In the compact arrangement on a touch screen the style panel is folded until it is opened; a narrow window on a
+  // computer keeps it open as before
+  const [styleOpen, setStyleOpen] = useState(false);
   // Upright only if the toolbar then fits into the area; otherwise flat (in low windows it would reach out at the
-  // bottom)
-  const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= NOMINAL.toolbar.width + 2 * EDGE;
+  // bottom). With 44 px tools for fingers the toolbar is longer by the same factor, and it has to fit below the
+  // 52 px head, else it would be placed next to the head in the middle of the screen.
+  const toolbarRoom = coarse ? EDGE + 52 + PANEL_GAP + (NOMINAL.toolbar.width * 44) / 36 + EDGE : NOMINAL.toolbar.width + 2 * EDGE;
+  const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= toolbarRoom;
   // Draw once more after a change of the arrangement: only then are the bars measured in their new shape
   // (at the edge the toolbar changes between flat and upright)
   const [measured, setMeasured] = useState(0);
@@ -475,6 +485,21 @@ export function Editor(props: {
   const linePtsRef = useRef<number[][] | null>(null); // line/arrow with several points (one click per point)
   const pointerRef = useRef<[number, number] | null>(null);
   const gestureRef = useRef<Gesture>(null);
+  // The pointer of the last press on the canvas; while it drives a gesture (gestureRef), presses of other pointers
+  // do not move or end that gesture
+  const gesturePointerRef = useRef<number | null>(null);
+  // The kind of pointer of the last press on the canvas: it decides how far a drag must go before it counts
+  const pressKindRef = useRef<PointerKind>("mouse");
+  // What a single finger changed at once when it landed, so that a second finger can take it back: the selection
+  // before the press, the number of points of an open line, and whether the press opened a text field
+  const fingerPressRef = useRef<{ selected: string[]; linePoints: number | null; editing: boolean } | null>(null);
+  // Fingers on the canvas (screen position by pointerId) and the two-finger gesture, if any: the fingers it follows
+  // with their positions and the view when the second finger landed
+  const touchesRef = useRef<Map<number, Point>>(new Map());
+  const pinchRef = useRef<{ a: number; b: number; a0: Point; b0: Point; view: View } | null>(null);
+  // The pen on the canvas: while it is down, and a moment after it is lifted, a lone finger is the resting hand
+  const penDownRef = useRef(false);
+  const penLiftedAtRef = useRef<number | null>(null);
   const marqueeRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const spaceRef = useRef(false);
   const frameRef = useRef(0);
@@ -1124,6 +1149,19 @@ export function Editor(props: {
     schedule();
   }, [create, schedule, tool]);
 
+  /** Ends the running pointer gesture without any change: no element is created, moved, or resized, and no
+   * selection box is applied. A line that is being built point by point stays open. */
+  const abortGesture = useCallback(() => {
+    gestureRef.current = null;
+    gesturePointerRef.current = null;
+    draftRef.current = null;
+    marqueeRef.current = null;
+    bindTargetRef.current = null;
+    overrideRef.current.clear();
+    followRef.current = new Map();
+    schedule();
+  }, [schedule]);
+
   const cancelDraft = useCallback(() => {
     linePtsRef.current = null;
     draftRef.current = null;
@@ -1185,6 +1223,41 @@ export function Editor(props: {
   useEffect(() => {
     schedule();
   }, [editing, schedule]);
+  // The on-screen keyboard of a phone or tablet covers the lower part of the window (the visual viewport shrinks;
+  // on some systems the window itself). While a text is being edited, the view then moves so that the input stays
+  // in the part that can still be seen.
+  useEffect(() => {
+    if (!editingOpen) return;
+    const vv = window.visualViewport;
+    let frame = 0;
+    const reveal = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const ta = textRef.current;
+        const canvas = canvasRef.current;
+        if (!ta || !canvas) return;
+        const r = canvas.getBoundingClientRect();
+        const box = ta.getBoundingClientRect();
+        const top = Math.max(r.top, vv ? vv.offsetTop : 0);
+        let bottom = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight);
+        // A toolbar at the bottom (small screens) covers the band as well
+        const bar = toolbarRef.current?.getBoundingClientRect();
+        if (bar && bar.top > (top + bottom) / 2 && bar.top < bottom) bottom = bar.top;
+        const v = viewRef.current;
+        const next = revealView(v, box.top - r.top, box.bottom - r.top, top - r.top, bottom - r.top);
+        if (next !== v) setViewRef.current(next);
+      });
+    };
+    vv?.addEventListener("resize", reveal);
+    vv?.addEventListener("scroll", reveal);
+    window.addEventListener("resize", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      vv?.removeEventListener("resize", reveal);
+      vv?.removeEventListener("scroll", reveal);
+      window.removeEventListener("resize", reveal);
+    };
+  }, [editingOpen]);
 
   // --- Images -----------------------------------------------------------------------------------------------
 
@@ -1217,8 +1290,56 @@ export function Editor(props: {
 
   // --- Pointer ----------------------------------------------------------------------------------------------
 
+  /** Takes back what the first finger changed when it landed: it was the start of a two-finger gesture. */
+  const undoFingerPress = () => {
+    const press = fingerPressRef.current;
+    fingerPressRef.current = null;
+    if (!press) return;
+    setSelected(press.selected);
+    if (press.linePoints !== null && linePtsRef.current) linePtsRef.current.length = press.linePoints;
+    if (press.editing) setEditing(null);
+  };
+
+  /** A finger lands on the canvas. The second finger turns the press into a two-finger gesture: whatever the first
+   * finger began is dropped, and the two fingers pan and zoom the view. Further fingers are ignored, and so is every
+   * finger while the pen is down or was just lifted (the hand of the writer). Returns whether the press is taken by
+   * the two-finger gesture or ignored, so that it starts nothing else. */
+  const touchDown = (e: React.PointerEvent<HTMLCanvasElement>, at: Point): boolean => {
+    const touches = touchesRef.current;
+    touches.set(e.pointerId, at);
+    if (pinchRef.current || penDownRef.current) return true;
+    if (touches.size < 2) return !fingerMayDraw(performance.now(), false, penLiftedAtRef.current);
+    abortGesture();
+    undoFingerPress();
+    // a line that is being built point by point stays visible while the fingers pan and zoom
+    const pts = linePtsRef.current;
+    if (pts && pts.length >= 2 && (tool === "line" || tool === "arrow")) draftRef.current = arrowDraft(tool, pts);
+    // the finger that rests longest and the one that just landed
+    const [a, a0] = [...touches][0];
+    pinchRef.current = { a, b: e.pointerId, a0, b0: at, view: viewRef.current };
+    return true;
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.classList.remove("keyboard-focus");
+    // Work on the canvas folds an opened style panel up again (small screens)
+    setStyleOpen(false);
+    const kind = pointerKind(e.pointerType);
+    if (kind === "touch" && touchDown(e, local(e))) {
+      canvasRef.current!.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (kind === "pen") {
+      penDownRef.current = true;
+      // The hand landed first and began a stroke or a selection, or set a point of a line: that was not meant, the
+      // pen takes over and the press of the hand is taken back
+      if (gestureRef.current && pressKindRef.current === "touch") abortGesture();
+      if (touchesRef.current.size > 0) undoFingerPress();
+      pinchRef.current = null;
+    }
+    fingerPressRef.current = kind === "touch" ? { selected, linePoints: linePtsRef.current?.length ?? null, editing: false } : null;
+    // Only one gesture at a time: a press of another pointer while one runs is ignored
+    if (gestureRef.current && e.pointerId !== gesturePointerRef.current) return;
     if (editing) {
       commitEditing();
       return;
@@ -1227,6 +1348,8 @@ export function Editor(props: {
     const v = viewRef.current;
     const [bx, by] = toBoard(v, sx, sy);
     canvasRef.current!.setPointerCapture(e.pointerId);
+    gesturePointerRef.current = e.pointerId;
+    pressKindRef.current = kind;
     if (e.button === 1 || tool === "hand" || spaceRef.current) {
       gestureRef.current = { kind: "pan", sx, sy, view: v };
       return;
@@ -1236,11 +1359,14 @@ export function Editor(props: {
     switch (tool) {
       case "select": {
         const sel = selected.length === 1 ? current(selected[0]) : null;
+        // the reach of the handles of the selected element, by its size on screen (gestures.ts)
+        const size = sel && (sel.type === "arrow" || sel.type === "line" ? Math.hypot(sel.width, sel.height) : Math.min(sel.width, sel.height));
+        const near = handleReach(kind, (size ?? Infinity) * v.zoom);
         if (sel && canEdit && sel.type === "arrow" && sel.points && sel.points.length >= 2) {
           const pts = worldPoints(sel);
           for (const [end, p] of [["start", pts[0]], ["end", pts[pts.length - 1]]] as [End, number[]][]) {
             const [hx, hy] = toScreen(v, p[0], p[1]);
-            if (Math.hypot(hx - sx, hy - sy) <= HANDLE) {
+            if (Math.hypot(hx - sx, hy - sy) <= near) {
               gestureRef.current = { kind: "endpoint", id: sel.id, end, origin: sel };
               return;
             }
@@ -1249,13 +1375,13 @@ export function Editor(props: {
         if (sel && canEdit) {
           const below = handleBelow(sel, v);
           const [rx, ry] = rotateHandleAt(sel, v, below);
-          if (Math.hypot(rx - sx, ry - sy) <= HANDLE) {
+          if (Math.hypot(rx - sx, ry - sy) <= near) {
             gestureRef.current = { kind: "rotate", id: sel.id, origin: sel, below };
             return;
           }
           for (const [corner, [cx, cy]] of Object.entries(corners(sel)) as [Corner, [number, number]][]) {
             const [hx, hy] = toScreen(v, cx, cy);
-            if (Math.abs(hx - sx) <= HANDLE && Math.abs(hy - sy) <= HANDLE) {
+            if (Math.abs(hx - sx) <= near && Math.abs(hy - sy) <= near) {
               gestureRef.current = { kind: "resize", id: sel.id, corner, origin: sel };
               return;
             }
@@ -1289,7 +1415,18 @@ export function Editor(props: {
         if (linePtsRef.current) {
           const pts = linePtsRef.current;
           const last = pts[pts.length - 1];
-          if (Math.hypot((last[0] - bx) * v.zoom, (last[1] - by) * v.zoom) > 2) pts.push([round2(bx), round2(by)]);
+          const off = Math.hypot((last[0] - bx) * v.zoom, (last[1] - by) * v.zoom);
+          // A finger or a pen cannot double-click reliably and has no hover: a tap on the last point ends the line,
+          // and the line drawn so far stays visible between the taps
+          if (kind !== "mouse" && pts.length >= 2 && off <= handleReach(kind)) {
+            finishLine();
+            return;
+          }
+          if (off > 2) pts.push([round2(bx), round2(by)]);
+          if (kind !== "mouse") {
+            draftRef.current = arrowDraft(tool, pts);
+            schedule();
+          }
           return;
         }
         gestureRef.current = { kind: "create", type: tool, bx, by, sx, sy, moved: false };
@@ -1302,6 +1439,7 @@ export function Editor(props: {
         const target = topmostAt(elsRef.current, bx, by, 4 / v.zoom);
         if (target?.type === "text") editElement(target);
         else startText(bx, by);
+        if (fingerPressRef.current) fingerPressRef.current.editing = true;
         return;
       }
       case "image":
@@ -1312,6 +1450,18 @@ export function Editor(props: {
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const [sx, sy] = local(e);
+    if (pointerKind(e.pointerType) === "touch" && touchesRef.current.has(e.pointerId)) {
+      touchesRef.current.set(e.pointerId, [sx, sy]);
+      const pinch = pinchRef.current;
+      if (pinch) {
+        if (e.pointerId === pinch.a || e.pointerId === pinch.b) {
+          const t = touchesRef.current;
+          setView(pinchView(pinch.view, pinch.a0, pinch.b0, t.get(pinch.a)!, t.get(pinch.b)!));
+        }
+        return;
+      }
+    }
+    if (gestureRef.current && e.pointerId !== gesturePointerRef.current) return;
     const v = viewRef.current;
     const [bx, by] = toBoard(v, sx, sy);
     pointerRef.current = [bx, by];
@@ -1336,7 +1486,7 @@ export function Editor(props: {
         setView(pan(g.view, sx - g.sx, sy - g.sy));
         return;
       case "create": {
-        if (!g.moved && Math.hypot(sx - g.sx, sy - g.sy) < DRAG_THRESHOLD) return;
+        if (!g.moved && Math.hypot(sx - g.sx, sy - g.sy) < dragDistance(pressKindRef.current)) return;
         g.moved = true;
         if (g.type === "line" || g.type === "arrow") draftRef.current = arrowDraft(g.type, [[g.bx, g.by], [bx, by]]);
         else draftRef.current = shapeDraft(g.type, g.bx, g.by, bx, by);
@@ -1344,7 +1494,7 @@ export function Editor(props: {
         return;
       }
       case "move": {
-        if (!g.moved && Math.hypot(sx - g.sx, sy - g.sy) < DRAG_THRESHOLD) return;
+        if (!g.moved && Math.hypot(sx - g.sx, sy - g.sy) < dragDistance(pressKindRef.current)) return;
         g.moved = true;
         const [dx, dy] = clampShift(g.origins.values(), bx - g.bx, by - g.by); // within the coordinate limits
         for (const [id, o] of g.origins) overrideRef.current.set(id, { x: round2(o.x + dx), y: round2(o.y + dy) });
@@ -1395,7 +1545,35 @@ export function Editor(props: {
     }
   };
 
+  /** A finger leaves the canvas. The two-finger gesture ends with the first of its fingers; the view stays where it
+   * is. Returns whether the finger belonged to such a gesture. */
+  const touchUp = (pointerId: number): boolean => {
+    const touches = touchesRef.current;
+    if (!touches.delete(pointerId)) return false;
+    const pinch = pinchRef.current;
+    if (!pinch) return false;
+    // A finger of the pinch that still rests on the canvas afterwards starts nothing: it does not drive a gesture
+    if (pointerId === pinch.a || pointerId === pinch.b) pinchRef.current = null;
+    return true;
+  };
+
+  /** The pen leaves the canvas (lifted or cancelled); from now on the window for the resting hand runs. */
+  const penUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType !== "pen" || !penDownRef.current) return;
+    penDownRef.current = false;
+    penLiftedAtRef.current = performance.now();
+  };
+
+  const onPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    penUp(e);
+    touchUp(e.pointerId);
+    if (e.pointerId === gesturePointerRef.current) abortGesture();
+  };
+
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    penUp(e);
+    if (touchUp(e.pointerId) || e.pointerId !== gesturePointerRef.current) return;
+    gesturePointerRef.current = null;
     const g = gestureRef.current;
     gestureRef.current = null;
     const [sx, sy] = local(e);
@@ -1437,7 +1615,7 @@ export function Editor(props: {
       }
       case "marquee": {
         marqueeRef.current = null;
-        if (Math.hypot(sx - g.sx, sy - g.sy) >= DRAG_THRESHOLD) {
+        if (Math.hypot(sx - g.sx, sy - g.sy) >= dragDistance(pressKindRef.current)) {
           const box = { minX: Math.min(bx, g.bx), minY: Math.min(by, g.by), maxX: Math.max(bx, g.bx), maxY: Math.max(by, g.by) };
           const inside = insideBox(elsRef.current, box).map((el) => el.id);
           // Groups only if they lie completely inside the box
@@ -1989,6 +2167,9 @@ export function Editor(props: {
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+          // a pen whose release does not reach the canvas still counts as lifted
+          onLostPointerCapture={penUp}
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
         />
@@ -2000,6 +2181,8 @@ export function Editor(props: {
             onChange={applyStyle}
             // if the toolbar stands upright at the left edge, the style panel moves next to it
             left={toolbarUpright && layout.toolbar.h === "start" ? layout.toolbar.x + 56 : undefined}
+            open={styleOpen}
+            onToggle={compact && coarse ? () => setStyleOpen((o) => !o) : undefined}
           />
         )}
         {editing && (

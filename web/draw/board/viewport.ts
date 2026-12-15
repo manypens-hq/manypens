@@ -87,3 +87,14 @@ export function zoomCenter(view: View, zoom: number, width: number, height: numb
 export function formatZoom(zoom: number): string {
   return `${Math.round(zoom * 100)} %`;
 }
+
+/** Move the view up or down so that a box on screen (its top and bottom, in canvas pixels) lies inside the visible
+ *  band from visTop to visBottom, with a margin. If the box is higher than the band, its top stays visible: that is
+ *  where one reads and types. Used when the on-screen keyboard covers the lower part of the canvas. */
+export function revealView(view: View, top: number, bottom: number, visTop: number, visBottom: number, margin = 16): View {
+  let dy = 0;
+  if (bottom + margin > visBottom) dy = bottom + margin - visBottom;
+  if (top - dy - margin < visTop) dy = top - margin - visTop;
+  if (dy === 0) return view;
+  return sanitizeView({ ...view, y: view.y + dy / view.zoom });
+}

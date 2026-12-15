@@ -5,6 +5,24 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
+## Unreleased
+
+### Added
+
+- **Fingers and pens on the board.** Two fingers pan and zoom the board
+  around the point between them; a second finger drops what the first one
+  began. A touch that the system cancels changes nothing, and a pinch or a
+  double tap on the bars no longer zooms the page. Handles reach further for
+  a finger or a pen than for the mouse, and a finger that drifts a little
+  while tapping still taps. While a pen writes, and for a moment after, a
+  single finger is taken for the resting hand and draws nothing. A line or
+  an arrow drawn point by point with a finger or a pen shows itself between
+  the taps and ends with a tap on its last point. On a phone the style
+  panel folds into one button, a phone held across gets the small layout,
+  buttons and menu entries are at least 44 px for a finger, menus stay
+  inside the window, and the text being edited stays visible above the
+  on-screen keyboard.
+
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, previews
