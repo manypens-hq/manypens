@@ -193,68 +193,70 @@ def test_a_stop_while_an_import_is_checked_ends_in_time_and_writes_nothing(
     site: tuple[Site, subprocess.Popen],  # noqa: F811
     how: str,
 ) -> None:
-    site_, proc = site
-    before = snapshot(site_)
-    body = json.dumps(
-        {
-            "format": boardio.FORMAT,
-            "name": "Large",
-            "elements": [rectangle(i) for i in range(ELEMENTS)],
-        }
-    ).encode()
-    answers: list[bytes] = []
-    head = (
-        f"POST /api/boards/{site_.board}/import HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
-        f"Cookie: {site_.cookie}\r\nX-CSRF-Token: {csrf(site_)}\r\n"
-        f"Origin: {site_.url}\r\nContent-Type: application/json\r\n"
-        f"Content-Length: {len(body)}\r\n\r\n"
-    )
-    thread = request(site_, head, body, answers)
-    time.sleep(3)  # the file has arrived and is being checked
-    code, took = stop_now(proc, how)
-    thread.join(DOCKER_STOP_S + 5)
-    text = check_the_end(site_, how, code, took, answers)
-    if how != "SIGTERM":
-        assert HARD_EXIT in text, text[-3000:]
-    assert snapshot(site_) == before
+    """The check of the file is held until the process has ended: a check that ended on its own
+    shortly before the end of the stop (on a fast machine) would leave no thread behind, and the
+    process would rightly end without the warning. Held, it still works when the time is over."""
+    site_, first = site
+    marker = site_.tmp / "checking"
+    with held_server(site_, first, "check_document", marker) as proc:
+        before = snapshot(site_)
+        body = json.dumps(
+            {
+                "format": boardio.FORMAT,
+                "name": "Large",
+                "elements": [rectangle(i) for i in range(ELEMENTS)],
+            }
+        ).encode()
+        answers: list[bytes] = []
+        head = (
+            f"POST /api/boards/{site_.board}/import HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
+            f"Cookie: {site_.cookie}\r\nX-CSRF-Token: {csrf(site_)}\r\n"
+            f"Origin: {site_.url}\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n"
+        )
+        thread = request(site_, head, body, answers)
+        reached(marker, "the import did not reach its check")
+        code, took = stop_now(proc, how)
+        thread.join(DOCKER_STOP_S + 5)
+        text = check_the_end(site_, how, code, took, answers)
+        if how != "SIGTERM":
+            assert HARD_EXIT in text, text[-3000:]
+        assert snapshot(site_) == before
 
 
-# `manypens serve` with the import held in its write phase: after the first check of the permission
-# and the encoding of its images, where the elements get their new ids (boardio.remap), as a large
-# file would be. The images were stored before this point, the elements after it.
-PAUSED_IN_THE_WRITE_PHASE = """
+# `manypens serve` with a step of the import held for a minute, as a large file would hold it: the
+# function of boardio named first (check_document: the check of the file in the thread pool; remap:
+# the write phase, after the first check of the permission and the encoding of its images, where the
+# elements get their new ids; the images were stored before this point, the elements after it). The
+# file named second appears when the step is reached.
+HELD_STEP = """
 import pathlib, sys, time
 from manypens.draw import boardio
-remap = boardio.remap
-def paused(*args, **kwargs):
-    pathlib.Path(sys.argv[1]).write_text("in the write phase")
+step = getattr(boardio, sys.argv[1])
+def held(*args, **kwargs):
+    pathlib.Path(sys.argv[2]).write_text("held")
     time.sleep(60)
-    return remap(*args, **kwargs)
-boardio.remap = paused
+    return step(*args, **kwargs)
+setattr(boardio, sys.argv[1], held)
 from manypens.cli import main
-sys.exit(main(sys.argv[2:]))
+sys.exit(main(sys.argv[3:]))
 """
-EXAMPLE = Path(__file__).resolve().parents[1] / "schema" / "examples" / "example-board.json"
 
 
-@pytest.mark.parametrize("how", STOPS)
-def test_a_stop_in_the_write_phase_of_an_import_stores_no_image(
-    site: tuple[Site, subprocess.Popen],  # noqa: F811
-    how: str,
-) -> None:
-    """The import of a board with an image, stopped in its write phase: the request is cancelled,
-    the process ends in time, and neither the elements nor the image (row, link to the board, file)
-    are stored."""
-    site_, first = site
-    first.send_signal(signal.SIGTERM)  # the server of the fixture, for one with the import held
+@contextlib.contextmanager
+def held_server(
+    site_: Site, first: subprocess.Popen, step: str, marker: Path
+) -> Iterator[subprocess.Popen]:
+    """The server of the fixture replaced by one with `step` held (HELD_STEP), on the same data and
+    port, in a process group of its own; ended for sure afterwards."""
+    first.send_signal(signal.SIGTERM)
     first.wait(timeout=30)
     unregister_instance(first.pid)
-    marker = site_.tmp / "in-the-write-phase"
     port = str(site_.port)
     command = [str(MANYPENS_COMMAND), "serve", "--data-dir", str(site_.data), "--port", port]
     with (site_.tmp / "serve.log").open("w") as out:
         proc = subprocess.Popen(
-            [sys.executable, "-c", PAUSED_IN_THE_WRITE_PHASE, str(marker), *command[1:]],
+            [sys.executable, "-c", HELD_STEP, step, str(marker), *command[1:]],
             cwd=site_.tmp,
             env=site_.env,
             stdout=out,
@@ -268,6 +270,37 @@ def test_a_stop_in_the_write_phase_of_an_import_stores_no_image(
             assert proc.poll() is None, "the server ended"
             assert time.monotonic() < deadline, "the server did not start"
             time.sleep(0.1)
+        yield proc
+    finally:
+        if proc.poll() is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=10)
+        unregister_instance(proc.pid)
+
+
+def reached(marker: Path, failure: str) -> None:
+    """Waits until the held step has been reached."""
+    deadline = time.monotonic() + 30
+    while not marker.exists():
+        assert time.monotonic() < deadline, failure
+        time.sleep(0.05)
+
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "schema" / "examples" / "example-board.json"
+
+
+@pytest.mark.parametrize("how", STOPS)
+def test_a_stop_in_the_write_phase_of_an_import_stores_no_image(
+    site: tuple[Site, subprocess.Popen],  # noqa: F811
+    how: str,
+) -> None:
+    """The import of a board with an image, stopped in its write phase: the request is cancelled,
+    the process ends in time, and neither the elements nor the image (row, link to the board, file)
+    are stored."""
+    site_, first = site
+    marker = site_.tmp / "in-the-write-phase"
+    with held_server(site_, first, "remap", marker) as proc:
         before = snapshot(site_)
         body = EXAMPLE.read_bytes()
         assert b'"images"' in body
@@ -279,22 +312,13 @@ def test_a_stop_in_the_write_phase_of_an_import_stores_no_image(
             f"Content-Length: {len(body)}\r\n\r\n"
         )
         thread = request(site_, head, body, answers)
-        deadline = time.monotonic() + 30
-        while not marker.exists():
-            assert time.monotonic() < deadline, "the import did not reach its write phase"
-            time.sleep(0.05)
+        reached(marker, "the import did not reach its write phase")
         code, took = stop_now(proc, how)
         thread.join(DOCKER_STOP_S + 5)
         text = check_the_end(site_, how, code, took, answers)
         if how != "SIGTERM":
             assert HARD_EXIT in text, text[-3000:]
         assert snapshot(site_) == before
-    finally:
-        if proc.poll() is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait(timeout=10)
-        unregister_instance(proc.pid)
 
 
 # `manypens serve` with an import held until the server has cancelled its request (uvicorn logs
