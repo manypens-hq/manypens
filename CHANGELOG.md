@@ -41,6 +41,10 @@ release may change.
   answers `{"count": n}`. `GET /api/tools` lists them as `icon` and
   `countPath` only for a tool that names them; the tool interface stays at
   version 1. See [docs/extending.md](docs/extending.md).
+- **Fingers and pens on the board.** Two fingers pan and zoom the board
+  around the point between them; a second finger drops what the first one
+  began. A touch that the system cancels changes nothing, and a pinch or a
+  double tap on the bars no longer zooms the page.
 
 ### Changed
 

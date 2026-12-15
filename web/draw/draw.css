@@ -72,6 +72,11 @@
 .menu-list kbd { min-width: 0; padding: 0; border: none; background: none; font-size: 12px; color: var(--text-3); }
 
 .editor { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+/* Fingers zoom the board, never the page: no pinch zoom and no double-tap zoom of the browser anywhere in the editor,
+   while lists inside it (a long style panel, a menu) still scroll. The canvas itself takes every touch (touch-action:
+   none below). Long presses on the canvas select nothing and open no callout of the system. */
+.editor { touch-action: pan-x pan-y; }
+.canvas-wrap { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .toolbar { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; }
 .toolbar .tool { position: relative; width: 36px; height: 36px; padding: 0; background: transparent; color: var(--text-2);
   border-color: transparent; box-shadow: none; }

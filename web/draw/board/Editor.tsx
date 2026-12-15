@@ -55,6 +55,7 @@ import { matchShortcut, type ShortcutAction } from "./shortcuts";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { Participants, peersFrom, Pointers, type Peer } from "./Presence";
 import { exposeBoard, probeChanges } from "./testHooks";
+import { pinchView, pointerKind, type Point } from "./gestures";
 import {
   fitView,
   formatZoom,
@@ -475,6 +476,16 @@ export function Editor(props: {
   const linePtsRef = useRef<number[][] | null>(null); // line/arrow with several points (one click per point)
   const pointerRef = useRef<[number, number] | null>(null);
   const gestureRef = useRef<Gesture>(null);
+  // The pointer of the last press on the canvas; while it drives a gesture (gestureRef), presses of other pointers
+  // do not move or end that gesture
+  const gesturePointerRef = useRef<number | null>(null);
+  // What a single finger changed at once when it landed, so that a second finger can take it back: the selection
+  // before the press, the number of points of an open line, and whether the press opened a text field
+  const fingerPressRef = useRef<{ selected: string[]; linePoints: number | null; editing: boolean } | null>(null);
+  // Fingers on the canvas (screen position by pointerId) and the two-finger gesture, if any: the fingers it follows
+  // with their positions and the view when the second finger landed
+  const touchesRef = useRef<Map<number, Point>>(new Map());
+  const pinchRef = useRef<{ a: number; b: number; a0: Point; b0: Point; view: View } | null>(null);
   const marqueeRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const spaceRef = useRef(false);
   const frameRef = useRef(0);
@@ -1124,6 +1135,19 @@ export function Editor(props: {
     schedule();
   }, [create, schedule, tool]);
 
+  /** Ends the running pointer gesture without any change: no element is created, moved, or resized, and no
+   * selection box is applied. A line that is being built point by point stays open. */
+  const abortGesture = useCallback(() => {
+    gestureRef.current = null;
+    gesturePointerRef.current = null;
+    draftRef.current = null;
+    marqueeRef.current = null;
+    bindTargetRef.current = null;
+    overrideRef.current.clear();
+    followRef.current = new Map();
+    schedule();
+  }, [schedule]);
+
   const cancelDraft = useCallback(() => {
     linePtsRef.current = null;
     draftRef.current = null;
@@ -1217,8 +1241,42 @@ export function Editor(props: {
 
   // --- Pointer ----------------------------------------------------------------------------------------------
 
+  /** Takes back what the first finger changed when it landed: it was the start of a two-finger gesture. */
+  const undoFingerPress = () => {
+    const press = fingerPressRef.current;
+    fingerPressRef.current = null;
+    if (!press) return;
+    setSelected(press.selected);
+    if (press.linePoints !== null && linePtsRef.current) linePtsRef.current.length = press.linePoints;
+    if (press.editing) setEditing(null);
+  };
+
+  /** A finger lands on the canvas. The second finger turns the press into a two-finger gesture: whatever the first
+   * finger began is dropped, and the two fingers pan and zoom the view. Further fingers are ignored. Returns whether
+   * the press is taken by the two-finger gesture (or ignored), so that it starts nothing else. */
+  const touchDown = (e: React.PointerEvent<HTMLCanvasElement>, at: Point): boolean => {
+    const touches = touchesRef.current;
+    touches.set(e.pointerId, at);
+    if (pinchRef.current) return true;
+    if (touches.size < 2) return false;
+    abortGesture();
+    undoFingerPress();
+    // the finger that rests longest and the one that just landed
+    const [a, a0] = [...touches][0];
+    pinchRef.current = { a, b: e.pointerId, a0, b0: at, view: viewRef.current };
+    return true;
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.classList.remove("keyboard-focus");
+    const kind = pointerKind(e.pointerType);
+    if (kind === "touch" && touchDown(e, local(e))) {
+      canvasRef.current!.setPointerCapture(e.pointerId);
+      return;
+    }
+    fingerPressRef.current = kind === "touch" ? { selected, linePoints: linePtsRef.current?.length ?? null, editing: false } : null;
+    // Only one gesture at a time: a press of another pointer while one runs is ignored
+    if (gestureRef.current && e.pointerId !== gesturePointerRef.current) return;
     if (editing) {
       commitEditing();
       return;
@@ -1227,6 +1285,7 @@ export function Editor(props: {
     const v = viewRef.current;
     const [bx, by] = toBoard(v, sx, sy);
     canvasRef.current!.setPointerCapture(e.pointerId);
+    gesturePointerRef.current = e.pointerId;
     if (e.button === 1 || tool === "hand" || spaceRef.current) {
       gestureRef.current = { kind: "pan", sx, sy, view: v };
       return;
@@ -1302,6 +1361,7 @@ export function Editor(props: {
         const target = topmostAt(elsRef.current, bx, by, 4 / v.zoom);
         if (target?.type === "text") editElement(target);
         else startText(bx, by);
+        if (fingerPressRef.current) fingerPressRef.current.editing = true;
         return;
       }
       case "image":
@@ -1312,6 +1372,18 @@ export function Editor(props: {
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const [sx, sy] = local(e);
+    if (pointerKind(e.pointerType) === "touch" && touchesRef.current.has(e.pointerId)) {
+      touchesRef.current.set(e.pointerId, [sx, sy]);
+      const pinch = pinchRef.current;
+      if (pinch) {
+        if (e.pointerId === pinch.a || e.pointerId === pinch.b) {
+          const t = touchesRef.current;
+          setView(pinchView(pinch.view, pinch.a0, pinch.b0, t.get(pinch.a)!, t.get(pinch.b)!));
+        }
+        return;
+      }
+    }
+    if (gestureRef.current && e.pointerId !== gesturePointerRef.current) return;
     const v = viewRef.current;
     const [bx, by] = toBoard(v, sx, sy);
     pointerRef.current = [bx, by];
@@ -1395,7 +1467,26 @@ export function Editor(props: {
     }
   };
 
+  /** A finger leaves the canvas. The two-finger gesture ends with the first of its fingers; the view stays where it
+   * is. Returns whether the finger belonged to such a gesture. */
+  const touchUp = (pointerId: number): boolean => {
+    const touches = touchesRef.current;
+    if (!touches.delete(pointerId)) return false;
+    const pinch = pinchRef.current;
+    if (!pinch) return false;
+    // A finger of the pinch that still rests on the canvas afterwards starts nothing: it does not drive a gesture
+    if (pointerId === pinch.a || pointerId === pinch.b) pinchRef.current = null;
+    return true;
+  };
+
+  const onPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    touchUp(e.pointerId);
+    if (e.pointerId === gesturePointerRef.current) abortGesture();
+  };
+
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (touchUp(e.pointerId) || e.pointerId !== gesturePointerRef.current) return;
+    gesturePointerRef.current = null;
     const g = gestureRef.current;
     gestureRef.current = null;
     const [sx, sy] = local(e);
@@ -1989,6 +2080,7 @@ export function Editor(props: {
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
         />
