@@ -17,8 +17,13 @@ const HANDLE_REACH: Record<PointerKind, number> = { mouse: 8, pen: 12, touch: 20
  * moves a few pixels by itself; with the mouse threshold every tap would become a tiny drag. */
 const DRAG_DISTANCE: Record<PointerKind, number> = { mouse: 4, pen: 6, touch: 10 };
 
-export function handleReach(kind: PointerKind): number {
-  return HANDLE_REACH[kind];
+/** How far from a handle a press grabs it. `size` is the size of the selected element on screen (the shorter side of
+ * a shape, the length of an arrow): on a small element the wide reach of a finger would cover the whole element, and
+ * a press on it would always grab a handle instead of moving it. The reach then shrinks to a third of the size, but
+ * never below the reach of the mouse, which stays as it is. */
+export function handleReach(kind: PointerKind, size = Infinity): number {
+  const mouse = HANDLE_REACH.mouse;
+  return Math.min(HANDLE_REACH[kind], Math.max(mouse, size / 3));
 }
 
 export function dragDistance(kind: PointerKind): number {

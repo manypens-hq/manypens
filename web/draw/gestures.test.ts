@@ -16,6 +16,13 @@ describe("Kinds of pointer", () => {
     expect(handleReach("touch")).toBeGreaterThanOrEqual(20);
     expect(dragDistance("touch")).toBeGreaterThan(dragDistance("pen"));
   });
+  it("shrinks the reach on small elements, but never below that of the mouse", () => {
+    expect(handleReach("touch", 300)).toBe(handleReach("touch"));
+    expect(handleReach("touch", 45)).toBe(15);
+    expect(handleReach("touch", 12)).toBe(8);
+    expect(handleReach("mouse", 12)).toBe(8);
+    expect(handleReach("mouse", 300)).toBe(8);
+  });
   it("counts a finger that drifts a few pixels as a tap, the mouse as a drag", () => {
     expect(isTap("touch", [100, 100], [106, 104])).toBe(true);
     expect(isTap("mouse", [100, 100], [106, 104])).toBe(false);

@@ -298,3 +298,44 @@ def test_two_fingers_still_pan_after_the_pen(browser: Browser, fresh_instance):
     assert shown_view(page)["x"] == pytest.approx(before["x"] - 50, abs=0.5)
     page.wait_for_timeout(400)
     assert len(freehands(setup.elements())) == 1
+
+
+def small_rect_board(browser: Browser, instance) -> tuple:
+    setup = create_board(instance, ("Anna",))
+    c = setup.client()
+    try:
+        write_elements(c, setup.board_id, [rect(0, 0, 30, 30)])
+    finally:
+        c.close()
+    return setup, open_touch_board(browser, setup, TABLET, FAR)
+
+
+def test_a_finger_moves_a_small_shape_instead_of_grabbing_a_corner(browser: Browser, fresh_instance):
+    """On a shape smaller than the reach of a finger, a press in its middle moves it."""
+    setup, page = small_rect_board(browser, fresh_instance)
+    fingers = Fingers(page)
+    fingers.tap(screen(page, 15, 15))
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", RECT_ID)
+    page.wait_for_timeout(700)  # no double tap
+    a = screen(page, 15, 15)
+    fingers.drag(a, (a[0] + 60, a[1]))
+    els = wait_elements(setup, lambda els: els[RECT_ID]["x"] != 0 or els[RECT_ID]["width"] != 30, page=page)
+    assert (els[RECT_ID]["x"], els[RECT_ID]["y"], els[RECT_ID]["width"]) == (60, 0, 30)
+
+
+def test_the_pen_takes_back_a_point_the_hand_set(browser: Browser, fresh_instance):
+    """A line is built point by point; the hand lands on the canvas and would add a point, then the pen writes."""
+    setup, page = board_with_rect(browser, fresh_instance, TABLET, FAR)
+    page.get_by_test_id("tool-line").tap()
+    fingers, pen = Fingers(page), Pen(page)
+    pen.stroke([screen(page, 0, 200)])
+    page.wait_for_timeout(700)
+    pen.stroke([screen(page, 100, 200)])
+    page.wait_for_timeout(700)
+    fingers.touch("touchStart", [screen(page, 300, 300)])
+    pen.stroke([screen(page, 200, 200)])
+    fingers.touch("touchEnd", [])
+    page.keyboard.press("Enter")
+    els = wait_elements(setup, lambda els: len(els) == 2, page=page)
+    line = next(el for el in els.values() if el["type"] == "line")
+    assert len(line["points"]) == 3

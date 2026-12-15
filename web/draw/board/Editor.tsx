@@ -1282,8 +1282,10 @@ export function Editor(props: {
     }
     if (kind === "pen") {
       penDownRef.current = true;
-      // The hand landed first and began a stroke or a selection: that was not meant, the pen takes over
+      // The hand landed first and began a stroke or a selection, or set a point of a line: that was not meant, the
+      // pen takes over and the press of the hand is taken back
       if (gestureRef.current && pressKindRef.current === "touch") abortGesture();
+      if (touchesRef.current.size > 0) undoFingerPress();
       pinchRef.current = null;
     }
     fingerPressRef.current = kind === "touch" ? { selected, linePoints: linePtsRef.current?.length ?? null, editing: false } : null;
@@ -1299,7 +1301,6 @@ export function Editor(props: {
     canvasRef.current!.setPointerCapture(e.pointerId);
     gesturePointerRef.current = e.pointerId;
     pressKindRef.current = kind;
-    const reach = handleReach(kind);
     if (e.button === 1 || tool === "hand" || spaceRef.current) {
       gestureRef.current = { kind: "pan", sx, sy, view: v };
       return;
@@ -1309,11 +1310,14 @@ export function Editor(props: {
     switch (tool) {
       case "select": {
         const sel = selected.length === 1 ? current(selected[0]) : null;
+        // the reach of the handles of the selected element, by its size on screen (gestures.ts)
+        const size = sel && (sel.type === "arrow" || sel.type === "line" ? Math.hypot(sel.width, sel.height) : Math.min(sel.width, sel.height));
+        const near = handleReach(kind, (size ?? Infinity) * v.zoom);
         if (sel && canEdit && sel.type === "arrow" && sel.points && sel.points.length >= 2) {
           const pts = worldPoints(sel);
           for (const [end, p] of [["start", pts[0]], ["end", pts[pts.length - 1]]] as [End, number[]][]) {
             const [hx, hy] = toScreen(v, p[0], p[1]);
-            if (Math.hypot(hx - sx, hy - sy) <= reach) {
+            if (Math.hypot(hx - sx, hy - sy) <= near) {
               gestureRef.current = { kind: "endpoint", id: sel.id, end, origin: sel };
               return;
             }
@@ -1322,13 +1326,13 @@ export function Editor(props: {
         if (sel && canEdit) {
           const below = handleBelow(sel, v);
           const [rx, ry] = rotateHandleAt(sel, v, below);
-          if (Math.hypot(rx - sx, ry - sy) <= reach) {
+          if (Math.hypot(rx - sx, ry - sy) <= near) {
             gestureRef.current = { kind: "rotate", id: sel.id, origin: sel, below };
             return;
           }
           for (const [corner, [cx, cy]] of Object.entries(corners(sel)) as [Corner, [number, number]][]) {
             const [hx, hy] = toScreen(v, cx, cy);
-            if (Math.abs(hx - sx) <= reach && Math.abs(hy - sy) <= reach) {
+            if (Math.abs(hx - sx) <= near && Math.abs(hy - sy) <= near) {
               gestureRef.current = { kind: "resize", id: sel.id, corner, origin: sel };
               return;
             }
@@ -2104,6 +2108,8 @@ export function Editor(props: {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
+          // a pen whose release does not reach the canvas still counts as lifted
+          onLostPointerCapture={penUp}
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
         />
