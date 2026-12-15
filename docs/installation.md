@@ -17,6 +17,15 @@ nothing else to install. A [Docker image](#docker) holds the same package.
   Ubuntu it is a package of its own: `sudo apt install python3-venv`.
 - For anything beyond a trial on your own machine: a reverse proxy that
   provides https. See [Running behind nginx](reverse-proxy.md).
+- Optional: a font with Chinese, Japanese, and Korean characters, for the
+  PNG images the server renders for agents (no such font comes with
+  ManyPens; without one these characters appear as empty boxes there, the
+  browser is not affected). On Debian and Ubuntu:
+  `sudo apt install fonts-noto-cjk`. The server looks for it through
+  fontconfig (`fc-match`) and in the usual places of the font packages when
+  it renders its first image, so a font installed later is used after a
+  restart; macOS and Windows have one already. The Docker image comes
+  without it.
 
 ## Install and start
 

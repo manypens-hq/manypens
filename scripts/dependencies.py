@@ -99,11 +99,12 @@ FONTS: tuple[tuple[str, str, str, str, str], ...] = (
         "fallback in rendered PNG images (mathematical signs)",
     ),
     (
-        "fallback/NotoEmoji-Regular.ttf",
-        "Noto Emoji Regular 3.002",
-        "Copyright 2013 Google LLC",
+        "fallback/NotoColorEmoji-Regular.ttf",
+        "Noto Color Emoji Regular 2.055",
+        "Copyright 2022 Google Inc.",
         "fallback/OFL.txt",
-        "fallback in rendered PNG images (emoji, in one color)",
+        "fallback in rendered PNG images (emoji, in color; COLRv1, without the SVG table of the "
+        "font as published)",
     ),
 )
 OFL_TITLE = "SIL OPEN FONT LICENSE Version 1.1"

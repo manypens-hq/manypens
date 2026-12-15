@@ -102,6 +102,11 @@ release may change.
   and disabling an account ask first. Sign-in shows the mark and the host,
   and settings and administration use cards and tables. The admin log says
   when entries could not be written (`missedEntries`).
+- **PNG images of the server** draw emoji in color (Noto Color Emoji instead
+  of the one-color Noto Emoji; the package grows by about 3 MB) and Chinese,
+  Japanese, and Korean text with a font of the system, if it has one
+  (`fonts-noto-cjk` on Debian and Ubuntu). Text is measured with HarfBuzz
+  (new dependency `uharfbuzz`).
 
 ### Fixed
 
@@ -224,6 +229,21 @@ release may change.
   traceback when the reader closes the output. Its hint to the setup names
   the configured port, and that `serve --host` or `--port` changes the
   address.
+- **Emoji sequences in PNG images of the server** (families and other
+  sequences joined with ZWJ, skin tones, flags, keycaps) are drawn as emoji
+  within other text, no longer as empty boxes together with the other
+  characters of the line.
+- **The width of text in PNG images of the server** no longer depends on
+  the system library FriBiDi: the white area behind an arrow label fits the
+  label also where Pillow finds no FriBiDi (macOS on Apple silicon, slim
+  containers). Lines that mix text from right to left (Hebrew, Arabic) with
+  other scripts or emoji are ordered as in the browser.
+- **Rendering a PNG** checks `scale` before anything else and refuses `true`
+  and `false`; a missing font of ManyPens is logged as a warning instead of
+  silently drawing boxes.
+- **The hand-drawn shapes of a PNG** take their randomness from the element
+  alone, never from a source shared by the whole module, so renderings in
+  several threads at once draw the same shapes.
 
 ### Security
 

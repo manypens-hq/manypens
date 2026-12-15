@@ -16,17 +16,13 @@ image store.
 from __future__ import annotations
 
 import base64
-import functools
 import math
 import re
-import struct
 from pathlib import Path
 
 import resvg_py
-from PIL import ImageFont
 
-from . import freehand, rough
-from .agent_edits import FONT, FONTS_DIR
+from . import freehand, rough, textlayout
 from .summary import counted
 
 PADDING = 40
@@ -40,20 +36,8 @@ _CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 _ESC = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}
 
 
-# Kalam first; for characters Kalam lacks (arrows, check marks, Cyrillic, emoji …) fallback fonts (Noto, OFL),
-# otherwise empty boxes would appear. The browser falls back to the system fonts for these.
-FONT_FILES = [str(FONT), *sorted(str(p) for p in (FONTS_DIR / "fallback").glob("*.ttf"))]
-# Default-ignorable characters (Unicode): variation selectors, joiners, tags and the like. A font that lacks one
-# draws nothing for it, without a width (not a box); they never make a font miss a character.
-_IGNORABLE = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
-                        "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
-                        "\U000e0000-\U000e0fff]")
-# Characters that extend the one before them to one cluster (combining marks, variation selectors, skin tones,
-# tags), the second of a pair of regional indicators (a flag), and the joiner of an emoji sequence (with the
-# character after it): a font may draw a cluster as one glyph (a ligature).
-_EXTEND = re.compile("[\u0300-\u036f\u20d0-\u20ff\ufe00-\ufe0f\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f"
-                     "\U000e0100-\U000e01ef]")
-_REGIONAL = re.compile("[\U0001f1e6-\U0001f1ff]")
+# The bundled fonts, Kalam first (textlayout); resvg gets them and a CJK font of the system, if there is one
+FONT_FILES = textlayout.FONT_FILES
 
 
 class RenderError(ValueError):
@@ -64,10 +48,10 @@ def esc(value) -> str:
     return re.sub(r"[&<>\"']", lambda m: _ESC[m.group()], _CONTROL.sub("", str(value)))
 
 
-def num(v) -> str:
+def num(v, places: int = 2) -> str:
     if not isinstance(v, (int, float)) or not math.isfinite(v):
         return "0"
-    r = round(v * 100) / 100
+    r = round(v * 10**places) / 10**places
     return str(int(r)) if float(r).is_integer() else str(r)
 
 
@@ -127,106 +111,9 @@ def dash(style: dict) -> str:
     return ""
 
 
-@functools.cache
-def _characters(path: str) -> frozenset[int]:
-    """The characters a font file has a glyph for: its Unicode subtable of format 12 in the table cmap (every font
-    in FONT_FILES has one)."""
-    data = Path(path).read_bytes()
-    (tables,) = struct.unpack_from(">H", data, 4)
-    cmap = next(offset for tag, _, offset, _ in (struct.unpack_from(">4sIII", data, 12 + 16 * i)
-                                                for i in range(tables)) if tag == b"cmap")
-    (subtables,) = struct.unpack_from(">H", data, cmap + 2)
-    found: set[int] = set()
-    for i in range(subtables):
-        platform, encoding, offset = struct.unpack_from(">HHI", data, cmap + 4 + 8 * i)
-        start = cmap + offset
-        if (platform, encoding) in ((3, 10), (0, 4)) and struct.unpack_from(">H", data, start)[0] == 12:
-            (groups,) = struct.unpack_from(">I", data, start + 12)
-            for g in range(groups):
-                first, last, glyph = struct.unpack_from(">III", data, start + 16 + 12 * g)
-                found.update(range(first + (glyph == 0), last + 1))  # glyph 0 is the box for a missing character
-            return frozenset(found)
-    raise ValueError(f"{path}: no Unicode table of format 12")
-
-
-@functools.cache
-def _measuring_font(path: str, size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(path, size=size)
-
-
-def _clusters(line: str) -> list[str]:
-    """The line in clusters of characters a font can draw as one glyph (_EXTEND)."""
-    out: list[str] = []
-    i = 0
-    while i < len(line):
-        j = i + 1
-        if _REGIONAL.match(line[i]) and j < len(line) and _REGIONAL.match(line[j]):
-            j += 1
-        while j < len(line):
-            if _EXTEND.match(line[j]):
-                j += 1
-            elif line[j] == "\u200d" and j + 1 < len(line):
-                j += 2
-            else:
-                break
-        out.append(line[i:j])
-        i = j
-    return out
-
-
-def _has(path: str, char: str) -> bool:
-    return ord(char) in _characters(path) or bool(_IGNORABLE.match(char))
-
-
-def _merges(line: str, path: str, size: int) -> bool:
-    """Whether the font draws a cluster of the line as one glyph (an emoji sequence, a flag, a skin tone)."""
-    font = _measuring_font(path, size)
-    return any(len(c) > 1 and all(_has(path, ch) for ch in c)
-               and font.getlength(c) < sum(font.getlength(ch) for ch in c) - size / 4
-               for c in _clusters(line))
-
-
-def _font_runs(line: str, size: int) -> list[tuple[str, str]]:
-    """The line in runs of one font each, as resvg picks the fonts for a text (usvg, shape_text): the text in Kalam;
-    for the first character still missing, the next font of FONT_FILES that has it, shaped over the whole text. If
-    that font has every character, the whole text is drawn in it. Otherwise it fills the missing glyphs one by one,
-    but only while it draws as many glyphs as Kalam: a font that draws a cluster as one glyph (an emoji sequence
-    within other text) ends the search, and the characters still missing stay boxes of Kalam."""
-    kalam = FONT_FILES[0]
-    fonts: list[str | None] = [kalam if _has(kalam, c) else None for c in line]
-    used = [kalam]
-    while None in fonts:
-        missing = line[fonts.index(None)]
-        fallback = next((p for p in FONT_FILES if p not in used and ord(missing) in _characters(p)), None)
-        if fallback is None:
-            break
-        if all(_has(fallback, c) for c in line):
-            return [(fallback, line)]
-        if _merges(line, fallback, size):
-            break
-        has = _characters(fallback)
-        fonts = [fallback if f is None and ord(c) in has else f for f, c in zip(fonts, line, strict=True)]
-        used.append(fallback)
-    runs: list[tuple[str, str]] = []
-    for font, char in zip(fonts, line, strict=True):
-        path = font or kalam
-        if runs and runs[-1][0] == path:
-            runs[-1] = (path, runs[-1][1] + char)
-        else:
-            runs.append((path, char))
-    return runs
-
-
 def line_width(line: str, font_size: float) -> float:
-    """Width of a line of text as resvg draws it: in the fonts it picks for the line (_font_runs), the characters of
-    one font in a row measured together (kerning, emoji sequences), an ignorable character a font lacks without a
-    width (resvg draws nothing for it)."""
-    size = max(1, round(font_size))
-    width = 0.0
-    for path, run in _font_runs(line, size):
-        drawn = "".join(c for c in run if ord(c) in _characters(path) or not _IGNORABLE.match(c))
-        width += _measuring_font(path, size).getlength(drawn) if drawn else 0.0
-    return width * font_size / size
+    """Width of a line of text as resvg draws it (textlayout)."""
+    return textlayout.line_width(line, font_size)
 
 
 def label_background(text: str, cx: float, cy: float, font_size: float) -> str:
@@ -241,13 +128,40 @@ def label_background(text: str, cx: float, cy: float, font_size: float) -> str:
             'fill="#ffffff"/>')
 
 
+def css_string(value: str) -> str:
+    """A CSS string in single quotes (a font family name in font-family)."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _text(content: str, x: float, y: float, font_size: float, color: str, anchor: str, font: textlayout.Font) -> str:
+    """One run of text. x to 4 places: the runs of a line meet without gaps or overlaps that a rounding would leave
+    (resvg places glyphs to a fraction of a pixel)."""
+    family = "" if font is textlayout.fonts()[0] else f' font-family="{esc(css_string(font.family))}"'
+    return (f'<text x="{num(x, 4)}" y="{num(y)}" font-size="{num(font_size)}"{family} fill="{esc(color)}" '
+            f'text-anchor="{anchor}" xml:space="preserve">{esc(content)}</text>')
+
+
 def text_svg(text: str, cx: float, cy: float, font_size: float, color: str, anchor: str) -> str:
+    """The lines of a text around (cx, cy), 1.25 font sizes apart, all on the baseline of Kalam. A line in one font
+    is one <text> with the anchor; a line in several fonts or directions is one <text> per run, placed from left to
+    right in the order of the bidirectional algorithm from the measured widths, so that resvg never has to pick a
+    fallback font itself (textlayout)."""
     lines = str(text).split("\n")
     lh = font_size * 1.25
-    y0 = cy - (len(lines) - 1) * lh / 2
-    return "".join(f'<text x="{num(cx)}" y="{num(y0 + n * lh)}" font-size="{num(font_size)}" fill="{esc(color)}" '
-                   f'text-anchor="{anchor}" dominant-baseline="central" xml:space="preserve">{esc(line)}</text>'
-                   for n, line in enumerate(lines))
+    y0 = cy - (len(lines) - 1) * lh / 2 + textlayout.baseline_shift(font_size)
+    out = []
+    for n, line in enumerate(lines):
+        y = y0 + n * lh
+        parts = textlayout.runs(line, font_size)
+        if len(parts) <= 1:
+            out.append(_text(line, cx, y, font_size, color, anchor, parts[0].font if parts else textlayout.fonts()[0]))
+            continue
+        total = sum(r.width for r in parts)
+        x = cx - {"start": 0, "middle": total / 2, "end": total}.get(anchor, 0)
+        for r in textlayout.visual_order(parts):
+            out.append(_text(r.text, x, y, font_size, color, "start", r.font))
+            x += r.width
+    return "".join(out)
 
 
 def simplified_fill(el: dict, factor: float) -> bool:
@@ -270,11 +184,12 @@ def rough_options(el: dict, fill: bool = True, simple: bool = False) -> dict:
     return o
 
 
-def rough_paths(kind: str, args: list, o: dict, style: dict, fill_opacity: float = 1) -> str:
-    """Paths from Rough.js (paths in shapes.ts): the stroke style applies to the outline only, not to fill strokes."""
+def rough_paths(kind: str, args: list, o: dict, style: dict, math_random, fill_opacity: float = 1) -> str:
+    """Paths from Rough.js (paths in shapes.ts): the stroke style applies to the outline only, not to fill strokes.
+    math_random: the random source of the element (rough.mulberry32 of its seed)."""
     dash_attr = dash(style)
     out = []
-    for p in rough.generate(kind, args, o):
+    for p in rough.generate(kind, args, o, math_random):
         fill = p["fill"] if p["fill"] and p["fill"] != "none" else None
         stroke = p["stroke"] if p["stroke"] and p["stroke"] != "none" else None
         is_fill_sketch = not fill and p["stroke"] != style["strokeColor"]
@@ -287,7 +202,7 @@ def rough_paths(kind: str, args: list, o: dict, style: dict, fill_opacity: float
     return "".join(out)
 
 
-def rough_arrowhead(kind: str | None, tip, origin, el: dict) -> str:
+def rough_arrowhead(kind: str | None, tip, origin, el: dict, math_random) -> str:
     if not kind or kind == "none":
         return ""
     ang = math.atan2(tip[1] - origin[1], tip[0] - origin[0])
@@ -298,10 +213,11 @@ def rough_arrowhead(kind: str | None, tip, origin, el: dict) -> str:
     solid = {**el["style"], "strokeStyle": "solid"}
     if kind == "arrow":
         return rough_paths("linearPath", [[p1, [tip[0], tip[1]], p2]], {**rough_options(el, False),
-                                                                       "disableMultiStroke": False}, solid)
+                                                                       "disableMultiStroke": False}, solid,
+                           math_random)
     return rough_paths("polygon", [[p1, [tip[0], tip[1]], p2]],
                        {**rough_options(el, False), "fill": el["style"]["strokeColor"], "fillStyle": "solid",
-                        "disableMultiStroke": False}, solid)
+                        "disableMultiStroke": False}, solid, math_random)
 
 
 def element_svg(el: dict, images: dict[str, str], factor: float = 1) -> str:
@@ -312,20 +228,21 @@ def element_svg(el: dict, images: dict[str, str], factor: float = 1) -> str:
     simple = simplified_fill(el, factor)
     shape_o = rough_options(el, simple=simple)
     fo = 0.5 if simple else 1
-    with rough.mulberry_seeded(el["seed"]):
-        if t == "rectangle":
-            parts.append(rough_paths("rectangle", [0, 0, w, h], shape_o, s, fo))
-        elif t == "ellipse":
-            parts.append(rough_paths("ellipse", [w / 2, h / 2, w, h], shape_o, s, fo))
-        elif t == "diamond":
-            parts.append(rough_paths("polygon", [[[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]], shape_o, s, fo))
-        elif t in ("line", "arrow"):
-            pts = [list(p[:2]) for p in el.get("points") or []]
-            if len(pts) >= 2:
-                parts.append(rough_paths("linearPath", [pts], rough_options(el, False), s))
-                if t == "arrow":
-                    parts.append(rough_arrowhead(el.get("endArrowhead"), pts[-1], pts[-2], el))
-                    parts.append(rough_arrowhead(el.get("startArrowhead"), pts[0], pts[1], el))
+    # One random source per element, shared by all its shapes in this order (seeded() around build in shapes.ts)
+    rnd = rough.mulberry32(el["seed"])
+    if t == "rectangle":
+        parts.append(rough_paths("rectangle", [0, 0, w, h], shape_o, s, rnd, fo))
+    elif t == "ellipse":
+        parts.append(rough_paths("ellipse", [w / 2, h / 2, w, h], shape_o, s, rnd, fo))
+    elif t == "diamond":
+        parts.append(rough_paths("polygon", [[[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]], shape_o, s, rnd, fo))
+    elif t in ("line", "arrow"):
+        pts = [list(p[:2]) for p in el.get("points") or []]
+        if len(pts) >= 2:
+            parts.append(rough_paths("linearPath", [pts], rough_options(el, False), s, rnd))
+            if t == "arrow":
+                parts.append(rough_arrowhead(el.get("endArrowhead"), pts[-1], pts[-2], el, rnd))
+                parts.append(rough_arrowhead(el.get("startArrowhead"), pts[0], pts[1], el, rnd))
     if t == "freehand":
         pts = el.get("points") or []
         if pts:  # outline of perfect-freehand as in the browser
@@ -391,6 +308,9 @@ def board_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], area
     """PNG (Base64) and information about it. area: rectangle in board coordinates; element_ids: the area of these
     elements (with a margin of 40 units); otherwise the whole board (like the export in the browser). All elements
     that intersect the area are drawn."""
+    # The scale first, before any work on the area; true and false are no numbers here
+    if isinstance(scale, bool) or not (isinstance(scale, (int, float)) and 0.1 <= scale <= 4):
+        raise RenderError("scale must be between 0.1 and 4")
     if area is not None:
         try:
             frame = {k: float(area[k]) for k in ("x", "y", "width", "height")}
@@ -416,8 +336,6 @@ def board_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], area
         if box is None:
             raise RenderError("the board is empty")
         frame = padded(box)
-    if not (isinstance(scale, (int, float)) and 0.1 <= scale <= 4):
-        raise RenderError("scale must be between 0.1 and 4")
     fx0, fy0 = frame["x"], frame["y"]
     fx1, fy1 = fx0 + frame["width"], fy0 + frame["height"]
     visible = [el for el in els if (b := element_box(el)) and b[0] <= fx1 and b[2] >= fx0 and b[1] <= fy1
@@ -429,7 +347,7 @@ def board_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], area
     wanted = {el["imageId"] for el in visible if el["type"] == "image"}
     svg = to_svg(visible, frame, image_data_urls({k: v for k, v in images.items() if k in wanted}), factor)
     png = resvg_py.svg_to_bytes(svg_string=svg, width=width, height=height, skip_system_fonts=True,
-                                font_files=FONT_FILES, font_family="Kalam", cursive_family="Kalam")
+                                font_files=textlayout.font_files(), font_family="Kalam", cursive_family="Kalam")
     info = {"text": f"PNG {width}×{height} px, area x={num(frame['x'])}, y={num(frame['y'])}, "
                     f"width {num(frame['width'])}, height {num(frame['height'])} (board units), scale "
                     f"{num(factor)}, {counted(len(visible), 'element')}" + (
@@ -455,5 +373,5 @@ def preview_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], ma
     wanted = {el["imageId"] for el in els if el["type"] == "image"}
     svg = to_svg(els, frame, image_data_urls({k: v for k, v in images.items() if k in wanted}), factor)
     png = resvg_py.svg_to_bytes(svg_string=svg, width=width, height=height, skip_system_fonts=True,
-                                font_files=FONT_FILES, font_family="Kalam", cursive_family="Kalam")
+                                font_files=textlayout.font_files(), font_family="Kalam", cursive_family="Kalam")
     return bytes(png), width, height
