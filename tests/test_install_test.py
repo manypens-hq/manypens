@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
-from contextlib import suppress
 from pathlib import Path
 
 import install_test
@@ -118,11 +118,37 @@ def ended(pid: int) -> bool:
             os.kill(pid, 0)
         except ProcessLookupError:
             return True
-        with suppress(FileNotFoundError):
+        try:
             if stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
                 return True
+        except ProcessLookupError:
+            # Reaped between the open and the read of its state: the file then answers ESRCH
+            return True
+        except FileNotFoundError:
+            # Reaped before the open (the next os.kill sees it), or a system without /proc
+            pass
         time.sleep(0.1)
     return False
+
+
+def test_a_process_reaped_while_its_state_is_read_has_ended(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The process ends and is reaped after ended() has found it alive with os.kill and opened
+    the file of its state, before it reads the file: the read fails with ProcessLookupError, and
+    the process counts as ended."""
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    read_text = Path.read_text
+
+    def reaped_while_read(self: Path, *args: object, **kwargs: object) -> str:
+        if self != Path(f"/proc/{proc.pid}/stat"):
+            return read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+        with self.open() as state:
+            proc.wait()
+            return state.read()
+
+    monkeypatch.setattr(Path, "read_text", reaped_while_read)
+    assert ended(proc.pid)
 
 
 def test_a_step_that_hangs_ends_with_the_time_limit_and_the_cleanup(
