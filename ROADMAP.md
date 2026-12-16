@@ -17,8 +17,9 @@ One principle holds for all of them: agents propose, people decide.
 A whiteboard for people and agents: see the [README](README.md) and the
 [changelog](CHANGELOG.md). 0.3.0 brings a sidebar with the tools, also beside
 every board, pages of their own for each workspace, boards as cards with
-previews, boards that work with fingers and pens, and PNG images of the server
-with color emoji and Chinese, Japanese, and Korean text.
+previews, boards that work with fingers and pens, pages that fit narrow, low,
+and touch screens, and PNG images of the server with color emoji and Chinese,
+Japanese, and Korean text.
 
 After 0.3.0:
 

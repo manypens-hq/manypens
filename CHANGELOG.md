@@ -5,46 +5,21 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## Unreleased
-
-### Changed
-
-- **The sidebar beside a board** takes the form it has on every other page:
-  from 1280 px the column or the rail as chosen, with the drawing kept in
-  place when it folds or unfolds.
-- **A board on a touch screen** opens with the hand, so a finger moves the
-  view; after drawing, the new element stays selected until it is let go.
-
-### Fixed
-
-- **Narrow and low windows.** The action of a page head moves below the
-  title instead of lying over it; the pages no longer scroll sideways at
-  320 px; the menus of the board head and of the file menu stay inside the
-  window; the sidebar scrolls instead of pressing its parts together in a
-  low window; the list of accounts keeps its columns.
-- **Fingers.** Every control of the shell and its pages is at least 44 px
-  on a touch screen.
-- **Dialogs and scrollbars.** The head of a long dialog stays while its
-  body scrolls; scrollbars are thin and follow the theme; "All workspaces"
-  in the switcher has the colours of the other entries.
-- **Ctrl+C pressed again and again while the server stops** no longer ends
-  it with a traceback and exit code -2. The line in the log for a further
-  Ctrl+C was written from within the handler of the signal; when the signal
-  came in while another line was being written, the two writes ran into each
-  other. The event loop writes that line now.
-
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, the
 sidebar also beside every board, boards as cards with previews, boards that
-work with fingers and pens, PNG images of the server with color emoji and
-Chinese, Japanese, and Korean text, a sturdier core, and a test script that
-runs every section and names those that fail.
+work with fingers and pens, pages that fit narrow, low, and touch screens, PNG
+images of the server with color emoji and Chinese, Japanese, and Korean text,
+a sturdier core, and a test script that runs every section and names those
+that fail.
 
 ### Added
 
-- **Fingers and pens on the board.** Two fingers pan and zoom the board
-  around the point between them; a second finger drops what the first one
+- **Fingers and pens on the board.** On a touch screen a board opens with
+  the hand, so a finger moves the view; after drawing, the new element stays
+  selected until it is let go, and then the hand returns. Two fingers pan and
+  zoom the board around the point between them; a second finger drops what the first one
   began. A touch that the system cancels changes nothing, and a pinch or a
   double tap on the bars no longer zooms the page. Handles reach further for
   a finger or a pen than for the mouse, and a finger that drifts a little
@@ -95,9 +70,10 @@ runs every section and names those that fail.
   `countPath` only for a tool that names them; the tool interface stays at
   version 1. See [docs/extending.md](docs/extending.md).
 - **`rail` in the layout of a tool page.** A page with `{full: true, rail:
-  true}` fills the window beside the rail of the sidebar; below 720 px
-  `context.openSidebar` opens the sidebar as a drawer from a button of the
-  page. See [docs/extending.md](docs/extending.md).
+  true}` fills the window beside the sidebar, in the form it has on every
+  page: from 1280 px the column or the rail as chosen, from 720 px the rail,
+  which unfolds over the page; below 720 px `context.openSidebar` opens the
+  sidebar as a drawer from a button of the page. See [docs/extending.md](docs/extending.md).
 - **`manypens migrate --to REVISION`** takes one chain of migrations
   (`--chain core`, `draw`, or an extension) to a given revision, also back
   to an earlier one or to `base`. Going back lists what each downgrade
@@ -167,10 +143,11 @@ runs every section and names those that fail.
   names of the folded rail appear beside its icons, and while the drawer is
   open on a phone, its top bar is out of reach like the page. A notice that
   signing out failed can be closed and goes away on another page.
-- **The sidebar on a board.** A board has the rail of the sidebar on its
-  left, whatever was chosen on the other pages; unfolded, the sidebar lies
-  over the board without moving it and closes with Escape, a click next to
-  it, or a link. Below 720 px a button in the head of the board opens it as
+- **The sidebar on a board.** A board lies beside the sidebar like every
+  other page: from 1280 px the column or the rail as chosen, with the drawing
+  kept in place when the sidebar folds or unfolds; from 720 px the rail,
+  which unfolds over the board without moving it and closes with Escape, a
+  click next to it, or a link. Below 720 px a button in the head of the board opens it as
   a drawer. Read links still show no sidebar. Head, tools, and participants
   have one height (44 px, 52 px for a finger) and one top edge, and the
   saved state sits in the island of the participants; where the row is
@@ -190,6 +167,15 @@ runs every section and names those that fail.
   and disabling an account ask first. Sign-in shows the mark and the host,
   and settings and administration use cards and tables. The admin log says
   when entries could not be written (`missedEntries`).
+- **Narrow, low, and touch screens.** The action of a page head moves below
+  the title instead of lying over it; the pages do not scroll sideways at
+  320 px; the menus of the board head and of the file menu stay inside the
+  window; the sidebar scrolls in a low window instead of pressing its parts
+  together; the list of accounts keeps its columns. On a touch screen every
+  control of the shell and its pages is at least 44 px. The head of a long
+  dialog stays while its body scrolls, scrollbars are thin and follow the
+  theme, and "All workspaces" in the workspace switcher has the colors of
+  the other entries.
 - **PNG images of the server** draw emoji in color (Noto Color Emoji instead
   of the one-color Noto Emoji; the package grows by about 3 MB) and Chinese,
   Japanese, and Korean text with a font of the system, if it has one
@@ -307,7 +293,11 @@ runs every section and names those that fail.
   has begun: the server answers with `Connection: close` and closes the
   connection, instead of taking in the rest of a large or endless body.
 - **Ctrl+C again while the server stops** ends it with exit code 0 also when
-  it had no work, instead of -2.
+  it had no work, instead of -2, and no longer with a traceback when it is
+  pressed again and again. The line in the log for a further Ctrl+C was
+  written from within the handler of the signal; when the signal came in
+  while another line was being written, the two writes ran into each other.
+  The event loop writes that line now.
 - **A PostgreSQL database whose encoding is not UTF8** is refused by `init`,
   `migrate`, and `serve` with a message and exit code 2. SQL_ASCII ended with
   a traceback, LATIN1 with errors 500 once a text did not fit.
