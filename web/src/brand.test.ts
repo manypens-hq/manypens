@@ -1,6 +1,8 @@
-// The brand files in web/public (logos, favicon, manifest of the web app) use exactly the four colors of brand.css,
-// the colors the interface takes from there. They are edited by hand, so this keeps them and the interface together.
+// The brand files in web/public (logos, favicon, manifest of the web app) and the theme color of the page use exactly
+// the four colors of brand.css, the colors the interface takes from there. They are edited by hand, so this keeps them
+// and the interface together.
 import { describe, expect, it } from "vitest";
+import pageSource from "../index.html?raw";
 import brandSource from "./brand.css?raw";
 
 const BRAND: Record<string, string> = Object.fromEntries(
@@ -55,6 +57,8 @@ describe("The brand files in web/public", () => {
   it("gives the web app the ink as theme color and the paper as background", () => {
     const manifest = JSON.parse(FILES["../public/manifest.webmanifest"]);
     expect(manifest.theme_color).toBe(BRAND["--mp-ink"]);
+    const page = pageSource.match(/<meta name="theme-color" content="(#[0-9a-f]{6})"/i);
+    expect(page?.[1].toLowerCase()).toBe(BRAND["--mp-ink"]);
     expect(manifest.background_color).toBe(BRAND["--mp-paper"]);
   });
 });
