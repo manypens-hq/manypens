@@ -274,7 +274,8 @@ def open_board(
 
     rail: the sidebar folded to its rail, as the person chose it in this browser. From 1280 px the sidebar lies beside
     the board in the form chosen; the points these tests press are measured for the canvas beside the rail. The
-    unfolded sidebar beside a board is checked by tests/e2e/test_sidebar.py (rail=False)."""
+    unfolded sidebar beside a board is checked by tests/e2e/test_sidebar.py (rail=False). The choice is kept in
+    the browser, so a test that goes on to use the sidebar of other pages opens the board with rail=False."""
     ctx = browser.new_context(viewport=viewport or {"width": 1280, "height": 800}, device_scale_factor=1)
     page = ctx.new_page()
     browser_login(page, setup.url, setup.emails[name])
