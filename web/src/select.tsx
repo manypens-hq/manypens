@@ -85,13 +85,15 @@ type Place = {
 
 /** Where the list goes: below the button, or above it where the window has more room there; at the start of the
  * button, or as far left as it must to stay in the window; as high as its entries, or scrolling within the room
- * there is. The corner of the containing block of the list is measured once, while the list still lies at 0, 0
- * of it without its opening animation, so that a containing block other than the window (an ancestor with a
- * transform) moves it no further; placing it again on scrolling and resizing keeps that corner. */
+ * there is. The corner of the containing block of the list is where the list lies, less the offsets it was given,
+ * so that a containing block other than the window (an ancestor with a transform, such as a dialog that is still
+ * opening) moves it no further. While the opening animation of the list itself moves it, the corner measured before
+ * is kept. */
 function placeList(button: HTMLElement, list: HTMLElement, current: Place | null): Place {
   const b = button.getBoundingClientRect();
   const rect = list.getBoundingClientRect();
-  const origin = current?.corner ?? { top: rect.top, left: rect.left };
+  const moving = current !== null && (list.getAnimations?.().length ?? 0) > 0;
+  const origin = moving ? current.corner : { top: rect.top - (current?.top ?? 0), left: rect.left - (current?.left ?? 0) };
   const width = Math.max(list.offsetWidth, b.width);
   // The height of all entries with the border of the list, also where it is cut to the room there is
   const height = list.scrollHeight + list.offsetHeight - list.clientHeight;
@@ -177,11 +179,15 @@ export function Select<V extends string = string>(props: SelectProps<V>) {
     const again = (e: Event) => {
       if (e.target !== list.current) setMoved((n) => n + 1);
     };
+    // The end of an animation (of the list, or of a dialog that was still opening) can move the corner as well
+    const settled = () => setMoved((n) => n + 1);
     window.addEventListener("scroll", again, true);
     window.addEventListener("resize", again);
+    window.addEventListener("animationend", settled, true);
     return () => {
       window.removeEventListener("scroll", again, true);
       window.removeEventListener("resize", again);
+      window.removeEventListener("animationend", settled, true);
     };
   }, [open]);
 

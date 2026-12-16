@@ -405,6 +405,27 @@ def test_the_list_stays_at_its_button_when_the_page_scrolls_or_resizes(browser: 
     expect_beside_its_button(role)
     page.context.close()
 
+    # Opened while the dialog around it still opens (its animation transforms the dialog): once the dialog stands,
+    # the list lies at its button
+    page = signed_in(browser, team)
+    page.goto(f"{team.url}/w/{team.workspace}/members")
+    page.get_by_test_id("member-row").first.wait_for()
+    page.wait_for_timeout(500)
+    transform = page.evaluate(
+        """async () => {
+      document.querySelector('[data-testid=add-member-open]').click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const button = document.getElementById('member-role');
+      const transform = getComputedStyle(button.closest('.modal')).transform;
+      button.click();
+      return transform;
+    }"""
+    )
+    assert transform != "none", "the dialog no longer opens with an animation; this part checks nothing then"
+    page.wait_for_timeout(500)
+    expect_beside_its_button(page.locator("#member-role"))
+    page.context.close()
+
     # In a dialog whose body scrolls, opening the list scrolls the body to the active entry: the list stays put
     page = signed_in(browser, team, device={"viewport": {"width": 568, "height": 320}})
     page.goto(f"{team.url}/w/{team.workspace}/members")
