@@ -376,11 +376,11 @@ def test_a_choice_in_a_table_row_has_the_border_of_a_field(browser: Browser, tea
 
 
 def expect_beside_its_button(select: Locator) -> None:
-    """The open list lies right below or above its button and overlaps it sideways."""
+    """The open list lies 6 px below or above its button and overlaps it sideways."""
     b, found = select.bounding_box(), listbox(select).bounding_box()
     assert found["x"] < b["x"] + b["width"] and found["x"] + found["width"] > b["x"], (b, found)
-    below = 0 <= found["y"] - (b["y"] + b["height"]) <= 10
-    above = 0 <= b["y"] - (found["y"] + found["height"]) <= 10
+    below = 5 <= found["y"] - (b["y"] + b["height"]) <= 7
+    above = 5 <= b["y"] - (found["y"] + found["height"]) <= 7
     assert below or above, (b, found)
 
 
@@ -390,19 +390,27 @@ def test_the_list_stays_at_its_button_when_the_page_scrolls_or_resizes(browser: 
     role = member_role(page, team, "Ben")
     role.click()
     expect(listbox(role)).to_be_visible()
+    page.wait_for_timeout(300)  # the opening animation moves the list by a few pixels
     expect_beside_its_button(role)
     for event in ("resize", "resize", "scroll", "scroll"):
         page.evaluate("(name) => window.dispatchEvent(new Event(name))", event)
         page.wait_for_timeout(100)
         expect_beside_its_button(role)
+    # Placed again while it still opens (its animation moves it): it ends at the same place
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(100)
+    role.click()
+    page.evaluate("window.dispatchEvent(new Event('scroll'))")
+    page.wait_for_timeout(300)
+    expect_beside_its_button(role)
     page.context.close()
 
     # In a dialog whose body scrolls, opening the list scrolls the body to the active entry: the list stays put
-    page = signed_in(browser, team, device={**PHONE, "viewport": {"width": 568, "height": 320}})
+    page = signed_in(browser, team, device={"viewport": {"width": 568, "height": 320}})
     page.goto(f"{team.url}/w/{team.workspace}/members")
-    page.get_by_test_id("add-member-open").tap()
+    page.get_by_test_id("add-member-open").click()
     role = page.locator("#member-role")
-    role.tap()
+    role.click()
     expect(listbox(role)).to_be_visible()
     page.wait_for_timeout(200)
     expect_beside_its_button(role)

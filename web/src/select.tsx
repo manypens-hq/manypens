@@ -73,18 +73,28 @@ export function typeaheadMatch(labels: readonly string[], enabled: readonly bool
   return find(text[0], from < 0 ? 0 : from + 1);
 }
 
-type Place = { top: number; left: number; minWidth: number; maxHeight: number; above: boolean };
+type Place = {
+  top: number;
+  left: number;
+  minWidth: number;
+  maxHeight: number;
+  above: boolean;
+  /** Where the corner of the containing block of the list lies in the window. */
+  corner: { top: number; left: number };
+};
 
 /** Where the list goes: below the button, or above it where the window has more room there; at the start of the
  * button, or as far left as it must to stay in the window; as high as its entries, or scrolling within the room
- * there is. Where the list lies now, less the offsets it was given, is the corner of its containing block, so that a
- * containing block other than the window (an ancestor with a transform) moves it no further. */
+ * there is. The corner of the containing block of the list is measured once, while the list still lies at 0, 0
+ * of it without its opening animation, so that a containing block other than the window (an ancestor with a
+ * transform) moves it no further; placing it again on scrolling and resizing keeps that corner. */
 function placeList(button: HTMLElement, list: HTMLElement, current: Place | null): Place {
   const b = button.getBoundingClientRect();
   const rect = list.getBoundingClientRect();
-  const origin = { top: rect.top - (current?.top ?? 0), left: rect.left - (current?.left ?? 0) };
+  const origin = current?.corner ?? { top: rect.top, left: rect.left };
   const width = Math.max(list.offsetWidth, b.width);
-  const height = list.scrollHeight;
+  // The height of all entries with the border of the list, also where it is cut to the room there is
+  const height = list.scrollHeight + list.offsetHeight - list.clientHeight;
   const below = window.innerHeight - b.bottom - GAP - MARGIN;
   const aboveRoom = b.top - GAP - MARGIN;
   const above = height > below && aboveRoom > below;
@@ -92,7 +102,7 @@ function placeList(button: HTMLElement, list: HTMLElement, current: Place | null
   const shown = Math.min(height, maxHeight);
   const left = Math.max(MARGIN, Math.min(b.left, window.innerWidth - MARGIN - width));
   const top = above ? b.top - GAP - shown : b.bottom + GAP;
-  return { top: top - origin.top, left: left - origin.left, minWidth: b.width, maxHeight, above };
+  return { top: top - origin.top, left: left - origin.left, minWidth: b.width, maxHeight, above, corner: origin };
 }
 
 export function Select<V extends string = string>(props: SelectProps<V>) {
