@@ -23,7 +23,9 @@ Time limits: in SERIAL_MODULES of tests/conftest.py.
 from __future__ import annotations
 
 import contextlib
+import io
 import json
+import logging
 import os
 import random
 import signal
@@ -34,7 +36,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Buffer, Callable, Iterator
 from pathlib import Path
 
 import httpx
@@ -742,6 +744,86 @@ def test_a_further_sigint_after_the_application_has_ended_is_not_lost(
     asyncio.run(server.shutdown())  # the stop of the server and the application is over
     server.handle_exit(signal.SIGINT, None)
     assert cli._noted == [signal.SIGINT]
+
+
+class Stderr(io.RawIOBase):
+    """The file under a stream like stderr: what is written reaches it through the buffer of the
+    stream, whose lock is held meanwhile. A signal set in `arriving` comes in while the bytes go
+    out (its handler runs then), as a real one can come in between two steps of the main thread."""
+
+    def __init__(self) -> None:
+        self.written: list[bytes] = []
+        self.arriving: list[Callable[[], None]] = []
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Buffer) -> int:
+        if self.arriving:
+            self.arriving.pop()()
+        self.written.append(bytes(data))
+        return len(bytes(data))
+
+
+def test_a_further_sigint_while_a_log_line_is_written_is_logged_after_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A further SIGINT while the server stops comes in while a line of the log is being written to
+    stderr. Its handler writes nothing there itself: a write of its own would re-enter the buffer of
+    the stream (RuntimeError, "reentrant call"), and raised out of the handler, that error ended the
+    process with a traceback. The event loop writes the line of the further signal after the one
+    being written, both whole."""
+    import asyncio
+
+    import uvicorn
+
+    from manypens import cli
+
+    raw = Stderr()
+    stream = io.TextIOWrapper(io.BufferedWriter(raw), write_through=True)
+    handler = logging.StreamHandler(stream)
+    errors: list[BaseException | None] = []
+    handler.handleError = lambda record: errors.append(sys.exception())  # type: ignore[method-assign]
+    logger = logging.getLogger("manypens")
+    caplog.set_level(logging.INFO, logger="manypens")
+    logger.addHandler(handler)
+    server = cli._server(uvicorn.Config(app=lambda *args: None, log_config=None))
+
+    async def stopping() -> None:
+        server.handle_exit(signal.SIGINT, None)  # the first signal: the stop begins
+        raw.arriving.append(lambda: server.handle_exit(signal.SIGINT, None))
+        logger.info("A line of the stop")  # being written when the further signal comes in
+        assert not raw.arriving
+        await asyncio.sleep(0)  # the event loop runs what the handler left to it
+
+    try:
+        asyncio.run(stopping())
+    finally:
+        logger.removeHandler(handler)
+    assert errors == []
+    assert b"".join(raw.written).decode().splitlines() == [
+        "A line of the stop",
+        f"Stop signal SIGINT again: the server is stopping already and ends within "
+        f"{cli.SHUTDOWN_GRACE_S} s of the first one",
+    ]
+
+
+def test_a_further_sigint_without_a_running_event_loop_is_not_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A further SIGINT that comes in while no event loop runs to write its line (before the
+    server's loop has started, or after it has ended, before the handler is replaced): the line is
+    left out and the stop goes on, nothing is raised from the handler."""
+    import uvicorn
+
+    from manypens import cli
+
+    caplog.set_level(logging.INFO, logger="manypens")
+    server = cli._server(uvicorn.Config(app=lambda *args: None, log_config=None))
+    server.handle_exit(signal.SIGINT, None)
+    server.handle_exit(signal.SIGINT, None)
+    assert server.should_exit
+    assert "Stop signal SIGINT again" not in caplog.text
 
 
 # `manypens serve` with a thread that works on after the application has ended, as the build of an

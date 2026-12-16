@@ -27,6 +27,11 @@ release may change.
 - **Dialogs and scrollbars.** The head of a long dialog stays while its
   body scrolls; scrollbars are thin and follow the theme; "All workspaces"
   in the switcher has the colours of the other entries.
+- **Ctrl+C pressed again and again while the server stops** no longer ends
+  it with a traceback and exit code -2. The line in the log for a further
+  Ctrl+C was written from within the handler of the signal; when the signal
+  came in while another line was being written, the two writes ran into each
+  other. The event loop writes that line now.
 
 ## 0.3.0
 

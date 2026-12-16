@@ -442,6 +442,7 @@ def _server(config):
     """The uvicorn server of `manypens serve`: once it stops accepting connections, it ends the open WebSockets and
     streams of the application (manypens.core.shutdown) before it waits for the requests that are still running, and
     it waits for them only until SHUTDOWN_GRACE_S - SHUTDOWN_END_S after the signal."""
+    import asyncio
     import threading
 
     import uvicorn
@@ -486,8 +487,16 @@ def _server(config):
             # stop goes on as it is. Forcing it would skip the end of the application (the answers of the cancelled
             # requests, the end of its worker processes, the database) and leave its tasks to be cancelled with a
             # traceback; the stop ends within SHUTDOWN_GRACE_S of the first signal anyway.
-            log.info("Stop signal %s again: the server is stopping already and ends within %d s of the first one",
-                     signal.Signals(sig).name, SHUTDOWN_GRACE_S)
+            # The line in the log is written by the event loop, not here: a signal handler runs in the main thread
+            # between two steps of whatever runs there, also in the middle of a log line being written to stderr.
+            # A write of its own would re-enter that stream, which raises RuntimeError ("reentrant call"); raised
+            # out of the handler, it ended the process with a traceback.
+            try:
+                asyncio.get_running_loop().call_soon_threadsafe(
+                    log.info, "Stop signal %s again: the server is stopping already and ends within %d s of the first "
+                    "one", signal.Signals(sig).name, SHUTDOWN_GRACE_S)
+            except RuntimeError:
+                pass  # no event loop runs (any more) to write it: the line is left out, the stop goes on as it is
 
         @contextlib.contextmanager
         def capture_signals(self):
