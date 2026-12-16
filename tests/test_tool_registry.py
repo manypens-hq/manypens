@@ -95,6 +95,7 @@ def test_the_whiteboard_announces_itself_through_its_entry_point():
             css=("static/draw.css",),
             public=("/r",),
             icon="pen",
+            order=10,
         ),
         "manypens.draw.models",
     )
