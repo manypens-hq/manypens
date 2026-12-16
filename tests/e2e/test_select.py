@@ -193,7 +193,10 @@ def test_escape_closes_without_a_change_and_keeps_the_focus(browser: Browser, te
     dialog = page.get_by_test_id("create-key")
     role = dialog.locator("#key-role")
     expect(role).to_have_accessible_name("Role")
-    role.focus()
+    # Reach the combobox the way a keyboard user does, so every browser shows its focus ring
+    dialog.locator("#key-name").focus()
+    page.keyboard.press("Tab")
+    expect(role).to_be_focused()
     role.press("ArrowDown")
     role.press("ArrowDown")
     expect_active(role, "Viewer")
@@ -448,7 +451,7 @@ def test_a_native_select_of_a_tool_keeps_the_look_of_its_place(browser: Browser,
         """() => {
       const filter = document.createElement('span');
       filter.className = 'filter-select';
-      filter.innerHTML = '<label for="tool-filter">Mission</label>'
+      filter.innerHTML = '<label for="tool-filter">Status</label>'
         + '<select id="tool-filter"><option>all</option></select>';
       const form = document.createElement('form');
       form.className = 'modal-form';
