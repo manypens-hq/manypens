@@ -31,24 +31,39 @@ WORKSPACE = "Product design and research team workspace"
 LANGUAGES = {"en": "Olga", "de": "Otto"}
 
 
+LONG_BOARD = "Quarterly planning of the product roadmap and the research of the design team"
+
+
 class Team:
-    def __init__(self, instance: Instance, emails: dict[str, str], workspaces: dict[str, str], boards: dict[str, str]):
+    def __init__(
+        self,
+        instance: Instance,
+        emails: dict[str, str],
+        workspaces: dict[str, str],
+        boards: dict[str, str],
+        long_boards: dict[str, str],
+        long_links: dict[str, str],
+    ):
         self.instance = instance
         self.url = instance.url
         self.emails = emails
         self.workspaces = workspaces
         self.boards = boards
+        # per owner a board with a name far longer than the head of a phone, and the token of a read link to it
+        self.long_boards = long_boards
+        self.long_links = long_links
 
 
 @pytest.fixture(scope="module")
 def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
-    """Per language an owner with a workspace with a long name and one board in it, shared by a read link."""
+    """Per language an owner with a workspace with a long name and one board in it, shared by a read link, and a
+    second board with a very long name, shared by a read link as well."""
     started = _instance(Path(tmp_path_factory.mktemp("responsive")))
     instance = next(started)
     try:
         emails = api_create_accounts(instance, list(LANGUAGES.values()))
         api_set_language(instance.url, emails["Otto"], "de")
-        workspaces, boards = {}, {}
+        workspaces, boards, long_boards, long_links = {}, {}, {}, {}
         for name, email in emails.items():
             workspaces[name] = api_create_workspace(instance.url, WORKSPACE, email)
             c = api_client(instance.url)
@@ -62,9 +77,15 @@ def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
                 ).json()["id"]
                 # a read link: the head of the board then names them on its share button, which makes it wider
                 c.post(f"/api/boards/{boards[name]}/read-links", headers=csrf).raise_for_status()
+                long_boards[name] = c.post(
+                    f"/api/workspaces/{workspaces[name]}/boards", json={"name": LONG_BOARD}, headers=csrf
+                ).json()["id"]
+                link = c.post(f"/api/boards/{long_boards[name]}/read-links", headers=csrf)
+                link.raise_for_status()
+                long_links[name] = link.json()["token"]
             finally:
                 c.close()
-        yield Team(instance, emails, workspaces, boards)
+        yield Team(instance, emails, workspaces, boards, long_boards, long_links)
     finally:
         started.close()
 
@@ -210,7 +231,8 @@ def test_the_menus_of_the_board_head_open_inside_the_window(
     head = page.get_by_test_id("board-head")
     assert head.evaluate(INSIDE)
     buttons = head.locator(".menubar .menu-button")
-    assert buttons.count() >= 3
+    # on a phone the menus are folded into one button (its entries: the tests of the folded head below)
+    assert buttons.count() >= (1 if width <= 720 else 3)
     for i in range(buttons.count()):
         button = buttons.nth(i)
         button.scroll_into_view_if_needed()
@@ -221,6 +243,132 @@ def test_the_menus_of_the_board_head_open_inside_the_window(
         assert menu.evaluate(INSIDE), button.text_content()
         page.keyboard.press("Escape")
         expect(page.locator(".menu-list")).to_have_count(0)
+    page.context.close()
+
+
+# The name of a board in its head: how wide it is shown, and whether it ends in an ellipsis
+NAME_SHOWN = """
+(el) => ({ width: el.getBoundingClientRect().width, cut: el.scrollWidth > el.clientWidth + 1,
+           ellipsis: getComputedStyle(el).textOverflow === "ellipsis" && getComputedStyle(el).whiteSpace === "nowrap" })
+"""
+LOCALES = Path(__file__).resolve().parents[2] / "web" / "draw" / "locales"
+MENU_KEYS = ["file.menu", "edit.menu", "arrange.menu", "help.menu"]
+
+
+def menu_names(lang: str) -> list[str]:
+    """The names of the menus of the head in a language, as its locale file of the drawing tool has them."""
+    text = (LOCALES / f"{lang}.ts").read_text(encoding="utf-8")
+    return [re.search(rf'"{re.escape(key)}": "([^"]+)"', text).group(1) for key in MENU_KEYS]  # type: ignore[union-attr]
+
+
+def check_folded_head(page: Page, width: int, groups: list[str]) -> None:
+    """The head of a board on a phone: inside the window, the long name at least 6rem wide and cut off with an
+    ellipsis, its full text a hint on a tap, and the menus folded into one button that reaches every one of them."""
+    assert page.evaluate(SIDEWAYS) <= 1
+    head = page.get_by_test_id("board-head")
+    assert head.evaluate(INSIDE)
+    assert page.evaluate(HEAD_OVERLAPS) == []
+    name = head.get_by_test_id("board-name")
+    expect(name).to_have_text(LONG_BOARD)
+    shown = name.evaluate(NAME_SHOWN)
+    assert shown["width"] >= 96, (width, shown)
+    assert shown["cut"] and shown["ellipsis"]
+    # the whole name as a hint, on a tap as well
+    expect(name).to_have_attribute("data-tip", LONG_BOARD)
+    name.tap()
+    expect(page.locator(".tip.shown")).to_have_text(LONG_BOARD)
+    # one button for the menus, at the end of the head and large enough for a finger
+    for menu in ("menu-file", "menu-edit", "menu-arrange", "menu-help"):
+        expect(page.get_by_test_id(menu)).to_have_count(0)
+    more = head.get_by_test_id("menu-more")
+    found = more.bounding_box()
+    assert found["width"] >= 44 and found["height"] >= 44
+    assert found["x"] + found["width"] == pytest.approx(head.bounding_box()["x"] + head.bounding_box()["width"], abs=8)
+    more.tap()
+    menu = page.get_by_role("menu")
+    expect(menu).to_be_visible()
+    assert menu.evaluate(INSIDE)
+    # every menu is a part of the list under its name, and each of its entries can be scrolled into reach
+    expect(menu.get_by_role("group")).to_have_count(len(groups))
+    for i, label in enumerate(groups):
+        group = menu.get_by_role("group").nth(i)
+        expect(group).to_have_accessible_name(label)
+        entries = group.get_by_role("menuitem")
+        assert entries.count() >= 1
+        for j in range(entries.count()):
+            entries.nth(j).scroll_into_view_if_needed()
+            assert entries.nth(j).evaluate(INSIDE), (label, j)
+    # an entry does what it does in the row of menus: the last one opens the keyboard shortcuts
+    menu.get_by_role("menuitem").last.tap()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    expect(page.get_by_role("menu")).to_have_count(0)
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+@pytest.mark.parametrize("width", [320, 390])
+def test_on_a_phone_the_board_name_stays_readable_and_the_menus_fold_into_one(
+    browser: Browser, team: Team, width: int, lang: str
+):
+    page = open_page(browser, team, lang, width)
+    go(page, f"{team.url}/draw/b/{team.long_boards[LANGUAGES[lang]]}")
+    check_folded_head(page, width, menu_names(lang))
+    page.context.close()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_on_a_phone_a_viewer_finds_the_role_and_the_menus_in_the_folded_head(browser: Browser, team: Team, width: int):
+    """A guest of a read link (without an account, so in English): the role is the first line of the folded menu
+    and its description, and there are only the menus a viewer has."""
+    context = browser.new_context(viewport={"width": width, "height": 800}, **PHONE)
+    page = context.new_page()
+    page.goto(f"{team.url}/draw/r#{team.long_links['Olga']}")
+    page.get_by_test_id("board-head").wait_for()
+    page.wait_for_timeout(200)
+    role = "Read link · View only"
+    expect(page.get_by_test_id("board-role")).to_have_count(0)
+    more = page.get_by_test_id("menu-more")
+    expect(more).to_have_attribute("aria-description", role)
+    more.tap()
+    expect(page.locator(".menu-list .menu-note")).to_have_text(role)
+    page.keyboard.press("Escape")
+    check_folded_head(page, width, ["File", "Help"])
+    context.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_on_a_tablet_the_grips_of_the_bars_take_a_finger(browser: Browser, team: Team, theme: str):
+    """With a coarse pointer every grip is a target of at least 44 px each way that is hit at its edges as well; the
+    stroke in it keeps its size."""
+    page = open_page(browser, team, "en", 1024, 768, theme=theme)
+    go(page, f"{team.url}/draw/b/{team.boards['Olga']}")
+    for bar in ("toolbar", "viewbar", "participants"):
+        grip = page.get_by_test_id(f"{bar}-grip")
+        found = grip.bounding_box()
+        assert found["width"] >= 44 and found["height"] >= 44, (bar, found)
+        # the grip takes a finger anywhere in its box: points 4 px inside each edge (the corners are rounded)
+        missed = grip.evaluate(
+            """(el) => { const r = el.getBoundingClientRect(), found = [];
+                for (const x of [r.left + 4, (r.left + r.right) / 2, r.right - 4])
+                  for (const y of [r.top + 4, (r.top + r.bottom) / 2, r.bottom - 4])
+                    if (document.elementFromPoint(x, y) !== el) found.push([x - r.left, y - r.top]);
+                return found; }"""
+        )
+        assert missed == [], (bar, missed)
+        stroke = grip.evaluate("(el) => { const s = getComputedStyle(el, '::before'); return [s.width, s.height]; }")
+        assert stroke in (["4px", "20px"], ["24px", "4px"]), (bar, stroke)
+    # the grip lies beside the tools, not on them
+    tool = page.get_by_test_id("tool-select").bounding_box()
+    grip = page.get_by_test_id("toolbar-grip").bounding_box()
+    assert grip["x"] + grip["width"] <= tool["x"] + 0.5
+    page.context.close()
+
+
+def test_with_a_mouse_the_grips_keep_their_size(browser: Browser, team: Team):
+    page = open_page(browser, team, "en", 1280, 800, touch=False)
+    go(page, f"{team.url}/draw/b/{team.boards['Olga']}")
+    assert page.get_by_test_id("toolbar-grip").bounding_box()["width"] == pytest.approx(12, abs=0.5)
+    assert page.get_by_test_id("viewbar-grip").bounding_box()["height"] == pytest.approx(12, abs=0.5)
+    assert page.get_by_test_id("participants-grip").bounding_box()["width"] == pytest.approx(12, abs=0.5)
     page.context.close()
 
 

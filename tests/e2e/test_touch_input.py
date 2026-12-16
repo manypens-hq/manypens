@@ -462,7 +462,8 @@ def test_buttons_are_large_enough_for_a_finger(browser: Browser, fresh_instance,
     )
     assert len(sizes) > 10
     assert [s for s in sizes if s[1] < 44 or s[2] < 44] == []
-    page.get_by_test_id("menu-arrange").tap()
+    # on a phone the menus are folded into one button at the end of the head
+    page.get_by_test_id("menu-more" if device is PHONE else "menu-arrange").tap()
     items = page.locator(".menu-list button").evaluate_all("els => els.map(e => e.offsetHeight)")
     assert items and min(items) >= 44
 
@@ -700,3 +701,21 @@ def test_selection_chosen_on_the_toolbar_stays_after_letting_go(browser: Browser
     expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", "")
     page.wait_for_timeout(300)
     assert canvas_tool(page) == "select"
+
+
+@pytest.mark.parametrize("bar", ["toolbar", "viewbar"])
+def test_a_finger_drags_a_bar_by_the_edge_of_its_grip(browser: Browser, fresh_instance, bar):
+    """On a tablet a finger that lands 44 px into a bar from its start, well beyond the small stroke of the grip,
+    still takes the bar along: the grip, not the first button, is there."""
+    _setup, page = board_with_rect(browser, fresh_instance, TABLET)
+    before = page.locator(f".{bar}").bounding_box()
+    if bar == "toolbar":
+        start = (before["x"] + 44, before["y"] + before["height"] / 2)
+    else:
+        start = (before["x"] + before["width"] / 2, before["y"] + 44)
+    # the toolbar lies at the top, the view controls at the bottom: each is dragged into the open canvas
+    dy = 160 if bar == "toolbar" else -160
+    Fingers(page).drag(start, (start[0] + 120, start[1] + dy))
+    after = page.locator(f".{bar}").bounding_box()
+    assert after["x"] - before["x"] == pytest.approx(120, abs=2)
+    assert after["y"] - before["y"] == pytest.approx(dy, abs=2)

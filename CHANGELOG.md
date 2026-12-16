@@ -5,6 +5,21 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
+## Unreleased
+
+### Changed
+
+- **The head of a board on a phone.** Below 720 px the menus File, Edit,
+  Arrange, and Help fold into one "···" button at the end of the head, each
+  under its own name in its list; for a viewer the role moves from the head
+  to the top of that list. The name of the board keeps the room the buttons
+  leave, at least 6rem on a phone of 320 px, ends in an ellipsis, and shows
+  in full on hover or on a tap.
+- **Grips for a finger.** With a coarse pointer the grips of the tool bar,
+  the view controls, and the participants are 44 px each way, so a finger
+  on a tablet takes a bar along at once; the stroke in them keeps its size,
+  and with a mouse nothing changes.
+
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, the
