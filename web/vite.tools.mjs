@@ -112,7 +112,9 @@ export function sharedModules() {
 
 /** The module that stands for the shared module `name` in a bundle: it reads the instance of the shell and its
  * exports `names`, after checking the version of the tool interface and that the names the tool uses are there (the
- * list comes into the bundle at the end of the build; without it, as in development, nothing is checked).
+ * list comes into the bundle at the end of the build; without it, as in development, nothing is checked). Every
+ * export reads its name in a call marked as pure, so the build leaves out the reads of the names no module of the
+ * tool takes; a name the tool takes is read once, as a plain property of the module.
  * @param {string} name
  * @param {string[]} names */
 export function shim(name, names) {
@@ -126,8 +128,8 @@ export function shim(name, names) {
     `const missing = [${JSON.stringify(USED + name)}].filter((n) => !n.startsWith("@@") && !(n in m));`,
     "if (missing.length)",
     `  throw new Error(${JSON.stringify("The shell does not provide ")} + missing.join(", ") + ${JSON.stringify(` of the module ${name}`)});`,
-    "export default m.default ?? m;",
-    ...names.map((n) => `export const ${n} = m.${n};`),
+    "export default /* @__PURE__ */ (() => m.default ?? m)();",
+    ...names.map((n) => `export const ${n} = /* @__PURE__ */ (() => m.${n})();`),
     "",
   ].join("\n");
 }
