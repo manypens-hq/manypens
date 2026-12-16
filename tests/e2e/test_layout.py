@@ -455,3 +455,175 @@ def test_a_closed_connection_says_so_in_the_island_and_above_the_board(browser: 
     expect(state).to_have_text(texts["editor.closedShort"])
     expect(page.get_by_test_id("closed-hint")).to_have_text(texts["editor.closed"])
     page.context.close()
+
+
+def top_islands(page: Page) -> dict[str, dict]:
+    return {
+        name: page.locator(selector).bounding_box()
+        for name, selector in (
+            ("head", ".board-head"),
+            ("tools", ".toolbar"),
+            ("participants", ".participants"),
+        )
+    }
+
+
+@pytest.mark.parametrize("width", [1920, 1440, 1024])
+@pytest.mark.parametrize("finger", [False, True], ids=["mouse", "finger"])
+def test_the_islands_at_the_top_share_one_height_and_one_top_edge(browser: Browser, fresh_instance, width, finger):
+    """Head, tools, and participants are islands of the same height (44 px, 52 px for a finger) at the same distance
+    from the top of the canvas, as long as they fit side by side; where the tools with their larger buttons for a
+    finger do not, they take the next row, still with the same height."""
+    setup = create_board(fresh_instance, ("Anna", "Ben"))
+    page = browser.new_context(viewport={"width": width, "height": 800}, has_touch=finger, is_mobile=finger).new_page()
+    browser_login(page, setup.url, setup.emails["Anna"])
+    page.evaluate("localStorage.setItem('manypens.grid', 'off')")
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(page)
+    height = 52 if finger else 44
+    islands = top_islands(page)
+    for name, box in islands.items():
+        assert box["height"] == pytest.approx(height, abs=0.5), (name, box)
+    level = not (finger and width == 1024)
+    for name, box in islands.items():
+        if name == "tools" and not level:
+            assert box["y"] == pytest.approx(MARGIN + height + 8, abs=1), box
+        else:
+            assert box["y"] == pytest.approx(MARGIN, abs=0.5), (name, box)
+    # Side by side, none covering another
+    row = sorted((b for n, b in islands.items() if level or n != "tools"), key=lambda b: b["x"])
+    for a, b in zip(row, row[1:], strict=False):
+        assert a["x"] + a["width"] <= b["x"], (a, b)
+    page.context.close()
+
+
+def test_where_the_row_is_tight_the_head_and_the_read_links_get_shorter(browser: Browser, fresh_instance):
+    """In a window too narrow for the three islands side by side, the head shows only the arrow back and then the
+    read links only their icon, as far as that keeps them in one row; both keep their names for screen readers and
+    as tooltips. Wide windows show both names."""
+    setup = create_board(fresh_instance, ("Anna", "Ben"))
+    page = browser.new_context(viewport={"width": 1440, "height": 800}).new_page()
+    browser_login(page, setup.url, setup.emails["Anna"])
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(page)
+    back, share = page.get_by_test_id("board-back"), page.get_by_test_id("board-share")
+    expect(back).to_contain_text("Team A")
+    expect(share).to_have_text("Read links")
+    expect(back).not_to_have_attribute("data-tip", re.compile("."))
+    # 1060 px: the short head is enough
+    page.set_viewport_size({"width": 1060, "height": 800})
+    expect(back.locator(".board-back-name")).to_be_hidden()
+    expect(back).to_have_accessible_name("Back to Team A")
+    expect(back).to_have_attribute("data-tip", "Back to Team A")
+    expect(share.locator(".island-label")).to_be_visible()
+    assert {b["y"] for b in top_islands(page).values()} == {MARGIN}
+    # 1024 px: the read links show only their icon as well
+    page.set_viewport_size({"width": 1024, "height": 800})
+    expect(share.locator(".island-label")).to_be_hidden()
+    expect(share).to_have_accessible_name("Read links")
+    expect(share).to_have_attribute("data-tip", "Read links")
+    assert {b["y"] for b in top_islands(page).values()} == {MARGIN}
+    # Back in a wide window, both names return
+    page.set_viewport_size({"width": 1440, "height": 800})
+    expect(back.locator(".board-back-name")).to_be_visible()
+    expect(share.locator(".island-label")).to_be_visible()
+    # Opened at once in such a window: the island of the participants gets wider after the first sync (the state
+    # of the connection), and the row is laid out again
+    direct = browser.new_context(viewport={"width": 1000, "height": 800}).new_page()
+    browser_login(direct, setup.url, setup.emails["Anna"])
+    direct.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(direct)
+    expect(direct.get_by_test_id("board-share").locator(".island-label")).to_be_hidden()
+    assert {b["y"] for b in top_islands(direct).values()} == {MARGIN}
+    direct.context.close()
+    # An editor has no read links: the short head keeps the row at 1024 px
+    ben = browser.new_context(viewport={"width": 1024, "height": 800}).new_page()
+    browser_login(ben, setup.url, setup.emails["Ben"])
+    ben.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(ben)
+    expect(ben.get_by_test_id("board-back")).to_have_accessible_name("Back to Team A")
+    assert {b["y"] for b in top_islands(ben).values()} == {MARGIN}
+    for p in (page, ben):
+        p.context.close()
+
+
+@pytest.mark.parametrize("preset", ["standard", "toolsLeft"])
+def test_bars_at_the_left_edge_stay_clear_of_the_rail(browser: Browser, fresh_instance, preset):
+    """The canvas begins right of the rail of the sidebar: bars at the left edge, in a built-in or a stored
+    arrangement, keep their distance from it instead of lying under it."""
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup, viewport={"width": 1440, "height": 900})
+    rail = page.get_by_test_id("sidebar").bounding_box()
+    page.get_by_test_id("layout-open").click()
+    page.get_by_test_id(f"layout-{preset}").click()
+    page.keyboard.press("Escape")
+    page.reload()
+    wait_synced(page)
+    at_left = 0
+    for name in ("toolbar", "viewbar"):
+        b = bar(page, name)
+        if b["x"] < rail["width"] + 100:  # at the left edge of the canvas
+            assert b["x"] == pytest.approx(rail["x"] + rail["width"] + MARGIN, abs=1), (name, b)
+            at_left += 1
+    assert at_left >= 1
+    head = page.get_by_test_id("board-head").bounding_box()
+    assert head["x"] == pytest.approx(rail["width"] + MARGIN, abs=1)
+    page.context.close()
+
+
+def test_the_row_is_laid_out_again_when_the_head_grows(browser: Browser, fresh_instance):
+    """The head can get wider by itself (a late font, a longer name): the tools then make room instead of lying
+    under it."""
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup, viewport={"width": 1440, "height": 800})
+    longer = "A board with a much longer name than before"
+    page.get_by_test_id("board-name").evaluate("(el, name) => { el.textContent = name; }", longer)
+    head = page.get_by_test_id("board-head").bounding_box()
+
+    def apart(tools: dict) -> bool:
+        return tools["x"] >= head["x"] + head["width"] or tools["y"] >= head["y"] + head["height"]
+
+    eventually(lambda: bar(page, "toolbar"), apart, timeout=3, page=page)
+    page.context.close()
+
+
+@pytest.mark.parametrize(
+    ("finger", "name", "people"),
+    [(False, "Anna", 2), (True, "Anna", 1), (True, "Anna", 2), (True, "Ben", 3)],
+    ids=["mouse-owner-2", "finger-owner-1", "finger-owner-2", "finger-editor-3"],
+)
+def test_the_shorter_row_settles_at_every_width(browser: Browser, fresh_instance, finger, name, people):
+    """At the widths where the head and the read links just fit with or without their text, the row settles on one
+    form instead of switching back and forth, and no island covers another."""
+    names = ("Anna", "Ben", "Cleo")[: max(people, 2)]
+    setup = create_board(fresh_instance, names)
+    others = [open_board(browser, setup, n) for n in names[:people] if n != name]
+    page = browser.new_context(viewport={"width": 1000, "height": 800}, has_touch=finger, is_mobile=finger).new_page()
+    browser_login(page, setup.url, setup.emails[name])
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(page)
+    expect(page.get_by_test_id("participant")).to_have_count(len(others) + 1)
+    for width in [*range(1000, 1190, 3), *range(1190, 1000, -5)]:
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(120)
+        changes = page.evaluate(
+            """() => new Promise((done) => {
+                let n = 0;
+                const watch = new MutationObserver((list) => { n += list.length; });
+                for (const el of document.querySelectorAll('.board-head, [data-testid=board-share]'))
+                    watch.observe(el, { attributes: true, attributeFilter: ['class'] });
+                setTimeout(() => { watch.disconnect(); done(n); }, 300);
+            })"""
+        )
+        assert changes == 0, (width, changes)
+        boxes = sorted(top_islands(page).values(), key=lambda b: b["x"])
+        for a, b in zip(boxes, boxes[1:], strict=False):
+            if abs(a["y"] - b["y"]) < 1:
+                assert a["x"] + a["width"] <= b["x"] + 0.5, (width, a, b)
+        # With the circles of two participants and a mouse the row fits from 1046 px on; below, the tools take the
+        # next row
+        if not finger and width >= 1046:
+            assert {b["y"] for b in top_islands(page).values()} == {MARGIN}, width
+    page.context.close()
+    for other in others:
+        other.context.close()

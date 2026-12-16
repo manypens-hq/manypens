@@ -155,8 +155,11 @@ The shell lists every tool in its sidebar. Once a workspace is known (the one a 
 `setWorkspace`, or the one this browser remembers), the entry of a tool leads to `<path>/w/<id>`
 of the tool, and the workspace switcher keeps the tool of the page: a tool that serves that path
 opens in the chosen workspace. `layout(path)` returning `{full: true}` gives the page the whole
-window without the sidebar, for a canvas that brings its own way back. The shell has no top bar
-any more: `head` in the layout is still accepted and `context.head` is still there, but it is
+window without the sidebar, for a canvas that brings its own way back. With `rail: true` as well,
+the page keeps the sidebar as a rail of 64 px on its left, whatever the person chose on other
+pages, and the sidebar unfolds over the page without moving it. Below 720 px there is no rail:
+`context.openSidebar` is then a function that opens the sidebar as a drawer, for a button of the
+page (it is `null` everywhere else). The shell has no top bar any more: `head` in the layout is still accepted and `context.head` is still there, but it is
 always `null`, so a tool that put its controls into that slot shows them on its own page instead.
 
 ## Providers

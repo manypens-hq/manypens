@@ -50,6 +50,7 @@ export const de: Record<DrawTextKey, string> = {
   "boards.previewNone": "Keine Vorschau",
   "board.noAccess": "Board nicht gefunden oder kein Zugriff.",
   "board.backTo": "Zurück zu {name}",
+  "board.openSidebar": "Menü öffnen",
   "tool.select": "Auswahl",
   "tool.hand": "Hand (Ansicht verschieben)",
   "tool.rectangle": "Rechteck",

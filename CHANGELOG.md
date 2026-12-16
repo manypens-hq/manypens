@@ -28,6 +28,10 @@ release may change.
   choice. Until a preview is drawn, the card says why there is none. Creating
   and renaming a board happen in a dialog, and deleting one asks first; both
   are in the "···" menu of the board.
+- **`rail` in the layout of a tool page.** A page with `{full: true, rail:
+  true}` fills the window beside the rail of the sidebar; below 720 px
+  `context.openSidebar` opens the sidebar as a drawer from a button of the
+  page. See [docs/extending.md](docs/extending.md).
 
 ### Changed
 
@@ -36,6 +40,13 @@ release may change.
   reach like the page; the names of the folded sidebar appear beside its
   icons. On a board the saved state sits in the island of the participants,
   and the toolbar is 44 px high.
+- **The sidebar on a board.** A board has the rail of the sidebar on its
+  left, whatever was chosen on the other pages; unfolded, the sidebar lies
+  over the board without moving it and closes with Escape, a click next to
+  it, or a link. Below 720 px a button in the head of the board opens it as
+  a drawer. Read links still show no sidebar. Head, tools, and participants
+  have one height and one top edge; where the row is tight, the head shows
+  only the arrow back and the read links only their icon.
 
 ### Changed
 

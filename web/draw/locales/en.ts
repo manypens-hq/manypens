@@ -49,6 +49,7 @@ export const en = {
   "boards.previewNone": "No preview",
   "board.noAccess": "Board not found or no access.",
   "board.backTo": "Back to {name}",
+  "board.openSidebar": "Open menu",
   "tool.select": "Select",
   "tool.hand": "Hand (move the view)",
   "tool.rectangle": "Rectangle",

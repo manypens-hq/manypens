@@ -101,9 +101,10 @@ function overlaps(a: Rect, b: Rect, gap: number): boolean {
  * Top left corner for a dropped bar at which it covers no other bar (the participants could otherwise be pushed
  * under the view bar and were then neither visible nor reachable). If the spot is free, it stays; otherwise the
  * nearest free spot directly next to one of the covered bars, completely on the area. If there is none, the wanted
- * spot stays (very small area).
+ * spot stays (very small area). With `sameRow` a free spot to the left or right of a covered bar wins over a nearer
+ * one above or below it: the bars at the top then stay level as long as there is room.
  */
-export function freeSpot(want: Rect, others: Rect[], area: Size, gap = PANEL_GAP): { left: number; top: number } {
+export function freeSpot(want: Rect, others: Rect[], area: Size, gap = PANEL_GAP, sameRow = false): { left: number; top: number } {
   const fits = (r: Rect) =>
     r.left >= DOCK_EDGE - 0.5 && r.top >= DOCK_EDGE - 0.5 && r.left + r.width <= area.width - DOCK_EDGE + 0.5 &&
     r.top + r.height <= area.height - DOCK_EDGE + 0.5 && !others.some((o) => overlaps(r, o, gap));
@@ -121,7 +122,8 @@ export function freeSpot(want: Rect, others: Rect[], area: Size, gap = PANEL_GAP
   let bestDist = Infinity;
   for (const c of candidates) {
     const r = { ...want, left: c.left, top: c.top };
-    const d = Math.hypot(c.left - want.left, c.top - want.top);
+    // A spot in the same row comes before every other one
+    const d = Math.hypot(c.left - want.left, c.top - want.top) + (sameRow && c.top !== want.top ? 1e6 : 0);
     if (d < bestDist && fits(r)) {
       best = c;
       bestDist = d;

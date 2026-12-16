@@ -9,10 +9,11 @@ import "./draw.css";
 /** The version of the tool interface of the shell this module is built for (web/src/shared-modules.ts). */
 export const toolInterface = 1;
 
-/** A board fills the window, with or without an account (a read link): its head is an island above the canvas. */
+/** A board fills the window, with or without an account (a read link): its head is an island above the canvas. A
+ * board of a workspace keeps the rail of the sidebar on its left; a read link shows nothing of the workspace. */
 export function layout(path: string): Layout {
   const page = resolveDrawRoute(path).page;
-  return page === "board" || page === "readlink" ? { full: true } : {};
+  return page === "board" ? { full: true, rail: true } : page === "readlink" ? { full: true } : {};
 }
 
 export function mount(element: HTMLElement, context: ToolContext): ToolView {

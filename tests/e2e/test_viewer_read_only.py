@@ -30,7 +30,7 @@ def test_viewer_sees_content_without_changing_tools_and_changes_nothing(browser:
     expect(page.get_by_test_id("board-role")).to_have_text("View only")
     assert (canvas_pixels(page) < 200).any()
     # Only select and hand, no drawing tools; no Edit or Arrange menu, no import
-    tools = page.locator('[data-testid^="tool-"]')
+    tools = page.locator('.toolbar [data-testid^="tool-"]')
     expect(tools).to_have_count(2)
     expect(page.get_by_test_id("tool-select")).to_be_visible()
     expect(page.get_by_test_id("tool-hand")).to_be_visible()

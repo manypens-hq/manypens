@@ -223,8 +223,12 @@ export function Editor(props: {
   back?: { href: string; label: string; onClick: (e: React.MouseEvent<HTMLAnchorElement>) => void };
   /** What the head says in place of Edit and Arrange when the board cannot be changed ("View only"). */
   roleText?: string;
-  /** Controls next to the participants at the top right (the read links of an owner). */
-  side?: ReactNode;
+  /** Controls next to the participants at the top right (the read links of an owner). `short`: the island at the top
+   * right has to be narrow; a text in an element with the class "island-label" is then hidden, and the control
+   * should carry it as its tooltip (data-tip). */
+  side?: (short: boolean) => ReactNode;
+  /** Opens the sidebar of the shell as a drawer: a button at the start of the head (narrow windows). */
+  openSidebar?: (() => void) | null;
 }) {
   const { boardId, boardName, canEdit } = props;
   const accessLostRef = useRef(props.onAccessLost);
@@ -427,8 +431,11 @@ export function Editor(props: {
   // Narrow screens: arrangement of the stylesheet, no handles (draw.css, "Small screens")
   // A touch screen that is low (a phone held across) gets the same arrangement: the bars would otherwise cover most
   // of the canvas. Same condition as the stylesheet.
+  // The width is that of the window, as in the stylesheet, not that of the canvas, which is narrower beside the rail
+  // of the sidebar. The area is measured on every change of the size, so the query is current at every render.
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-  const compact = size.width <= 720 || (coarse && size.height <= 480);
+  const narrow = typeof matchMedia === "function" ? matchMedia("(max-width: 720px)").matches : size.width <= 720;
+  const compact = narrow || (coarse && size.height <= 480);
   // In the compact arrangement on a touch screen the style panel is folded until it is opened; a narrow window on a
   // computer keeps it open as before
   const [styleOpen, setStyleOpen] = useState(false);
@@ -441,14 +448,31 @@ export function Editor(props: {
   // (at the edge the toolbar changes between flat and upright)
   const [measured, setMeasured] = useState(0);
   useLayoutEffect(() => setMeasured((n) => n + 1), [layout, toolbarUpright, compact]);
+  // The same when the head or a bar changes its size by itself (a longer name, the state of the connection)
+  useEffect(() => {
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => setMeasured((n) => n + 1));
+    for (const el of [headRef.current, toolbarRef.current, participantsRef.current]) if (el) observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   // No bar covers another one, even without dragging (at a width of 740–880 px tools, menu, and participants would
   // otherwise lie on top of each other). The bars are placed in a fixed order (menu, tools, view, participants);
-  // one that would cover an already placed one moves to the nearest free spot (freeSpot).
+  // one that would cover an already placed one moves to the nearest free spot in its row, or else to the nearest
+  // free spot at all (freeSpot).
   // Display only: the stored arrangement stays as it is and applies again as soon as there is room.
   const peerCount = new Set(peers.map((p) => p.user.id)).size;
   const [nudge, setNudge] = useState<Partial<Record<PanelId, { left: number; top: number }>>>({});
+  // Where the bars at the top do not fit in one row, they get shorter in two steps, each only if it keeps more bars in
+  // their place: first the head loses the name of the workspace (only the arrow back), then the controls next to the
+  // participants lose their text (only the icon). The names stay the accessible names and the tooltips.
+  const [shortTop, setShortTop] = useState(0);
+  const backNameRef = useRef<HTMLSpanElement>(null);
+  const backNameWidth = useRef(0);
+  const sideLabelWidth = useRef(0);
+  const shortRef = useRef(0);
   useLayoutEffect(() => {
     let next: Partial<Record<PanelId, { left: number; top: number }>> = {};
+    let short = 0;
     if (!compact && !barDrag) {
       const sizes = {} as Record<PanelId, { width: number; height: number }>;
       for (const id of PANELS) {
@@ -458,17 +482,76 @@ export function Editor(props: {
         // shape (in low windows it stays flat), which is why it is rotated back here in advance
         sizes[id] = id === "toolbar" && toolbarVertical(layout.toolbar) ? { width: h, height: w } : { width: w, height: h };
       }
-      // The head is placed first and never moves
-      const placed: { left: number; top: number; width: number; height: number }[] = [headBox()];
-      for (const b of panelBoxes(layout, sizes, size)) {
-        if (!b.width || !b.height) continue;
-        const want = { left: b.x, top: b.y, width: b.width, height: b.height };
-        const spot = freeSpot(want, placed, size);
-        if (Math.abs(spot.left - want.left) > 0.5 || Math.abs(spot.top - want.top) > 0.5) next = { ...next, [b.id]: spot };
-        placed.push({ ...want, ...spot });
+      // The head is placed first and never moves. Head and participants are measured with and without their texts:
+      // what a text takes is known from when it was shown last.
+      // Widths with their fractions, so that both forms give the same sums (whole pixels round apart)
+      const width = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
+      const head = { ...headBox(), width: width(headRef.current) || headBox().width };
+      const name = backNameRef.current;
+      const back = name?.parentElement;
+      if (width(name) > 0 && back) {
+        // Without its name the back link keeps its padding and arrow, but never gets narrower than its min-width
+        // (with a coarse pointer that is a 44 px square, wider than arrow and padding)
+        const style = getComputedStyle(back);
+        const gap = parseFloat(style.columnGap) || 0;
+        const shortBack = Math.max(parseFloat(style.minWidth) || 0, width(back) - width(name) - gap);
+        backNameWidth.current = width(back) - shortBack;
       }
+      const nameShown = width(name) > 0 ? backNameWidth.current : 0;
+      const participants = width(participantsRef.current);
+      if (participants > 0) sizes.participants = { ...sizes.participants, width: participants };
+      // A control that loses its text becomes a square of its height: it saves its width less its height
+      const labels = [...(participantsRef.current?.querySelectorAll<HTMLElement>(".island-label") ?? [])];
+      const labelsShown = labels.reduce((sum, el) => {
+        const control = el.parentElement?.getBoundingClientRect();
+        return sum + (width(el) > 0 && control ? control.width - control.height : 0);
+      }, 0);
+      if (labelsShown > 0) sideLabelWidth.current = labelsShown;
+      if (!labels.length) sideLabelWidth.current = 0;
+      const fullHead = { ...head, width: head.width - nameShown + backNameWidth.current };
+      const fullSide = { ...sizes.participants, width: sizes.participants.width - labelsShown + sideLabelWidth.current };
+      // Places every bar for a step of shortening. A bar with the top edge of the head is in its row: it moves to the
+      // left or right where it can (sameRow); `dropped` counts those that are pushed out of the row all the same.
+      // `slack` widens the head: a longer form than the one shown has to fit with some room to spare, so that the row
+      // does not switch back and forth at the width where both just fit
+      const place = (step: number, sameRow = true, slack = 0) => {
+        let moved: Partial<Record<PanelId, { left: number; top: number }>> = {};
+        let dropped = 0;
+        const first = step >= 1 ? { ...fullHead, width: fullHead.width - backNameWidth.current } : fullHead;
+        const placed = [{ ...first, width: first.width + slack }];
+        const widths = { ...sizes, participants: step >= 2 ? { ...fullSide, width: fullSide.width - sideLabelWidth.current } : fullSide };
+        for (const b of panelBoxes(layout, widths, size)) {
+          if (!b.width || !b.height) continue;
+          const want = { left: b.x, top: b.y, width: b.width, height: b.height };
+          const inRow = Math.abs(want.top - fullHead.top) <= 0.5;
+          const spot = freeSpot(want, placed, size, PANEL_GAP, sameRow && inRow);
+          if (Math.abs(spot.left - want.left) > 0.5 || Math.abs(spot.top - want.top) > 0.5) moved = { ...moved, [b.id]: spot };
+          if (inRow && Math.abs(spot.top - want.top) > 0.5) dropped++;
+          placed.push({ ...want, ...spot });
+        }
+        return { moved, dropped };
+      };
+      const slack = (step: number) => (step < shortRef.current ? 2 : 0);
+      let best = place(0, true, slack(0));
+      const steps = [backNameWidth.current, sideLabelWidth.current];
+      for (let step = 1; step <= 2 && best.dropped > 0; step++) {
+        if (steps[step - 1] <= 0) continue;
+        const shorter = place(step, true, slack(step));
+        if (shorter.dropped >= best.dropped) continue;
+        best = shorter;
+        short = step;
+      }
+      // Where even the shortest form does not fit in one row, the bars keep their texts and take the nearest free spot,
+      // above or below as well
+      if (best.dropped > 0) {
+        best = place(0, false);
+        short = 0;
+      }
+      next = best.dropped > 0 ? best.moved : place(short).moved;
     }
     setNudge((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+    shortRef.current = short;
+    setShortTop(short);
     // measure only on changes of the arrangement, the area, or the number of participants, not on every frame
   }, [layout, size.width, size.height, compact, toolbarUpright, barDrag, peerCount, measured]);
   const [view, setViewState] = useState<View>(() => loadView(boardId) ?? { x: 0, y: 0, zoom: 1 });
@@ -1686,6 +1769,8 @@ export function Editor(props: {
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
     if (isTyping(e.target) || helpOpen) return;
+    // While the sidebar of the shell lies over the board, the board is inert and its shortcuts rest
+    if (wrapRef.current?.closest("[inert]")) return;
     const control = onControl(e.target);
     if (e.code === "Space" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (control) return;
@@ -2029,12 +2114,22 @@ export function Editor(props: {
     <div className="editor" data-testid="editor">
       {/* The head of the board: the first island at the top left. The way back to the workspace, the name of the
           board, and the menus; it stays in its place. */}
-      <div className="board-head" ref={headRef} data-testid="board-head">
+      <div className={shortTop >= 1 ? "board-head short" : "board-head"} ref={headRef} data-testid="board-head">
+        {props.openSidebar && (
+          <>
+            <button type="button" className="board-sidebar ghost" aria-label={t("board.openSidebar")} aria-expanded="false"
+              aria-controls="sidebar" onClick={props.openSidebar} data-testid="board-sidebar-open">
+              <Icon name="menu" size={18} />
+            </button>
+            <span className="board-head-rule" aria-hidden="true" />
+          </>
+        )}
         {props.back && (
           <>
-            <a href={props.back.href} className="board-back" onClick={props.back.onClick} aria-label={t("board.backTo", { name: props.back.label })} data-testid="board-back">
+            <a href={props.back.href} className="board-back" onClick={props.back.onClick} aria-label={t("board.backTo", { name: props.back.label })} data-testid="board-back"
+              data-tip={shortTop >= 1 ? t("board.backTo", { name: props.back.label }) : undefined}>
               <Icon name="arrowLeft" size={15} />
-              <span className="board-back-name">{props.back.label}</span>
+              <span className="board-back-name" ref={backNameRef}>{props.back.label}</span>
             </a>
             <span className="board-head-rule" aria-hidden="true" />
           </>
@@ -2256,7 +2351,7 @@ export function Editor(props: {
           }
         >
           {!compact && <LayoutMenu layout={layout} saved={savedLayouts} onApply={applyLayout} onSave={saveLayout} onDelete={deleteLayout} />}
-          {props.side}
+          {props.side?.(shortTop >= 2)}
         </Participants>
         {offline && !closed && (
           <p className="editor-offline" role="status" data-testid="offline-hint">

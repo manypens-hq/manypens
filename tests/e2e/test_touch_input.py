@@ -1,6 +1,8 @@
 """The editor on phones and tablets: fingers and pens. Chromium only, see touch_helpers. The mouse
 is covered by the other editor tests, in Chromium and Firefox."""
 
+import re
+
 import pytest
 from editor_helpers import canvas_pixels, create_board, wait_elements, wait_synced
 from playwright.sync_api import Browser, Page, expect
@@ -538,5 +540,36 @@ def test_tools_at_the_left_edge_of_a_low_tablet_stay_at_the_edge(browser: Browse
     wait_synced(page)
     bar = page.locator(".toolbar").bounding_box()
     assert inside_window(page, bar)
-    # flat at the top, or upright at the left edge; not upright somewhere in the middle
-    assert bar["width"] > bar["height"] or bar["x"] < 40, bar
+    # flat at the top, or upright at the left edge of the canvas (beside the rail); not upright somewhere in the middle
+    left = page.get_by_test_id("board-canvas").bounding_box()["x"]
+    assert bar["width"] > bar["height"] or bar["x"] - left < 40, bar
+
+
+def test_fingers_work_beside_the_rail_and_after_it_was_unfolded(browser: Browser, fresh_instance):
+    """On a tablet the board has the rail of the sidebar on its left. Unfolding it lies over the board, and once it
+    is closed again two fingers still pan and a pinch still zooms around the middle between them."""
+    setup, page = board_with_rect(browser, fresh_instance)
+    rail = page.get_by_test_id("sidebar")
+    assert rail.bounding_box()["width"] == pytest.approx(64, abs=0.5)
+    assert page.get_by_test_id("board-canvas").bounding_box()["x"] == pytest.approx(64, abs=0.5)
+    page.get_by_test_id("sidebar-fold").tap()
+    expect(rail).to_have_class(re.compile(r"\boverlay\b"))
+    # A tap next to it closes it and changes nothing on the board
+    before = shown_view(page)
+    page.get_by_test_id("sidebar-backdrop").tap(position={"x": 600, "y": 400})
+    expect(rail).not_to_have_class(re.compile(r"\boverlay\b"))
+    assert shown_view(page) == before
+    fingers = Fingers(page)
+    a0, b0 = screen(page, 200, 140), screen(page, 300, 140)
+    fingers.two(a0, b0, (a0[0] + 80, a0[1] + 60), (b0[0] + 80, b0[1] + 60))
+    after = shown_view(page)
+    assert after["x"] == pytest.approx(before["x"] - 80, abs=0.5)
+    assert after["y"] == pytest.approx(before["y"] - 60, abs=0.5)
+    a0, b0 = screen(page, 200, 140), screen(page, 260, 140)
+    middle = ((a0[0] + b0[0]) / 2, (a0[1] + b0[1]) / 2)
+    under = board_point(page, *middle)
+    fingers.two(a0, b0, (middle[0] - 90, middle[1]), (middle[0] + 90, middle[1]))
+    assert shown_view(page)["zoom"] == pytest.approx(3, rel=0.02)
+    assert board_point(page, *middle) == pytest.approx(under, abs=0.5)
+    page.wait_for_timeout(300)
+    assert list(setup.elements()) == [RECT_ID]
