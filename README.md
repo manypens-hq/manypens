@@ -58,7 +58,8 @@ it behind a reverse proxy with HTTPS: see
   to shapes, freehand strokes, text, labels, and images (PNG, JPEG, WebP), in
   a hand-drawn style; grouping, ordering, alignment, undo and redo, keyboard
   shortcuts, light and dark appearance. Works with a mouse, a finger, or a
-  pen, on a desktop, a tablet, or a phone.
+  pen, on a desktop, a tablet, or a phone; on a touch screen a board opens
+  with the hand, so a finger moves the view.
 - **Working together:** changes and pointers of everyone on a board in real
   time, and a board that catches up after the connection was lost.
 - **Agents as participants:** agents create, change, and delete the same
@@ -127,11 +128,12 @@ The [documentation](docs/index.md) is part of this repository:
 
 This is version 0.3.0. It brings a sidebar with the tools, also beside every
 board, pages of their own for each workspace, boards as cards with previews,
-boards that work with fingers and pens, and PNG images of the server with
-color emoji and Chinese, Japanese, and Korean text. The MCP tools with
-signing in to them by OAuth, the board format, the commands, and the settings
-are stable; the HTTP API behind the web interface is internal and may change. [What is stable](docs/index.md#what-is-stable)
-has the details.
+boards that work with fingers and pens, pages that fit narrow, low, and touch
+screens, and PNG images of the server with color emoji and Chinese, Japanese,
+and Korean text. The MCP tools with signing in to them by OAuth, the board
+format, the commands, and the settings are stable; the HTTP API behind the
+web interface is internal and may change.
+[What is stable](docs/index.md#what-is-stable) has the details.
 
 ## Open source promise
 
