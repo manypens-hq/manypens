@@ -770,6 +770,7 @@ main:not(.full) > *, main:not(.full) > .tool-host > .tool-root > * { animation: 
   main :is(button, select, .page-action, input:not([type="checkbox"], [type="radio"], [type="file"])):not(.editor *) { min-height: 44px; }
   main :is(button.icon-only, .link-button):not(.editor *) { min-width: 44px; }
   .filter-select { min-height: 44px; }
+  .filter-select select { min-height: 42px; }
   main .filter-select .select-button { min-height: 42px; }
   /* The rail: entries as wide as a fingertip, the mark included */
   .sidebar.rail { padding-left: 9px; padding-right: 9px; }

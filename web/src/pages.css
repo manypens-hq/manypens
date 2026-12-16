@@ -82,6 +82,9 @@
 .filter-select label { color: var(--text); white-space: nowrap; }
 .filter-select label::after { content: ":"; }
 .filter-select { max-width: 100%; min-width: 0; }
+.filter-select select { height: 32px; padding-left: 4px; border: none; background-color: transparent; font-size: 13px; font-weight: 500;
+  max-width: 260px; min-width: 0; }
+.filter-select select:focus { box-shadow: none; }
 .filter-select .select-button { height: 32px; padding-left: 4px; border: none; background: transparent; font-size: 13px; font-weight: 500;
   max-width: 260px; }
 .filter-select .select-button:hover:not(:disabled) { background: transparent; }
@@ -92,6 +95,7 @@
 .modal-form { display: flex; flex-direction: column; gap: 14px; }
 .modal-form > .field { margin-bottom: 0; }
 .modal-form .field input { height: 36px; border-radius: 9px; font-size: 13.5px; }
+.modal-form .field select { width: 100%; height: 34px; border-radius: 9px; font-size: 13px; }
 .modal-form .field .select, .modal-form .field .select-button { width: 100%; }
 .modal-form .field .select-button { height: 34px; border-radius: 9px; font-size: 13px; }
 .modal-form .field .hint { font-size: 12.5px; }
@@ -103,7 +107,7 @@
 .fresh-secret button { height: 36px; border-radius: 9px; font-size: 13.5px; }
 /* With a finger: the fields and buttons of a dialog are at least 44 px high */
 @media (pointer: coarse) {
-  .modal-actions button, .modal-form .field input, .modal-form .field .select-button, .fresh-secret input, .fresh-secret button { height: 44px; }
+  .modal-actions button, .modal-form .field input, .modal-form .field select, .modal-form .field .select-button, .fresh-secret input, .fresh-secret button { height: 44px; }
 }
 
 /* ── Sections on a card: administration, connected apps ─────────────────────────────────────────── */

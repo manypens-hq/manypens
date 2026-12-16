@@ -37,3 +37,11 @@ describe("typeaheadMatch", () => {
     expect(typeaheadMatch(labels, all, "c", -1)).toBe(3);
   });
 });
+
+describe("typeaheadMatch without an active entry", () => {
+  it("finds the first match from the top for a search of several letters", () => {
+    const names = ["Beta one", "Alpha", "Beta two"];
+    expect(typeaheadMatch(names, [true, true, true], "be", -1)).toBe(0);
+    expect(typeaheadMatch(names, [true, true, true], "bb", -1)).toBe(0);
+  });
+});

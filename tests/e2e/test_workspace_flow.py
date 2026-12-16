@@ -6,7 +6,7 @@ import re
 import pytest
 from playwright.sync_api import Browser, Page, expect
 from playwright.sync_api import Error as PlaywrightError
-from select_helpers import choose, expect_value, option_texts
+from select_helpers import choose, expect_options, expect_value
 
 from conftest import api_create_accounts, api_create_workspace, browser_login
 
@@ -95,7 +95,7 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(form).to_have_accessible_name("Add member")
     expect(form.locator("#member-email")).to_have_accessible_name("Email")
     expect(form.locator("#member-role")).to_have_accessible_name("Role")
-    assert option_texts(form.locator("#member-role")) == ["Owner", "Editor", "Viewer"]
+    expect_options(form.locator("#member-role"), ["Owner", "Editor", "Viewer"])
     expect(form.locator("button[type=submit]")).to_have_text("Add")
     # The dialog says whom Anna can add
     expect(form).to_contain_text(

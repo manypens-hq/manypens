@@ -276,6 +276,9 @@ def test_the_mouse_chooses_and_a_click_elsewhere_closes(browser: Browser, team: 
     # A click on the label opens the list of the choice it names
     page.locator("label[for=log-key]").click()
     expect(page.get_by_test_id("log-filter-key")).to_have_attribute("aria-expanded", "true")
+    # and closes it again while it is open
+    page.locator("label[for=log-key]").click()
+    expect(page.get_by_test_id("log-filter-key")).to_have_attribute("aria-expanded", "false")
     page.context.close()
 
 
@@ -369,4 +372,69 @@ def test_a_choice_in_a_table_row_has_the_border_of_a_field(browser: Browser, tea
     in_dialog = page.locator("#member-role").evaluate(border)
     assert in_row == in_dialog
     assert "rgba(0, 0, 0, 0)" not in in_row
+    page.context.close()
+
+
+def expect_beside_its_button(select: Locator) -> None:
+    """The open list lies right below or above its button and overlaps it sideways."""
+    b, found = select.bounding_box(), listbox(select).bounding_box()
+    assert found["x"] < b["x"] + b["width"] and found["x"] + found["width"] > b["x"], (b, found)
+    below = 0 <= found["y"] - (b["y"] + b["height"]) <= 10
+    above = 0 <= b["y"] - (found["y"] + found["height"]) <= 10
+    assert below or above, (b, found)
+
+
+def test_the_list_stays_at_its_button_when_the_page_scrolls_or_resizes(browser: Browser, team: Team) -> None:
+    page = signed_in(browser, team, device={"viewport": {"width": 1280, "height": 500}})
+    page.goto(f"{team.url}/w/{team.workspace}/members")
+    role = member_role(page, team, "Ben")
+    role.click()
+    expect(listbox(role)).to_be_visible()
+    expect_beside_its_button(role)
+    for event in ("resize", "resize", "scroll", "scroll"):
+        page.evaluate("(name) => window.dispatchEvent(new Event(name))", event)
+        page.wait_for_timeout(100)
+        expect_beside_its_button(role)
+    page.context.close()
+
+    # In a dialog whose body scrolls, opening the list scrolls the body to the active entry: the list stays put
+    page = signed_in(browser, team, device={**PHONE, "viewport": {"width": 568, "height": 320}})
+    page.goto(f"{team.url}/w/{team.workspace}/members")
+    page.get_by_test_id("add-member-open").tap()
+    role = page.locator("#member-role")
+    role.tap()
+    expect(listbox(role)).to_be_visible()
+    page.wait_for_timeout(200)
+    expect_beside_its_button(role)
+    page.context.close()
+
+
+def test_a_native_select_of_a_tool_keeps_the_look_of_its_place(browser: Browser, team: Team) -> None:
+    """A tool that still renders a select element in a filter or in a field of a dialog gets the look of the shell
+    there: no second border inside the filter, the full width of the field."""
+    page = signed_in(browser, team)
+    page.goto(f"{team.url}/w/{team.workspace}/log")
+    page.get_by_test_id("agent-log").wait_for()
+    look = page.evaluate(
+        """() => {
+      const filter = document.createElement('span');
+      filter.className = 'filter-select';
+      filter.innerHTML = '<label for="tool-filter">Mission</label>'
+        + '<select id="tool-filter"><option>all</option></select>';
+      const form = document.createElement('form');
+      form.className = 'modal-form';
+      form.style.width = '400px';
+      form.innerHTML = '<div class="field"><label for="tool-field">Project</label>'
+        + '<select id="tool-field"><option>A</option></select></div>';
+      const main = document.querySelector('main');
+      main.append(filter, form);
+      const a = getComputedStyle(filter.querySelector('select'));
+      const b = form.querySelector('select');
+      return [a.borderTopStyle, a.backgroundColor, b.getBoundingClientRect().width, form.getBoundingClientRect().width];
+    }"""
+    )
+    border, background, field, form = look
+    assert border == "none"
+    assert background == "rgba(0, 0, 0, 0)"
+    assert abs(field - form) <= 1, look
     page.context.close()

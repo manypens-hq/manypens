@@ -56,30 +56,33 @@ export function typeaheadMatch(labels: readonly string[], enabled: readonly bool
   const repeated = [...text].every((c) => c === text[0]);
   const starts = (i: number, prefix: string) => enabled[i] && labels[i].trim().toLocaleLowerCase().startsWith(prefix);
   const n = labels.length;
-  // A search that goes on with more letters may stay on the active entry; a new one starts after it
-  const first = text.length > 1 && !repeated ? 0 : 1;
-  for (let k = first; k < n + first; k++) {
-    const i = (((from < 0 ? -1 : from) + k) % n + n) % n;
-    if (starts(i, text)) return i;
-  }
-  if (repeated && text.length > 1) {
-    for (let k = 1; k <= n; k++) {
-      const i = (((from < 0 ? -1 : from) + k) % n + n) % n;
-      if (starts(i, text[0])) return i;
+  /** The first index of `prefix` from `start` on, from the top again after the end; -1 if none. */
+  const find = (prefix: string, start: number) => {
+    for (let k = 0; k < n; k++) {
+      const i = (start + k) % n;
+      if (starts(i, prefix)) return i;
     }
-  }
-  return -1;
+    return -1;
+  };
+  // Without an active entry the search starts at the top. A search that goes on with more letters may stay on the
+  // active entry; a new one starts after it.
+  const stay = text.length > 1 && !repeated;
+  const start = from < 0 ? 0 : stay ? from : from + 1;
+  const found = find(text, start);
+  if (found >= 0 || !repeated || text.length === 1) return found;
+  return find(text[0], from < 0 ? 0 : from + 1);
 }
 
 type Place = { top: number; left: number; minWidth: number; maxHeight: number; above: boolean };
 
 /** Where the list goes: below the button, or above it where the window has more room there; at the start of the
  * button, or as far left as it must to stay in the window; as high as its entries, or scrolling within the room
- * there is. The list is measured where it lies before it is placed (at 0, 0 of its containing block), so that a
+ * there is. Where the list lies now, less the offsets it was given, is the corner of its containing block, so that a
  * containing block other than the window (an ancestor with a transform) moves it no further. */
-function placeList(button: HTMLElement, list: HTMLElement): Place {
+function placeList(button: HTMLElement, list: HTMLElement, current: Place | null): Place {
   const b = button.getBoundingClientRect();
-  const origin = list.getBoundingClientRect();
+  const rect = list.getBoundingClientRect();
+  const origin = { top: rect.top - (current?.top ?? 0), left: rect.left - (current?.left ?? 0) };
   const width = Math.max(list.offsetWidth, b.width);
   const height = list.scrollHeight;
   const below = window.innerHeight - b.bottom - GAP - MARGIN;
@@ -136,17 +139,28 @@ export function Select<V extends string = string>(props: SelectProps<V>) {
   // A click outside closes the list without a change
   useEffect(() => {
     if (!open) return;
+    // A press on a label of the button is no press outside: it keeps the focus on the button (no blur that closes
+    // the list), and the click of the label reaches the button and closes the list there
+    const onLabel = (target: Node) => [...(button.current?.labels ?? [])].some((l) => l.contains(target));
     const outside = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) close();
+      const target = e.target as Node;
+      if (!root.current?.contains(target) && !onLabel(target)) close();
+    };
+    const keepFocus = (e: MouseEvent) => {
+      if (onLabel(e.target as Node)) e.preventDefault();
     };
     window.addEventListener("pointerdown", outside, true);
-    return () => window.removeEventListener("pointerdown", outside, true);
+    window.addEventListener("mousedown", keepFocus, true);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("mousedown", keepFocus, true);
+    };
   }, [open]);
 
   // The list lies over the page (position: fixed), so that a dialog or a table that scrolls does not cut it off
   useLayoutEffect(() => {
     if (!open || !button.current || !list.current) return;
-    setPlace(placeList(button.current, list.current));
+    setPlace((current) => placeList(button.current!, list.current!, current));
   }, [open, moved]);
   useEffect(() => {
     if (!open) return;

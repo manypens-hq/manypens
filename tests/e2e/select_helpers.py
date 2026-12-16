@@ -43,3 +43,12 @@ def option_texts(select: Locator) -> list[str]:
 def expect_value(select: Locator, value: str) -> None:
     """The value `select` holds."""
     expect(select).to_have_attribute("data-value", value)
+
+
+def expect_options(select: Locator, texts: list[str]) -> None:
+    """The entries of `select` have these texts, in this order (retried until they do); opens the list and closes it
+    again with Escape."""
+    select.click()
+    expect(options(select)).to_have_text(texts)
+    select.press("Escape")
+    expect(select).to_have_attribute("aria-expanded", "false")
