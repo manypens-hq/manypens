@@ -5,6 +5,16 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
+## Unreleased
+
+### Fixed
+
+- **Ctrl+C pressed again and again while the server stops** no longer ends
+  it with a traceback and exit code -2. The line in the log for a further
+  Ctrl+C was written from within the handler of the signal; when the signal
+  came in while another line was being written, the two writes ran into each
+  other. The event loop writes that line now.
+
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, the
