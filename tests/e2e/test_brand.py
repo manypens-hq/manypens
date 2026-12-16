@@ -10,8 +10,10 @@ from playwright.sync_api import Page, expect
 from conftest import api_create_accounts, browser_setup_admin
 
 pytestmark = pytest.mark.e2e
-BRAND = Path(__file__).resolve().parents[2] / "brand" / "manypens-brand"
-STYLES = Path(__file__).resolve().parents[2] / "web" / "src" / "styles.css"
+WEB = Path(__file__).resolve().parents[2] / "web"
+PUBLIC = WEB / "public"
+BRAND_COLORS = WEB / "src" / "brand.css"
+STYLES = WEB / "src" / "styles.css"
 
 
 def image_box(page: Page, test_id: str) -> dict:
@@ -37,14 +39,11 @@ def test_favicon_set_is_linked_and_served(page: Page, app_url: str):
         "manifest",
         "/manifest.webmanifest",
     ] in icons
-    # Served as in the brand package (ICO and PNG byte for byte)
-    for name, src, kind in [
-        ("favicon.ico", "favicon/favicon.ico", "image/"),
-        ("apple-touch-icon.png", "favicon/apple-touch-icon.png", "image/png"),
-    ]:
+    # Served as they are in web/public (ICO and PNG byte for byte)
+    for name, kind in [("favicon.ico", "image/"), ("apple-touch-icon.png", "image/png")]:
         r = httpx.get(f"{app_url}/{name}")
         assert r.status_code == 200 and r.headers["content-type"].startswith(kind)
-        assert r.content == (BRAND / src).read_bytes()
+        assert r.content == (PUBLIC / name).read_bytes()
     manifest = httpx.get(f"{app_url}/manifest.webmanifest")
     assert manifest.headers["content-type"].startswith("application/manifest+json")
     assert manifest.json()["name"] == "ManyPens"
@@ -118,8 +117,8 @@ def test_sidebar_shows_the_mark_and_brand_colors(page: Page, fresh_instance):
     link.click()
     expect(page).to_have_url(re.compile(r"/draw$"))
     # Colors: the page in the page color of the interface (a gray a step below the paper of the brand, so that
-    # white cards stand out), buttons in the ink of tokens.css
-    tokens = dict(re.findall(r"(--mp-[a-z]+):\s*(#[0-9a-f]{6})", (BRAND / "tokens.css").read_text()))
+    # white cards stand out), buttons in the ink of brand.css
+    tokens = dict(re.findall(r"(--mp-[a-z]+):\s*(#[0-9a-f]{6})", BRAND_COLORS.read_text()))
     page_color = re.search(r"--bg:\s*(#[0-9a-f]{6})", STYLES.read_text())[1]
 
     def rgb(hex_color: str) -> str:
@@ -139,7 +138,7 @@ def test_sidebar_shows_the_mark_and_brand_colors(page: Page, fresh_instance):
 
 @pytest.mark.parametrize("scheme, background", [("light", (0x1B, 0x1A, 0x18)), ("dark", (0xF6, 0xF4, 0xEF))])
 def test_favicon_switches_with_color_scheme(browser, browser_name, app_url: str, scheme, background):
-    """The favicon is built from the two small marks of the brand package: dark on a light interface, light on a
+    """The favicon is built from the two small marks of the brand: dark on a light interface, light on a
     dark one. Firefox: the color scheme emulation of Playwright does not reach SVG images; there the test checks
     the rule in the served SVG (in a real Firefox the favicon follows the scheme)."""
     if browser_name == "firefox" and scheme == "dark":

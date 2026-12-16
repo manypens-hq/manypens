@@ -444,9 +444,9 @@ def render_list(state: State) -> str:
     )
     lines.append("")
     lines += [
-        "The logo and the icons of ManyPens (`brand/`, `web/public/`) are part of the project, "
-        "not third-party material. The [trademark notice](../TRADEMARKS.md) says how the name, "
-        "the logo, and the icons may be used; the wheel and the source distribution carry it "
+        "The logo and the icons of ManyPens (`web/public/`, `web/src/brand.css`) are part of the "
+        "project, not third-party material. The [trademark notice](../TRADEMARKS.md) says how the "
+        "name, the logo, and the icons may be used; the wheel and the source distribution carry it "
         "next to the license.",
         "",
     ]

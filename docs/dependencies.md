@@ -164,7 +164,7 @@ The fonts are in `assets/fonts`; the wheel carries them, with their license text
 | Noto Sans Math Regular 3.000 | Copyright 2022 The Noto Project Authors; the font file itself says: Copyright 2022 Google LLC. All Rights Reserved. | `assets/fonts/fallback/NotoSansMath-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (mathematical signs) |
 | Noto Color Emoji Regular 2.055 | Copyright 2022 Google Inc. | `assets/fonts/fallback/NotoColorEmoji-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (emoji, in color; COLRv1, without the SVG table of the font as published) |
 
-The logo and the icons of ManyPens (`brand/`, `web/public/`) are part of the project, not third-party material. The [trademark notice](../TRADEMARKS.md) says how the name, the logo, and the icons may be used; the wheel and the source distribution carry it next to the license.
+The logo and the icons of ManyPens (`web/public/`, `web/src/brand.css`) are part of the project, not third-party material. The [trademark notice](../TRADEMARKS.md) says how the name, the logo, and the icons may be used; the wheel and the source distribution carry it next to the license.
 
 ## Ported code
 

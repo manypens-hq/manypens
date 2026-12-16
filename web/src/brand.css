@@ -1,0 +1,8 @@
+/* The four colors of the ManyPens brand. The logos, the icons, and the manifest in web/public use exactly these
+   colors (brand.test.ts); this file and web/public are the only source of the brand (docs/development.md). */
+:root {
+  --mp-ink: #1b1a18;
+  --mp-paper: #f6f4ef;
+  --mp-coral: #ec5d4b;
+  --mp-blue: #3186e9;
+}

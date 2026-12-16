@@ -20,5 +20,5 @@ export default defineConfig({
   build: { outDir: "../src/manypens/static", emptyOutDir: true, sourcemap: true },
   // Vitest leaves out the content of style sheets unless they are named here; styles.test.ts reads the color
   // variables of the interface and of the brand.
-  test: { css: { include: [/\/web\/src\/styles\.css/, /\/manypens-brand\/tokens\.css/] } },
+  test: { css: { include: [/\/web\/src\/styles\.css/, /\/web\/src\/brand\.css/] } },
 });

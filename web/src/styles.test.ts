@@ -1,7 +1,7 @@
 // The color variables of the interface (styles.css) in both schemes: text stays readable on every surface it sits
 // on, and every scheme sets the same pairs.
 import { describe, expect, it } from "vitest";
-import brandSource from "../../brand/manypens-brand/tokens.css?raw";
+import brandSource from "./brand.css?raw";
 import stylesSource from "./styles.css?raw";
 
 /** The variables of the first rule block that starts with `selector`, with references to other variables of

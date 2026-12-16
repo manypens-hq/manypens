@@ -63,6 +63,7 @@ MP_TEST_DATABASE=sqlite scripts/dev.sh
 | `src/manypens/cli.py`, `app.py`, `main.py` | The command `manypens` and the application. |
 | `web/src/` | The web interface of the platform (TypeScript, React). |
 | `web/draw/` | The web interface of ManyPens Draw: the board editor. |
+| `web/public/`, `web/src/brand.css` | The brand: logos, icons, the manifest of the web app, and the four brand colors. These files are the only source of the brand and are edited by hand; the PNG and ICO icons are drawn from the marks again when the brand changes. A test checks that the logos, the icons, and the manifest use exactly the brand colors (`web/src/brand.test.ts`). |
 | `schema/` | The JSON Schema of the [board format](data-format.md). |
 | `tests/` | The Python tests; `tests/e2e/` holds the browser tests. |
 | `scripts/` | The development environment, the test runner, and the checks. |
