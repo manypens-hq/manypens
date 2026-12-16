@@ -57,8 +57,8 @@ it behind a reverse proxy with HTTPS: see
 - **Drawing:** rectangles, ellipses, diamonds, lines, arrows that stay bound
   to shapes, freehand strokes, text, labels, and images (PNG, JPEG, WebP), in
   a hand-drawn style; grouping, ordering, alignment, undo and redo, keyboard
-  shortcuts, light and dark appearance. With a mouse, a finger, or a pen, on
-  a desktop, a tablet, or a phone.
+  shortcuts, light and dark appearance. Works with a mouse, a finger, or a
+  pen, on a desktop, a tablet, or a phone.
 - **Working together:** changes and pointers of everyone on a board in real
   time, and a board that catches up after the connection was lost.
 - **Agents as participants:** agents create, change, and delete the same

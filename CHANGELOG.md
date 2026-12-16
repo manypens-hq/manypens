@@ -94,6 +94,10 @@ runs every section and names those that fail.
 - **Prompts count against the limit of a key.** A request for an MCP
   prompt counts against the calls per access key like a tool call; above
   the limit it gets an error with the time to wait.
+- **Diamonds in the drawing guide.** The guide of `draw_get_guide` and of
+  the prompt makes a diamond about 0.8 × the font size per character plus
+  40 wide instead of 1.2 ×, closer to what its label needs; the example
+  draws "Paid?" in a diamond of 120 × 120.
 - **Less work per row and per entry.** The lists of access keys and read
   links load the accounts that created them with one query, however many
   rows they have, and the number of valid keys of an account is counted in
@@ -140,12 +144,13 @@ runs every section and names those that fail.
   over the board without moving it and closes with Escape, a click next to
   it, or a link. Below 720 px a button in the head of the board opens it as
   a drawer. Read links still show no sidebar. Head, tools, and participants
-  have one height and one top edge; where the row is tight, the head shows
-  only the arrow back and the read links only their icon.
+  have one height (44 px, 52 px for a finger) and one top edge, and the
+  saved state sits in the island of the participants; where the row is
+  tight, the head shows only the arrow back and the read links only their
+  icon.
 - **The head of a board** is the first island in the editor: the way back to
   the workspace, the name, and the menus, at the top left. Saved layouts
-  whose panels lay there move below it. The saved state sits in the island
-  of the participants, and the toolbar is 44 px high.
+  whose panels lay there move below it.
 - **For extension authors:** the shell no longer has a top bar. `head` in
   the layout of a tool and `context.head` stay, but the slot is always
   `null`; a tool's entry in the sidebar leads to `<path>/w/<id>` once a
