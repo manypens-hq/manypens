@@ -12,8 +12,11 @@ by element and within a tolerance (`tests/image_compare.py`).
 
 ## Generating the images
 
-Run the commands in the repository root, after `npm ci` in `web/` and
-`uv run playwright install chromium`:
+Run the commands in the repository root, after `npm ci` in `web/`, `uv sync`,
+and `uv run playwright install chromium`. The script measures the area behind
+the label of an arrow with the server (`manypens.draw.render`), the same way
+the browser measures it; it runs the Python of `uv run`, or the interpreter in
+the environment variable `PYTHON`.
 
 ```sh
 node web/scripts/reference_image.mjs schema/examples/reference-board.json \
