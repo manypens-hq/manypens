@@ -479,10 +479,10 @@ export function App() {
     };
   }, [tool, module]);
   const layout: Layout = (tool && module?.layout?.(route?.path ?? "/")) || {};
-  // A page that fills the window next to the rail (a board): there the sidebar is always the rail, unfolding over the
-  // page, whatever was chosen on the other pages; below 720 px the page has the button for the drawer
+  // A page that fills the window next to the sidebar (a board): from 1280 px the sidebar lies beside it as on every other
+  // page, folded or unfolded as chosen there, and the page keeps the room to its right; from 720 px it is the rail; below
+  // 720 px the page has the button for the drawer
   const besideRail = !!layout.full && !!layout.rail;
-  const sidebarForm = besideRail && form === "wide" ? "medium" : form;
   const openSidebar = useMemo(() => (besideRail && form === "small" ? () => setSidebarOpen(true) : null), [besideRail, form]);
   const context = useMemo<ToolContext | null>(
     () =>
@@ -633,7 +633,7 @@ export function App() {
   const sidebar = !!session?.account && !!route && (!layout.full || besideRail);
 
   return (
-    <div className={sidebar ? `app with-sidebar${rail && !besideRail ? " rail" : ""}` : "app"} data-sidebar-form={sidebar ? sidebarForm : undefined}>
+    <div className={sidebar ? `app with-sidebar${rail ? " rail" : ""}` : "app"} data-sidebar-form={sidebar ? form : undefined}>
       {sidebar && session?.account && (
         <Sidebar
           account={session.account}
@@ -650,7 +650,7 @@ export function App() {
           }}
           counts={counts}
           section={section}
-          form={sidebarForm}
+          form={form}
           topbar={!besideRail}
           rail={rail}
           onRail={chooseRail}
@@ -662,7 +662,7 @@ export function App() {
         />
       )}
       <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}
-        inert={sidebar && sidebarOpen && sidebarForm !== "wide" ? true : undefined}>
+        inert={sidebar && sidebarOpen && form !== "wide" ? true : undefined}>
         {auth ? (
           <div className="auth-layout">
             <div className="auth-form">{content}</div>

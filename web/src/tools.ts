@@ -14,9 +14,9 @@
 //   of the shell; the element is removed afterward).
 // - layout: how the shell frames the page at a path, decided before the page renders: `full` gives the page
 //   the whole window without the sidebar and without padding (a canvas). With `rail` as well, the page keeps the
-//   sidebar as a rail of 64 px on its left, whatever the person chose on other pages; unfolded, the sidebar lies over
-//   the page without moving it. Below 720 px there is no rail: the page offers a button for the drawer instead
-//   (context.openSidebar). `head` is still accepted, but the shell has no top bar any more and gives no slot for it
+//   sidebar on its left in the form every page has: from 1280 px the column or the rail as the person chose, from 720
+//   px the rail, which unfolds over the page without moving it. Below 720 px there is no rail: the page offers a
+//   button for the drawer instead (context.openSidebar). `head` is still accepted, but the shell has no top bar any more and gives no slot for it
 //   (context.head stays null).
 // - The libraries that exist only once (React, ReactDOM, Yjs, y-protocols, lib0) and the parts of the shell a
 //   tool may use (sdk.ts) come from the shell: modules.ts.

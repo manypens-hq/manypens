@@ -5,6 +5,29 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
+## Unreleased
+
+### Changed
+
+- **The sidebar beside a board** takes the form it has on every other page:
+  from 1280 px the column or the rail as chosen, with the drawing kept in
+  place when it folds or unfolds.
+- **A board on a touch screen** opens with the hand, so a finger moves the
+  view; after drawing, the new element stays selected until it is let go.
+
+### Fixed
+
+- **Narrow and low windows.** The action of a page head moves below the
+  title instead of lying over it; the pages no longer scroll sideways at
+  320 px; the menus of the board head and of the file menu stay inside the
+  window; the sidebar scrolls instead of pressing its parts together in a
+  low window; the list of accounts keeps its columns.
+- **Fingers.** Every control of the shell and its pages is at least 44 px
+  on a touch screen.
+- **Dialogs and scrollbars.** The head of a long dialog stays while its
+  body scrolls; scrollbars are thin and follow the theme; "All workspaces"
+  in the switcher has the colours of the other entries.
+
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, the

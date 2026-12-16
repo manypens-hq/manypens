@@ -265,16 +265,23 @@ def open_board(
     view: dict | None = None,
     viewport: dict | None = None,
     grid: bool = False,
+    rail: bool = True,
 ) -> Page:
     """grid: the dot grid of the canvas. The application shows it as long as nothing was chosen. The tests that open
     a board through this function compare elements with reference images without a grid and pixels across moves; so
     they open the board like a user who switched the grid off. The grid itself is checked by
-    tests/e2e/test_grid.py (grid=True: nothing chosen, so it is on)."""
+    tests/e2e/test_grid.py (grid=True: nothing chosen, so it is on).
+
+    rail: the sidebar folded to its rail, as the person chose it in this browser. From 1280 px the sidebar lies beside
+    the board in the form chosen; the points these tests press are measured for the canvas beside the rail. The
+    unfolded sidebar beside a board is checked by tests/e2e/test_sidebar.py (rail=False)."""
     ctx = browser.new_context(viewport=viewport or {"width": 1280, "height": 800}, device_scale_factor=1)
     page = ctx.new_page()
     browser_login(page, setup.url, setup.emails[name])
     if not grid:
         page.evaluate("localStorage.setItem('manypens.grid', 'off')")
+    if rail:
+        page.evaluate("localStorage.setItem('manypens.sidebar', 'rail')")
     if view is not None:
         page.evaluate("([k, v]) => localStorage.setItem(k, v)", [f"mp-view-{setup.board_id}", json.dumps(view)])
     page.goto(f"{setup.url}/draw/b/{setup.board_id}")
