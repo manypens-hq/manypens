@@ -145,10 +145,14 @@ def test_arrow_stays_on_outline_when_shape_is_scaled_rotated_and_after_reload(bo
     page.mouse.click(*at(page, setup, 680, 170))
     drag(page, at(page, setup, 760, 220), at(page, setup, 840, 300))
     check_bound(setup, arrow["id"])
-    # rotate B: drag the rotation handle above the middle of the top edge to the right (90°)
+    # rotate B: drag the rotation handle above the middle of the top edge to the right (90°), ending inside the
+    # canvas (a browser need not report pointer events outside the window, the release included)
     b = setup.elements()[B["id"]]
     cx, cy = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
-    drag(page, at(page, setup, cx, b["y"] - 24), at(page, setup, cx + 300, cy))
+    end = at(page, setup, cx + 200, cy)
+    canvas = page.get_by_test_id("board-canvas").bounding_box()
+    assert canvas["x"] < end[0] < canvas["x"] + canvas["width"], (end, canvas)
+    drag(page, at(page, setup, cx, b["y"] - 24), end)
     b = setup.elements()[B["id"]]
     assert math.isclose(b["angle"], math.pi / 2, abs_tol=0.02)
     check_bound(setup, arrow["id"])
