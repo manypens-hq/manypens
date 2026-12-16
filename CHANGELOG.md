@@ -18,19 +18,19 @@ that fail.
 
 - **Fingers and pens on the board.** On a touch screen a board opens with
   the hand, so a finger moves the view; after drawing, the new element stays
-  selected until it is let go, and then the hand returns. Two fingers pan and
-  zoom the board around the point between them; a second finger drops what the first one
-  began. A touch that the system cancels changes nothing, and a pinch or a
-  double tap on the bars no longer zooms the page. Handles reach further for
-  a finger or a pen than for the mouse, and a finger that drifts a little
-  while tapping still taps. While a pen writes, and for a moment after, a
-  single finger is taken for the resting hand and draws nothing. A line or
-  an arrow drawn point by point with a finger or a pen shows itself between
-  the taps and ends with a tap on its last point. On a phone the style
-  panel folds into one button, a phone held across gets the small layout,
-  buttons and menu entries are at least 44 px for a finger, menus stay
-  inside the window, and the text being edited stays visible above the
-  on-screen keyboard.
+  selected until it is let go, and then the hand returns. Two fingers pan
+  and zoom the board around the point between them; a second finger drops
+  what the first one began. A touch that the system cancels changes nothing,
+  and a pinch or a double tap on the bars no longer zooms the page. Handles
+  reach further for a finger or a pen than for the mouse, and a finger that
+  drifts a little while tapping still taps. While a pen writes, and for a
+  moment after, a single finger is taken for the resting hand and draws
+  nothing. A line or an arrow drawn point by point with a finger or a pen
+  shows itself between the taps and ends with a tap on its last point. On a
+  phone the style panel folds into one button, a phone held across gets the
+  small layout, buttons and menu entries are at least 44 px for a finger,
+  menus stay inside the window, and the text being edited stays visible
+  above the on-screen keyboard.
 - **Events for a removed member and a deleted board.** `core.member.removed`
   (actor, workspace, account, role_before) is reported when an owner
   removes a member or a member leaves a workspace, and the admin log keeps
@@ -73,7 +73,8 @@ that fail.
   true}` fills the window beside the sidebar, in the form it has on every
   page: from 1280 px the column or the rail as chosen, from 720 px the rail,
   which unfolds over the page; below 720 px `context.openSidebar` opens the
-  sidebar as a drawer from a button of the page. See [docs/extending.md](docs/extending.md).
+  sidebar as a drawer from a button of the page. See
+  [docs/extending.md](docs/extending.md).
 - **`manypens migrate --to REVISION`** takes one chain of migrations
   (`--chain core`, `draw`, or an extension) to a given revision, also back
   to an earlier one or to `base`. Going back lists what each downgrade
@@ -144,15 +145,15 @@ that fail.
   open on a phone, its top bar is out of reach like the page. A notice that
   signing out failed can be closed and goes away on another page.
 - **The sidebar on a board.** A board lies beside the sidebar like every
-  other page: from 1280 px the column or the rail as chosen, with the drawing
-  kept in place when the sidebar folds or unfolds; from 720 px the rail,
-  which unfolds over the board without moving it and closes with Escape, a
-  click next to it, or a link. Below 720 px a button in the head of the board opens it as
-  a drawer. Read links still show no sidebar. Head, tools, and participants
-  have one height (44 px, 52 px for a finger) and one top edge, and the
-  saved state sits in the island of the participants; where the row is
-  tight, the head shows only the arrow back and the read links only their
-  icon.
+  other page: from 1280 px the column or the rail as chosen, with the
+  drawing kept in place when the sidebar folds or unfolds; from 720 px the
+  rail, which unfolds over the board without moving it and closes with
+  Escape, a click next to it, or a link. Below 720 px a button in the head
+  of the board opens it as a drawer. Read links still show no sidebar. Head,
+  tools, and participants have one height (44 px, 52 px for a finger) and
+  one top edge, and the saved state sits in the island of the participants;
+  where the row is tight, the head shows only the arrow back and the read
+  links only their icon.
 - **The head of a board** is the first island in the editor: the way back to
   the workspace, the name, and the menus, at the top left. Saved layouts
   whose panels lay there move below it.
@@ -170,12 +171,13 @@ that fail.
 - **Narrow, low, and touch screens.** The action of a page head moves below
   the title instead of lying over it; the pages do not scroll sideways at
   320 px; the menus of the board head and of the file menu stay inside the
-  window; the sidebar scrolls in a low window instead of pressing its parts
-  together; the list of accounts keeps its columns. On a touch screen every
-  control of the shell and its pages is at least 44 px. The head of a long
-  dialog stays while its body scrolls, scrollbars are thin and follow the
-  theme, and "All workspaces" in the workspace switcher has the colors of
-  the other entries.
+  window also on a tablet held upright; the sidebar scrolls in a low window
+  instead of pressing its parts together; the list of accounts keeps its
+  columns. On a touch screen every control of the shell and its pages is at
+  least 44 px.
+  The head of a long dialog stays while its body scrolls, scrollbars are
+  thin and follow the theme, and "All workspaces" in the workspace switcher
+  has the colors of the other entries.
 - **PNG images of the server** draw emoji in color (Noto Color Emoji instead
   of the one-color Noto Emoji; the package grows by about 3 MB) and Chinese,
   Japanese, and Korean text with a font of the system, if it has one
