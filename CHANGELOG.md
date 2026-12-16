@@ -5,7 +5,13 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## Unreleased
+## 0.3.0
+
+A new shell with a sidebar and pages of their own for each workspace, the
+sidebar also beside every board, boards as cards with previews, boards that
+work with fingers and pens, PNG images of the server with color emoji and
+Chinese, Japanese, and Korean text, a sturdier core, and a test script that
+runs every section and names those that fail.
 
 ### Added
 
@@ -22,59 +28,6 @@ release may change.
   buttons and menu entries are at least 44 px for a finger, menus stay
   inside the window, and the text being edited stays visible above the
   on-screen keyboard.
-- **Boards as cards.** The page of a workspace shows its boards as cards with
-  a preview and the time of the last change, sorted by it, or as a compact
-  list; name and newest first are the other orders, and the browser keeps the
-  choice. Until a preview is drawn, the card says why there is none. Creating
-  and renaming a board happen in a dialog, and deleting one asks first; both
-  are in the "···" menu of the board.
-- **`rail` in the layout of a tool page.** A page with `{full: true, rail:
-  true}` fills the window beside the rail of the sidebar; below 720 px
-  `context.openSidebar` opens the sidebar as a drawer from a button of the
-  page. See [docs/extending.md](docs/extending.md).
-
-### Changed
-
-- **Shell details.** A failed sign-out notice can be closed and goes away on
-  another page; while the drawer is open on a phone, its top bar is out of
-  reach like the page; the names of the folded sidebar appear beside its
-  icons. On a board the saved state sits in the island of the participants,
-  and the toolbar is 44 px high.
-- **The sidebar on a board.** A board has the rail of the sidebar on its
-  left, whatever was chosen on the other pages; unfolded, the sidebar lies
-  over the board without moving it and closes with Escape, a click next to
-  it, or a link. Below 720 px a button in the head of the board opens it as
-  a drawer. Read links still show no sidebar. Head, tools, and participants
-  have one height and one top edge; where the row is tight, the head shows
-  only the arrow back and the read links only their icon.
-
-### Changed
-
-- **The paths of the server stay with the server.** A tool that puts a
-  route under `/oauth`, `/api/oauth`, or `/.well-known` no longer starts,
-  however it adds the route: inside a mount, as files of `frontend()`, or
-  directly on the application while it starts.
-- **Prompts count against the limit of a key.** A request for an MCP
-  prompt counts against the calls per access key like a tool call; above
-  the limit it gets an error with the time to wait.
-
-### Fixed
-
-- **Colors in upper case from other clients.** A board element whose color
-  another client stored in upper case (such as `#0B7285`) is no longer left
-  out of the export, of `draw_read_board`, and of the PNG images: it keeps
-  its color, written in lower case. A value that is no color at all falls
-  back to the default color, as in the editor.
-
-## 0.3.0
-
-A new shell with a sidebar and pages of their own for each workspace, previews
-of the boards, PNG images of the server with color emoji and Chinese,
-Japanese, and Korean text, a sturdier core, and a test script that runs every
-section and names those that fail.
-
-### Added
-
 - **Events for a removed member and a deleted board.** `core.member.removed`
   (actor, workspace, account, role_before) is reported when an owner
   removes a member or a member leaves a workspace, and the admin log keeps
@@ -96,6 +49,12 @@ section and names those that fail.
   is served as outdated. Previews are drawn one at a time in a worker process
   of their own with a limit of 30 seconds, apart from the PNGs of agents.
   Read links get none.
+- **Boards as cards.** The page of a workspace shows its boards as cards with
+  a preview and the time of the last change, sorted by it, or as a compact
+  list; name and newest first are the other orders, and the browser keeps the
+  choice. Until a preview is drawn, the card says why there is none. Creating
+  and renaming a board happen in a dialog, and deleting one asks first; both
+  are in the "···" menu of the board.
 - **Shared parts for tools.** `@manypens/shell` exports `Dialog` (the focus
   stays inside, Escape and Cancel close it, the focus returns to its button;
   optionally not dismissible), `ConfirmDialog` (Cancel first, a red button
@@ -107,6 +66,10 @@ section and names those that fail.
   answers `{"count": n}`. `GET /api/tools` lists them as `icon` and
   `countPath` only for a tool that names them; the tool interface stays at
   version 1. See [docs/extending.md](docs/extending.md).
+- **`rail` in the layout of a tool page.** A page with `{full: true, rail:
+  true}` fills the window beside the rail of the sidebar; below 720 px
+  `context.openSidebar` opens the sidebar as a drawer from a button of the
+  page. See [docs/extending.md](docs/extending.md).
 - **`manypens migrate --to REVISION`** takes one chain of migrations
   (`--chain core`, `draw`, or an extension) to a given revision, also back
   to an earlier one or to `base`. Going back lists what each downgrade
@@ -124,6 +87,17 @@ section and names those that fail.
   afterward.
 - **Placeholders in secrets** are an angle-bracket value (`<secret>`) or a
   form of `change-me`, in any case; two further words no longer count.
+- **The paths of the server stay with the server.** A tool that puts a
+  route under `/oauth`, `/api/oauth`, or `/.well-known` no longer starts,
+  however it adds the route: inside a mount, as files of `frontend()`, or
+  directly on the application while it starts.
+- **Prompts count against the limit of a key.** A request for an MCP
+  prompt counts against the calls per access key like a tool call; above
+  the limit it gets an error with the time to wait.
+- **Diamonds in the drawing guide.** The guide of `draw_get_guide` and of
+  the prompt makes a diamond about 0.8 × the font size per character plus
+  40 wide instead of 1.2 ×, closer to what its label needs; the example
+  draws "Paid?" in a diamond of 120 × 120.
 - **Less work per row and per entry.** The lists of access keys and read
   links load the accounts that created them with one query, however many
   rows they have, and the number of valid keys of an account is counted in
@@ -161,9 +135,21 @@ section and names those that fail.
   settings, administration, and the account sit in a sidebar of 240 px that
   folds to a rail of 64 px, unfolds over the page in medium windows, and is
   a drawer below a top bar on phones. The browser remembers the workspace
-  and the folded rail; switching the workspace stays in the same tool.
-- **The head of a board** is the first island in the editor: the way back
-  to the workspace, the name, and the menus, at the top left. Saved layouts
+  and the folded rail; switching the workspace stays in the same tool. The
+  names of the folded rail appear beside its icons, and while the drawer is
+  open on a phone, its top bar is out of reach like the page. A notice that
+  signing out failed can be closed and goes away on another page.
+- **The sidebar on a board.** A board has the rail of the sidebar on its
+  left, whatever was chosen on the other pages; unfolded, the sidebar lies
+  over the board without moving it and closes with Escape, a click next to
+  it, or a link. Below 720 px a button in the head of the board opens it as
+  a drawer. Read links still show no sidebar. Head, tools, and participants
+  have one height (44 px, 52 px for a finger) and one top edge, and the
+  saved state sits in the island of the participants; where the row is
+  tight, the head shows only the arrow back and the read links only their
+  icon.
+- **The head of a board** is the first island in the editor: the way back to
+  the workspace, the name, and the menus, at the top left. Saved layouts
   whose panels lay there move below it.
 - **For extension authors:** the shell no longer has a top bar. `head` in
   the layout of a tool and `context.head` stay, but the slot is always
@@ -299,6 +285,11 @@ section and names those that fail.
   a traceback, LATIN1 with errors 500 once a text did not fit.
 - **The fields of an element in a JSON export** come in a fixed order: two
   exports of an unchanged board are the same, byte for byte.
+- **Colors in upper case from other clients.** A board element whose color
+  another client stored in upper case (such as `#0B7285`) is no longer left
+  out of the export, of `draw_read_board`, and of the PNG images: it keeps
+  its color, written in lower case. A value that is no color at all falls
+  back to the default color, as in the editor.
 - **`manypens init | head -3`** finishes its work and ends without a
   traceback when the reader closes the output. Its hint to the setup names
   the configured port, and that `serve --host` or `--port` changes the
