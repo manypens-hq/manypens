@@ -22,6 +22,8 @@ export { ConfirmDialog, Dialog } from "./dialog";
 export type { ConfirmDialogProps, DialogProps } from "./dialog";
 export { Menu } from "./menu";
 export type { MenuEntry, MenuProps } from "./menu";
+export { Select } from "./select";
+export type { SelectOption, SelectProps } from "./select";
 export { Tabs } from "./tabs";
 export type { TabItem, TabsProps } from "./tabs";
 export { Avatar, avatarLabel, initials } from "./avatar";

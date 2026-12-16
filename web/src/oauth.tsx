@@ -12,6 +12,7 @@ import { Avatar } from "./avatar";
 import { ConfirmDialog } from "./dialog";
 import { SectionHead } from "./pagehead";
 import { isoDay } from "./apikeys";
+import { Select } from "./select";
 
 type Role = "owner" | "editor" | "viewer";
 /** The roles an app can get: never owner. */
@@ -281,23 +282,24 @@ export function ConsentPage(props: { handle: string }) {
         <div className="consent-choice">
           <div className="field">
             <label htmlFor="consent-workspace">{t("consent.workspace")}</label>
-            <select id="consent-workspace" data-testid="consent-workspace" value={workspace} onChange={(e) => setWorkspace(e.target.value)}>
-              {request.workspaces.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
+            <Select
+              id="consent-workspace"
+              testId="consent-workspace"
+              value={workspace}
+              options={request.workspaces.map((w) => ({ value: w.id, label: w.name }))}
+              onChange={setWorkspace}
+            />
           </div>
           <div className="field">
             <label htmlFor="consent-role">{t("consent.role")}</label>
-            <select id="consent-role" data-testid="consent-role" value={chosen} aria-describedby="consent-role-hint" onChange={(e) => setRole(e.target.value as AppRole)}>
-              {roles.map((r) => (
-                <option key={r} value={r}>
-                  {t(`role.${r}` as TextKey)}
-                </option>
-              ))}
-            </select>
+            <Select
+              id="consent-role"
+              testId="consent-role"
+              value={chosen}
+              describedBy="consent-role-hint"
+              options={roles.map((r) => ({ value: r, label: t(`role.${r}` as TextKey) }))}
+              onChange={setRole}
+            />
             <small id="consent-role-hint" className="hint">
               {t("consent.roleHint")}
             </small>

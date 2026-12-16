@@ -416,8 +416,9 @@
 .board-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .board-controls .segment span { gap: 6px; height: 28px; padding: 0 12px; font-size: 13px; }
 .board-controls .segment .icon { opacity: 0.7; }
-select.board-sort { height: 34px; padding: 0 32px 0 12px; border-radius: 9px; border-color: var(--line-strong); background-color: var(--surface);
-  font-size: 13px; font-weight: 500; }
+.select-button.board-sort { height: 34px; padding: 0 8px 0 12px; border-radius: 9px; background: var(--surface); font-size: 13px;
+  font-weight: 500; }
+.select-button.board-sort:hover:not(:disabled) { background: var(--surface); }
 
 .board-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
 .board-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 8px; background: var(--surface);
@@ -457,7 +458,7 @@ select.board-sort { height: 34px; padding: 0 32px 0 12px; border-radius: 9px; bo
   .board-card .action-menu-button.icon-only, .board-row .action-menu-button.icon-only { width: 44px; height: 44px; }
   .board-card-foot { padding: 0 0 0 6px; }
   .board-controls .segment span { height: 44px; }
-  select.board-sort { height: 44px; }
+  .select-button.board-sort { height: 44px; }
   .page-actions .page-action { height: 44px; }
 }
 @media (max-width: 720px) {

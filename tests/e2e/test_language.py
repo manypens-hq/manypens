@@ -6,6 +6,7 @@ import re
 
 import pytest
 from playwright.sync_api import Browser, Page, expect
+from select_helpers import choose
 
 from board_tools import write_elements
 from conftest import (
@@ -171,7 +172,7 @@ def tour(page: Page, url: str, ws: str, board: str, lang: str) -> None:
 
 def choose_language(page: Page, url: str, lang: str) -> None:
     page.goto(f"{url}/settings")
-    page.get_by_test_id("settings-language").select_option(lang)
+    choose(page.get_by_test_id("settings-language"), lang)
     expect(page.locator("html")).to_have_attribute("lang", lang)
 
 

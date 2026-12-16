@@ -142,6 +142,26 @@ hands it React, ReactDOM, Yjs, y-protocols, lib0, and its own parts (`@manypens/
 `globalThis.ManyPens.modules`; [web/vite.tools.mjs](../web/vite.tools.mjs) builds a bundle that
 way. The workspace in the context (`workspace`, `setWorkspace`) is provisional.
 
+Among the parts of the shell, `Select` is the choice of one value that every page of the platform
+uses instead of the select element of the browser: a button with the chosen value and a chevron,
+and a list in the look of the menus of the shell with a check mark at the chosen entry, in the
+light and the dark scheme. It takes `value`, `options` (`{value, label, lang?, disabled?}`), and
+`onChange(value)`, which is called only when another entry is chosen; `id` lets a `<label for>`
+name it, `label` names it where no label does, `describedBy` names a hint, and `name` adds a
+hidden input that carries the value in a form. It is a combobox with a listbox as WAI-ARIA
+describes it: the arrow keys, Home, End, Page Up, Page Down, typing the first letters, Enter, and
+Space choose; Escape closes the list without a change and only the list, so a dialog around it
+stays open; the focus stays on the button. With a finger the button and the entries are at least
+44 px high, and the list stays inside the window, also in a dialog that scrolls.
+
+```tsx
+import { Select } from "@manypens/shell";
+
+<label htmlFor="note-order">Order</label>
+<Select id="note-order" value={order} onChange={setOrder}
+  options={[{ value: "new", label: "Newest first" }, { value: "name", label: "Name" }]} />
+```
+
 Two fields of `Interface` are optional and need no new version of the tool interface. `icon` names
 an icon of the shell for the entry of the tool in the navigation (`"pen"`, `"kanban"`); without one,
 or with a name the shell does not know, the entry gets a neutral icon. `count_path` is an API path

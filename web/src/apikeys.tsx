@@ -12,6 +12,7 @@ import { errorMessage, locale, t, type TextKey } from "./i18n";
 import { Icon } from "./icons";
 import { PageHead } from "./pagehead";
 import { Field } from "./pages";
+import { Select } from "./select";
 
 type KeyRole = "editor" | "viewer";
 type ApiKey = {
@@ -224,10 +225,15 @@ export function ApiKeys(props: { workspaceId: string }) {
           <Field id="key-name" label={t("keys.name")} value={name} onChange={setName} autoComplete="off" placeholder={t("keys.namePlaceholder")} />
           <div className="field">
             <label htmlFor="key-role">{t("members.role")}</label>
-            <select id="key-role" value={role} onChange={(e) => setRole(e.target.value as KeyRole)}>
-              <option value="editor">{t("role.editor")}</option>
-              <option value="viewer">{t("role.viewer")}</option>
-            </select>
+            <Select<KeyRole>
+              id="key-role"
+              value={role}
+              options={[
+                { value: "editor", label: t("role.editor") },
+                { value: "viewer", label: t("role.viewer") },
+              ]}
+              onChange={setRole}
+            />
           </div>
           <Field id="key-days" label={t("keys.days")} type="number" value={days} onChange={setDays} autoComplete="off" hint={t("keys.daysHint")} />
         </FormDialog>
@@ -370,25 +376,23 @@ export function AgentLog(props: { workspaceId: string }) {
         <div className="filter-bar">
           <span className="filter-select">
             <label htmlFor="log-target">{t("log.target")}</label>
-            <select id="log-target" value={target} onChange={(e) => setTarget(e.target.value)} data-testid="log-filter-target">
-              <option value="">{t("log.all")}</option>
-              {page.targets.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+            <Select
+              id="log-target"
+              testId="log-filter-target"
+              value={target}
+              options={[{ value: "", label: t("log.all") }, ...page.targets.map((b) => ({ value: b.id, label: b.name }))]}
+              onChange={setTarget}
+            />
           </span>
           <span className="filter-select">
             <label htmlFor="log-key">{t("log.key")}</label>
-            <select id="log-key" value={key} onChange={(e) => setKey(e.target.value)} data-testid="log-filter-key">
-              <option value="">{t("log.all")}</option>
-              {page.keys.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name} ({k.prefix}…)
-                </option>
-              ))}
-            </select>
+            <Select
+              id="log-key"
+              testId="log-filter-key"
+              value={key}
+              options={[{ value: "", label: t("log.all") }, ...page.keys.map((k) => ({ value: k.id, label: `${k.name} (${k.prefix}…)` }))]}
+              onChange={setKey}
+            />
           </span>
           <button type="button" className="secondary" onClick={load} data-testid="log-reload">
             {t("log.reload")}

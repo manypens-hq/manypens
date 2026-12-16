@@ -2,7 +2,7 @@
 // the server.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Editor } from "./board/Editor";
-import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, SketchTile, useTitle } from "@manypens/shell";
+import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, Select, SketchTile, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ShareDialog } from "./readlinks";
 import { errorMessage, t, tCount, type TextKey } from "./i18n";
@@ -337,23 +337,20 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
           <label className="visually-hidden" htmlFor="board-sort">
             {t("boards.sort")}
           </label>
-          <select
+          <Select
             id="board-sort"
             className="board-sort"
-            data-testid="board-sort"
+            testId="board-sort"
             value={sort}
-            onChange={(e) => {
-              const next = e.target.value as BoardSort;
+            options={BOARD_SORTS.map((s) => ({
+              value: s,
+              label: t(s === "changed" ? "boards.sortChanged" : s === "name" ? "boards.sortName" : "boards.sortCreated"),
+            }))}
+            onChange={(next) => {
               setSort(next);
               storeSort(next);
             }}
-          >
-            {BOARD_SORTS.map((s) => (
-              <option key={s} value={s}>
-                {t(s === "changed" ? "boards.sortChanged" : s === "name" ? "boards.sortName" : "boards.sortCreated")}
-              </option>
-            ))}
-          </select>
+          />
         </div>
       )}
       {reloadFailure}

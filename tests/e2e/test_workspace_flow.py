@@ -6,6 +6,7 @@ import re
 import pytest
 from playwright.sync_api import Browser, Page, expect
 from playwright.sync_api import Error as PlaywrightError
+from select_helpers import choose, expect_value, option_texts
 
 from conftest import api_create_accounts, api_create_workspace, browser_login
 
@@ -49,7 +50,7 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     anna, ben, carla, dora = (login(browser, url, emails[n]) for n in ("Anna", "Ben", "Carla", "Dora"))
 
     def role_of(page: Page, name: str):
-        return member_row(page, emails[name]).locator("select")
+        return member_row(page, emails[name]).get_by_role("combobox")
 
     # The workspace Anna already has is a card with her role in it
     company = anna.get_by_test_id("workspace-row").filter(has_text="Company")
@@ -86,7 +87,7 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(anna.get_by_role("heading", level=1)).to_have_text("Members")
     expect(anna.get_by_test_id("members").locator(".page-lead")).to_have_text("1 member")
     expect(role_of(anna, "Anna")).to_have_accessible_name("Role of Anna")
-    expect(role_of(anna, "Anna")).to_have_value("owner")
+    expect_value(role_of(anna, "Anna"), "owner")
 
     # Add Ben as an editor and Carla as a viewer, each in the dialog
     anna.get_by_test_id("add-member-open").click()
@@ -94,7 +95,7 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(form).to_have_accessible_name("Add member")
     expect(form.locator("#member-email")).to_have_accessible_name("Email")
     expect(form.locator("#member-role")).to_have_accessible_name("Role")
-    expect(form.locator("#member-role option")).to_have_text(["Owner", "Editor", "Viewer"])
+    assert option_texts(form.locator("#member-role")) == ["Owner", "Editor", "Viewer"]
     expect(form.locator("button[type=submit]")).to_have_text("Add")
     # The dialog says whom Anna can add
     expect(form).to_contain_text(
@@ -113,15 +114,15 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     for name, role in (("Ben", "editor"), ("Carla", "viewer")):
         anna.get_by_test_id("add-member-open").click()
         form.locator("#member-email").fill(emails[name])
-        form.locator("#member-role").select_option(role)
+        choose(form.locator("#member-role"), role)
         form.locator("button[type=submit]").click()
         expect(form).to_have_count(0)
         expect(member_row(anna, emails[name])).to_be_visible()
     expect(role_of(anna, "Ben")).to_have_accessible_name("Role of Ben")
-    expect(role_of(anna, "Ben")).to_have_value("editor")
+    expect_value(role_of(anna, "Ben"), "editor")
     expect(role_of(anna, "Carla")).to_have_accessible_name("Role of Carla")
-    expect(role_of(anna, "Carla")).to_have_value("viewer")
-    expect(role_of(anna, "Anna")).to_have_value("owner")
+    expect_value(role_of(anna, "Carla"), "viewer")
+    expect_value(role_of(anna, "Anna"), "owner")
 
     # Anna creates "Architecture" and renames it; Ben creates "Workflow"
     anna.goto(ws_url)
@@ -180,12 +181,12 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
 
     # Change Carla's role and back; Ben manages no members and deletes no board
     anna.goto(members_url)
-    role_of(anna, "Carla").select_option("editor")
-    expect(role_of(anna, "Carla")).to_have_value("editor")
+    choose(role_of(anna, "Carla"), "editor")
+    expect_value(role_of(anna, "Carla"), "editor")
     goto_settled(carla, members_url)
     expect(member_row(carla, emails["Carla"])).to_contain_text("Editor")
-    role_of(anna, "Carla").select_option("viewer")
-    expect(role_of(anna, "Carla")).to_have_value("viewer")
+    choose(role_of(anna, "Carla"), "viewer")
+    expect_value(role_of(anna, "Carla"), "viewer")
     carla.reload()
     expect(member_row(carla, emails["Carla"])).to_contain_text("Viewer")
     ben.goto(members_url)
@@ -224,9 +225,9 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
 
     # Demoting or removing the last owner is refused; removing asks first, and the dialog says why it failed
     anna.goto(members_url)
-    role_of(anna, "Anna").select_option("editor")
+    choose(role_of(anna, "Anna"), "editor")
     expect(anna.get_by_test_id("action-error")).to_have_text("A workspace needs at least one owner.")
-    expect(role_of(anna, "Anna")).to_have_value("owner")
+    expect_value(role_of(anna, "Anna"), "owner")
     remove_anna = member_row(anna, emails["Anna"]).get_by_test_id("member-remove")
     expect(remove_anna).to_have_accessible_name("Remove Anna")
     remove_anna.click()

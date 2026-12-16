@@ -6,6 +6,7 @@ import pytest
 from editor_helpers import canvas_box, create_board, drag, export_file, tool, wait_synced
 from multi_helpers import local, wait_local
 from playwright.sync_api import Browser, Page, expect
+from select_helpers import expect_value
 
 from conftest import (
     ADMIN_PASSWORD,
@@ -128,7 +129,7 @@ def test_sign_in_create_a_board_and_draw_with_the_german_interface(browser: Brow
     page.goto(f"{url}/settings")
     expect(page.get_by_test_id("settings").locator("h1")).to_have_text(text("settings.title"))
     expect(page.locator("#settings-language")).to_have_accessible_name(text("settings.language"))
-    expect(page.locator("#settings-language")).to_have_value("de")
+    expect_value(page.locator("#settings-language"), "de")
     page.context.close()
 
     # The administration: an account is active, then disabled

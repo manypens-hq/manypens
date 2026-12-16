@@ -57,7 +57,11 @@
 /* Members: name, email, role, and Remove */
 .members-table th:nth-child(1) { width: 30%; }
 .members-table th:nth-child(3) { width: 160px; }
-.role-select select { width: 120px; height: 34px; border-radius: 9px; font-size: 13px; border-color: var(--line-strong); }
+/* The role in a row of the table: a field like the others, not a calm action of the row (table.list td button) */
+.role-select .select-button { width: 120px; height: 34px; padding: 0 8px 0 10px; border-radius: 9px; font-size: 13px; color: var(--text);
+  background: var(--field); border-color: var(--line-strong); }
+.role-select .select-button:hover:not(:disabled) { background: var(--field); color: var(--text); border-color: var(--line-hover); }
+.role-select .select-button[aria-expanded="true"], .role-select .select-button:focus { border-color: var(--accent); }
 /* Access keys: name, prefix, role, expiry, status, and Revoke */
 .keys-table th:nth-child(1) { width: 34%; }
 .keys-table th:last-child { width: 70px; }
@@ -78,16 +82,18 @@
 .filter-select label { color: var(--text); white-space: nowrap; }
 .filter-select label::after { content: ":"; }
 .filter-select { max-width: 100%; min-width: 0; }
-.filter-select select { height: 32px; padding-left: 4px; border: none; background-color: transparent; font-size: 13px; font-weight: 500;
-  max-width: 260px; min-width: 0; }
-.filter-select select:focus { box-shadow: none; }
+.filter-select .select-button { height: 32px; padding-left: 4px; border: none; background: transparent; font-size: 13px; font-weight: 500;
+  max-width: 260px; }
+.filter-select .select-button:hover:not(:disabled) { background: transparent; }
+.filter-select .select-button:focus, .filter-select .select-button[aria-expanded="true"] { box-shadow: none; }
 .filter-bar > button { height: 34px; border-radius: 9px; font-size: 13.5px; }
 
 /* ── Forms in dialogs ──────────────────────────────────────────────────────────────────────────── */
 .modal-form { display: flex; flex-direction: column; gap: 14px; }
 .modal-form > .field { margin-bottom: 0; }
 .modal-form .field input { height: 36px; border-radius: 9px; font-size: 13.5px; }
-.modal-form .field select { width: 100%; height: 34px; border-radius: 9px; font-size: 13px; }
+.modal-form .field .select, .modal-form .field .select-button { width: 100%; }
+.modal-form .field .select-button { height: 34px; border-radius: 9px; font-size: 13px; }
 .modal-form .field .hint { font-size: 12.5px; }
 .modal-form .error { margin: 0; }
 /* A secret shown once (a new access key): the value and Copy side by side */
@@ -97,7 +103,7 @@
 .fresh-secret button { height: 36px; border-radius: 9px; font-size: 13.5px; }
 /* With a finger: the fields and buttons of a dialog are at least 44 px high */
 @media (pointer: coarse) {
-  .modal-actions button, .modal-form .field input, .modal-form .field select, .fresh-secret input, .fresh-secret button { height: 44px; }
+  .modal-actions button, .modal-form .field input, .modal-form .field .select-button, .fresh-secret input, .fresh-secret button { height: 44px; }
 }
 
 /* ── Sections on a card: administration, connected apps ─────────────────────────────────────────── */
@@ -158,6 +164,6 @@
   .table-card td:last-child, .table-card td:last-child:has(> button, > .row-actions) { text-align: left; }
   .table-card td:empty { display: none; }
   .table-card table.list td button.link-button { margin: 4px 0 0 -6px; }
-  .role-select select { width: 100%; max-width: 200px; }
+  .role-select .select, .role-select .select-button { width: 100%; max-width: 200px; }
   .row-actions { justify-content: flex-start; }
 }
