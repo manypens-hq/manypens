@@ -1,0 +1,414 @@
+"""The pages of the shell and of the drawing tool on narrow, low and touch screens: nothing makes the page scroll
+sideways, the heads of the pages keep the title clear of their action, menus and dialogs stay inside the window,
+targets for a finger have room for it, and menus and scrollbars take their colours from the theme.
+
+One instance with two owners (English and German) serves the whole module; every test opens its own browser
+context.
+"""
+
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Browser, Page, expect
+
+from conftest import (
+    ADMIN_PASSWORD,
+    Instance,
+    _instance,
+    api_client,
+    api_create_accounts,
+    api_create_workspace,
+    api_set_language,
+    browser_login,
+)
+
+# Phones and tablets are emulated with touch, which Playwright offers in Chromium only
+pytestmark = [pytest.mark.e2e, pytest.mark.only_browser("chromium")]
+
+WORKSPACE = "Product design and research team workspace"
+LANGUAGES = {"en": "Olga", "de": "Otto"}
+
+
+class Team:
+    def __init__(self, instance: Instance, emails: dict[str, str], workspaces: dict[str, str], boards: dict[str, str]):
+        self.instance = instance
+        self.url = instance.url
+        self.emails = emails
+        self.workspaces = workspaces
+        self.boards = boards
+
+
+@pytest.fixture(scope="module")
+def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
+    """Per language an owner with a workspace with a long name and one board in it, shared by a read link."""
+    started = _instance(Path(tmp_path_factory.mktemp("responsive")))
+    instance = next(started)
+    try:
+        emails = api_create_accounts(instance, list(LANGUAGES.values()))
+        api_set_language(instance.url, emails["Otto"], "de")
+        workspaces, boards = {}, {}
+        for name, email in emails.items():
+            workspaces[name] = api_create_workspace(instance.url, WORKSPACE, email)
+            c = api_client(instance.url)
+            try:
+                c.post("/api/auth/login", json={"email": email, "password": ADMIN_PASSWORD}).raise_for_status()
+                csrf = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
+                boards[name] = c.post(
+                    f"/api/workspaces/{workspaces[name]}/boards",
+                    json={"name": "Quarterly planning of the roadmap"},
+                    headers=csrf,
+                ).json()["id"]
+                # a read link: the head of the board then names them on its share button, which makes it wider
+                c.post(f"/api/boards/{boards[name]}/read-links", headers=csrf).raise_for_status()
+            finally:
+                c.close()
+        yield Team(instance, emails, workspaces, boards)
+    finally:
+        started.close()
+
+
+PHONE = {"is_mobile": True, "has_touch": True, "device_scale_factor": 1}
+
+
+def open_page(
+    browser: Browser, team: Team, lang: str, width: int, height: int = 800, touch: bool = True, theme: str = "light"
+) -> Page:
+    options = PHONE if touch else {"device_scale_factor": 1}
+    context = browser.new_context(viewport={"width": width, "height": height}, **options)
+    # the scheme chosen in the settings of this browser
+    context.add_init_script(f"localStorage.setItem('manypens.theme', '{theme}')")
+    page = context.new_page()
+    browser_login(page, team.url, team.emails[LANGUAGES[lang]])
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
+    return page
+
+
+def pages(team: Team, lang: str) -> list[str]:
+    name = LANGUAGES[lang]
+    ws, board = team.workspaces[name], team.boards[name]
+    return [
+        "/draw",
+        f"/draw/w/{ws}",
+        f"/draw/b/{board}",
+        f"/w/{ws}/members",
+        f"/w/{ws}/keys",
+        f"/w/{ws}/log",
+        "/settings",
+    ]
+
+
+def go(page: Page, url: str) -> None:
+    page.goto(url)
+    page.wait_for_load_state("load")
+    page.locator("main h1, [data-testid=board-head]").first.wait_for()
+    page.wait_for_timeout(200)  # fonts and the measured rows of the board head settle
+
+
+SIDEWAYS = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+
+# The boxes of the parts of a head that must not lie on each other: the title block and each action
+HEAD_OVERLAPS = r"""
+() => {
+  const found = [];
+  for (const head of document.querySelectorAll('.page-head, .section-head, .board-head')) {
+    const parts = [...head.querySelectorAll(':scope > *, :scope .page-actions > *')]
+      .filter((el) => !el.classList.contains('page-actions'))
+      .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    for (let i = 0; i < parts.length; i++) {
+      for (let j = i + 1; j < parts.length; j++) {
+        if (parts[i].contains(parts[j]) || parts[j].contains(parts[i])) continue;
+        const a = parts[i].getBoundingClientRect(), b = parts[j].getBoundingClientRect();
+        const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (x > 1 && y > 1) found.push(`${parts[i].className} / ${parts[j].className}`);
+      }
+    }
+  }
+  return found;
+}
+"""
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+@pytest.mark.parametrize("width", [320, 390])
+def test_no_page_scrolls_sideways_and_no_head_overlaps(browser: Browser, team: Team, width: int, lang: str):
+    page = open_page(browser, team, lang, width)
+    for url in pages(team, lang):
+        go(page, team.url + url)
+        assert page.evaluate(SIDEWAYS) <= 1, url
+        assert page.evaluate(HEAD_OVERLAPS) == [], url
+    page.context.close()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_the_pages_without_an_account_do_not_scroll_sideways(browser: Browser, team: Team, width: int):
+    page = browser.new_context(viewport={"width": width, "height": 640}, **PHONE).new_page()
+    for url in ("/login", "/forgot", "/register?token=unknown", "/reset?token=unknown"):
+        page.goto(team.url + url)
+        page.locator("main h1").first.wait_for()
+        assert page.evaluate(SIDEWAYS) <= 1, url
+    page.context.close()
+
+
+def box(page: Page, selector: str) -> dict:
+    found = page.locator(selector).first.bounding_box()
+    assert found is not None, selector
+    return found
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+@pytest.mark.parametrize("width", [320, 390])
+def test_on_a_narrow_page_the_action_lies_below_the_title_at_the_right_edge(
+    browser: Browser, team: Team, width: int, lang: str
+):
+    """Where the title has no room beside it, the action takes a row of its own below the title: at the right edge and
+    as wide as its content, not across the page and not over the title."""
+    page = open_page(browser, team, lang, width)
+    name = LANGUAGES[lang]
+    for url, action in (("/draw", "create-workspace-open"), (f"/draw/w/{team.workspaces[name]}", "create-board-open")):
+        go(page, team.url + url)
+        head = box(page, ".page-head.with-action")
+        title = box(page, ".page-head.with-action h1")
+        button = box(page, f"[data-testid={action}]")
+        assert button["y"] >= title["y"] + title["height"] - 0.5, url
+        assert button["x"] + button["width"] == pytest.approx(head["x"] + head["width"], abs=1), url
+        assert button["width"] < head["width"] * 0.75, url
+    page.context.close()
+
+
+def test_on_a_wide_page_the_action_stays_beside_the_title(browser: Browser, team: Team):
+    page = open_page(browser, team, "de", 1280, touch=False)
+    go(page, team.url + "/draw")
+    head = box(page, ".page-head.with-action")
+    title = box(page, ".page-head.with-action h1")
+    button = box(page, "[data-testid=create-workspace-open]")
+    assert button["y"] < title["y"] + title["height"]
+    assert button["x"] >= title["x"] + title["width"]
+    assert button["x"] + button["width"] == pytest.approx(head["x"] + head["width"], abs=1)
+    page.context.close()
+
+
+INSIDE = """
+(el) => { const r = el.getBoundingClientRect();
+  return r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5; }
+"""
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "lang"), [(320, 640, "de"), (360, 740, "de"), (768, 1024, "en"), (768, 1024, "de")]
+)
+def test_the_menus_of_the_board_head_open_inside_the_window(
+    browser: Browser, team: Team, width: int, height: int, lang: str
+):
+    """Each menu of the head of a board can be reached and opens inside the window, in German, where the head is
+    widest, as in English."""
+    page = open_page(browser, team, lang, width, height)
+    go(page, f"{team.url}/draw/b/{team.boards[LANGUAGES[lang]]}")
+    assert page.evaluate(SIDEWAYS) <= 1
+    head = page.get_by_test_id("board-head")
+    assert head.evaluate(INSIDE)
+    buttons = head.locator(".menubar .menu-button")
+    assert buttons.count() >= 3
+    for i in range(buttons.count()):
+        button = buttons.nth(i)
+        button.scroll_into_view_if_needed()
+        assert button.evaluate(INSIDE), button.text_content()
+        button.tap()
+        menu = page.locator(".menu-list").first
+        expect(menu).to_be_visible()
+        assert menu.evaluate(INSIDE), button.text_content()
+        page.keyboard.press("Escape")
+        expect(page.locator(".menu-list")).to_have_count(0)
+    page.context.close()
+
+
+OVERLAPS_IN = r"""
+(selector) => {
+  const els = [...document.querySelectorAll(selector)].filter((el) => {
+    const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+  const found = [];
+  for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+    if (els[i].contains(els[j]) || els[j].contains(els[i])) continue;
+    const a = els[i].getBoundingClientRect(), b = els[j].getBoundingClientRect();
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
+      found.push(`${els[i].textContent.trim().slice(0, 20)} / ${els[j].textContent.trim().slice(0, 20)}`);
+  }
+  return found;
+}
+"""
+SIDEBAR_PARTS = "[data-testid=sidebar] :is(.side-mark, .switcher-button, .side-entry, .side-fold, .side-account)"
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "drawer"),
+    [(844, 390, False), (640, 360, True), (640, 400, True)],
+    ids=["rail-phone-across", "drawer-phone-across", "drawer-zoomed"],
+)
+def test_in_a_low_window_the_parts_of_the_sidebar_do_not_lie_on_each_other(
+    browser: Browser, team: Team, width: int, height: int, drawer: bool
+):
+    """A low window has less room than the sidebar needs: it scrolls instead of pressing its parts together, and the
+    account at its end can still be reached."""
+    page = open_page(browser, team, "de", width, height)
+    go(page, f"{team.url}/w/{team.workspaces['Otto']}/members")
+    if drawer:
+        page.get_by_test_id("sidebar-open").tap()
+    sidebar = page.get_by_test_id("sidebar")
+    expect(sidebar).to_be_visible()
+    assert page.evaluate(OVERLAPS_IN, SIDEBAR_PARTS) == []
+    account = sidebar.locator(".side-account")
+    account.scroll_into_view_if_needed()
+    assert account.evaluate(INSIDE)
+    page.context.close()
+
+
+TOO_SMALL = r"""
+() => [...document.querySelectorAll(
+    'main :is(button, select, a.page-action, input:not([type=checkbox], [type=radio], [type=file])), '
+    + '[data-testid=sidebar] :is(a, button), .side-topbar :is(a, button)')]
+  .filter((el) => !el.closest('.editor') && !el.closest('[hidden], .visually-hidden'))
+  .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
+  .filter((el) => { const r = el.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5; })
+  .map((el) => `${(el.getAttribute('aria-label') || el.textContent).trim().slice(0, 30)} `
+    + `${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`)
+"""
+
+
+@pytest.mark.parametrize(("width", "height"), [(390, 844), (1024, 768), (844, 390)])
+def test_targets_for_a_finger_are_at_least_44_pixels(browser: Browser, team: Team, width: int, height: int):
+    page = open_page(browser, team, "en", width, height)
+    name = LANGUAGES["en"]
+    ws = team.workspaces[name]
+    for url in ("/draw", f"/draw/w/{ws}", f"/w/{ws}/members", f"/w/{ws}/keys", f"/w/{ws}/log", "/settings"):
+        go(page, team.url + url)
+        assert page.evaluate(TOO_SMALL) == [], url
+    page.context.close()
+
+
+def test_with_a_mouse_the_targets_keep_their_size(browser: Browser, team: Team):
+    """The larger targets are for fingers only: with a mouse the buttons of the pages keep their height."""
+    page = open_page(browser, team, "en", 390, touch=False)
+    go(page, team.url + "/draw")
+    assert box(page, "[data-testid=create-workspace-open]")["height"] < 43.5
+    page.context.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_in_the_shortcuts_dialog_only_the_body_scrolls(browser: Browser, team: Team, theme: str):
+    """In a low window the head of the dialog stays where it is while its body scrolls, inside the rounded box, and the
+    scrollbar has room of its own beside the content."""
+    page = open_page(browser, team, "en", 1280, 520, touch=False, theme=theme)
+    go(page, f"{team.url}/draw/b/{team.boards['Olga']}")
+    page.keyboard.press("?")
+    dialog = page.get_by_test_id("shortcut-help")
+    expect(dialog).to_be_visible()
+    page.wait_for_timeout(400)  # the dialog has settled after its opening animation
+    assert dialog.evaluate(INSIDE)
+    assert dialog.evaluate("d => getComputedStyle(d).overflow") == "hidden"
+    body = dialog.locator(".dialog-body")
+    assert body.evaluate("b => getComputedStyle(b).overflowY") == "auto"
+    assert body.evaluate("b => b.scrollHeight > b.clientHeight + 10")
+    head = dialog.locator(".dialog-head")
+    before = head.bounding_box()
+    body.evaluate("b => { b.scrollTop = b.scrollHeight; }")
+    page.wait_for_timeout(100)
+    assert body.evaluate("b => b.scrollTop") > 0
+    after = head.bounding_box()
+    assert after["y"] == pytest.approx(before["y"], abs=0.5)
+    assert after["height"] == pytest.approx(before["height"], abs=0.5)
+    assert head.evaluate(INSIDE)
+    # the content ends before the scrollbar, which sits in the room the body keeps for it
+    assert body.evaluate("b => getComputedStyle(b).scrollbarGutter") == "stable"
+    widest = body.evaluate(
+        "b => Math.max(...[...b.querySelectorAll('table')].map((t) => t.getBoundingClientRect().right))"
+    )
+    inner = body.evaluate("b => b.getBoundingClientRect().left + b.clientLeft + b.clientWidth")
+    assert widest <= inner + 0.5
+    page.context.close()
+
+
+def css_color(page: Page, value: str) -> str:
+    """A colour as the browser writes it in computed styles."""
+    return page.evaluate(
+        "v => { const s = document.createElement('span'); s.style.color = v; document.body.append(s);"
+        " const c = getComputedStyle(s).color; s.remove(); return c; }",
+        value,
+    )
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_scrollbars_are_thin_and_take_the_colours_of_the_theme(browser: Browser, team: Team, theme: str):
+    page = open_page(browser, team, "en", 1280, touch=False, theme=theme)
+    go(page, f"{team.url}/w/{team.workspaces['Olga']}/members")
+    root = page.evaluate(
+        "() => { const s = getComputedStyle(document.documentElement);"
+        " return [s.scrollbarWidth, s.scrollbarColor, s.scrollbarGutter]; }"
+    )
+    thumb = css_color(page, "var(--line-hover)")
+    assert root[0] == "thin"
+    assert root[1].startswith(thumb)
+    # the page does not move sideways when a scrollbar appears
+    assert root[2] == "stable"
+    page.context.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_entries_of_the_workspace_switcher_use_the_colours_of_the_menus(browser: Browser, team: Team, theme: str):
+    """ "All workspaces" is an entry like the others: the tint of the menus under the pointer, and the line above it
+    is the thin line of the theme, not a dark border."""
+    page = open_page(browser, team, "en", 1440, touch=False, theme=theme)
+    go(page, team.url + "/draw")
+    page.get_by_test_id("workspace-switcher").click()
+    entry = page.get_by_test_id("workspace-all")
+    expect(entry).to_be_visible()
+    entry.hover()
+    hover = css_color(page, "var(--island-hover)")
+    expect(entry).to_have_css("background-color", hover)
+    assert entry.evaluate("e => getComputedStyle(e).borderTopWidth") == "0px"
+    line = entry.evaluate("e => { const s = getComputedStyle(e, '::before'); return [s.height, s.backgroundColor]; }")
+    assert line == ["1px", css_color(page, "var(--line)")]
+    choice = page.get_by_test_id("workspace-choice").first
+    choice.hover()
+    expect(choice).to_have_css("background-color", hover)
+    page.context.close()
+
+
+def test_the_accounts_table_of_the_administration_fits_its_columns(browser: Browser, team: Team):
+    """No cell of the list of accounts is narrower than what it shows: the state of an account and long addresses
+    stay inside their column."""
+    page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+    page.goto(team.url + "/login")
+    page.locator("#email").fill("admin@example.test")
+    page.locator("#password").fill(ADMIN_PASSWORD)
+    page.locator("button[type=submit]").click()
+    page.wait_for_url(re.compile(r"^(?!.*/login)"))
+    page.goto(team.url + "/admin")
+    page.get_by_test_id("account-row").first.wait_for()
+    cut = page.evaluate(
+        "() => [...document.querySelectorAll('[data-testid=account-list] td:not(:last-child)')]"
+        ".filter((td) => td.scrollWidth > td.clientWidth + 1).map((td) => td.textContent.trim())"
+    )
+    assert cut == []
+    # the actions at the end of a row end at the edge of the text, inside the card
+    card = box(page, "[data-testid=accounts]")
+    for action in page.get_by_test_id("account-toggle").all():
+        right = action.bounding_box()
+        assert right["x"] + right["width"] <= card["x"] + card["width"]
+    page.context.close()
+
+
+def test_the_page_head_overlap_check_sees_an_overlap(browser: Browser, team: Team):
+    """The check above finds a title that lies under its action."""
+    page = open_page(browser, team, "en", 390)
+    go(page, team.url + "/draw")
+    # the action moved onto the title, as it lay before the head made room for it
+    page.locator(".page-head.with-action > :not(.page-head-text)").evaluate(
+        "el => { const t = el.parentElement.querySelector('h1').getBoundingClientRect();"
+        " const a = el.getBoundingClientRect();"
+        " el.style.transition = 'none'; el.style.transform = `translateY(${t.top - a.top}px)`; }"
+    )
+    assert page.evaluate(HEAD_OVERLAPS) != []
+    page.context.close()

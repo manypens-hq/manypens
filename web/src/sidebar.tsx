@@ -6,8 +6,8 @@
 // - from 1280 px a column of 240 px that folds to a rail of 64 px; the browser keeps that choice (nav.ts);
 // - from 720 to 1279 px the rail, which unfolds over the page and folds again after a choice;
 // - below 720 px a top bar of 56 px whose button opens the sidebar as a drawer.
-// Next to a page that fills the window (a board, Layout.rail) it is always the rail that unfolds over the page; below
-// 720 px that page has no top bar but a button of its own for the drawer (ToolContext.openSidebar).
+// A page that fills the window (a board, Layout.rail) lies beside it in the same forms; below 720 px that page has no
+// top bar but a button of its own for the drawer (ToolContext.openSidebar).
 // In the rail the names are tooltips (tooltip.ts) and the initials open a small menu with the sign-out.
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Account } from "./api";

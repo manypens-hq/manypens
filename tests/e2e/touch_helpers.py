@@ -27,9 +27,13 @@ TABLET = {
 }
 
 
-def open_touch_board(browser: Browser, setup: BoardSetup, device: dict, view: dict | None = None) -> Page:
+def open_touch_board(
+    browser: Browser, setup: BoardSetup, device: dict, view: dict | None = None, tool: str | None = "select"
+) -> Page:
     """Opens the board of `setup` on an emulated device with touch, without the dot grid, at `view`
-    if given."""
+    if given. An editor on a touch screen starts with the hand; on a device with touch `tool` is
+    then chosen on the toolbar: selection, unless the test asks for another tool or for the one the
+    board opens with (None)."""
     page = browser.new_context(**device).new_page()
     browser_login(page, setup.url, setup.emails["Anna"])
     page.evaluate("localStorage.setItem('manypens.grid', 'off')")
@@ -40,6 +44,8 @@ def open_touch_board(browser: Browser, setup: BoardSetup, device: dict, view: di
         )
     page.goto(f"{setup.url}/draw/b/{setup.board_id}")
     wait_synced(page)
+    if tool is not None and device.get("has_touch"):
+        page.get_by_test_id(f"tool-{tool}").tap()
     return page
 
 

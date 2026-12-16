@@ -44,27 +44,29 @@ export function ShortcutHelp(props: { mac: boolean; onClose: () => void }) {
             ×
           </button>
         </div>
-        <p className="hint">{t(mac ? "help.macNote" : "help.otherNote")}</p>
-        <table>
-          <thead>
-            <tr>
-              <th>{t("keys.colSection")}</th>
-              <th>{t("keys.colKeys")}</th>
-              <th>{t("keys.colAction")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SHORTCUT_ROWS.map((row, i) => (
-              <tr key={i} data-testid="shortcut-row" className={i > 0 && SHORTCUT_ROWS[i - 1].section !== row.section ? "section-start" : undefined}>
-                <th scope="row">{i === 0 || SHORTCUT_ROWS[i - 1].section !== row.section ? t(row.section) : ""}</th>
-                <td className="keys">
-                  {keyParts(keysText(row, mac)).map((part, n) => (part.key ? <kbd key={n}>{part.text}</kbd> : <span key={n}>{part.text}</span>))}
-                </td>
-                <td>{t(row.action)}</td>
+        <div className="dialog-body">
+          <p className="hint">{t(mac ? "help.macNote" : "help.otherNote")}</p>
+          <table>
+            <thead>
+              <tr>
+                <th>{t("keys.colSection")}</th>
+                <th>{t("keys.colKeys")}</th>
+                <th>{t("keys.colAction")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {SHORTCUT_ROWS.map((row, i) => (
+                <tr key={i} data-testid="shortcut-row" className={i > 0 && SHORTCUT_ROWS[i - 1].section !== row.section ? "section-start" : undefined}>
+                  <th scope="row">{i === 0 || SHORTCUT_ROWS[i - 1].section !== row.section ? t(row.section) : ""}</th>
+                  <td className="keys">
+                    {keyParts(keysText(row, mac)).map((part, n) => (part.key ? <kbd key={n}>{part.text}</kbd> : <span key={n}>{part.text}</span>))}
+                  </td>
+                  <td>{t(row.action)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

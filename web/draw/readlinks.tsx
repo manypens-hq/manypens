@@ -77,42 +77,44 @@ export function ShareDialog(props: { boardId: string; readLinkPage: string; onCl
             ×
           </button>
         </div>
-        <p className="muted">{t("share.intro")}</p>
-        <button type="button" onClick={create} data-testid="share-create">
-          {t("share.create")}
-        </button>
-        {fresh && (
-          <div className="share-fresh">
-            <label>
-              {t("share.newLink")}
-              <input readOnly value={fresh.url} data-testid="share-url" onFocus={(e) => e.currentTarget.select()} />
-            </label>
-            <button type="button" className="secondary" onClick={copy} data-testid="share-copy">
-              {copied ? t("share.copied") : t("share.copy")}
-            </button>
-            <p className="muted">{t("share.onlyOnce")}</p>
-          </div>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <h3>{t("share.active")}</h3>
-        {links && links.length === 0 && <p className="muted">{t("share.none")}</p>}
-        <ul className="share-list" data-testid="share-list">
-          {links?.map((l) => (
-            <li key={l.id} data-testid="share-link" data-id={l.id}>
-              <code>{l.prefix}…</code>
-              <span className="muted">
-                {t("share.created", { date: new Date(l.createdAt).toLocaleString(locale()), name: l.createdBy ?? "–" })}
-              </span>
-              <button type="button" className="secondary" onClick={() => revoke(l.id)} data-testid="share-revoke">
-                {t("share.revoke")}
+        <div className="dialog-body">
+          <p className="muted">{t("share.intro")}</p>
+          <button type="button" onClick={create} data-testid="share-create">
+            {t("share.create")}
+          </button>
+          {fresh && (
+            <div className="share-fresh">
+              <label>
+                {t("share.newLink")}
+                <input readOnly value={fresh.url} data-testid="share-url" onFocus={(e) => e.currentTarget.select()} />
+              </label>
+              <button type="button" className="secondary" onClick={copy} data-testid="share-copy">
+                {copied ? t("share.copied") : t("share.copy")}
               </button>
-            </li>
-          ))}
-        </ul>
+              <p className="muted">{t("share.onlyOnce")}</p>
+            </div>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <h3>{t("share.active")}</h3>
+          {links && links.length === 0 && <p className="muted">{t("share.none")}</p>}
+          <ul className="share-list" data-testid="share-list">
+            {links?.map((l) => (
+              <li key={l.id} data-testid="share-link" data-id={l.id}>
+                <code>{l.prefix}…</code>
+                <span className="muted">
+                  {t("share.created", { date: new Date(l.createdAt).toLocaleString(locale()), name: l.createdBy ?? "–" })}
+                </span>
+                <button type="button" className="secondary" onClick={() => revoke(l.id)} data-testid="share-revoke">
+                  {t("share.revoke")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       </section>
     </div>
   );

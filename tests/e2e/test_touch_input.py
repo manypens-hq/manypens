@@ -4,11 +4,12 @@ is covered by the other editor tests, in Chromium and Firefox."""
 import re
 
 import pytest
-from editor_helpers import canvas_pixels, create_board, wait_elements, wait_synced
+from editor_helpers import canvas_pixels, create_board, open_board, wait_elements, wait_synced
 from playwright.sync_api import Browser, Page, expect
 from touch_helpers import PHONE, TABLET, Fingers, Pen, open_touch_board, shown_view
 
 from board_tools import write_elements
+from conftest import browser_login
 
 pytestmark = [pytest.mark.e2e, pytest.mark.only_browser("chromium")]
 VIEW = {"x": -40, "y": -200, "zoom": 1}
@@ -573,3 +574,129 @@ def test_fingers_work_beside_the_rail_and_after_it_was_unfolded(browser: Browser
     assert board_point(page, *middle) == pytest.approx(under, abs=0.5)
     page.wait_for_timeout(300)
     assert list(setup.elements()) == [RECT_ID]
+
+
+def canvas_tool(page: Page) -> str:
+    """The tool the canvas works with right now, from its class."""
+    return page.get_by_test_id("board-canvas").evaluate(
+        "c => [...c.classList].find(n => n.startsWith('tool-')).slice('tool-'.length)"
+    )
+
+
+def touch_board_with_rect(browser: Browser, instance, device: dict = TABLET) -> tuple:
+    setup = create_board(instance, ("Anna",))
+    c = setup.client()
+    try:
+        write_elements(c, setup.board_id, [rect(0, 0)])
+    finally:
+        c.close()
+    return setup, open_touch_board(browser, setup, device, VIEW, tool=None)
+
+
+@pytest.mark.parametrize("device", [PHONE, TABLET], ids=["phone", "tablet"])
+def test_an_editor_on_a_touch_screen_starts_with_the_hand(browser: Browser, fresh_instance, device):
+    """With a finger as the primary pointer the board opens with the hand: a drag of one finger on a
+    shape moves the view and leaves the shape where it is."""
+    setup, page = touch_board_with_rect(browser, fresh_instance, device)
+    assert canvas_tool(page) == "hand"
+    expect(page.get_by_test_id("tool-hand")).to_have_attribute("aria-pressed", "true")
+    before = shown_view(page)
+    a = screen(page, 60, 35)
+    Fingers(page).drag(a, (a[0] + 80, a[1] + 40))
+    after = shown_view(page)
+    assert after["x"] == pytest.approx(before["x"] - 80, abs=0.5)
+    assert after["y"] == pytest.approx(before["y"] - 40, abs=0.5)
+    page.wait_for_timeout(300)
+    assert (setup.elements()[RECT_ID]["x"], setup.elements()[RECT_ID]["y"]) == (0, 0)
+    assert page.get_by_test_id("board-canvas").get_attribute("data-selected") == ""
+
+
+def test_with_a_mouse_the_board_starts_with_selection(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup)
+    assert canvas_tool(page) == "select"
+
+
+def test_a_viewer_on_a_touch_screen_keeps_selection(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna", "Vera"), roles={"Vera": "viewer"})
+    page = browser.new_context(**TABLET).new_page()
+    browser_login(page, setup.url, setup.emails["Vera"])
+    page.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(page)
+    assert canvas_tool(page) == "select"
+
+
+def test_a_new_shape_stays_selected_and_the_hand_returns_once_it_is_let_go(browser: Browser, fresh_instance):
+    """After a shape is drawn by finger it is selected with selection as the tool, so it can be moved
+    at once; a tap on the empty canvas lets it go and the hand comes back."""
+    setup, page = touch_board_with_rect(browser, fresh_instance)
+    page.get_by_test_id("tool-rectangle").tap()
+    fingers = Fingers(page)
+    fingers.drag(screen(page, 200, 300), screen(page, 300, 360))
+    els = wait_elements(setup, lambda els: len(els) == 2, page=page)
+    new_id = next(i for i in els if i != RECT_ID)
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", new_id)
+    assert canvas_tool(page) == "select"
+    # the new shape follows the finger
+    page.wait_for_timeout(700)
+    a = screen(page, 250, 330)
+    fingers.drag(a, (a[0] + 40, a[1]))
+    wait_elements(setup, lambda els: els[new_id]["x"] == 240, page=page)
+    assert canvas_tool(page) == "select"
+    # a tap beside it lets it go: the hand is back and a drag on a shape moves the view again
+    page.wait_for_timeout(700)
+    fingers.tap(screen(page, 450, 150))
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", "")
+    expect(page.get_by_test_id("board-canvas")).to_have_class(re.compile(r"\btool-hand\b"))
+    before = shown_view(page)
+    a = screen(page, 60, 35)
+    fingers.drag(a, (a[0] + 50, a[1]))
+    assert shown_view(page)["x"] == pytest.approx(before["x"] - 50, abs=0.5)
+    page.wait_for_timeout(300)
+    assert setup.elements()[RECT_ID]["x"] == 0
+
+
+def test_escape_lets_a_new_shape_go_and_brings_back_the_hand(browser: Browser, fresh_instance):
+    setup, page = touch_board_with_rect(browser, fresh_instance)
+    page.get_by_test_id("tool-ellipse").tap()
+    Fingers(page).drag(screen(page, 200, 300), screen(page, 300, 360))
+    wait_elements(setup, lambda els: len(els) == 2, page=page)
+    assert canvas_tool(page) == "select"
+    page.keyboard.press("Escape")
+    canvas = page.get_by_test_id("board-canvas")
+    expect(canvas).to_have_class(re.compile(r"\btool-hand\b"))
+    # one press both lets the shape go and brings back the hand
+    expect(canvas).to_have_attribute("data-selected", "")
+
+
+def test_a_paste_keeps_the_selection_chosen_on_the_toolbar(browser: Browser, fresh_instance):
+    """A copy pasted while the person works with selection stays with selection once it is let go."""
+    setup, page = touch_board_with_rect(browser, fresh_instance)
+    page.get_by_test_id("tool-select").tap()
+    fingers = Fingers(page)
+    fingers.tap(screen(page, 60, 35))
+    canvas = page.get_by_test_id("board-canvas")
+    expect(canvas).to_have_attribute("data-selected", RECT_ID)
+    page.keyboard.press("ControlOrMeta+c")
+    page.keyboard.press("ControlOrMeta+v")
+    wait_elements(setup, lambda els: len(els) == 2, page=page)
+    expect(canvas).not_to_have_attribute("data-selected", RECT_ID)
+    page.wait_for_timeout(700)
+    fingers.tap(screen(page, 450, 150))
+    expect(canvas).to_have_attribute("data-selected", "")
+    page.wait_for_timeout(300)
+    assert canvas_tool(page) == "select"
+
+
+def test_selection_chosen_on_the_toolbar_stays_after_letting_go(browser: Browser, fresh_instance):
+    """Only the selection that follows a new shape gives way to the hand; one the person chose stays."""
+    _setup, page = touch_board_with_rect(browser, fresh_instance)
+    page.get_by_test_id("tool-select").tap()
+    fingers = Fingers(page)
+    fingers.tap(screen(page, 60, 35))
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", RECT_ID)
+    page.wait_for_timeout(700)
+    fingers.tap(screen(page, 450, 150))
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", "")
+    page.wait_for_timeout(300)
+    assert canvas_tool(page) == "select"

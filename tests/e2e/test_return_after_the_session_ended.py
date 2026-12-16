@@ -52,7 +52,7 @@ def end_session_on_the_server(page: Page, url: str) -> None:
 def board_after_the_session_ended(browser: Browser, setup: BoardSetup) -> Page:
     """Anna has the board open; her session ends on the server, and the next request of the board
     (an upload of an image) leads to the sign-in page."""
-    page = open_board(browser, setup)
+    page = open_board(browser, setup, rail=False)
     end_session_on_the_server(page, setup.url)
     tool(page, "image")
     image = {"name": "red.png", "mimeType": "image/png", "buffer": png()}
@@ -171,7 +171,7 @@ def test_signing_out_keeps_no_way_back_when_the_server_answers_it_as_ended(brows
     answered with 401 not_authenticated, which leads to the sign-in page as any such answer. It keeps
     no way back: the person chose to leave the page."""
     setup = create_board(fresh_instance, ("Anna",))
-    page = open_board(browser, setup)
+    page = open_board(browser, setup, rail=False)
     page.goto(f"{setup.url}/settings")
     # The settings page has loaded its connected apps: no request of the page is still on its way
     # when the session ends, so the first request after that is the sign-out

@@ -406,8 +406,30 @@ export function Editor(props: {
   const [peers, setPeers] = useState<Peer[]>([]);
   const awarenessRef = useRef<WebsocketProvider["awareness"] | null>(null);
   const [, setVersion] = useState(0);
-  const [tool, setTool] = useState<Tool>("select");
+  // The tool the board rests on: on a device whose primary pointer is a finger, a drag on the canvas should move the
+  // view, not the element under the finger, so an editor starts with the hand there; with a mouse it starts with
+  // selection. Viewers keep selection, which already moves the view for them.
+  const restingTool: Tool =
+    canEdit && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "hand" : "select";
+  const [tool, setTool] = useState<Tool>(restingTool);
+  // After something new is drawn, pasted or inserted the editor switches to selection, so the new element can be moved
+  // and resized at once. Where the board rests on the hand, that is only for the new element: once nothing is selected
+  // any more, the hand comes back. A selection the person chose on the toolbar stays, also after a paste.
+  const backToRestRef = useRef(false);
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
+  const selectNew = useCallback(() => {
+    backToRestRef.current = restingTool !== "select" && (toolRef.current !== "select" || backToRestRef.current);
+    setTool("select");
+  }, [restingTool]);
   const [selected, setSelected] = useState<string[]>([]);
+  useEffect(() => {
+    if (tool !== "select") backToRestRef.current = false;
+    else if (backToRestRef.current && !selected.length) {
+      backToRestRef.current = false;
+      setTool(restingTool);
+    }
+  }, [tool, selected, restingTool]);
   // Style for new elements: the last chosen style
   const [currentStyle, setCurrentStyleState] = useState<Style>(loadStyle);
   const setCurrentStyle = useCallback((fn: (s: Style) => Style) => {
@@ -908,15 +930,19 @@ export function Editor(props: {
     document.fonts?.load(`20px ${FONT_FAMILY}`).then(() => scheduleRef.current()).catch(() => {});
   }, []);
 
-  // Size of the canvas
+  // Size of the canvas. When its left edge moves on the screen (the sidebar of the shell beside the board folds or
+  // unfolds), the view moves by the same distance, so that the drawing stays where it was on the screen.
   useEffect(() => {
     const wrap = wrapRef.current!;
+    let left: number | null = null;
     const ro = new ResizeObserver(() => {
       const r = wrap.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
       const canvas = canvasRef.current!;
       canvas.width = Math.round(r.width * dpr);
       canvas.height = Math.round(r.height * dpr);
+      if (left !== null && Math.abs(r.left - left) >= 0.5) setViewRef.current(pan(viewRef.current, left - r.left, 0));
+      left = r.left;
       setSize({ width: r.width, height: r.height });
     });
     ro.observe(wrap);
@@ -1128,7 +1154,7 @@ export function Editor(props: {
     els = insideCoordinates(els);
     transact(() => els.forEach((el) => addElement(doc, el)));
     if (els.every((el) => elementsMap(doc).has(el.id))) setSelected(els.map((el) => el.id));
-    setTool("select");
+    selectNew();
   };
 
   const clipboardAction = (id: string) => {
@@ -1226,7 +1252,7 @@ export function Editor(props: {
       }
       bindTargetRef.current = null;
       setSelected([el.id]);
-      setTool("select");
+      selectNew();
     }
     schedule();
   }, [create, schedule, tool]);
@@ -1364,9 +1390,9 @@ export function Editor(props: {
           setMessage(errorMessage(err));
         }
       }
-      setTool("select");
+      selectNew();
     },
-    [boardId, create],
+    [boardId, create, selectNew],
   );
   insertImagesRef.current = (files, at) => void insertImages(files, at);
 
@@ -1676,7 +1702,7 @@ export function Editor(props: {
         const fields = g.moved ? rectFrom(g.bx, g.by, bx, by) : { x: round2(g.bx), y: round2(g.by), ...DEFAULT_SIZE };
         const el = create({ type: g.type, ...fields });
         setSelected([el.id]);
-        setTool("select");
+        selectNew();
         return;
       }
       case "move": {
@@ -1885,6 +1911,7 @@ export function Editor(props: {
 
   const chooseTool = (next: Tool) => {
     if (!canEdit && !VIEW_TOOLS.includes(next)) return;
+    backToRestRef.current = false;
     setTool(next);
     // as with a click on the toolbar: a drawing tool clears the selection
     if (!VIEW_TOOLS.includes(next)) setSelected([]);
@@ -1976,7 +2003,7 @@ export function Editor(props: {
       const [mx, my] = toBoard(viewRef.current, size.width / 2, size.height / 2);
       const el = create({ type: tool as ElementType, x: round2(mx - DEFAULT_SIZE.width / 2), y: round2(my - DEFAULT_SIZE.height / 2), ...DEFAULT_SIZE });
       setSelected([el.id]);
-      setTool("select");
+      selectNew();
       return true;
     }
     return false;
@@ -1992,7 +2019,9 @@ export function Editor(props: {
         return true;
       case "cancel":
         if (linePtsRef.current || gestureRef.current) cancelDraft();
-        else if (tool !== "select") setTool("select");
+        // A new element selected only for the moment is let go; the hand then comes back by itself.
+        else if (tool === "select" && backToRestRef.current) setSelected([]);
+        else if (tool !== restingTool) setTool(restingTool);
         else setSelected([]);
         return false;
       case "undo":
@@ -2230,7 +2259,7 @@ export function Editor(props: {
             const files = Array.from(e.target.files ?? []);
             e.target.value = "";
             if (files.length) insertImages(files, null);
-            else setTool("select");
+            else setTool(restingTool);
           }}
         />
       </div>

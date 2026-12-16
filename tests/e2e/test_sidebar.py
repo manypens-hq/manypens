@@ -1,7 +1,7 @@
 """The sidebar of the shell: the workspace switcher with the role, the pages of a workspace by role, the workspace
 remembered in this browser, the three forms (wide and foldable to a rail, a rail that unfolds over the page, a
-drawer below a top bar), and a board, which always has the rail beside its head (in narrow windows a button of its
-head opens the drawer) and a read link, which shows nothing of the workspace.
+drawer below a top bar), and a board, which lies beside the sidebar as every page does (in narrow windows a button
+of its head opens the drawer) and a read link, which shows nothing of the workspace.
 """
 
 import re
@@ -303,30 +303,36 @@ def canvas_pixels(page: Page) -> list[int]:
 
 
 @pytest.mark.parametrize("viewport", [WIDE, MEDIUM], ids=["wide", "medium"])
-def test_a_board_keeps_the_rail_beside_its_head(browser: Browser, fresh_instance, viewport):
+def test_a_board_lies_beside_the_sidebar(browser: Browser, fresh_instance, viewport):
+    """In a wide window the board has the sidebar in its unfolded width beside it, in a medium one the rail."""
     setup = create_board(fresh_instance, ("Anna", "Ben"), roles={"Ben": "viewer"})
-    anna = open_board(browser, setup, "Anna", viewport=viewport)
+    anna = open_board(browser, setup, "Anna", viewport=viewport, rail=False)
     sidebar = anna.get_by_test_id("sidebar")
-    expect(sidebar).to_have_class(re.compile(r"\brail\b"))
-    assert sidebar.bounding_box()["width"] == pytest.approx(64, abs=0.5)
-    # The canvas lies right of the rail, the head at its usual distance from the edge of the canvas
+    side = 240 if viewport is WIDE else 64
+    if viewport is WIDE:
+        expect(sidebar).not_to_have_class(re.compile(r"\brail\b"))
+    else:
+        expect(sidebar).to_have_class(re.compile(r"\brail\b"))
+    assert sidebar.bounding_box()["width"] == pytest.approx(side, abs=0.5)
+    # The canvas lies right of the sidebar, the head at its usual distance from the edge of the canvas
     board = canvas(anna)
-    assert board["x"] == pytest.approx(64, abs=0.5) and board["width"] == pytest.approx(viewport["width"] - 64, abs=0.5)
+    assert board["x"] == pytest.approx(side, abs=0.5)
+    assert board["width"] == pytest.approx(viewport["width"] - side, abs=0.5)
     head = anna.get_by_test_id("board-head")
     box = head.bounding_box()
-    assert box["x"] == pytest.approx(64 + 16, abs=1) and box["y"] == pytest.approx(16, abs=1)
+    assert box["x"] == pytest.approx(side + 16, abs=1) and box["y"] == pytest.approx(16, abs=1)
     expect(head.get_by_test_id("board-back")).to_have_attribute("href", f"/draw/w/{setup.workspace_id}")
     expect(head.get_by_role("link", name="Back to Team A")).to_be_visible()
     expect(head.get_by_test_id("menu-edit")).to_be_visible()
     expect(head.get_by_test_id("board-role")).to_have_count(0)
     expect(head.get_by_test_id("board-sidebar-open")).to_have_count(0)
     expect(anna.get_by_test_id("board-share")).to_be_visible()
-    # The rail is the one of the workspace: its tools and pages, the tool of the page marked
+    # The sidebar is the one of the workspace: its tools and pages, the tool of the page marked
     expect(anna.get_by_test_id("workspace-switcher")).to_have_attribute("aria-label", re.compile("Team A"))
     expect(anna.get_by_test_id("tool-draw")).to_have_attribute("aria-current", "page")
     expect(anna.get_by_test_id("nav-keys")).to_be_visible()
 
-    ben = open_board(browser, setup, "Ben", viewport=viewport)
+    ben = open_board(browser, setup, "Ben", viewport=viewport, rail=False)
     head = ben.get_by_test_id("board-head")
     expect(head.get_by_test_id("board-role")).to_have_text("View only")
     expect(head.get_by_test_id("menu-edit")).to_have_count(0)
@@ -344,32 +350,46 @@ def test_a_board_keeps_the_rail_beside_its_head(browser: Browser, fresh_instance
         p.context.close()
 
 
+def drawing_origin(page: Page) -> float:
+    """Where the point 0 of the board lies on the page, horizontally: an element there keeps its place on the screen as
+    long as this stays."""
+    view = page.evaluate("() => window.__manypensMeasure.view()")
+    return canvas(page)["x"] - view["x"] * view["zoom"]
+
+
 @pytest.mark.parametrize("stored_rail", [False, True], ids=["unfolded", "rail"])
-def test_the_choice_of_the_other_pages_does_not_change_the_board(browser: Browser, fresh_instance, stored_rail):
+def test_in_a_wide_window_the_board_follows_the_folded_choice_and_the_drawing_stays(
+    browser: Browser, fresh_instance, stored_rail
+):
+    """From 1280 px the sidebar beside a board is folded or unfolded as on every other page, and the choice made on the
+    board is the one of every page. Folding moves the edge of the canvas, not the drawing on the screen."""
     setup = create_board(fresh_instance, ("Anna",))
-    page = open_board(browser, setup, "Anna", viewport=WIDE)
+    page = open_board(browser, setup, "Anna", viewport=WIDE, rail=False)
     if stored_rail:
         page.evaluate("localStorage.setItem('manypens.sidebar', 'rail')")
     page.reload()
+    expect(page.get_by_test_id("board-sync")).to_have_attribute("data-synced", "true")
     sidebar = page.get_by_test_id("sidebar")
-    expect(sidebar).to_have_class(re.compile(r"\brail\b"))
-    assert sidebar.bounding_box()["width"] == pytest.approx(64, abs=0.5)
-    assert canvas(page)["x"] == pytest.approx(64, abs=0.5)
-    # Unfolding it on the board changes nothing that the other pages remember
-    page.get_by_test_id("sidebar-fold").click()
-    expect(sidebar).to_have_class(re.compile(r"\boverlay\b"))
-    page.keyboard.press("Escape")
-    assert stored(page, "manypens.sidebar") == ("rail" if stored_rail else None)
+    origin = drawing_origin(page)
+    for rail in (stored_rail, not stored_rail, stored_rail):
+        side = 64 if rail else 240
+        eventually(lambda: sidebar.bounding_box()["width"], lambda w, side=side: abs(w - side) < 0.5, page=page)
+        eventually(lambda: canvas(page)["x"], lambda x, side=side: abs(x - side) < 0.5, page=page)
+        assert canvas(page)["width"] == pytest.approx(WIDE["width"] - side, abs=0.5)
+        expect(sidebar).not_to_have_class(re.compile(r"\boverlay\b"))
+        eventually(lambda: drawing_origin(page), lambda o: abs(o - origin) <= 1, page=page)
+        page.get_by_test_id("sidebar-fold").click()
+    # The last click folded it once more: the choice is the one every page keeps
+    eventually(lambda: stored(page, "manypens.sidebar"), lambda v: v == (None if stored_rail else "rail"), page=page)
     page.get_by_test_id("board-back").click()
     expect(page).to_have_url(f"{setup.url}/draw/w/{setup.workspace_id}")
-    assert sidebar.bounding_box()["width"] == pytest.approx(64 if stored_rail else 240, abs=0.5)
+    assert sidebar.bounding_box()["width"] == pytest.approx(240 if stored_rail else 64, abs=0.5)
     page.context.close()
 
 
-@pytest.mark.parametrize("viewport", [WIDE, MEDIUM], ids=["wide", "medium"])
-def test_on_a_board_the_rail_unfolds_over_the_canvas(browser: Browser, fresh_instance, viewport):
+def test_in_a_medium_window_the_rail_unfolds_over_the_canvas(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
-    page = open_board(browser, setup, "Anna", viewport=viewport)
+    page = open_board(browser, setup, "Anna", viewport=MEDIUM, rail=False)
     sidebar = page.get_by_test_id("sidebar")
     before = canvas(page)
     size = canvas_pixels(page)
@@ -401,7 +421,7 @@ def test_on_a_board_the_rail_unfolds_over_the_canvas(browser: Browser, fresh_ins
 
 def test_on_a_narrow_board_a_button_in_its_head_opens_the_drawer(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
-    page = open_board(browser, setup, "Anna", viewport=SMALL)
+    page = open_board(browser, setup, "Anna", viewport=SMALL, rail=False)
     # No rail and no top bar: the canvas has the whole window
     expect(page.get_by_test_id("sidebar")).to_have_count(0)
     expect(page.get_by_test_id("side-topbar")).to_have_count(0)
@@ -487,7 +507,7 @@ def test_a_failed_sign_out_says_so_above_the_account(browser: Browser, fresh_ins
 
 def test_the_shortcuts_of_the_board_rest_while_the_sidebar_lies_over_it(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna",))
-    page = open_board(browser, setup, "Anna", viewport=WIDE)
+    page = open_board(browser, setup, "Anna", viewport=MEDIUM, rail=False)
     box = canvas(page)
     page.keyboard.press("r")
     page.mouse.move(box["x"] + 300, box["y"] + 300)
