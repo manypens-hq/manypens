@@ -5,7 +5,7 @@
 // decides: a role without the right gets the same answer from it as before, and the page shows that answer.
 //
 // The pages bring no frame of their own (no navigation, no bar): the shell places them like its other pages.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, refused } from "./api";
 import { AgentLog, ApiKeys } from "./apikeys";
 import { errorMessage, t } from "./i18n";
@@ -33,6 +33,10 @@ export function WorkspacePage(props: { id: string; view: WorkspaceView; navigate
   const [ws, setWs] = useState<WorkspaceDetail | null>(null);
   const [missing, setMissing] = useState(false);
   const [failure, setFailure] = useState("");
+  // Set when the button started the attempt that failed: the button disappears while the page loads, so it takes the
+  // focus back when it returns, instead of leaving it on the page body.
+  const [retried, setRetried] = useState(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const load = useCallback(
     () =>
       api<WorkspaceDetail>("GET", `/api/workspaces/${id}`)
@@ -52,18 +56,40 @@ export function WorkspacePage(props: { id: string; view: WorkspaceView; navigate
   useEffect(() => {
     if (ws) setWorkspace(ws.id);
   }, [ws, setWorkspace]);
+  useEffect(() => {
+    if (retried && failure) retryButton.current?.focus();
+  }, [retried, failure]);
   useTitle(ws ? `${t(view === "members" ? "members.title" : view === "keys" ? "keys.title" : "log.title")} · ${ws.name}` : undefined);
 
+  // No access, or the first load failed: the message is the heading of the page. A failure other than a missing
+  // right may pass (no connection, a limit on requests), so it comes with a button that loads the workspace again;
+  // the page shows its loading state until the answer is there.
   if (missing || (!ws && failure)) {
     return (
       <section className="page" data-testid="workspace-page">
         <section className="card state-card">
-          <p role="alert" data-testid={missing ? "workspace-no-access" : "workspace-load-error"}>
+          <h1 className={missing ? "state-text" : "error state-text"} role="alert" data-testid={missing ? "workspace-no-access" : "workspace-load-error"}>
             {missing ? t("workspace.noAccess") : failure}
-          </p>
-          <button type="button" className="secondary" onClick={() => props.navigate("/")}>
-            {t("workspace.toHome")}
-          </button>
+          </h1>
+          <div className="state-actions">
+            {!missing && (
+              <button
+                type="button"
+                ref={retryButton}
+                data-testid="workspace-retry"
+                onClick={() => {
+                  setRetried(true);
+                  setFailure("");
+                  void load();
+                }}
+              >
+                {t("workspace.retry")}
+              </button>
+            )}
+            <button type="button" className="secondary" onClick={() => props.navigate("/")}>
+              {t("workspace.toHome")}
+            </button>
+          </div>
         </section>
       </section>
     );

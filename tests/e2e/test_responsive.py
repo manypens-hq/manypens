@@ -587,10 +587,17 @@ def test_the_entries_of_the_workspace_switcher_use_the_colours_of_the_menus(brow
     page.context.close()
 
 
-def test_the_accounts_table_of_the_administration_fits_its_columns(browser: Browser, team: Team):
+@pytest.mark.parametrize(
+    "width,height,touch", [(1440, 900, False), (1280, 800, False), (1024, 768, True), (820, 1180, True)]
+)
+def test_the_accounts_table_of_the_administration_fits_its_columns(
+    browser: Browser, team: Team, width: int, height: int, touch: bool
+):
     """No cell of the list of accounts is narrower than what it shows: the state of an account and long addresses
-    stay inside their column."""
-    page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+    stay inside their column, and an address keeps room to be read. Where the seven columns would not
+    leave it that room (a tablet), each account is a block of its own as on a phone."""
+    options = {"is_mobile": True, "has_touch": True} if touch else {}
+    page = browser.new_context(viewport={"width": width, "height": height}, **options).new_page()
     page.goto(team.url + "/login")
     page.locator("#email").fill("admin@example.test")
     page.locator("#password").fill(ADMIN_PASSWORD)
@@ -603,11 +610,17 @@ def test_the_accounts_table_of_the_administration_fits_its_columns(browser: Brow
         ".filter((td) => td.scrollWidth > td.clientWidth + 1).map((td) => td.textContent.trim())"
     )
     assert cut == []
+    # the address keeps room to be read: wider than a few letters, whatever the width of the window
+    widths = page.evaluate(
+        "() => [...document.querySelectorAll('[data-testid=account-row] td:nth-child(2)')]"
+        ".map((td) => td.getBoundingClientRect().width)"
+    )
+    assert widths and min(widths) >= 160, widths
     # the actions at the end of a row end at the edge of the text, inside the card
     card = box(page, "[data-testid=accounts]")
-    for action in page.get_by_test_id("account-toggle").all():
+    for action in page.get_by_test_id("account-row").locator("button").all():
         right = action.bounding_box()
-        assert right["x"] + right["width"] <= card["x"] + card["width"]
+        assert right["x"] + right["width"] <= card["x"] + card["width"] + 0.5
     page.context.close()
 
 

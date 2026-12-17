@@ -1,6 +1,6 @@
 // Read links: owners create and revoke them in the board; guests open /draw/r#<token> without an account.
 
-import { Loading, useTitle, api, refused } from "@manypens/shell";
+import { Dialog, Loading, useTitle, api, refused } from "@manypens/shell";
 import { useEffect, useRef, useState } from "react";
 import { CLOSE_LINK_REVOKED, Editor } from "./board/Editor";
 import { errorMessage, locale, t } from "./i18n";
@@ -13,7 +13,8 @@ export function readLinkUrl(page: string, token: string): string {
   return `${window.location.origin}${page}#${token}`;
 }
 
-/** Board settings "Read links" (owners only). */
+/** Board settings "Read links" (owners only). A dialog of the shell: the focus moves into it and stays there,
+ * Escape and a click next to it close it, and the focus goes back to the button that opened it. */
 export function ShareDialog(props: { boardId: string; readLinkPage: string; onClose: () => void }) {
   const [links, setLinks] = useState<ReadLink[] | null>(null);
   const [fresh, setFresh] = useState<{ id: string; url: string } | null>(null);
@@ -61,62 +62,54 @@ export function ShareDialog(props: { boardId: string; readLinkPage: string; onCl
   }
 
   return (
-    <div className="dialog-backdrop" onClick={props.onClose}>
-      <section
-        className="dialog share-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="share-title"
-        data-testid="share-dialog"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === "Escape" && props.onClose()}
-      >
-        <div className="dialog-head">
-          <h2 id="share-title">{t("share.title")}</h2>
-          <button type="button" className="ghost dialog-close" onClick={props.onClose} aria-label={t("share.close")} data-testid="share-close">
-            ×
+    <Dialog
+      title={t("share.title")}
+      onClose={props.onClose}
+      className="share-dialog"
+      testId="share-dialog"
+      actions={
+        <button type="button" className="secondary" onClick={props.onClose} data-testid="share-close">
+          {t("share.close")}
+        </button>
+      }
+    >
+      <p className="muted">{t("share.intro")}</p>
+      <button type="button" className="share-create" onClick={create} data-testid="share-create">
+        {t("share.create")}
+      </button>
+      {fresh && (
+        <div className="share-fresh">
+          <label>
+            {t("share.newLink")}
+            <input readOnly value={fresh.url} data-testid="share-url" onFocus={(e) => e.currentTarget.select()} />
+          </label>
+          <button type="button" className="secondary" onClick={copy} data-testid="share-copy">
+            {copied ? t("share.copied") : t("share.copy")}
           </button>
+          <p className="muted">{t("share.onlyOnce")}</p>
         </div>
-        <div className="dialog-body">
-          <p className="muted">{t("share.intro")}</p>
-          <button type="button" onClick={create} data-testid="share-create">
-            {t("share.create")}
-          </button>
-          {fresh && (
-            <div className="share-fresh">
-              <label>
-                {t("share.newLink")}
-                <input readOnly value={fresh.url} data-testid="share-url" onFocus={(e) => e.currentTarget.select()} />
-              </label>
-              <button type="button" className="secondary" onClick={copy} data-testid="share-copy">
-                {copied ? t("share.copied") : t("share.copy")}
-              </button>
-              <p className="muted">{t("share.onlyOnce")}</p>
-            </div>
-          )}
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <h3>{t("share.active")}</h3>
-          {links && links.length === 0 && <p className="muted">{t("share.none")}</p>}
-          <ul className="share-list" data-testid="share-list">
-            {links?.map((l) => (
-              <li key={l.id} data-testid="share-link" data-id={l.id}>
-                <code>{l.prefix}…</code>
-                <span className="muted">
-                  {t("share.created", { date: new Date(l.createdAt).toLocaleString(locale()), name: l.createdBy ?? "–" })}
-                </span>
-                <button type="button" className="secondary" onClick={() => revoke(l.id)} data-testid="share-revoke">
-                  {t("share.revoke")}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-    </div>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <h3>{t("share.active")}</h3>
+      {links && links.length === 0 && <p className="muted">{t("share.none")}</p>}
+      <ul className="share-list" data-testid="share-list">
+        {links?.map((l) => (
+          <li key={l.id} data-testid="share-link" data-id={l.id}>
+            <code>{l.prefix}…</code>
+            <span className="muted">
+              {t("share.created", { date: new Date(l.createdAt).toLocaleString(locale()), name: l.createdBy ?? "–" })}
+            </span>
+            <button type="button" className="secondary" onClick={() => revoke(l.id)} data-testid="share-revoke">
+              {t("share.revoke")}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
   );
 }
 

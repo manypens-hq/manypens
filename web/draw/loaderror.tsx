@@ -17,7 +17,7 @@ export function useLoadAttempts(page = ""): { attempt: number; retry: () => void
 /** The message of a failed load as an error (testId `load-error`) and a button that asks the page to load its data
  * again (`onRetry`): only the request is repeated, the page is not reloaded. With `toHome`, a second button leads to
  * the start page; a guest of a read link has none. As a card of its own, or with `inline` as a part of the card it
- * stands in.
+ * stands in; as a card, the message is the heading of the page.
  * While the data loads again, the page shows its loading state in place of the message, and the button is gone with
  * the focus. With `retried` (the failed attempt was started with the button), the button takes the focus when the
  * message appears again, so that the keyboard stays where it was; on the first load of a page it takes none. */
@@ -33,11 +33,13 @@ export function LoadError(props: {
   useEffect(() => {
     if (props.retried) retryButton.current?.focus();
   }, [props.retried]);
+  // As a card of its own the message is the only content of the page, and so its heading
+  const Message = props.inline ? "p" : "h1";
   const content = (
     <>
-      <p className="error" role="alert" data-testid="load-error">
+      <Message className="error state-text" role="alert" data-testid="load-error">
         {props.text}
-      </p>
+      </Message>
       <div className="load-error-actions">
         <button type="button" ref={retryButton} onClick={props.onRetry} data-testid="load-retry">
           {t("state.retry")}

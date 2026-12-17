@@ -616,7 +616,11 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; font-family: var
 .share-fresh > p { flex-basis: 100%; margin: 0; font-size: 13px; }
 /* No access or not found: the message as a card in the middle, with a way back */
 .state-card { max-width: 480px; margin: 48px auto; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
-.state-card p { margin: 0; font-size: 16px; font-weight: 500; }
+.state-card p, .state-card .state-text { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.4; letter-spacing: normal; }
+.state-card .state-text.error { font-size: 14px; font-weight: 400; }
+.state-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* On a page of the shell as narrow as its message, like the cards of the tools */
+.page > .card.state-card { max-width: 480px; }
 /* Administration: the table of accounts on the same surface as the cards */
 .page > table.list { border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--r-card); padding: 16px 24px 4px; box-shadow: var(--shadow-card); }
@@ -638,6 +642,9 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; font-family: var
 .modal-title, .modal-actions { flex: none; }
 .modal-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; flex: 0 1 auto; overflow-y: auto;
   margin: -4px; padding: 4px; }
+/* The body scrolls instead of squeezing what it holds: a button or a field keeps its height when the content is taller
+   than the window */
+.modal-body > * { flex-shrink: 0; }
 .modal-body > .field { margin-bottom: 0; }
 .modal-text { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text-2); }
 .modal-body .error { margin: 0; }

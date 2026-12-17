@@ -153,6 +153,9 @@ def test_a_refused_request_still_says_no_access_and_the_error_is_translated(brow
     expect(page.get_by_test_id("workspace-no-access")).to_have_text(de["ws.noAccess"])
     page.goto(f"{setup.url}/draw/b/{other}")
     expect(page.get_by_test_id("board-no-access")).to_have_text(de["board.noAccess"])
+    # the message is the heading of the page, the only one
+    expect(page.locator("h1")).to_have_count(1)
+    assert page.get_by_test_id("board-no-access").evaluate("e => e.tagName") == "H1"
 
     pattern = re.compile(re.escape(f"{setup.url}/api/boards/{setup.board_id}") + "$")
     page.route(pattern, offline)
@@ -503,4 +506,50 @@ def test_a_workspace_that_fails_to_load_again_later_offers_to_try_again(browser:
     expect(retry).to_have_count(0)
     assert page.evaluate("window.loadedOnce") is True
     assert page.url == url
+    page.context.close()
+
+
+def test_the_shell_that_cannot_load_offers_to_reload_the_page(browser: Browser, fresh_instance):
+    """Without its session the shell has no page: it shows the reason as the heading of a card with a button that
+    loads the page again, which shows the page once the request succeeds."""
+    setup = create_board(fresh_instance, ("Anna",))
+    page = signed_in(browser, setup, setup.emails["Anna"])
+    pattern = re.compile(re.escape(setup.url) + r"/api/session$")
+    page.route(pattern, limited)
+    page.goto(f"{setup.url}/draw")
+    message = page.get_by_test_id("load-error")
+    expect(message).to_have_text(POLICY)
+    assert message.evaluate("e => e.tagName") == "H1"
+    page.unroute(pattern)
+    page.get_by_test_id("load-reload").click()
+    page.get_by_test_id("home").wait_for()
+    expect(message).to_have_count(0)
+    page.context.close()
+
+
+def test_a_workspace_page_of_the_shell_that_cannot_load_offers_to_try_again(browser: Browser, fresh_instance):
+    """The members of a workspace that could not be loaded: the reason as the heading of a card, as narrow as the
+    cards of Draw, with a button that loads the workspace again; without access there is no such button."""
+    setup = create_board(fresh_instance, ("Anna",))
+    page = signed_in(browser, setup, setup.emails["Anna"])
+    texts = interface_texts("en")
+    pattern = re.compile(re.escape(f"{setup.url}/api/workspaces/{setup.workspace_id}") + "$")
+    page.route(pattern, offline)
+    page.goto(f"{setup.url}/w/{setup.workspace_id}/members")
+    message = page.get_by_test_id("workspace-load-error")
+    expect(message).to_have_text(texts["error.unknown"])
+    assert message.evaluate("e => e.tagName") == "H1"
+    assert page.locator(".state-card").bounding_box()["width"] <= 480
+    # Another failed attempt from the button: the button that returns with the message has the focus again
+    page.get_by_test_id("workspace-retry").click()
+    expect(page.get_by_test_id("workspace-retry")).to_be_focused()
+    page.unroute(pattern)
+    page.get_by_test_id("workspace-retry").click()
+    expect(page.locator("[data-testid=workspace-page][data-view=members]")).to_be_visible()
+    expect(message).to_have_count(0)
+
+    page.goto(f"{setup.url}/w/00000000-0000-4000-8000-000000000000/members")
+    expect(page.get_by_test_id("workspace-no-access")).to_have_text(texts["workspace.noAccess"])
+    expect(page.get_by_test_id("workspace-retry")).to_have_count(0)
+    expect(page.locator("h1")).to_have_count(1)
     page.context.close()

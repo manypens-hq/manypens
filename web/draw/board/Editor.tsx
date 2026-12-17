@@ -2211,7 +2211,8 @@ export function Editor(props: {
           {boardName}
         </h1>
         <span className="board-head-rule" aria-hidden="true" />
-        <div className="menubar" role="menubar" aria-label={t("editor.menu")}>
+        {/* A group of menu buttons, not a menubar: each opens its own menu, and Tab moves between them */}
+        <div className="menubar" role="group" aria-label={t("editor.menu")}>
         {compact ? (
           // On a phone the menus fold into one "···" button at the end of the head, so that the name keeps its room;
           // each menu is a part of its list under its own name, the role of a viewer a line above them

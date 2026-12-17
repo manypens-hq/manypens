@@ -174,13 +174,14 @@ export function HomePage(props: { nav: Nav }) {
 }
 
 /** No access or not found: the message as a card of its own with a way back, instead of a red line at the top
- * edge. A load that failed for another reason shows LoadError instead, with a way to try again. */
+ * edge; the message is the heading of the page. A load that failed for another reason shows LoadError instead, with
+ * a way to try again. */
 function NoAccess(props: { testId: string; text: string; nav: Nav }) {
   return (
     <section className="card state-card">
-      <p role="alert" data-testid={props.testId}>
+      <h1 className="state-text" role="alert" data-testid={props.testId}>
         {props.text}
-      </p>
+      </h1>
       <button type="button" className="secondary" onClick={() => props.nav("/")}>
         {t("state.toHome")}
       </button>

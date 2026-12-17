@@ -533,10 +533,19 @@ export function App() {
     nav(back ?? (s.account?.isAdmin ? "/admin" : "/"));
   }
 
+  // Without the session or the tools there is no page: the reason as a card with its heading, and a way to load the
+  // page again once the cause has passed (a limit on requests, no connection)
   let content = loadError ? (
-    <p className="error" role="alert" data-testid="load-error">
-      {errorMessage(loadError.error)}
-    </p>
+    <section className="page">
+      <section className="card state-card">
+        <h1 className="error state-text" role="alert" data-testid="load-error">
+          {errorMessage(loadError.error)}
+        </h1>
+        <button type="button" onClick={() => window.location.reload()} data-testid="load-reload">
+          {t("app.crash.reload")}
+        </button>
+      </section>
+    </section>
   ) : (
     <Loading shape="blank" />
   );
@@ -618,7 +627,7 @@ export function App() {
         ) : (
           <section className="page" data-testid="no-tools">
             <section className="card state-card">
-              <p role="status">{t("app.noTools")}</p>
+              <h1 className="state-text" role="status">{t("app.noTools")}</h1>
             </section>
           </section>
         );
