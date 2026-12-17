@@ -28,7 +28,7 @@ Create Date: 2026-12-14
 from typing import Any
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 revision = "projects_0013"
 down_revision = "projects_0012"
@@ -175,7 +175,13 @@ def _downgrade_rows() -> None:
 
 def _foreign_key(table: str, column: str, referred: str) -> str:
     """The name of the foreign key of `column`: the one the database gave it (PostgreSQL), or the
-    one of _NAMING (SQLite, whose keys are unnamed)."""
+    one of _NAMING (SQLite, whose keys are unnamed). Written as SQL without a database (alembic
+    --sql), there is nothing to look up: PostgreSQL names a foreign key that was created without
+    a name <table>_<column>_fkey."""
+    if context.is_offline_mode():
+        if op.get_context().dialect.name == "postgresql":
+            return f"{table}_{column}_fkey"
+        return f"fk_{table}_{column}_{referred}"
     for key in sa.inspect(op.get_bind()).get_foreign_keys(table):
         if key["constrained_columns"] == [column] and key.get("name"):
             return str(key["name"])
