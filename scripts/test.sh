@@ -80,8 +80,8 @@
 #                          "install" section; uv installs it if it is missing.
 #   MP_TEST_INSTALL_PACKAGES=suite
 #                          what the "install" section installs: suite (the
-#                          package manypens with everything), core+draw, or
-#                          core (the platform alone).
+#                          package manypens with everything), core+draw,
+#                          core+projects, or core (the platform alone).
 #   MP_TEST_ZSH=required   fail instead of skipping the tests that run the
 #                          commands of the documentation in zsh when zsh is
 #                          missing; the continuous integration sets it in the
