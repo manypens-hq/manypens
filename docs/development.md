@@ -173,6 +173,26 @@ balanced. `tests/test_ci_workflow.py` fails until the module is listed, and a
 run with `MP_TEST_GROUP` stops when it collects a test whose module is in no
 group.
 
+### The picture of the README
+
+The picture of a board at the top of the README,
+`docs/images/manypens-draw-board.png`, is made by the browser test
+`tests/e2e/test_readme_image.py`: the agent "Planner" draws a flow chart on
+the board "Order flow" over MCP, a person adds a note, a circle with the pen,
+and an arrow in the browser, and Chromium takes the window of 1280 × 720 in
+the light theme at a device scale factor of 2, saved as a PNG with a palette.
+After a change to the look of a board, make it again with:
+
+```bash
+MP_WRITE_README_IMAGE=1 MP_TEST_BROWSERS=chromium scripts/test.sh e2e -- tests/e2e/test_readme_image.py
+```
+
+Without `MP_WRITE_README_IMAGE` the test makes the picture in a temporary
+directory and checks that the one in the repository has the same size and
+stays small. It does not compare pixels: they depend on the fonts and the
+browser of the system, and the colours of the agent and of the workspace on
+their IDs, which are new in every run.
+
 ### Checking the documentation
 
 ```bash

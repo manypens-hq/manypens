@@ -11,7 +11,7 @@ for agents, the MCP server, and the points where your own tools and providers
 plug in. One Python package holds both; it runs on your own server with
 SQLite, or with PostgreSQL if you prefer.
 
-![A board in ManyPens Draw: a flow chart drawn by an agent over MCP, with a note, a hand-drawn circle, and an arrow added by a person in the browser](docs/images/manypens-draw-board.png)
+![A board in ManyPens Draw beside the sidebar of its workspace: a flow chart drawn by an agent over MCP, with a note, a hand-drawn circle, and an arrow added by a person in the browser](docs/images/manypens-draw-board.png)
 
 *A person and the agent "Planner" on one board. The agent drew the flow chart
 over MCP; its pointer and its name show where it worked last.*

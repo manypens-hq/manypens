@@ -1,0 +1,200 @@
+"""The picture of a board at the top of the README (docs/images/manypens-draw-board.png), made by this module: an agent
+draws a flow chart over MCP, then a person adds a note, a hand-drawn circle around it, and an arrow in the browser,
+and the window is taken as a PNG in the light theme at twice the pixels of the screen.
+
+The test makes the picture and checks that it has the size of the one in the repository. With MP_WRITE_README_IMAGE=1
+it writes the picture there instead, after a change to the look of a board:
+
+    MP_WRITE_README_IMAGE=1 MP_TEST_BROWSERS=chromium scripts/test.sh e2e -- tests/e2e/test_readme_image.py
+
+The pixels depend on the fonts and the version of the browser, and the colours of the agent and of the workspace on
+their IDs, which are new in every run: so the pixels are not compared.
+"""
+
+import io
+import math
+import os
+from pathlib import Path
+
+import pytest
+from editor_helpers import drag, to_screen, tool, wait_drawn
+from PIL import Image
+from playwright.sync_api import Browser, Page, expect
+
+from conftest import (
+    ADMIN_PASSWORD,
+    Instance,
+    api_client,
+    api_create_accounts,
+    api_create_workspace,
+    browser_login,
+)
+from mcp_client import Agent, text_of
+
+# Chromium only: the picture shows the browser most people use
+pytestmark = [pytest.mark.e2e, pytest.mark.only_browser("chromium")]
+
+IMAGE = Path(__file__).resolve().parents[2] / "docs" / "images" / "manypens-draw-board.png"
+# The window in CSS pixels; the PNG has twice as many in each direction
+WINDOW = {"width": 1280, "height": 720}
+SCALE = 2
+# The most a picture of this kind takes in the repository and on every page that shows the README
+MAX_BYTES = 400_000
+
+BLUE, GREEN, YELLOW = "#a5d8ff", "#b2f2bb", "#ffec99"
+
+
+def filled(color: str) -> dict:
+    return {"fill": {"color": color, "pattern": "solid"}}
+
+
+# The flow chart of the agent, in board units. The board opens at the origin at 100 %: the canvas beside the sidebar
+# shows about 1040 by 720 units, under the head of the board from about 100 down and right of the zoom controls.
+FLOW_CHART = [
+    {"type": "text", "x": 40, "y": 110, "text": "Order flow", "fontSize": 28},
+    {
+        "id": "received",
+        "type": "rectangle",
+        "x": 40,
+        "y": 180,
+        "width": 180,
+        "height": 80,
+        "label": "Order received",
+        "style": filled(BLUE),
+    },
+    {"id": "paid", "type": "diamond", "x": 300, "y": 160, "width": 140, "height": 120, "label": "Paid?"},
+    {
+        "id": "ship",
+        "type": "rectangle",
+        "x": 520,
+        "y": 180,
+        "width": 180,
+        "height": 80,
+        "label": "Pack and ship",
+        "style": filled(GREEN),
+    },
+    {"id": "done", "type": "ellipse", "x": 790, "y": 180, "width": 150, "height": 80, "label": "Done"},
+    {
+        "id": "reminder",
+        "type": "rectangle",
+        "x": 290,
+        "y": 380,
+        "width": 160,
+        "height": 80,
+        "label": "Send reminder",
+        "style": filled(YELLOW),
+    },
+    {"type": "arrow", "startBinding": {"elementId": "received"}, "endBinding": {"elementId": "paid"}},
+    {"type": "arrow", "startBinding": {"elementId": "paid"}, "endBinding": {"elementId": "ship"}, "label": "yes"},
+    {"type": "arrow", "startBinding": {"elementId": "ship"}, "endBinding": {"elementId": "done"}},
+    {"type": "arrow", "startBinding": {"elementId": "paid"}, "endBinding": {"elementId": "reminder"}, "label": "no"},
+]
+# Where the agent works last: its pointer and its name stay there
+SIGNATURE = {
+    "type": "text",
+    "x": 40,
+    "y": 540,
+    "text": 'Drawn over MCP by the agent "Planner"',
+    "style": {"strokeColor": "#1971c2"},
+}
+# The note of the person and the circle around it
+NOTE = (650, 410, 850, 500)
+CIRCLE = (750, 455, 145, 88)  # center and radii
+
+
+def make_board(instance: Instance) -> tuple[str, str, str]:
+    """The person Maria, owner of the workspace "Product team" with the board "Order flow", and an access key of the
+    agent "Planner" for the workspace. Returns the email of Maria, the ID of the board, and the key."""
+    email = api_create_accounts(instance, ["Maria"])["Maria"]
+    workspace = api_create_workspace(instance.url, "Product team", email)
+    c = api_client(instance.url)
+    try:
+        c.post("/api/auth/login", json={"email": email, "password": ADMIN_PASSWORD}).raise_for_status()
+        csrf = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
+        board = c.post(f"/api/workspaces/{workspace}/boards", json={"name": "Order flow"}, headers=csrf)
+        board.raise_for_status()
+        key = c.post(
+            f"/api/workspaces/{workspace}/keys",
+            json={"name": "Planner", "role": "editor", "expiresInDays": 1},
+            headers=csrf,
+        )
+        key.raise_for_status()
+        return email, board.json()["id"], key.json()["key"]
+    finally:
+        c.close()
+
+
+def agent_draws(agent: Agent, board: str, elements: list[dict]) -> None:
+    result = agent.call("draw_create_elements", {"board_id": board, "elements": elements})
+    assert not result.is_error, text_of(result)
+
+
+def person_draws(page: Page, board: str) -> None:
+    """The note "Who owns refunds?", a circle around it with the pen, and an arrow from it to "Pack and ship"."""
+
+    def at(x: float, y: float) -> tuple[float, float]:
+        return to_screen(page, board, x, y)
+
+    tool(page, "rectangle")
+    x0, y0, x1, y1 = NOTE
+    drag(page, at(x0, y0), at(x1, y1))
+    page.mouse.dblclick(*at((x0 + x1) / 2, (y0 + y1) / 2))
+    editor = page.get_by_test_id("text-editor")
+    expect(editor).to_be_focused()
+    page.keyboard.type("Who owns refunds?")
+    page.keyboard.press("Escape")
+    expect(editor).to_have_count(0)
+
+    # A loop that ends a little past its start and a little wider, as a hand draws it
+    tool(page, "freehand")
+    cx, cy, rx, ry = CIRCLE
+    turns = [i / 86 * 2.15 * math.pi for i in range(87)]
+    points = [(cx + rx * (1 + t / 200) * math.cos(t), cy + ry * (1 + t / 200) * math.sin(t)) for t in turns]
+    page.mouse.move(*at(*points[0]))
+    page.mouse.down()
+    for point in points[1:]:
+        page.mouse.move(*at(*point))
+    page.mouse.up()
+
+    tool(page, "arrow")
+    drag(page, at(680, 360), at(630, 275))
+    page.keyboard.press("Escape")
+
+
+def make_image(browser: Browser, instance: Instance) -> bytes:
+    """The picture as an optimized PNG with a palette."""
+    email, board, key = make_board(instance)
+    context = browser.new_context(viewport=WINDOW, device_scale_factor=SCALE)
+    context.add_init_script("localStorage.setItem('manypens.theme', 'light')")
+    page = context.new_page()
+    try:
+        browser_login(page, instance.url, email)
+        page.goto(f"{instance.url}/draw/b/{board}")
+        page.get_by_test_id("board-head").wait_for()
+        agent = Agent(instance.url, key)
+        agent_draws(agent, board, FLOW_CHART)
+        person_draws(page, board)
+        agent_draws(agent, board, [SIGNATURE])
+        expect(page.locator(".pointers").get_by_text("Planner")).to_be_visible()
+        # the pointer of the person rests outside the board, nothing is selected or hovered
+        page.mouse.move(0, WINDOW["height"] - 1)
+        wait_drawn(page)
+        page.wait_for_timeout(500)  # the last animations of the pointers and the presence have ended
+        shot = page.screenshot(animations="disabled", caret="hide")
+    finally:
+        context.close()
+    picture = Image.open(io.BytesIO(shot)).convert("RGB").quantize(colors=256)
+    out = io.BytesIO()
+    picture.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+def test_the_readme_image_is_made_by_this_module(browser: Browser, fresh_instance: Instance, tmp_path: Path):
+    target = IMAGE if os.environ.get("MP_WRITE_README_IMAGE") == "1" else tmp_path / IMAGE.name
+    target.write_bytes(make_image(browser, fresh_instance))
+    with Image.open(target) as made, Image.open(IMAGE) as kept:
+        assert made.size == (WINDOW["width"] * SCALE, WINDOW["height"] * SCALE)
+        assert kept.size == made.size, "docs/images/manypens-draw-board.png was not made by this module"
+        assert made.mode == kept.mode == "P"
+    assert target.stat().st_size <= MAX_BYTES
+    assert IMAGE.stat().st_size <= MAX_BYTES
