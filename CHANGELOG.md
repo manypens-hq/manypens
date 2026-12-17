@@ -5,62 +5,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## Unreleased
-
-### Added
-
-- **`Select` for tools.** The shell gives tools its choice of one value
-  through `@manypens/shell`: a button with the chosen value and a chevron, a
-  list in the look of the menus with a check mark at the chosen entry, in
-  the light and the dark scheme, usable with the keyboard and by finger. See
-  [docs/extending.md](docs/extending.md).
-- **The place of a tool in the navigation.** A tool interface may name its
-  place with the optional field `order`: tools with a lower number come
-  first, tools without one after them, and tools of the same place by name.
-  The start page leads to the first tool. ManyPens Draw has the place 10, so
-  it stays the start page whatever other tools are installed. See
-  [docs/extending.md](docs/extending.md).
-
-### Changed
-
-- **One kind of choice on every page.** The order of the boards, the role
-  of a member and of a new key, the filters of the action log, the language
-  in the settings, and the workspace and role on the consent page of an app
-  no longer open the list of the browser but the list of the shell, the
-  same as the workspace switcher and the menus of a board. The arrow keys,
-  Home, End, typing the first letters, Enter, and Space choose; Escape
-  closes only the list, also in a dialog; the list stays inside the window.
-- **The head of a board on a phone.** Below 720 px the menus File, Edit,
-  Arrange, and Help fold into one "···" button at the end of the head, each
-  under its own name in its list; for a viewer the role moves from the head
-  to the top of that list. The name of the board keeps the room the buttons
-  leave, at least 6rem on a phone of 320 px, ends in an ellipsis, and shows
-  in full on hover or on a tap.
-- **Grips for a finger.** With a coarse pointer the grips of the tool bar,
-  the view controls, and the participants are 44 px each way, so a finger
-  on a tablet takes a bar along at once; the stroke in them keeps its size,
-  and with a mouse nothing changes.
-
-### Internal
-
-- The brand files have one source: the logos, icons, and manifest in
-  `web/public` and the colors in `web/src/brand.css`; a test checks that
-  they use the same colors. The former copies under `brand/` are gone.
-- The bundle of a tool reads from the shell only the names it uses.
-- `npm run dev` in `web/` passes requests on to the application on
-  `MP_DEV_PORT`, and a browser test opens a board through it.
-- The reference image takes the area behind the label of an arrow from the
-  server, and Chromium measures that area to a fraction of a pixel, as the
-  server and Firefox do.
-
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, the
 sidebar also beside every board, boards as cards with previews, boards that
-work with fingers and pens, pages that fit narrow, low, and touch screens, PNG
-images of the server with color emoji and Chinese, Japanese, and Korean text,
-a sturdier core, and a test script that runs every section and names those
-that fail.
+work with fingers and pens, pages that fit narrow, low, and touch screens, one
+kind of choice on every page, PNG images of the server with color emoji and
+Chinese, Japanese, and Korean text, a sturdier core, and a test script that
+runs every section and names those that fail.
 
 ### Added
 
@@ -78,7 +30,10 @@ that fail.
   phone the style panel folds into one button, a phone held across gets the
   small layout, buttons and menu entries are at least 44 px for a finger,
   menus stay inside the window, and the text being edited stays visible
-  above the on-screen keyboard.
+  above the on-screen keyboard. With a coarse pointer the grips of the tool
+  bar, the view controls, and the participants are 44 px each way, so a
+  finger on a tablet takes a bar along at once; the stroke in them keeps its
+  size, and with a mouse nothing changes.
 - **Events for a removed member and a deleted board.** `core.member.removed`
   (actor, workspace, account, role_before) is reported when an owner
   removes a member or a member leaves a workspace, and the admin log keeps
@@ -110,13 +65,22 @@ that fail.
   stays inside, Escape and Cancel close it, the focus returns to its button;
   optionally not dismissible), `ConfirmDialog` (Cancel first, a red button
   for a step that cannot be undone), `Menu` for "···" buttons, `Tabs` for
-  views with an address each, and `Avatar` (people round, agents square,
-  each named with its kind), with more icons.
+  views with an address each, `Avatar` (people round, agents square, each
+  named with its kind), and `Select` for the choice of one value (a button
+  with the chosen value and a chevron, a list in the look of the menus with a
+  check mark at the chosen entry, in the light and the dark scheme, usable
+  with the keyboard and by finger), with more icons. See
+  [docs/extending.md](docs/extending.md).
 - **Optional fields of a tool interface.** `Interface.icon` names an icon of
   the shell, and `Interface.count_path` an API path with `{workspace}` that
   answers `{"count": n}`. `GET /api/tools` lists them as `icon` and
-  `countPath` only for a tool that names them; the tool interface stays at
-  version 1. See [docs/extending.md](docs/extending.md).
+  `countPath` only for a tool that names them. `Interface.order` is the place
+  of the tool in the navigation: tools with a lower number come first, tools
+  without one after them, and tools of the same place by name.
+  `GET /api/tools` lists them in this order, and the start page leads to the
+  first tool. ManyPens Draw has the place 10, so a tool that names no place
+  or a higher one follows it. The tool interface stays at version 1. See
+  [docs/extending.md](docs/extending.md).
 - **`rail` in the layout of a tool page.** A page with `{full: true, rail:
   true}` fills the window beside the sidebar, in the form it has on every
   page: from 1280 px the column or the rail as chosen, from 720 px the rail,
@@ -203,8 +167,13 @@ that fail.
   where the row is tight, the head shows only the arrow back and the read
   links only their icon.
 - **The head of a board** is the first island in the editor: the way back to
-  the workspace, the name, and the menus, at the top left. Saved layouts
-  whose panels lay there move below it.
+  the workspace, the name, and the menus, at the top left. Saved layouts whose
+  panels lay there move below it. On a phone, below 720 px or held across, the
+  menus File, Edit, Arrange, and Help fold into one "···" button at the end of
+  the head, each under its own name in its list; for a viewer the role moves
+  from the head to the top of that list. The name of the board keeps the room
+  the buttons leave, at least 6rem on a phone of 320 px, ends in an ellipsis,
+  and shows in full on hover or on a tap.
 - **For extension authors:** the shell no longer has a top bar. `head` in
   the layout of a tool and `context.head` stay, but the slot is always
   `null`; a tool's entry in the sidebar leads to `<path>/w/<id>` once a
@@ -226,6 +195,13 @@ that fail.
   The head of a long dialog stays while its body scrolls, scrollbars are
   thin and follow the theme, and "All workspaces" in the workspace switcher
   has the colors of the other entries.
+- **One kind of choice on every page.** The order of the boards, the role
+  of a member and of a new key, the filters of the action log, the language
+  in the settings, and the workspace and role on the consent page of an app
+  no longer open the list of the browser but the list of the shell, the
+  same as the workspace switcher and the menus of a board. The arrow keys,
+  Home, End, typing the first letters, Enter, and Space choose; Escape
+  closes only the list, also in a dialog; the list stays inside the window.
 - **PNG images of the server** draw emoji in color (Noto Color Emoji instead
   of the one-color Noto Emoji; the package grows by about 3 MB) and Chinese,
   Japanese, and Korean text with a font of the system, if it has one
@@ -371,6 +347,9 @@ that fail.
   label also where Pillow finds no FriBiDi (macOS on Apple silicon, slim
   containers). Lines that mix text from right to left (Hebrew, Arabic) with
   other scripts or emoji are ordered as in the browser.
+- **The white area behind the label of an arrow** fits the label in
+  Chromium to a fraction of a pixel, as on the server and in Firefox;
+  Chromium rounded the width of every character before.
 - **Rendering a PNG** checks `scale` before anything else and refuses `true`
   and `false`; a missing font of ManyPens is logged as a warning instead of
   silently drawing boxes.
@@ -435,6 +414,17 @@ that fail.
 - **Ended sessions, revoked access keys, and revoked read links are
   forgotten after an hour.** The realtime channel kept each of them until
   the server stopped.
+
+### Internal
+
+- The brand files have one source: the logos, icons, and manifest in
+  `web/public` and the colors in `web/src/brand.css`; a test checks that
+  they use the same colors. The former copies under `brand/` are gone.
+- The bundle of a tool reads from the shell only the names it uses.
+- `npm run dev` in `web/` passes requests on to the application on
+  `MP_DEV_PORT`, and a browser test opens a board through it.
+- The reference image takes the area behind the label of an arrow from the
+  server.
 
 ## 0.2.0 - 2026-12-11
 
