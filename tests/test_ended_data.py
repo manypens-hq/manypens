@@ -485,8 +485,13 @@ def test_sessions_as_agents_go_once_ended_or_idle_for_a_day(db):
                     ended_at=None if ended is None else utcnow() + ended,
                 )
             )
-    assert cleanup.remove_ended(db)["agent_sessions"] == 2
+    # The open one stays until exactly a day after its last call, when it has ended as well
+    # (agents.session_agent)
     with db() as session_:
-        assert list(session_.scalars(select(AgentSession.token_hash))) == [
-            security.sha256_hex("open")
-        ]
+        used = session_.scalar(
+            select(AgentSession.last_used_at).where(
+                AgentSession.token_hash == security.sha256_hex("open")
+            )
+        )
+    assert cleanup.remove_ended(db, used + DAY - timedelta(seconds=1))["agent_sessions"] == 2
+    assert cleanup.remove_ended(db, used + DAY)["agent_sessions"] == 1

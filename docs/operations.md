@@ -194,6 +194,8 @@ an hour:
   link from before a switch works again after a switch back,
 - invitations, 30 days after they were used or expired (until then the
   administration area still shows what became of them),
+- sessions as agents ([MCP](mcp.md#agents)), once they have ended or after
+  a day without a call,
 - of OAuth: pending requests of the consent page, codes, and tokens once
   they have expired; registered clients that nobody connected within 24
   hours; and clients without a valid connection that were not used for 90
