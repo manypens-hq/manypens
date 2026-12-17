@@ -119,7 +119,7 @@ export class Renderer {
         case "text":
           ctx.font = `${op.fontSize}px ${FONT_FAMILY}`;
           if (op.background) {
-            const b = textBackground(op, op.lines.map((line) => ctx.measureText(line).width));
+            const b = textBackground(op, lineWidths(op.lines, op.fontSize));
             ctx.fillStyle = tone(op.background);
             ctx.fillRect(b.x, b.y, b.width, b.height);
           }
@@ -154,7 +154,8 @@ export function measureText(text: string, fontSize: number): { width: number; he
   return { width: Math.ceil(width), height: Math.ceil(lines.length * fontSize * 1.25) };
 }
 
-/** The widths of lines of text in the font of the board, as the canvas measures and draws them. */
+/** The widths of lines of text in the font of the board, as the canvas measures them: to a fraction of a pixel in
+ * every browser, as the server measures them (render.py). */
 export function lineWidths(lines: string[], fontSize: number): number[] {
   const ctx = measureCtx();
   ctx.font = `${fontSize}px ${FONT_FAMILY}`;
@@ -163,6 +164,11 @@ export function lineWidths(lines: string[], fontSize: number): number[] {
 
 let mctx: CanvasRenderingContext2D | null = null;
 function measureCtx(): CanvasRenderingContext2D {
-  if (!mctx) mctx = document.createElement("canvas").getContext("2d")!;
+  if (!mctx) {
+    mctx = document.createElement("canvas").getContext("2d")!;
+    // Chromium measures with the advance of every glyph rounded to a whole pixel unless the text is laid out
+    // geometrically; Firefox measures the exact widths either way.
+    mctx.textRendering = "geometricPrecision";
+  }
   return mctx;
 }

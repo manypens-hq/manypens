@@ -171,6 +171,12 @@ asks on every change of page and once a minute and shows the number next to the 
 an answer without a count, shows none. GET /api/tools lists them as `icon` and `countPath`, only
 for a tool that names them.
 
+A third optional field, `order`, is the place of the tool in the navigation of the shell: tools
+with a lower number come first, tools without one after all that name one, and tools of the same
+place by name. GET /api/tools lists the tools in this order, and the start page `/` leads to the
+first of them. ManyPens Draw has the place 10, so it stays the start page unless a tool names a
+lower one; a tool that should follow it names a higher number, such as 20.
+
 The shell lists every tool in its sidebar. Once a workspace is known (the one a page names with
 `setWorkspace`, or the one this browser remembers), the entry of a tool leads to `<path>/w/<id>`
 of the tool, and the workspace switcher keeps the tool of the page: a tool that serves that path

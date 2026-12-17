@@ -11,7 +11,8 @@ an entry point in the group `manypens.extensions` whose name is `tool.<name>` an
 The part before the dot is the kind of the extension; the providers of an application (`auth`,
 `images`, `quota`, `events`, manypens.core.providers) use the same group with a kind of their own,
 so that one entry point says what it is before anything of it is imported. Every installed tool is
-used, in the order of the names; a provider only when the settings choose it. An entry point of a
+used, in the order of the names (the navigation of the shell has an order of its own,
+`Interface.order`); a provider only when the settings choose it. An entry point of a
 kind this version does not know (from a newer package) is left out with a warning in the log.
 
 A tool is built for a version of this interface (`TOOL_INTERFACE`, `Tool.tool_interface`); a tool
@@ -179,7 +180,10 @@ class Interface:
     - `count_path`: an API path of this server with `{workspace}` in it
       (`/api/notes/workspaces/{workspace}/open`) that answers `{"count": n}`, the number of things
       that wait for the signed-in person in that workspace. The shell asks on every change of page
-      and once a minute and shows the number next to the tool; an error shows none.
+      and once a minute and shows the number next to the tool; an error shows none;
+    - `order`: the place of the tool in the navigation of the shell. Tools with a lower number come
+      first, tools without one after all that name one, and tools of the same place by name. The
+      start page `/` leads to the first tool in this order.
 
     The entry is an ES module with `mount` and, optionally, `layout`; it takes React, Yjs, and the
     parts of the shell from the shell (web/src/tools.ts describes the interface)."""
@@ -191,6 +195,7 @@ class Interface:
     public: tuple[str, ...] = ()
     icon: str | None = None
     count_path: str | None = None
+    order: int | None = None
 
     @property
     def bundle(self) -> str | None:
@@ -445,6 +450,19 @@ def _check_interface(where: str, interface: Interface) -> None:
             f"server with {COUNT_PLACEHOLDER} once, such as /api/<name>/workspaces/"
             f"{COUNT_PLACEHOLDER}/open)"
         )
+    order = interface.order
+    if order is not None and (not isinstance(order, int) or isinstance(order, bool)):
+        raise ExtensionError(
+            f"{where}: {order!r} cannot be the place of its interface in the navigation (a whole "
+            "number, lower first, such as 10)"
+        )
+
+
+def navigation_order(tool: Tool) -> tuple[bool, int, str]:
+    """The sort key of a tool in the navigation of the shell (`Interface.order`): tools with a
+    place first, lower places first, then by name."""
+    order = tool.interface.order if tool.interface is not None else None
+    return (order is None, order or 0, tool.name)
 
 
 def load(entry_points: Sequence[metadata.EntryPoint] | None = None) -> tuple[Tool, ...]:

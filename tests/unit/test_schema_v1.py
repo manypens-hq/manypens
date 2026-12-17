@@ -84,10 +84,34 @@ def test_example_board_has_the_expected_content():
 
 @pytest.mark.parametrize(("board", "svg"), [("reference-board", "reference-image"), ("example-board", "example-board")])
 def test_reference_image_is_reproducible(board, svg, tmp_path):
-    """The reference image comes out the same every time it is generated, also with a dot fill."""
+    """The reference image comes out the same every time it is generated, also with a dot fill. The script asks the
+    server for the area behind the label of an arrow, here with the Python of the tests."""
+    import os
     import subprocess
+    import sys
 
     out = tmp_path / "out.svg"
     subprocess.run(["node", str(ROOT / "web" / "scripts" / "reference_image.mjs"), str(EXAMPLES / f"{board}.json"),
-                    str(out)], check=True, capture_output=True)
+                    str(out)], check=True, capture_output=True, env={**os.environ, "PYTHON": sys.executable})
     assert out.read_text() == (ROOT / "tests" / "fixtures" / "reference-image" / f"{svg}.svg").read_text()
+
+
+@pytest.mark.parametrize(("board", "svg"), [("reference-board", "reference-image"), ("example-board", "example-board")])
+def test_the_reference_image_has_the_area_behind_a_label_that_the_server_draws(board, svg):
+    """Behind the label of an arrow the reference image has the white area the server draws in its PNG, measured in
+    the font of the board as the browser measures it, not an estimate from the number of characters."""
+    import re
+
+    from manypens.draw import render
+
+    image = (ROOT / "tests" / "fixtures" / "reference-image" / f"{svg}.svg").read_text()
+    labelled = [e for e in load(board)["elements"] if e["type"] == "arrow" and e.get("label", {}).get("text")]
+    assert labelled
+    for el in labelled:
+        group = re.search(rf'<g data-id="{el["id"]}"[^>]*>(.*?)</g>', image)
+        assert group, el["id"]
+        m = (len(el["points"]) - 1) // 2
+        cx = el["x"] + (el["points"][m][0] + el["points"][m + 1][0]) / 2
+        cy = el["y"] + (el["points"][m][1] + el["points"][m + 1][1]) / 2
+        expected = render.label_background(el["label"]["text"], cx, cy, el["label"].get("fontSize", 20))
+        assert re.findall(r'<rect [^>]*fill="#ffffff"/>', group[1]) == [expected], el["label"]["text"]

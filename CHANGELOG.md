@@ -14,6 +14,12 @@ release may change.
   list in the look of the menus with a check mark at the chosen entry, in
   the light and the dark scheme, usable with the keyboard and by finger. See
   [docs/extending.md](docs/extending.md).
+- **The place of a tool in the navigation.** A tool interface may name its
+  place with the optional field `order`: tools with a lower number come
+  first, tools without one after them, and tools of the same place by name.
+  The start page leads to the first tool. ManyPens Draw has the place 10, so
+  it stays the start page whatever other tools are installed. See
+  [docs/extending.md](docs/extending.md).
 
 ### Changed
 
@@ -24,6 +30,28 @@ release may change.
   same as the workspace switcher and the menus of a board. The arrow keys,
   Home, End, typing the first letters, Enter, and Space choose; Escape
   closes only the list, also in a dialog; the list stays inside the window.
+- **The head of a board on a phone.** Below 720 px the menus File, Edit,
+  Arrange, and Help fold into one "···" button at the end of the head, each
+  under its own name in its list; for a viewer the role moves from the head
+  to the top of that list. The name of the board keeps the room the buttons
+  leave, at least 6rem on a phone of 320 px, ends in an ellipsis, and shows
+  in full on hover or on a tap.
+- **Grips for a finger.** With a coarse pointer the grips of the tool bar,
+  the view controls, and the participants are 44 px each way, so a finger
+  on a tablet takes a bar along at once; the stroke in them keeps its size,
+  and with a mouse nothing changes.
+
+### Internal
+
+- The brand files have one source: the logos, icons, and manifest in
+  `web/public` and the colors in `web/src/brand.css`; a test checks that
+  they use the same colors. The former copies under `brand/` are gone.
+- The bundle of a tool reads from the shell only the names it uses.
+- `npm run dev` in `web/` passes requests on to the application on
+  `MP_DEV_PORT`, and a browser test opens a board through it.
+- The reference image takes the area behind the label of an arrow from the
+  server, and Chromium measures that area to a fraction of a pixel, as the
+  server and Firefox do.
 
 ## 0.3.0
 
