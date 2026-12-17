@@ -1,5 +1,5 @@
 // The texts of the start prompt in the locales; the server puts the prompt together from them (with the assignment of
-// the context after the general part), see manypens_projects.start_prompt.
+// the context after the general part), see manypens.projects.start_prompt.
 import { describe, expect, it } from "vitest";
 import { de } from "./locales/de";
 import { en } from "./locales/en";
@@ -10,7 +10,7 @@ function startPrompt(language: string, ref: string): string {
   return text(language, "prompt.text", { ref: `\`${ref}\`` });
 }
 
-// The texts the server takes from the locales (web/vite.config.mjs).
+// The texts the server takes from the locales (web/vite.projects.config.mjs).
 const PROMPT_KEYS = ["prompt.text", "prompt.assignment", "prompt.openTasks", "prompt.moreTasks", "prompt.notes", "prompt.shortened"] as const;
 
 describe("start prompt", () => {

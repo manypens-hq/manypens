@@ -2,7 +2,7 @@
 manager access that created a mission, a task, or a release (or withdrew a release), and the
 changes to the plan for the history.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0008
 Revises: projects_0007

@@ -1,6 +1,6 @@
 """Reports and questions of runs, and the answers of people to the questions.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0005
 Revises: projects_0004

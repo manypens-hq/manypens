@@ -1,7 +1,7 @@
 """How far the main session has read the inbox: per manager access, the place of the last entry
 projects_inbox gave it, so that its next call goes on from there even after a restart.
 
-The schema matches manypens_projects.models. Every access there is starts without a place: its
+The schema matches manypens.projects.models. Every access there is starts without a place: its
 first call starts at the open questions of the project.
 
 Revision ID: projects_0011

@@ -1,6 +1,6 @@
 """Projects, missions, and tasks, and the counters of their readable numbers.
 
-The schema matches manypens_projects.models. The tables refer to the tables accounts and workspaces
+The schema matches manypens.projects.models. The tables refer to the tables accounts and workspaces
 of the platform; types are written as their base types (timestamps are stored as `timestamp with
 time zone`, as by the platform).
 

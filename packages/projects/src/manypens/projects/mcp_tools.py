@@ -5,24 +5,24 @@ Worker tools: projects_start opens a run in a context released to the worker acc
 gives its token once; projects_context reads a context within the reach of a run; projects_report
 and projects_ask report on it and ask the people of the project a question about it; projects_focus
 names the tasks of its mission a mission run works on; projects_poll, projects_ack, and projects_get
-pick up the answers to its questions and the messages to it (see manypens_projects.pickup). Manager
+pick up the answers to its questions and the messages to it (see manypens.projects.pickup). Manager
 tools: projects_overview reads the project of the manager access of the key, projects_read the
 history of one of its contexts, projects_get an item of it, and projects_send sends a message to a
-mission or a task (see manypens_projects.messages), and projects_inbox reads what is new in the
+mission or a task (see manypens.projects.messages), and projects_inbox reads what is new in the
 projects of the key with the questions that wait for the main session, from the place the server
-keeps per manager access, and waits for something new when asked to (see manypens_projects.bell);
+keeps per manager access, and waits for something new when asked to (see manypens.projects.bell);
 the manager starts no runs. A manager access the owner lets answer, of a key with the editor role,
 answers those questions with projects_answer or hands them on to people with projects_escalate (see
-manypens_projects.answering). A manager access the owner lets plan, of a key with the editor role,
-also plans the project (see manypens_projects.planning): projects_create_mission and
+manypens.projects.answering). A manager access the owner lets plan, of a key with the editor role,
+also plans the project (see manypens.projects.planning): projects_create_mission and
 projects_create_task create missions and tasks, projects_update_mission and projects_update_task
 change their titles and descriptions, projects_assign moves tasks into a mission or out of it,
 projects_release and projects_withdraw release a context to a worker access of the project or end
 that release, and projects_start_prompt releases a context and returns the start prompt of a worker
-session in it, with its assignment (see manypens_projects.start_prompt). A manager access the owner
+session in it, with its assignment (see manypens.projects.start_prompt). A manager access the owner
 lets close, of a key with the editor role, closes missions and tasks and opens them again with
 projects_set_state (see planning.set_state). Which key may do what is
-decided in manypens_projects.access; a context out of reach is "not found", exactly like one that
+decided in manypens.projects.access; a context out of reach is "not found", exactly like one that
 does not exist, so that a call learns nothing about other items.
 
 No message, entry of the action log, or answer holds a run token, except the answer of
@@ -2942,7 +2942,7 @@ def _text(name: str, value: Any, limit: int, required: bool) -> str:
     return found
 
 
-# Why a task is not moved, by the rule (manypens_projects.moving).
+# Why a task is not moved, by the rule (manypens.projects.moving).
 MOVE_REFUSED = {
     moving.SAME_PROJECT: "{ref} is in this project already.",
     moving.ACTIVE_RUN: "{ref} is not moved while a run works in it: withdraw its release with "

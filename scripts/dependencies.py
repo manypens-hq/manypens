@@ -9,8 +9,8 @@ docs/dependencies.md
     the lock file names only as a source distribution.
 
 packages/<name>/THIRD_PARTY_NOTICES.md
-    For every package of ManyPens that carries third-party material
-    (manypens-core, manypens-draw; NOTICES): the license texts and copyright
+    For every package of ManyPens with a wheel of files (manypens-core,
+    manypens-draw, manypens-projects; NOTICES): the license texts and copyright
     notices of everything that is distributed in its wheel (the browser
     packages in its part of the web interface, the fonts, the code that was
     ported from another project) and of the packages that pip installs with
@@ -47,6 +47,17 @@ LIST = "docs/dependencies.md"
 NOTICES = {
     "manypens-core": "packages/core/THIRD_PARTY_NOTICES.md",
     "manypens-draw": "packages/draw/THIRD_PARTY_NOTICES.md",
+    "manypens-projects": "packages/projects/THIRD_PARTY_NOTICES.md",
+}
+# The packages whose part of the web interface bundles no code of other projects (their bundle takes
+# React and the rest from the shell at runtime), and that carry no fonts: what part 1 of their notices
+# says instead of the lists
+NO_THIRD_PARTY_CODE = {
+    "manypens-projects": (
+        "Nothing: its part of the built web interface (`manypens/projects/static`) bundles no "
+        "code of other projects (it takes React and the parts of the shell from the shell of "
+        "`manypens-core` at runtime), and it carries no fonts."
+    ),
 }
 COMMAND = "uv run python scripts/dependencies.py"
 
@@ -354,15 +365,18 @@ third-party software it builds on, under which licenses, and why these
 licenses fit together with the license of ManyPens. It is a record of what was
 checked and of the reasoning, written with care; it is not legal advice. The
 license texts are in the third-party notices of each package:
-[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and
-[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md).
+[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md),
+[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md), and
+[`manypens-projects`](../packages/projects/THIRD_PARTY_NOTICES.md).
 
 What is distributed and what is not: ManyPens comes as packages (wheel and
 source distribution each): `manypens-core`, the platform, contains its code
 and the shell of the web interface with the browser packages it bundles;
 `manypens-draw`, the whiteboard, contains its code, the bundle of its
-interface with the browser packages in it, and the fonts; the suite
-`manypens` contains no files and installs both. The tables below say which
+interface with the browser packages in it, and the fonts;
+`manypens-projects`, the tool for projects, missions, and tasks, contains its
+code and the bundle of its interface, which bundles no browser packages; the
+suite `manypens` contains no files and installs all three. The tables below say which
 package carries or installs what. A part of the code of Draw was ported from
 another project; see [Ported code](#ported-code). No package contains the
 Python packages it depends on: `pip` downloads those from the package index
@@ -644,8 +658,12 @@ def render_notices(state: State, name: str) -> str:
     """The third-party notices of the package of ManyPens called `name`."""
     texts = _Texts()
     draw = name == "manypens-draw"
+    tool = name != "manypens-core"  # a tool installs manypens-core along
     lines = [NOTICES_INTRODUCTION.format(package=name, command=COMMAND), ""]
     lines += [f"## Part 1: contained in the package {name}", ""]
+    if name in NO_THIRD_PARTY_CODE:
+        lines += [NO_THIRD_PARTY_CODE[name], ""]
+        return _python_part(state, name, tool, texts, lines)
     where = "`manypens/draw/static`" if draw else "`manypens/static`"
     lines += [
         f"Its part of the built web interface ({where}) contains code of the browser packages "
@@ -687,6 +705,12 @@ def render_notices(state: State, name: str) -> str:
             fenced(V8_LICENSE),
             "",
         ]
+    return _python_part(state, name, tool, texts, lines)
+
+
+def _python_part(state: State, name: str, tool: bool, texts: _Texts, lines: list[str]) -> str:
+    """Part 2 of the notices of `name`, after the lines of part 1: the Python packages pip
+    installs with it."""
     lines += [f"## Part 2: Python packages installed together with {name}", ""]
     extra = (
         f'the ones marked with "extra postgres" only with `pip install "{name}[postgres]"` (or '
@@ -697,7 +721,7 @@ def render_notices(state: State, name: str) -> str:
         + (
             "; it also installs `manypens-core`, whose notices cover the packages that one "
             "installs. "
-            if draw
+            if tool
             else f"; {extra}. "
         )
         + "Wheels with compiled parts can bundle further libraries; where a wheel carries their "

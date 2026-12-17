@@ -2,7 +2,7 @@
 dashboard or from the main session with its manager access.
 
 A message has exactly one addressee, the mission or the task it was sent to, and is never passed on
-to another; which runs it reaches is decided in manypens_projects.pickup. A message tells, it does
+to another; which runs it reaches is decided in manypens.projects.pickup. A message tells, it does
 not decide: it answers no question and closes nothing, and it never changes. Its sender is kept
 with the label it had when the message was sent; who picked it up, and when, is recorded per run.
 

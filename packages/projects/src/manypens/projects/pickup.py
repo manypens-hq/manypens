@@ -31,7 +31,7 @@ no answer, no change of the state of its context, and no report or question of i
 first, longer once its latest report is `done` (a run that has reported its result stays reachable
 for what comes after, a failed check or a conflict after other merges, without polling as often as
 one at work), and longer still the longer it stays quiet, up to POLL_LONGEST. During the quiet
-hours of its workspace (manypens_projects.quiet) a run with nothing new for NEWS_FOR polls at the
+hours of its workspace (manypens.projects.quiet) a run with nothing new for NEWS_FOR polls at the
 longest interval, or when the quiet hours end if that is sooner. A run whose latest report is done
 polls at most every POLL_AFTER_DONE_LONGEST, day and night: what comes after its result (a go, a
 failed check) waits no longer than that, as the server cannot wake a run that sleeps. Whatever is

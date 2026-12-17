@@ -2,7 +2,7 @@
 
 Editors and owners of the workspace answer an open question, with one of its suggestions, a text,
 or both, whether it is with the main session or with people; the first answer counts (a person's
-or the main session's, see manypens_projects.answering), and it never changes afterwards. Viewers
+or the main session's, see manypens.projects.answering), and it never changes afterwards. Viewers
 read questions and answers but cannot answer (403); someone who is no member learns nothing about a
 question (404, as for one that does not exist)."""
 
@@ -36,7 +36,7 @@ from .models import ANSWER_TEXT_MAX, Project, Question
 router = APIRouter(prefix="/api/projects")
 CSRF = [Depends(require_csrf)]
 
-# The size of a text the server accepts before it checks its rules (as in manypens_projects.api).
+# The size of a text the server accepts before it checks its rules (as in manypens.projects.api).
 _SLACK = 4
 # The refusals that are about the answer itself (the others are about the question).
 _INVALID = ("option_invalid", "answer_empty")

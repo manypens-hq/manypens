@@ -36,7 +36,7 @@ from .models import MESSAGE_TEXT_MAX, Mission, Project, Task
 router = APIRouter(prefix="/api/projects")
 CSRF = [Depends(require_csrf)]
 
-# The size of a text the server accepts before it checks its rules (as in manypens_projects.api).
+# The size of a text the server accepts before it checks its rules (as in manypens.projects.api).
 _SLACK = 4
 
 

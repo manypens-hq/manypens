@@ -1,6 +1,6 @@
 """Messages to the runs of a mission or a task, which runs pick up like answers.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0007
 Revises: projects_0006

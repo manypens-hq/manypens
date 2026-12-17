@@ -20,8 +20,8 @@ if TYPE_CHECKING:
 
 NAME = "projects"
 
-# The pages of the tool: the web interface in web/, built into static/ of this package by
-# web/vite.config.mjs. The shell lists it in its navigation with the icon it draws for Projects (a
+# The pages of the tool: the web interface in web/projects/, built into static/ of this package by
+# web/vite.projects.config.mjs. The shell lists it in its navigation with the icon it draws for Projects (a
 # board of columns) and loads the bundle for every page under /projects. Next to the entry it shows
 # how many questions of the workspace wait for the signed-in member (none for a viewer, who cannot
 # answer): the shell asks count_path for it, with the ID of the workspace in place of {workspace}.

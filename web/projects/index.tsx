@@ -1,6 +1,5 @@
-// ManyPens Projects as a tool of the shell: the entry module of its bundle (vite.config.mjs). The shell loads it when
-// a page under /projects is opened and calls `mount` (shell/src/sdk.ts and the shell's web/src/tools.ts describe the
-// interface).
+// ManyPens Projects as a tool of the shell: the entry module of its bundle (vite.projects.config.mjs). The shell loads
+// it when a page under /projects is opened and calls `mount` (src/sdk.ts and src/tools.ts describe the interface).
 import { StrictMode, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary, type ToolContext, type ToolView } from "@manypens/shell";
@@ -13,7 +12,7 @@ import { href, paths, resolveRoute, type Route } from "./routes";
 import { StaleNotice, type App } from "./ui";
 import "./projects.css";
 
-/** The version of the tool interface of the shell this module is built for (shell/src/shared-modules.ts). */
+/** The version of the tool interface of the shell this module is built for (src/shared-modules.ts). */
 export const toolInterface = 1;
 
 function ProjectsApp({ context }: { context: ToolContext }) {

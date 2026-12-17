@@ -1,4 +1,4 @@
-// The answers of the REST API of the tool (manypens_projects.api).
+// The answers of the REST API of the tool (manypens.projects.api).
 
 export type Role = "owner" | "editor" | "viewer";
 export type State = "open" | "done";
@@ -64,7 +64,7 @@ export type Task = {
   updatedAt: string;
 };
 
-/** The status of a mission or a task, derived from its questions and reports (manypens_projects.reports). */
+/** The status of a mission or a task, derived from its questions and reports (manypens.projects.reports). */
 export type StatusName = "needs_input" | "with_manager" | "answered" | "reported_done" | "running" | "not_started";
 export type ReportKind = "start" | "progress" | "blocker" | "resume" | "done";
 

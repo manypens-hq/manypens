@@ -2,7 +2,7 @@
 there, until when a question is with the main session and when and why it went to people, and the
 manager access that answered a question.
 
-The schema matches manypens_projects.models. Questions asked before stay with people, as they were.
+The schema matches manypens.projects.models. Questions asked before stay with people, as they were.
 
 Revision ID: projects_0009
 Revises: projects_0008

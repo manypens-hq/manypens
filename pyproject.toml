@@ -27,6 +27,7 @@ members = ["packages/*"]
 manypens = { workspace = true }
 manypens-core = { workspace = true }
 manypens-draw = { workspace = true }
+manypens-projects = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -51,7 +52,7 @@ dev = [
 line-length = 100
 target-version = "py312"
 # Where the first-party modules are (for the order of imports): the packages manypens, and the top of the repository
-src = [".", "packages/core/src", "packages/draw/src"]
+src = [".", "packages/core/src", "packages/draw/src", "packages/projects/src"]
 extend-exclude = [
     "scripts/load_test.py",
     "packages/*/src",

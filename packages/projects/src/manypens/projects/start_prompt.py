@@ -4,8 +4,8 @@ put in, and the assignment of the context (its title, its description or goal, t
 mission, and the notes for the worker).
 
 The texts live in the locales of the web interface; its build writes them next to the bundle
-(static/start-prompt.json, see web/vite.config.mjs), and the server puts the prompt together for
-the dashboard and for the main session alike, so the two cannot differ. The prompt holds no key and
+(static/start-prompt.json, see web/vite.projects.config.mjs), and the server puts the prompt
+together for the dashboard and for the main session alike, so the two cannot differ. The prompt holds no key and
 no token: the agent signs in with the connection of its session, and projects_start hands it the
 token of its run. A text of a context that holds one is refused (`holds_secret`)."""
 

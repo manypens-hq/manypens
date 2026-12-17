@@ -10,13 +10,14 @@ What is checked
 
 Python packages
     Every package of uv.lock but the packages of ManyPens itself (the members
-    of the workspace: manypens-core, manypens-draw, the suite manypens, and
-    the workspace that is not built). The packages that `pip install manypens`
+    of the workspace: manypens-core, manypens-draw, manypens-projects, the
+    suite manypens, and the workspace that is not built). The packages that `pip install manypens`
     and `pip install "manypens[postgres]"` install (on any platform) are the
     runtime groups; everything else is only used for development and tests.
     Each runtime package also names the packages of ManyPens that install it
     themselves (not through another package of ManyPens): manypens-draw
-    installs manypens-core and what it adds to it.
+    installs manypens-core and what it adds to it, and so does
+    manypens-projects.
     The license comes from the metadata of the installed package: the field
     License-Expression, a License field that is an SPDX expression (a single
     word that is no SPDX identifier, as UNKNOWN, is free text), or a license
@@ -31,7 +32,8 @@ Browser packages
     distributed in the wheels; for those the license in the lock file also has
     to match the installed package (web/node_modules). Each part of the web
     interface is the bundle of one package of ManyPens (PARTS): the shell of
-    manypens-core, the bundle of Draw of manypens-draw. A part bundles the
+    manypens-core, the bundle of Draw of manypens-draw, the bundle of
+    Projects of manypens-projects. A part bundles the
     packages its sources import (outside the tests) with everything they need;
     the bundle of a tool takes the packages the shell provides
     (web/src/shared-modules.ts) from the shell instead. A package that no part
@@ -233,6 +235,7 @@ SUITE = "manypens"
 PARTS: tuple[tuple[str, str, bool], ...] = (
     ("manypens-core", "web/src", False),
     ("manypens-draw", "web/draw", True),
+    ("manypens-projects", "web/projects", True),
 )
 SHARED_MODULES_FILE = "web/src/shared-modules.ts"
 

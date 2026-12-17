@@ -2,7 +2,7 @@
 the person who set it last and when, and the notes for the worker of a mission and of a task that
 the start prompt of a coding session carries.
 
-The schema matches manypens_projects.models. Every mission there is stays open, and every mission
+The schema matches manypens.projects.models. Every mission there is stays open, and every mission
 and task starts without notes.
 
 Revision ID: projects_0010

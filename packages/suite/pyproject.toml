@@ -1,6 +1,6 @@
-# manypens: the suite of ManyPens, the platform with all its tools. It holds no files: it installs manypens-core and
-# manypens-draw in the same version. All packages of the repository have the same version and pin each other to it
-# exactly (scripts/build_version.py).
+# manypens: the suite of ManyPens, the platform with all its tools. It holds no files: it installs manypens-core,
+# manypens-draw, and manypens-projects in the same version. All packages of the repository have the same version and
+# pin each other to it exactly (scripts/build_version.py).
 
 [build-system]
 # The pinned build backend of every package of the repository (packages/core/pyproject.toml says why).
@@ -28,6 +28,7 @@ classifiers = [
 dependencies = [
     "manypens-core==0.4.0",
     "manypens-draw==0.4.0",
+    "manypens-projects==0.4.0",
 ]
 
 # SQLite needs nothing more; PostgreSQL needs its driver: pip install "manypens[postgres]".

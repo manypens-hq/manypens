@@ -18,7 +18,7 @@ answers, their own pickups, what they took over from earlier runs and what later
 from them, and the tasks they worked on). The state of a mission or a task the main session set
 stays, without naming the main session.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0013
 Revises: projects_0012

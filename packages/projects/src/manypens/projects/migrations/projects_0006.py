@@ -1,7 +1,7 @@
 """Pickups: which run picked up which answer, the earlier runs a run took over the pickups of, and
 when a run last polled.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0006
 Revises: projects_0005

@@ -1,6 +1,6 @@
 """Imports of a backlog export into a project, and the import a task comes from.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0003
 Revises: projects_0002

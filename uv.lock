@@ -12,6 +12,7 @@ members = [
     "manypens",
     "manypens-core",
     "manypens-draw",
+    "manypens-projects",
     "manypens-workspace",
 ]
 
@@ -787,6 +788,7 @@ source = { editable = "packages/suite" }
 dependencies = [
     { name = "manypens-core" },
     { name = "manypens-draw" },
+    { name = "manypens-projects" },
 ]
 
 [package.optional-dependencies]
@@ -799,6 +801,7 @@ requires-dist = [
     { name = "manypens-core", editable = "packages/core" },
     { name = "manypens-core", extras = ["postgres"], marker = "extra == 'postgres'", editable = "packages/core" },
     { name = "manypens-draw", editable = "packages/draw" },
+    { name = "manypens-projects", editable = "packages/projects" },
 ]
 provides-extras = ["postgres"]
 
@@ -861,6 +864,21 @@ requires-dist = [
     { name = "pycrdt", specifier = ">=0.14.13" },
     { name = "resvg-py", specifier = ">=0.5" },
     { name = "uharfbuzz", specifier = ">=0.57,<1" },
+]
+
+[[package]]
+name = "manypens-projects"
+version = "0.4.0"
+source = { editable = "packages/projects" }
+dependencies = [
+    { name = "manypens-core" },
+    { name = "tzdata" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "manypens-core", editable = "packages/core" },
+    { name = "tzdata", specifier = ">=2025.2" },
 ]
 
 [[package]]

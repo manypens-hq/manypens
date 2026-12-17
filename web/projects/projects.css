@@ -389,8 +389,9 @@ a.projects-chip .projects-ref { font-size: 11.5px; }
   .projects-selection-target .select-button { width: 100%; max-width: none; }
   .projects-list-name a::after { content: ""; position: absolute; inset: 0; }
   .table-card table.projects-list td { height: auto; }
-  /* The backlog stays a table that scrolls sideways in its card, with its heads, instead of the blocks of other tables */
-  .projects-backlog-view .table-card table.projects-backlog { display: table; width: 100%; }
+  /* The backlog stays a table that scrolls sideways in its card, with its heads, instead of the blocks of other tables;
+     its box (.projects-scroll) scrolls, not the table, which would clip the focus ring of its check boxes in Firefox */
+  .projects-backlog-view .table-card table.projects-backlog { display: table; width: 100%; overflow: visible; }
   .projects-backlog-view .table-card table.projects-backlog thead { display: table-header-group; position: static; width: auto; height: auto;
     overflow: visible; clip: auto; }
   .projects-backlog-view .table-card table.projects-backlog tbody { display: table-row-group; }

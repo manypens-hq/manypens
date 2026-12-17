@@ -3,7 +3,7 @@ and the interval a run was given at its last call. Only additions: a workspace w
 the defaults, a run without an interval has it computed from the times it keeps, and a version
 before this one works on with the new schema.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0014
 Revises: projects_0013

@@ -1,5 +1,5 @@
 """The quiet hours of a workspace: a window of the day, in a time zone, during which runs with
-nothing to do poll rarely (manypens_projects.pickup), so that idle sessions do not keep calling
+nothing to do poll rarely (manypens.projects.pickup), so that idle sessions do not keep calling
 through the night.
 
 Owners read and change them over REST; a workspace that never set them has the defaults: the window

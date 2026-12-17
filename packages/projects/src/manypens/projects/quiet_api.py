@@ -1,5 +1,5 @@
 """The quiet hours of a workspace over REST, under /api/projects: every member reads them, its
-owners set them (a time zone and a window of the day, see manypens_projects.quiet). Other members
+owners set them (a time zone and a window of the day, see manypens.projects.quiet). Other members
 get 403 when they try to set them; someone who is no member learns nothing about the workspace
 (404). Changing requests carry the CSRF token of the session."""
 
@@ -19,7 +19,7 @@ from .models import TIMEZONE_MAX, WorkspaceSettings
 router = APIRouter(prefix="/api/projects")
 CSRF = [Depends(require_csrf)]
 
-# The size of a field the server accepts before it checks its rules (as in manypens_projects.api).
+# The size of a field the server accepts before it checks its rules (as in manypens.projects.api).
 _SLACK = 4
 
 

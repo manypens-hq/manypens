@@ -31,12 +31,6 @@
   },
   {
     "ecosystem": "python",
-    "name": "tzdata",
-    "license": "Apache-2.0",
-    "reason": "Only installed on Windows (by psycopg), so its metadata cannot be read where the check runs. The metadata of the wheel of version 2026.6 says License: Apache-2.0, and the wheel carries the text of that license; the time zone data itself is in the public domain."
-  },
-  {
-    "ecosystem": "python",
     "name": "uharfbuzz",
     "license": "Apache-2.0",
     "reason": "The metadata names the license in words (License: Apache License 2.0), not as an SPDX expression. The license file in the wheel of version 0.57.0 is the Apache License 2.0, and so is the license of the project's repository. The HarfBuzz library compiled into it is under its own MIT-style license (scripts/binary_packages.toml)."

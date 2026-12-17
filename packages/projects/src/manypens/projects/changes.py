@@ -1,5 +1,5 @@
 """The branch and the pull request of a mission or a task, and the changes to a context that its
-history keeps besides those of the main session to the plan (manypens_projects.planning): a task
+history keeps besides those of the main session to the plan (manypens.projects.planning): a task
 moved to another project of the workspace, and a branch or a pull request set, changed, or cleared.
 
 A run sets the branch of its context with projects_report; the main session (with "may plan") and

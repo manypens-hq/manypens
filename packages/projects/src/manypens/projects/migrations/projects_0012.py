@@ -2,7 +2,7 @@
 history keeps besides those to the plan: a task moved to another project, and its branch or pull
 request set. Only additions: a version before this one works on with the new schema.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0012
 Revises: projects_0011

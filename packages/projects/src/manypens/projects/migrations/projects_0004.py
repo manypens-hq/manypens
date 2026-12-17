@@ -1,6 +1,6 @@
 """Accesses of keys to projects, the contexts released to them, and the runs in those contexts.
 
-The schema matches manypens_projects.models.
+The schema matches manypens.projects.models.
 
 Revision ID: projects_0004
 Revises: projects_0003

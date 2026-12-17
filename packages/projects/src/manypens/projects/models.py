@@ -767,7 +767,7 @@ class WorkspaceSettings(Base):
     the day in a time zone during which runs with nothing to do poll rarely. The window starts at
     `quiet_start` and ends at `quiet_end` (minutes after midnight in `timezone`); one that starts
     later than it ends runs over midnight, and one that starts when it ends is no window at all. A
-    workspace without a row has the defaults (manypens_projects.quiet)."""
+    workspace without a row has the defaults (manypens.projects.quiet)."""
 
     __tablename__ = "projects_workspace_settings"
     __table_args__ = (
