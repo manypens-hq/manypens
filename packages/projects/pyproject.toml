@@ -1,0 +1,81 @@
+[build-system]
+requires = ["hatchling==1.31.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "manypens-projects"
+version = "0.0.2"
+description = "Projects, missions, and tasks for teams of people and agents, as a tool of ManyPens."
+readme = "README.md"
+# Proprietary: all rights reserved. The package is not published to a package index.
+license = "LicenseRef-Proprietary"
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    # Package indexes refuse an upload with this classifier.
+    "Private :: Do Not Upload",
+]
+# The tool plugs into exactly this version of ManyPens (manypens.extensions); a new version of
+# ManyPens is adopted on purpose, with the tests run against it. tzdata brings the time zones of
+# the quiet hours along, for systems without a zone database of their own (slim containers).
+dependencies = ["manypens==0.3.0", "tzdata>=2025.2"]
+
+# SQLite needs nothing more; PostgreSQL needs the driver of ManyPens.
+[project.optional-dependencies]
+postgres = ["manypens[postgres]==0.3.0"]
+
+[project.entry-points."manypens.extensions"]
+"tool.projects" = "manypens_projects.tool:tool"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "mypy>=1.13",
+    "psycopg[binary]>=3.2",
+    "pytest>=8.3",
+    "pytest-playwright>=0.6",
+    "pytest-timeout>=2.3",
+    "ruff>=0.8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/manypens_projects"]
+# The built web interface (web/, npm run build) is ignored by git but belongs in the package: the
+# server serves it from there.
+artifacts = ["src/manypens_projects/static/"]
+
+# hatch_build.py refuses to build a wheel without the built web interface.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist]
+artifacts = ["src/manypens_projects/static/"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PT", "RUF", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, and they start subprocesses and build SQL for their own throwaway databases.
+"tests/**" = ["S101", "S603", "S607", "S608"]
+# The checker runs git as a subprocess on the repository it checks.
+"scripts/check_clean.py" = ["S603", "S607"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/manypens_projects", "scripts", "tests"]
+mypy_path = ["scripts"]
+# Settings of ManyPens are pydantic models: the plugin knows their defaults.
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+addopts = "-ra"
+# No test may wait forever.
+timeout = 600
