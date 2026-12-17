@@ -1,12 +1,14 @@
-"""The description of the package on the package index: README.md with absolute links.
+"""The description of each package on the package index: its README with absolute links.
 
-README.md keeps relative links and images for the repository. The package index shows the same text
-without the repository around it, so the build (hatch_build.py, PackageDescriptionHook) makes every
-relative link absolute. Checked here, without building a package: what `absolute_links` does to
-links of every form, and that nothing relative is left of the README of this repository, that every
-address into the repository names a file that exists, and that the result is what a package index
-accepts (Markdown as UTF-8 text with a content type it knows). tests/unit/test_package.py checks
-the same in the metadata of the built wheel and source distribution.
+The suite manypens has README.md of the repository as its description, manypens-core and
+manypens-draw their own (packages/<name>/README.md). The README files keep relative links and
+images for the repository. The package index shows the same text without the repository around it,
+so the build (hatch_build.py of each package, PackageDescriptionHook) makes every relative link
+absolute. Checked here, without building a package: what `absolute_links` does to links of every
+form, and that nothing relative is left of the README files of this repository, that every address
+into the repository names a file that exists, and that the result is what a package index accepts
+(Markdown as UTF-8 text with a content type it knows). tests/unit/test_package.py checks the same
+in the metadata of the built wheels and source distributions.
 
 The addresses name the tag of the version, not the main branch: the description of a version leads
 to the files of that version. Nothing here asks the network for the tag; that every address names a
@@ -26,19 +28,26 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-TAG = "v0.3.0"  # the tag of the version of pyproject.toml
+TAG = "v0.4.0"  # the tag of the version of the packages (packages/*/pyproject.toml)
 PAGES = f"https://github.com/manypens-hq/manypens/blob/{TAG}/"
 RAW_FILES = f"https://raw.githubusercontent.com/manypens-hq/manypens/{TAG}/"
 # The addresses of the project in the metadata (Project-URL) follow the main branch
 MAIN = "https://github.com/manypens-hq/manypens/blob/main/"
 # The content types that the package index renders (PyPA core metadata, Description-Content-Type)
 CONTENT_TYPES = {"text/markdown", "text/x-rst", "text/plain"}
+# Every package with its description: (directory in the repository, README in the repository)
+DESCRIPTIONS = {
+    "manypens": ("packages/suite", "README.md"),
+    "manypens-core": ("packages/core", "packages/core/README.md"),
+    "manypens-draw": ("packages/draw", "packages/draw/README.md"),
+}
 
 
 def build_script() -> Any:
-    """hatch_build.py as a module. The build runs it with hatchling, which the development
-    environment does not have; here the two base classes of its hooks are stood in for, and a hook
-    is made with nothing but the directory of the project."""
+    """hatch_build.py (of the suite; every package has the same) as a module. The build runs it
+    with hatchling, which the development environment does not have; here the two base classes of
+    its hooks are stood in for, and a hook is made with nothing but the directory of a package and
+    the configuration of its hook (those of the suite by default)."""
     names = (
         "hatchling",
         "hatchling.builders",
@@ -51,8 +60,10 @@ def build_script() -> Any:
     )
 
     class Hook:
-        def __init__(self, root: str = str(ROOT)) -> None:
-            self.root = root
+        def __init__(self, root: str | None = None, config: dict[str, Any] | None = None) -> None:
+            location, readme = DESCRIPTIONS["manypens"]
+            self.root = str(ROOT / location) if root is None else root
+            self.config = {"location": location, "readme": readme} if config is None else config
 
     before = {name: sys.modules.get(name) for name in names}
     for name in names:
@@ -60,7 +71,8 @@ def build_script() -> Any:
     sys.modules[names[4]].BuildHookInterface = Hook  # type: ignore[attr-defined]
     sys.modules[names[7]].MetadataHookInterface = Hook  # type: ignore[attr-defined]
     try:
-        spec = importlib.util.spec_from_file_location("hatch_build", ROOT / "hatch_build.py")
+        hook = ROOT / "packages" / "suite" / "hatch_build.py"
+        spec = importlib.util.spec_from_file_location("hatch_build", hook)
         assert spec is not None
         assert spec.loader is not None
         module = importlib.util.module_from_spec(spec)
@@ -199,6 +211,13 @@ def test_relative_links_become_absolute_and_nothing_else_changes(markdown, expec
     assert BUILD.absolute_links(markdown) == (markdown if expected is None else expected)
 
 
+def suite_in(top: Path) -> Path:
+    """The directory of the suite in a repository at `top`, made if it is missing."""
+    directory = top / DESCRIPTIONS["manypens"][0]
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
 @pytest.mark.parametrize(
     "markdown",
     [
@@ -217,7 +236,7 @@ def test_a_relative_srcset_or_poster_stops_the_build(markdown, tmp_path):
     # The hook refuses such a README, so that no package is built with it
     (tmp_path / "README.md").write_text(f"# Title\n\n{markdown}\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"^README\.md: "):
-        BUILD.PackageDescriptionHook(str(tmp_path)).update({})
+        BUILD.PackageDescriptionHook(str(suite_in(tmp_path))).update({})
 
 
 @pytest.mark.parametrize(
@@ -238,7 +257,7 @@ def test_a_link_that_leaves_the_repository_stops_the_build(markdown, tmp_path):
         BUILD.absolute_links(f"# Title\n\n{markdown}\n")
     (tmp_path / "README.md").write_text(f"# Title\n\n{markdown}\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"^README\.md: "):
-        BUILD.PackageDescriptionHook(str(tmp_path)).update({})
+        BUILD.PackageDescriptionHook(str(suite_in(tmp_path))).update({})
 
 
 def test_text_around_the_links_stays_as_it_is():
@@ -251,16 +270,19 @@ def test_text_around_the_links_stays_as_it_is():
     assert BUILD.absolute_links(plain) == plain
 
 
-def test_the_description_of_the_package_has_no_link_that_works_in_the_repository_only():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    # The README has what the hook is for: relative links to pages and a relative image
+@pytest.mark.parametrize("package", DESCRIPTIONS)
+def test_the_description_of_every_package_has_no_link_that_works_in_the_repository_only(package):
+    location, name = DESCRIPTIONS[package]
+    readme = (ROOT / name).read_text(encoding="utf-8")
+    # The README has what the hook is for: relative links to pages (the README of the suite also a
+    # relative image)
     in_repository = [t for t in targets(readme) if relative(t)]
     assert any(t.endswith(".md") for t in in_repository)
-    assert any(t.endswith(".png") for t in in_repository)
     assert description_problems("text/markdown", readme)
 
     metadata: dict[str, Any] = {}
-    BUILD.PackageDescriptionHook().update(metadata)
+    config = {"location": location, "readme": name}
+    BUILD.PackageDescriptionHook(str(ROOT / location), config).update(metadata)
     described = metadata["readme"]
     assert set(described) == {"content-type", "text"}
     assert description_problems(described["content-type"], described["text"]) == []
@@ -271,10 +293,9 @@ def test_the_description_of_the_package_has_no_link_that_works_in_the_repository
     after = targets(described["text"])
     assert len(after) == len(targets(readme))
     # What tests/unit/test_package.py asks of the description of the built packages, asked here of
-    # the README, so that a change of the README alone shows it: the link to the documentation,
-    # exactly this address, and an image
-    assert f"{PAGES}docs/index.md" in after, "README.md links docs/index.md, without an anchor"
-    assert any(t.startswith(RAW_FILES) and t.endswith(".png") for t in after), "no .png image"
+    # the README, so that a change of a README alone shows it: the link to the documentation of
+    # the installation, exactly this address
+    assert f"{PAGES}docs/installation.md" in after, f"{name} links docs/installation.md"
     for before, now in zip(targets(readme), after, strict=True):
         if not relative(before):
             assert now == before
@@ -282,16 +303,36 @@ def test_the_description_of_the_package_has_no_link_that_works_in_the_repository
         file = file_of(now)
         assert file is not None, now
         assert file.is_file(), now
-        # A link to an anchor alone ([text](#part)) leads into the README itself
-        assert file == (ROOT / (before.split("#")[0] or "README.md")).resolve(), (before, now)
+        # A relative link starts at the directory of the README; one to an anchor alone
+        # ([text](#part)) leads into the README itself
+        path = before.split("#")[0]
+        expected = (
+            ROOT / (path or name) if name == "README.md" or not path else ROOT / location / path
+        )
+        assert file == expected.resolve(), (before, now)
         image = file.suffix in (".png", ".svg", ".jpg")
         assert now.startswith(RAW_FILES if image else PAGES), now
     # No address follows the main branch, whose files change after the release
     assert not [t for t in after if re.search(r"/(?:blob|tree|raw)/main/|/manypens/main/", t)]
-    # Apart from the addresses the text is the README; an anchor alone gets the name of the README
-    restored = described["text"].replace(f"{PAGES}README.md#", "#")
-    restored = restored.replace(RAW_FILES, "").replace(PAGES, "")
-    assert restored == readme
+    if package == "manypens":
+        # README.md of the repository: a relative image, and the link to the overview of the
+        # documentation; apart from the addresses the text is the README, and an anchor alone
+        # gets the name of the README
+        assert any(t.startswith(RAW_FILES) and t.endswith(".png") for t in after), "no image"
+        assert f"{PAGES}docs/index.md" in after, "README.md links docs/index.md, without an anchor"
+        restored = described["text"].replace(f"{PAGES}README.md#", "#")
+        restored = restored.replace(RAW_FILES, "").replace(PAGES, "")
+        assert restored == readme
+
+
+def test_a_relative_link_starts_at_the_directory_of_the_readme():
+    readme = "packages/core/README.md"
+    assert BUILD.absolute_links("[a](../../docs/a.md)", readme) == f"[a]({PAGES}docs/a.md)"
+    assert BUILD.absolute_links("[a](LICENSE)", readme) == f"[a]({PAGES}packages/core/LICENSE)"
+    assert BUILD.absolute_links("[a](/docs/a.md)", readme) == f"[a]({PAGES}docs/a.md)"
+    assert BUILD.absolute_links("[a](#part)", readme) == f"[a]({PAGES}{readme}#part)"
+    with pytest.raises(ValueError, match=r"^packages/core/README\.md: the link .* leaves"):
+        BUILD.absolute_links("[a](../../../a.md)", readme)
 
 
 # The name of the server in the MCP Registry. The registry accepts a package of the package index
@@ -306,7 +347,7 @@ def test_the_description_names_the_server_for_the_mcp_registry():
     assert MCP_NAME_LINE.findall(readme) == [MCP_NAME]
     assert len(re.findall(r"mcp-name:", readme, re.IGNORECASE)) == 1
     # The namespace is the organization of the repository on GitHub, the name that of the package
-    with (ROOT / "pyproject.toml").open("rb") as f:
+    with (ROOT / "packages" / "suite" / "pyproject.toml").open("rb") as f:
         package = tomllib.load(f)["project"]["name"]
     owner = BUILD.REPOSITORY.removeprefix("https://github.com/").split("/")[0]
     assert f"io.github.{owner}/{package}" == MCP_NAME
@@ -358,11 +399,17 @@ def test_the_checks_of_the_description_find_what_is_wrong():
     ]
 
 
-def test_the_package_takes_its_description_from_the_hook_and_names_its_addresses():
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+@pytest.mark.parametrize("package", DESCRIPTIONS)
+def test_every_package_takes_its_description_from_the_hook_and_names_its_addresses(package):
+    location, readme = DESCRIPTIONS[package]
+    project = tomllib.loads((ROOT / location / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["project"]["name"] == package
     assert "readme" not in project["project"]
     assert project["project"]["dynamic"] == ["readme"]
-    assert project["tool"]["hatch"]["metadata"]["hooks"]["custom"] == {}
+    hooks = project["tool"]["hatch"]
+    assert hooks["metadata"]["hooks"]["custom"] == {"location": location, "readme": readme}
+    assert hooks["build"]["hooks"]["custom"]["location"] == location
+    assert hooks["build"]["hooks"]["custom"]["readme"] == readme
     # One version of the build backend, and no further build dependency (what the backend wrote
     # is checked in tests/unit/test_package.py)
     assert project["build-system"]["requires"] == ["hatchling==1.31.0"]
@@ -382,3 +429,37 @@ def test_the_package_takes_its_description_from_the_hook_and_names_its_addresses
     assert BUILD.PAGES == PAGES
     assert BUILD.RAW_FILES == RAW_FILES
     assert urls["Repository"] == BUILD.REPOSITORY
+
+
+# --- What every package takes from the repository -------------------------------------------------
+
+
+@pytest.mark.parametrize("package", DESCRIPTIONS)
+def test_every_package_carries_copies_of_the_license_files_of_the_repository(package):
+    """A package is built from its directory, so its license files have to be in it: LICENSE and
+    TRADEMARKS.md are copies of the files at the top of the repository, byte for byte. A change of
+    one of them is a change of every copy (also of a change of Markdown alone, which starts the
+    checks of the documentation, these among them). THIRD_PARTY_NOTICES.md is written for each
+    package (scripts/dependencies.py)."""
+    location, _ = DESCRIPTIONS[package]
+    project = tomllib.loads((ROOT / location / "pyproject.toml").read_text(encoding="utf-8"))
+    files = project["project"]["license-files"]
+    assert "LICENSE" in files
+    for file in files:
+        if file != "THIRD_PARTY_NOTICES.md":
+            assert (ROOT / location / file).read_bytes() == (ROOT / file).read_bytes(), file
+
+
+def test_every_package_has_the_same_build_hook():
+    """hatch_build.py is in the directory of every package, because a package is built from there
+    (and from its source distribution, which holds that directory); the copies are the same, and
+    the pyproject.toml of each configures it."""
+    hooks = sorted((ROOT / "packages").glob("*/hatch_build.py"))
+    assert [hook.parent.name for hook in hooks] == sorted(
+        path.parent.name for path in (ROOT / "packages").glob("*/pyproject.toml")
+    )
+    assert {location.removeprefix("packages/") for location, _ in DESCRIPTIONS.values()} == {
+        hook.parent.name for hook in hooks
+    }
+    first = hooks[0].read_bytes()
+    assert [hook.parent.name for hook in hooks if hook.read_bytes() != first] == []

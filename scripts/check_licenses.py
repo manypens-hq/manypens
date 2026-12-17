@@ -9,9 +9,14 @@ What is checked
 ---------------
 
 Python packages
-    Every package of uv.lock. The packages that `pip install manypens` and
-    `pip install "manypens[postgres]"` install (on any platform) are the
+    Every package of uv.lock but the packages of ManyPens itself (the members
+    of the workspace: manypens-core, manypens-draw, the suite manypens, and
+    the workspace that is not built). The packages that `pip install manypens`
+    and `pip install "manypens[postgres]"` install (on any platform) are the
     runtime groups; everything else is only used for development and tests.
+    Each runtime package also names the packages of ManyPens that install it
+    themselves (not through another package of ManyPens): manypens-draw
+    installs manypens-core and what it adds to it.
     The license comes from the metadata of the installed package: the field
     License-Expression, a License field that is an SPDX expression (a single
     word that is no SPDX identifier, as UNKNOWN, is free text), or a license
@@ -23,8 +28,14 @@ Python packages
 Browser packages
     Every package of web/package-lock.json. The packages that are not marked
     as development packages end up in the bundled web interface, which is
-    distributed in the wheel; for those the license in the lock file also has
-    to match the installed package (web/node_modules).
+    distributed in the wheels; for those the license in the lock file also has
+    to match the installed package (web/node_modules). Each part of the web
+    interface is the bundle of one package of ManyPens (PARTS): the shell of
+    manypens-core, the bundle of Draw of manypens-draw. A part bundles the
+    packages its sources import (outside the tests) with everything they need;
+    the bundle of a tool takes the packages the shell provides
+    (web/src/shared-modules.ts) from the shell instead. A package that no part
+    bundles is a finding.
 
 Declared licenses
     Where the metadata does not settle the license (no metadata, several
@@ -48,7 +59,8 @@ Fonts
     lists or one of the license texts.
 
 Generated documents
-    docs/dependencies.md and THIRD_PARTY_NOTICES.md have to be what
+    docs/dependencies.md and the THIRD_PARTY_NOTICES.md of each package
+    (packages/<name>/) have to be what
     scripts/dependencies.py writes from the current state. They are generated
     and checked on Linux x86-64 with all packages installed
     (uv sync --locked --extra postgres, npm ci in web/).
@@ -214,6 +226,16 @@ VAGUE_CLASSIFIERS: dict[str, frozenset[str]] = {
 # Classifiers that say nothing about which license it is
 NEUTRAL_CLASSIFIERS = frozenset({"License :: OSI Approved", "License :: DFSG approved"})
 
+# The packages of ManyPens: the suite, which installs the others, and the parts of the web interface
+# with the package that carries each, its sources, and whether it is the bundle of a tool (which
+# takes the shared packages from the shell)
+SUITE = "manypens"
+PARTS: tuple[tuple[str, str, bool], ...] = (
+    ("manypens-core", "web/src", False),
+    ("manypens-draw", "web/draw", True),
+)
+SHARED_MODULES_FILE = "web/src/shared-modules.ts"
+
 # Groups: what the package is part of
 RUNTIME = "runtime"  # installed by `pip install manypens`
 POSTGRES = "postgres"  # installed in addition by `pip install "manypens[postgres]"`
@@ -374,6 +396,8 @@ class Package:
     license_files: list[Path] = field(default_factory=list)
     wheels: list[str] = field(default_factory=list)  # file names of the wheels in the lock file
     directory: Path | None = None  # where the installed package is
+    # The packages of ManyPens that install it (Python) or bundle it (browser), by their names
+    packages: tuple[str, ...] = ()
 
     @property
     def strict(self) -> bool:
@@ -500,16 +524,21 @@ def _edges(package: Mapping[str, Any], extras: Iterable[str]) -> list[Mapping[st
 
 
 def _reach(
-    packages: Mapping[str, Mapping[str, Any]], start: Sequence[Mapping[str, Any]]
+    packages: Mapping[str, Mapping[str, Any]],
+    start: Sequence[Mapping[str, Any]],
+    stop: frozenset[str] = frozenset(),
 ) -> dict[str, list[str | None]]:
     """The packages reached from the edges `start`, each with the marker of every edge that
-    leads to it (None for an edge without one)."""
+    leads to it (None for an edge without one). The packages in `stop` are neither reached nor
+    passed through."""
     markers: dict[str, list[str | None]] = {}
     seen: set[tuple[str, tuple[str, ...]]] = set()
     todo = list(start)
     while todo:
         edge = todo.pop()
         name = edge["name"]
+        if name in stop:
+            continue
         extras = tuple(sorted(edge.get("extra", [])))
         markers.setdefault(name, []).append(edge.get("marker"))
         if (name, extras) in seen:
@@ -526,22 +555,42 @@ def _condition(markers: list[str | None]) -> str:
     return " or ".join(sorted({marker for marker in markers if marker}))
 
 
+def _with_extras(package: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The dependencies of a package together with those of all its extras."""
+    return [*package.get("dependencies", []), *_extras(package)]
+
+
+def _extras(package: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [edge for edges in package.get("optional-dependencies", {}).values() for edge in edges]
+
+
 def python_packages(root: Path, find: Finder | None = None) -> list[Package]:
-    """Every package of uv.lock with its group and its license."""
+    """Every package of uv.lock with its group and its license, without the packages of the
+    workspace (ManyPens itself)."""
     find = find or installed_package
     lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
     packages = {package["name"]: package for package in lock["package"]}
-    project = next(
-        p for p in lock["package"] if "virtual" in p["source"] or "editable" in p["source"]
+    members = frozenset(
+        p["name"] for p in lock["package"] if "virtual" in p["source"] or "editable" in p["source"]
     )
-    runtime = _reach(packages, project.get("dependencies", []))
-    extras = [edge for edges in project.get("optional-dependencies", {}).values() for edge in edges]
-    with_extras = _reach(packages, [*project.get("dependencies", []), *extras])
-    dev_edges = [edge for edges in project.get("dev-dependencies", {}).values() for edge in edges]
+    suite = packages[SUITE]
+    runtime = _reach(packages, suite.get("dependencies", []))
+    with_extras = _reach(packages, _with_extras(suite))
+    dev_edges = [
+        edge
+        for member in members
+        for edges in packages[member].get("dev-dependencies", {}).values()
+        for edge in edges
+    ]
     dev = _reach(packages, dev_edges)
+    # What each package of ManyPens installs itself: its dependencies with every extra, without
+    # what comes through another package of the workspace
+    installs = {
+        member: _reach(packages, _with_extras(packages[member]), members) for member in members
+    }
     result = []
     for name in sorted(packages):
-        if name == project["name"]:
+        if name in members:
             continue
         if name in runtime:
             group, condition = RUNTIME, _condition(runtime[name])
@@ -551,6 +600,7 @@ def python_packages(root: Path, find: Finder | None = None) -> list[Package]:
             # Whatever nothing leads to counts as a development package as well
             group, condition = DEV, _condition(dev.get(name, [None]))
         package = Package("python", name, packages[name]["version"], group, condition=condition)
+        package.packages = tuple(sorted(m for m in members if name in installs[m]))
         package.wheels = [w["url"].rsplit("/", 1)[-1] for w in packages[name].get("wheels", [])]
         found = find(name)
         if found is None:
@@ -580,9 +630,63 @@ def _npm_license(entry: Mapping[str, Any]) -> str | None:
     return None
 
 
+_IMPORT = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["']([^"'./][^"']*)["']""")
+_SHARED_PACKAGES = re.compile(r"SHARED_PACKAGES\s*=\s*\[([^\]]*)\]")
+
+
+def _npm_name(module: str) -> str:
+    """The package of an imported module: @scope/name or name."""
+    parts = module.split("/")
+    return "/".join(parts[:2]) if module.startswith("@") else parts[0]
+
+
+def part_imports(root: Path, sources: str) -> set[str]:
+    """The packages the sources of a part of the web interface import, outside the tests."""
+    found: set[str] = set()
+    for path in sorted((root / sources).rglob("*")):
+        if path.suffix not in (".ts", ".tsx") or ".test." in path.name:
+            continue
+        found |= {_npm_name(m) for m in _IMPORT.findall(path.read_text(encoding="utf-8"))}
+    return found
+
+
+def shared_packages(root: Path) -> set[str]:
+    """The packages the shell provides to the tools (SHARED_PACKAGES of shared-modules.ts)."""
+    match = _SHARED_PACKAGES.search((root / SHARED_MODULES_FILE).read_text(encoding="utf-8"))
+    if match is None:
+        raise ValueError(f"{SHARED_MODULES_FILE}: SHARED_PACKAGES not found")
+    return set(re.findall(r"[\"']([^\"']+)[\"']", match.group(1)))
+
+
+def bundled_by(root: Path, lock: Mapping[str, Any]) -> dict[str, set[str]]:
+    """For every package of ManyPens with a part of the web interface, the browser packages its
+    bundle holds: those its sources import, with what they need (the dependencies in
+    package-lock.json), and for the bundle of a tool without the packages the shell provides."""
+    entries: dict[str, Mapping[str, Any]] = {
+        path.rsplit("node_modules/", 1)[-1]: entry
+        for path, entry in lock.get("packages", {}).items()
+        if path and not entry.get("link")
+    }
+    shared = shared_packages(root)
+    result: dict[str, set[str]] = {}
+    for package, sources, tool in PARTS:
+        stop = shared if tool else set()
+        todo = [name for name in part_imports(root, sources) if name in entries]
+        bundled: set[str] = set()
+        while todo:
+            name = todo.pop()
+            if name in bundled or name in stop:
+                continue
+            bundled.add(name)
+            todo += [n for n in entries[name].get("dependencies", {}) if n in entries]
+        result[package] = bundled
+    return result
+
+
 def npm_packages(root: Path) -> list[Package]:
     """Every package of web/package-lock.json with its group and its license."""
     lock = json.loads((root / "web" / "package-lock.json").read_text(encoding="utf-8"))
+    parts = bundled_by(root, lock)
     result = []
     for path, entry in sorted(lock.get("packages", {}).items()):
         if not path or entry.get("link"):
@@ -590,6 +694,13 @@ def npm_packages(root: Path) -> list[Package]:
         name = path.rsplit("node_modules/", 1)[-1]
         group = DEV if entry.get("dev") or entry.get("devOptional") else BUNDLE
         package = Package("npm", name, str(entry.get("version", "")), group)
+        if group == BUNDLE:
+            package.packages = tuple(sorted(p for p, names in parts.items() if name in names))
+            if not package.packages:
+                package.errors.append(
+                    "no part of the web interface bundles it: no source of a part imports it "
+                    "or a package it needs (scripts/check_licenses.py, PARTS)"
+                )
         package.license = _npm_license(entry)
         package.source = "package-lock.json"
         if package.license is None:

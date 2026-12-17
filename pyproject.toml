@@ -1,71 +1,32 @@
-[build-system]
-# One version of the build backend, so that every build (here, in the continuous integration, and of the source
-# distribution on the machine of a user) writes the same metadata: Metadata-Version 2.4, which the checks and the
-# upload tools in use read. hatchling writes 2.5 from 1.32 on. tests/unit/test_package.py checks what the build wrote.
-# Re-check the pin when a field of a newer Metadata-Version is wanted: the expected version moves
-# with it in scripts/check_package.py, .github/workflows/packages.yml, tests/unit/test_package.py
-# (METADATA_VERSION), and tests/test_check_package.py.
-requires = ["hatchling==1.31.0"]
-build-backend = "hatchling.build"
+# The workspace of ManyPens: one repository, one version, several packages (uv workspace). The packages are in
+# packages/: manypens-core (the platform: packages/core), manypens-draw (the whiteboard: packages/draw), and the suite
+# manypens (packages/suite), which holds no files and installs the others. Each one has its own pyproject.toml and is
+# built on its own (docs/development.md, "The packages"); this file is not built. It holds what the development of all
+# of them shares: the workspace, the development tools, and the settings of ruff, mypy, and pytest.
+#
+#   uv sync --extra postgres
+#
+# installs the suite (and with it every package of the workspace) editable, with the driver of PostgreSQL.
 
 [project]
-name = "manypens"
-version = "0.3.0"
-description = "A self-hosted collaborative whiteboard for people and agents."
-# The description is README.md with its relative links made absolute (hatch_build.py).
-dynamic = ["readme"]
-license = "AGPL-3.0-or-later"
-# THIRD_PARTY_NOTICES.md: the wheel carries third-party code and fonts (the bundled web interface, the fonts of
-# Draw); their license texts travel with it (scripts/dependencies.py writes the file). TRADEMARKS.md: the wheel
-# carries the logo and the icons of ManyPens (in the web interface); the notice on the name, the logo, and the
-# icons travels with them.
-license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md"]
+name = "manypens-workspace"
+version = "0"  # never built or published: the version of ManyPens is the one of its packages
 requires-python = ">=3.12"
-classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
-]
-dependencies = [
-    "fastapi>=0.115",
-    "uvicorn[standard]>=0.32,<1",
-    "sqlalchemy>=2.0",
-    "alembic>=1.14",
-    "pydantic>=2.9",
-    "pydantic-settings>=2.6",
-    "argon2-cffi>=23.1",
-    "pycrdt>=0.14.13",
-    "pillow>=13.0.0",
-    "python-multipart>=0.0.34",
-    "jsonschema>=4.26.0",
-    "mcp>=2.3,<3",
-    "resvg-py>=0.5",
-    "uharfbuzz>=0.57,<1",
-    # Not used directly: FastAPI's telemetry needs it. With opentelemetry-api 1.46.0 every request of a FastAPI
-    # before 0.165.2 fails with a TypeError (get_logger with the old signature); opentelemetry-api 1.46.1 and
-    # FastAPI 0.165.2 both fix that, so only that one version is left out.
-    "opentelemetry-api>=1.44,!=1.46.0",
-]
+dependencies = ["manypens"]
 
-# SQLite needs nothing more; PostgreSQL needs its driver: pip install "manypens[postgres]".
 [project.optional-dependencies]
-postgres = ["psycopg[binary]>=3.2"]
+postgres = ["manypens[postgres]"]
 
-[project.scripts]
-manypens = "manypens.cli:main"
+[tool.uv]
+package = false
 
-# The tools of the platform announce themselves in this group (manypens.core.registry); the whiteboard is the first.
-[project.entry-points."manypens.extensions"]
-"tool.draw" = "manypens.draw.tool:tool"
+[tool.uv.workspace]
+members = ["packages/*"]
 
-[project.urls]
-Repository = "https://github.com/manypens-hq/manypens"
-Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/index.md"
-Changelog = "https://github.com/manypens-hq/manypens/blob/main/CHANGELOG.md"
-Issues = "https://github.com/manypens-hq/manypens/issues"
+[tool.uv.sources]
+manypens = { workspace = true }
+manypens-core = { workspace = true }
+manypens-draw = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -83,42 +44,17 @@ dev = [
     "ruff>=0.8",
 ]
 
-# The description of the package for the package index: README.md with absolute links (hatch_build.py).
-[tool.hatch.metadata.hooks.custom]
-
-# The package carries the built web interface (the shell as manypens/static, the bundle of Draw as
-# manypens/draw/static), the schema of the board format, and the fonts (manypens/draw/schema, manypens/draw/fonts);
-# the server finds them in the package (src/manypens/core/resources.py, src/manypens/draw/resources.py,
-# src/manypens/draw/tool.py). hatch_build.py builds the web interface, so a wheel built from a checkout needs Node.js
-# and npm; one built from the source distribution does not.
-[tool.hatch.build.targets.wheel]
-packages = ["src/manypens"]
-# The development build of the web interface; hatch_build.py adds a fresh build instead.
-exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"schema/manypens-board-v1.json" = "manypens/draw/schema/manypens-board-v1.json"
-"assets/fonts" = "manypens/draw/fonts"
-
-[tool.hatch.build.targets.wheel.hooks.custom]
-
-# The source distribution is the complete source: every file that Git tracks (the workflows, tests, scripts, and
-# uv.lock too, so that the tests and checks run from it), and the built web interface as src/manypens/static and
-# src/manypens/draw/static (added by hatch_build.py). tests/unit/test_package.py pins its top-level entries.
-[tool.hatch.build.targets.sdist]
-exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
-
-[tool.hatch.build.targets.sdist.hooks.custom]
-
 # These rules apply to everything written for this repository. Code that was
 # carried over and is not reworked yet is excluded here and linted with
 # ruff-baseline.toml instead; scripts/areas.sh holds the matching path lists.
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Where the first-party modules are (for the order of imports): the packages manypens, and the top of the repository
+src = [".", "packages/core/src", "packages/draw/src"]
 extend-exclude = [
     "scripts/load_test.py",
-    "src",
+    "packages/*/src",
     "tests/unit",
     "tests/e2e",
     "tests/board_tools.py",

@@ -100,7 +100,7 @@ def test_the_whiteboard_announces_itself_through_its_entry_point():
         "manypens.draw.models",
     )
     assert (tool.files / tool.migrations / "draw_0001.py").is_file()
-    assert tool.files == ROOT / "src" / "manypens" / "draw"
+    assert tool.files == ROOT / "packages" / "draw" / "src" / "manypens" / "draw"
 
 
 IMPORT_APP = """

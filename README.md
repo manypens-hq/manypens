@@ -8,7 +8,8 @@ sees every change as it happens.
 
 **ManyPens Core** carries the tools: accounts, workspaces, roles, access keys
 for agents, the MCP server, and the points where your own tools and providers
-plug in. One Python package holds both; it runs on your own server with
+plug in. The Python package `manypens` installs both (they come as the
+packages `manypens-core` and `manypens-draw`); it runs on your own server with
 SQLite, or with PostgreSQL if you prefer.
 
 ![A board in ManyPens Draw beside the sidebar of its workspace: a flow chart drawn by an agent over MCP, with a note, a hand-drawn circle, and an arrow added by a person in the browser](docs/images/manypens-draw-board.png)

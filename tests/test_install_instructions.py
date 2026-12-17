@@ -12,8 +12,8 @@ start with the same commands; both say how to reach the command `manypens` in a 
 both give the same advice for systems with an older Python.
 
 Not checked:
-- Other Markdown files. CHANGELOG.md, docs/dependencies.md, and THIRD_PARTY_NOTICES.md name
-  `pip install` to say what it installs, not as a command to run.
+- Other Markdown files. CHANGELOG.md, docs/dependencies.md, and the THIRD_PARTY_NOTICES.md of
+  the packages name `pip install` to say what it installs, not as a command to run.
 - Commands other than pip (`uv pip install` counts as pip): pipx and `uv tool` create their
   environment themselves, and a command `manypens ...` is not checked for whether its shell finds
   it.

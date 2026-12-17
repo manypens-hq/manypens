@@ -1,4 +1,5 @@
-"""The Python port of perfect-freehand (src/manypens/draw/freehand.py) against the output of the real perfect-freehand.
+"""The Python port of perfect-freehand (packages/draw/src/manypens/draw/freehand.py) against the output of the real
+perfect-freehand.
 
 Reference: tests/unit/fixtures/freehand_strokes.json, generated with `node web/scripts/freehand_fixtures.mjs`.
 The outline points are compared bit for bit and the SVG path character by character.

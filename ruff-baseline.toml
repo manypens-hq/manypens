@@ -3,7 +3,7 @@
 # Everything else is checked with the stricter rules in pyproject.toml.
 line-length = 120
 target-version = "py312"
-src = ["src", "tests", "scripts"]
+src = ["packages/core/src", "packages/draw/src", "tests", "scripts"]
 
 [lint]
 select = ["E", "F", "W", "I", "B", "UP", "S"]

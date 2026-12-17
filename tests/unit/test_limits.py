@@ -1,6 +1,6 @@
-"""Limits of the format manypens-board/v1: derived from the schema in one place (src/manypens/draw/limits.py) and
-checked limit by limit for import, export and the realtime channel. web/draw/limits.test.ts checks the limits in the
-editor with the same list of cases.
+"""Limits of the format manypens-board/v1: derived from the schema in one place
+(packages/draw/src/manypens/draw/limits.py) and checked limit by limit for import, export and the realtime channel.
+web/draw/limits.test.ts checks the limits in the editor with the same list of cases.
 
 Every case sets one value exactly at the limit (valid) and one just beyond it (invalid)."""
 

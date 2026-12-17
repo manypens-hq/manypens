@@ -17,6 +17,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -301,8 +302,11 @@ def test_the_guide_says_how_pipx_adds_the_driver_of_postgresql_to_an_installatio
         "pipx leaves an existing installation as it is; add the driver to one with "
         '`pipx install --force "manypens[postgres]"`.'
     ) in text
-    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert re.search(r'^postgres = \["psycopg', pyproject, re.MULTILINE)
+    # The extra of the suite manypens is the one of the platform, which brings the driver
+    suite = (ROOT / "packages" / "suite" / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'^postgres = \["manypens-core\[postgres\]==', suite, re.MULTILINE)
+    core = (ROOT / "packages" / "core" / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'^postgres = \["psycopg', core, re.MULTILINE)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="modes of files exist on POSIX systems only")
@@ -642,13 +646,19 @@ def test_no_page_and_no_workflow_installs_dependencies_from_the_test_index() -> 
     # The page for developers shows the way that is safe, with the version named: without it
     # pip takes a pre-release only if the index has no final release
     page = read("development.md")
+    # The packages of ManyPens, each with the version, and nothing else from the test instance
+    packages = ["manypens", "manypens-core", "manypens-draw"]
     assert (
         f"pip download --no-deps --index-url https://{TEST_INDEX}/ --dest ~/manypens-trial "
-        '"manypens==$version"\n' in page
-    )
-    # The file goes into the directory of the trial, not into the working directory, which may be
-    # the checkout
-    assert 'pip install ~/manypens-trial/"manypens-$version-py3-none-any.whl"\n' in page
+        + " ".join(f'"{package}==$version"' for package in packages)
+        + "\n"
+    ) in page
+    # The files go into the directory of the trial, not into the working directory, which may be
+    # the checkout; pip installs them from there
+    wheels = [
+        f'~/manypens-trial/"{p.replace("-", "_")}-$version-py3-none-any.whl"' for p in packages
+    ]
+    assert f"pip install {' '.join(wheels)}\n" in page
     # The version is a placeholder to replace, not a version that may not be on the index
     assert "Replace X.Y.Z with the version you uploaded" in page
     assert "\nversion=X.Y.Z\npython3 -m venv ~/manypens-trial\n" in page
@@ -658,16 +668,20 @@ def test_no_page_and_no_workflow_installs_dependencies_from_the_test_index() -> 
 # An upload command with what follows it (not the name of the tool alone, in backticks)
 UPLOAD_COMMAND = re.compile(r"\b(?:uv(?:\s+-\S+)*\s+publish|twine\S*(?:\s+-\S+)*\s+upload)\b(?!`)")
 # The upload of a release, the one upload to the real index the documentation shows: the
-# variables of uv removed, then the dry run and the upload of exactly the two files that the
-# commands before it checked, to the upload address of the real index
+# variables of uv removed, then the dry run and the upload of exactly the files that the commands
+# before it checked, to the upload address of the real index
 REAL_INDEX = "https://upload.pypi.org/legacy/"
-RELEASE_DRY_RUN = f'uv publish --dry-run --publish-url {REAL_INDEX} "$wheel" "$sdist"'
-RELEASE_UPLOAD = f'uv publish --publish-url {REAL_INDEX} "$wheel" "$sdist"'
+RELEASE_FILES = '"${files[@]}"'
+RELEASE_DRY_RUN = f"uv publish --dry-run --publish-url {REAL_INDEX} {RELEASE_FILES}"
+RELEASE_UPLOAD = f"uv publish --publish-url {REAL_INDEX} {RELEASE_FILES}"
 RELEASE_UNSET = "   " + UNSET.replace("\n", "\n   ")
 RELEASE_UPLOAD_BLOCK = (
-    "   ```bash\n" + indented(upload_block(REAL_INDEX, '"$wheel" "$sdist"')) + "   ```\n"
+    "   ```bash\n" + indented(upload_block(REAL_INDEX, RELEASE_FILES)) + "   ```\n"
 )
-# The commands that check the two files of a release before they are uploaded
+# The packages of a release in the order of the upload, as their files name them: the suite last,
+# so that the index never offers it before the packages it requires
+RELEASE_PACKAGES = ["manypens_core", "manypens_draw", "manypens"]
+# The commands that check the files of a release before they are uploaded
 RELEASE_CHECKS = (
     '(cd "$release" && shasum -a 256 --check --strict SHA256SUMS)',
     'gh attestation verify "$file"',
@@ -708,7 +722,7 @@ def section(page: str, heading: str) -> tuple[int, int]:
 
 def release_upload_problems(page: str) -> list[str]:
     """The page for developers shows the upload of a release once, in the section "A release",
-    right after the code block that checks the two files, and no other upload to the real index."""
+    right after the code block that checks its files, and no other upload to the real index."""
     count = page.count(RELEASE_UPLOAD_BLOCK)
     if count != 1:
         return [f"the upload of a release is shown {count} times"]
@@ -854,7 +868,7 @@ def test_the_documentation_uploads_checked_files_only() -> None:
         "bash and zsh switch it on for their own prompt and off before they run a command" in paste
     )
     assert paste.endswith("run the commands of the upload again, in the same shell.")
-    assert "in the same shell, upload exactly these two files" in words(release)
+    assert "in the same shell, upload exactly these files" in words(release)
     for line in (
         "read -rs UV_PUBLISH_TOKEN && export UV_PUBLISH_TOKEN",
         "export UV_PUBLISH_TOKEN",
@@ -929,10 +943,10 @@ RELEASE_UPLOAD_CHANGES = [
     (
         "to another address",
         RELEASE_UPLOAD + "\n",
-        'uv publish --publish-url https://test.pypi.org/legacy/ "$wheel" "$sdist"\n',
+        f"uv publish --publish-url https://test.pypi.org/legacy/ {RELEASE_FILES}\n",
     ),
-    ("without the address", RELEASE_UPLOAD + "\n", 'uv publish "$wheel" "$sdist"\n'),
-    ("the dry run without the address", RELEASE_DRY_RUN, 'uv publish --dry-run "$wheel" "$sdist"'),
+    ("without the address", RELEASE_UPLOAD + "\n", f"uv publish {RELEASE_FILES}\n"),
+    ("the dry run without the address", RELEASE_DRY_RUN, f"uv publish --dry-run {RELEASE_FILES}"),
     ("without removing the variables", RELEASE_UNSET + "\n", ""),
     ("with the token left set", RELEASE_UNSET, RELEASE_UNSET.replace(" UV_PUBLISH_TOKEN", "")),
     ("with the address left set", RELEASE_UNSET, RELEASE_UNSET.replace(" UV_PUBLISH_URL", "")),
@@ -947,7 +961,7 @@ RELEASE_UPLOAD_CHANGES = [
         indented(UV_CHECK),
     ),
     ("the directory", RELEASE_UPLOAD + "\n", 'uv publish "$release"/*\n'),
-    ("with the token", RELEASE_UPLOAD + "\n", 'uv publish --token "$t" "$wheel" "$sdist"\n'),
+    ("with the token", RELEASE_UPLOAD + "\n", f'uv publish --token "$t" {RELEASE_FILES}\n'),
     ("without the dry run", f"   {RELEASE_DRY_RUN} &&\n", ""),
     ("the upload whatever the dry run did", f"{RELEASE_DRY_RUN} &&\n", f"{RELEASE_DRY_RUN}\n"),
     (
@@ -1081,10 +1095,22 @@ def options(words: list[str]) -> dict[str, str | None]:
     return found
 
 
+def release_packages() -> list[str]:
+    """The packages of the repository as their files name them, in the order of the upload: the
+    others sorted, the suite manypens last."""
+    names = [
+        tomllib.loads(file.read_text(encoding="utf-8"))["project"]["name"]
+        for file in (ROOT / "packages").glob("*/pyproject.toml")
+    ]
+    stems = sorted(name.replace("-", "_") for name in names if name != "manypens")
+    assert [*stems, "manypens"] == RELEASE_PACKAGES
+    return [*stems, "manypens"]
+
+
 def release_command_problems(page: str, workflow: str) -> list[str]:
     """What the commands of a release check differently from what the workflow Packages builds,
-    attests, and checks itself: the attestation of each of the two files with the options of the
-    check of the image in the job promote, the same two files as the GitHub release attaches,
+    attests, and checks itself: the attestation of each file with the options of the check of
+    the image in the job promote, the files of every package as the GitHub release attaches them,
     the check of the packages with the options of the job build, and no comment that an
     interactive zsh would run as a command."""
     found = []
@@ -1113,9 +1139,9 @@ def release_command_problems(page: str, workflow: str) -> list[str]:
     if options(verify[4:]) != expected:
         found.append(f"the attestation is verified with {options(verify[4:])}, not {expected}")
     if verify[:4] != ["gh", "attestation", "verify", "$file"] or (
-        'for file in "$wheel" "$sdist"; do\n' not in checks
+        'for file in "${files[@]}"; do\n' not in checks
     ):
-        found.append("the attestation is not verified for each of the two files")
+        found.append("the attestation is not verified for each of the files")
     signer = expected.get("--signer-workflow") or ""
     if signer != f"{repository}/.github/workflows/packages.yml":
         found.append(f"the signer workflow: {signer}")
@@ -1125,13 +1151,22 @@ def release_command_problems(page: str, workflow: str) -> list[str]:
     if {"subject-checksums": "dist/SHA256SUMS"} not in attested or (
         "sha256sum -- *.whl *.tar.gz > SHA256SUMS" not in runs["build"]
     ):
-        found.append("the workflow does not attest the two files of SHA256SUMS")
-    # The two files: those the GitHub release attaches
-    attached = re.findall(r'"dist/(manypens-\$VERSION[^"]+)"', runs["release"])
-    named = re.findall(r'^(wheel|sdist)="\$release/([^"]+)"$', checks, re.MULTILINE)
-    if [name.replace("$VERSION", "$version") for name in attached] != [name for _, name in named]:
-        found.append(f"the files {named} are not the attached {attached}")
-    # The check of SHA256SUMS, and the check of exactly the two files with the options of the build
+        found.append("the workflow does not attest the files of SHA256SUMS")
+    # The files: the wheel and the source distribution of every package, as the GitHub release
+    # attaches them (the files the job build names), the suite last
+    if '"${files[@]/#/dist/}" dist/SHA256SUMS' not in runs["release"]:
+        found.append("the release does not attach the files the job build names")
+    loop = re.search(
+        r"^files=\(\)\nfor package in ([\w ]+); do\n"
+        r'  files\+=\("\$release/\$package-\$version-py3-none-any\.whl" '
+        r'"\$release/\$package-\$version\.tar\.gz"\)\ndone\n',
+        checks,
+        re.MULTILINE,
+    )
+    named = loop[1].split() if loop else []
+    if named != release_packages():
+        found.append(f"the files of the packages {named}, not of {release_packages()}")
+    # The check of SHA256SUMS, and the check of exactly these files with the options of the build
     if '(cd "$release" && shasum -a 256 --check --strict SHA256SUMS)\n' not in checks:
         found.append("SHA256SUMS is not checked strictly")
     check = 'scripts/check_package.py --require-tree --build-version "$VERSION" dist/'
@@ -1158,17 +1193,34 @@ RELEASE_COMMAND_CHANGES = [
     ("another ref", "page", '"refs/tags/v$version"', '"refs/heads/main"'),
     ("another commit", "page", '"$(git rev-parse "v$version^{commit}")"', '"$(git rev-parse @)"'),
     ("another repository", "page", '"$file" --repo manypens-hq/manypens', '"$file" --repo a/b'),
-    ("the directory attested", "page", 'for file in "$wheel" "$sdist"', 'for file in "$release"/*'),
-    ("the directory checked", "page", '"$version" "$wheel" "$sdist"', '"$version" "$release"'),
+    ("the directory attested", "page", 'for file in "${files[@]}"', 'for file in "$release"/*'),
+    ("the directory checked", "page", '"$version" "${files[@]}"', '"$version" "$release"'),
+    (
+        "a package left out",
+        "page",
+        'package in manypens_core manypens_draw manypens; do\n     files+=("$release',
+        'package in manypens_core manypens; do\n     files+=("$release',
+    ),
+    (
+        "the suite before its packages",
+        "page",
+        'package in manypens_core manypens_draw manypens; do\n     files+=("$release',
+        'package in manypens manypens_core manypens_draw; do\n     files+=("$release',
+    ),
     (
         "SHA256SUMS checked as a package",
         "page",
         RELEASE_CHECK + "\n",
         RELEASE_CHECK + ' "$release/SHA256SUMS"\n',
     ),
-    ("without the build version", "page", ' --build-version "$version" "$wheel"', ' "$wheel"'),
+    (
+        "without the build version",
+        "page",
+        ' --build-version "$version" "${files[@]}"',
+        ' "${files[@]}"',
+    ),
     ("SHA256SUMS not strictly", "page", "--check --strict SHA256SUMS", "--check SHA256SUMS"),
-    ("another wheel", "page", 'wheel="$release/manypens-', 'wheel="$release/other-'),
+    ("another wheel", "page", 'files+=("$release/$package-', 'files+=("$release/other-'),
     ("a comment", "page", "   version=X.Y.Z\n   git", "   version=X.Y.Z  # the version\n   git"),
     ("a comment of its own", "page", "   own=", "   # files of your own\n   own="),
     (
@@ -1363,14 +1415,22 @@ class Release:
         self.errors = ""
         self.commit = self.git("rev-parse", "HEAD")
         self.git("commit", "--quiet", "--allow-empty", "-m", "after the release")
-        self.wheel = self.files / f"manypens-{version}-py3-none-any.whl"
-        self.sdist = self.files / f"manypens-{version}.tar.gz"
-        self.wheel.write_bytes(b"the wheel\n")
-        self.sdist.write_bytes(b"the source distribution\n")
+        # The wheel and the source distribution of each package, in the order of the upload
+        self.packages = []
+        for package in RELEASE_PACKAGES:
+            wheel = self.files / f"{package}-{version}-py3-none-any.whl"
+            sdist = self.files / f"{package}-{version}.tar.gz"
+            wheel.write_bytes(f"the wheel of {package}\n".encode())
+            sdist.write_bytes(f"the source distribution of {package}\n".encode())
+            self.packages += [wheel, sdist]
+        self.wheel = self.packages[0]
         sums = "".join(
             f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
-            for path in (self.wheel, self.sdist)
-        )  # as sha256sum writes them in the job build
+            for path in [
+                *sorted(p for p in self.packages if p.suffix == ".whl"),
+                *sorted(p for p in self.packages if p.suffix == ".gz"),
+            ]
+        )  # as `sha256sum -- *.whl *.tar.gz` writes them in the job build
         (self.files / "SHA256SUMS").write_text(sums, encoding="utf-8")
 
     def git(self, *args: str) -> str:
@@ -1394,7 +1454,7 @@ class Release:
 
     def expected(self) -> list[list[str]]:
         release = self.home / f"release-{self.version}"
-        wheel, sdist = str(release / self.wheel.name), str(release / self.sdist.name)
+        files = [str(release / path.name) for path in self.packages]
         verify = [
             "--repo", "manypens-hq/manypens",
             "--signer-workflow", "manypens-hq/manypens/.github/workflows/packages.yml",
@@ -1405,13 +1465,12 @@ class Release:
         return [
             ["gh", "release", "download", f"v{self.version}", "--repo", "manypens-hq/manypens",
              "--dir", str(release)],
-            ["gh", "attestation", "verify", wheel, *verify],
-            ["gh", "attestation", "verify", sdist, *verify],
+            *(["gh", "attestation", "verify", file, *verify] for file in files),
             ["uv", "run", "python", "scripts/check_package.py", "--require-tree",
-             "--build-version", self.version, wheel, sdist,
+             "--build-version", self.version, *files,
              *(f"set:{name}" for name in sorted(LEFT_FROM_BEFORE))],
-            ["uv", "publish", "--dry-run", "--publish-url", REAL_INDEX, wheel, sdist],
-            ["uv", "publish", "--publish-url", REAL_INDEX, wheel, sdist],
+            ["uv", "publish", "--dry-run", "--publish-url", REAL_INDEX, *files],
+            ["uv", "publish", "--publish-url", REAL_INDEX, *files],
         ]  # fmt: skip
 
 
@@ -1439,7 +1498,7 @@ def test_the_commands_of_a_release_run_in_bash_and_in_zsh(
 ) -> None:
     """The commands to check the files of a release and to upload them, pasted as they are into
     an interactive shell: they check out the tag, download the files of its release, check them
-    against SHA256SUMS, verify the attestation of each, check the two files with the version of
+    against SHA256SUMS, verify the attestation of each, check the files with the version of
     the tag, and upload exactly them to the real index, the dry run first, with none of the
     variables of uv that the shell held before."""
     checks, upload, _ = release_blocks(read("development.md"))
@@ -1457,9 +1516,9 @@ def test_the_trial_on_the_test_instance_runs_in_bash_and_in_zsh(tmp_path: Path, 
     (block,) = re.findall(r"^```bash\n(.*?)^```$", trial, re.MULTILINE | re.DOTALL)
     release = Release(tmp_path, "1.2.3", "1.2.3")
     (release.checkout / "dist").mkdir()
-    for path in (release.wheel, release.sdist):
+    for path in release.packages:
         (release.checkout / "dist" / path.name).write_bytes(path.read_bytes())
-    files = ["dist/manypens-1.2.3-py3-none-any.whl", "dist/manypens-1.2.3.tar.gz"]
+    files = sorted(f"dist/{path.name}" for path in release.packages)  # as dist/* expands
     test_index = "https://test.pypi.org/legacy/"
     assert release.run(shell(name), block) == [
         ["uv", "publish", "--dry-run", "--publish-url", test_index, *files],
@@ -1501,7 +1560,7 @@ def upload_outcome(
     release.env["STAND_IN_UV_VERSION"] = version
     if dry_run_fails:
         release.env["STAND_IN_DRY_RUN_FAILS"] = "1"
-    calls = release.run(shell(name), 'wheel="$HOME/w.whl"\nsdist="$HOME/s.tar.gz"\n' + block)
+    calls = release.run(shell(name), 'files=("$HOME/w.whl" "$HOME/s.tar.gz")\n' + block)
     return calls, release.errors
 
 
@@ -1556,7 +1615,7 @@ UV_CHECK_CHANGES = [
     ),
     ("a comparison as text", UV_CHECK, AWK_TEXT),
     ("without END", UV_CHECK, AWK_WITHOUT_END),
-    ("the upload whatever the dry run did", '"$sdist" &&\n    uv', '"$sdist"\n    uv'),
+    ("the upload whatever the dry run did", '"${files[@]}" &&\n    uv', '"${files[@]}"\n    uv'),
 ]
 
 
@@ -1619,13 +1678,12 @@ def test_the_commands_for_files_of_its_own_run_in_bash_and_in_zsh(
     release.git("checkout", "--quiet", "v1.2.3")
     dist = release.checkout / "dist"
     dist.mkdir()
-    for path in (release.wheel, release.sdist):
+    for path in release.packages:
         (dist / path.name).write_bytes(path.read_bytes())
     own = release.home / "release-1.2.3-own"
     assert release.run(shell(name), own_files) == [
         ["gh", "release", "upload", "v1.2.3", "--repo", "manypens-hq/manypens", "--clobber",
-         "dist/manypens-1.2.3-py3-none-any.whl", "dist/manypens-1.2.3.tar.gz",
-         str(own / "SHA256SUMS")],
+         *(f"dist/{path.name}" for path in release.packages), str(own / "SHA256SUMS")],
         ["gh", "release", "edit", "v1.2.3", "--repo", "manypens-hq/manypens",
          "--notes-file", str(own / "notes.md")],
     ]  # fmt: skip

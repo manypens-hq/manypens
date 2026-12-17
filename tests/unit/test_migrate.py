@@ -44,11 +44,12 @@ def state(url: str, version_table: str = "alembic_version") -> tuple[list, set[s
 def test_upgrade_migrates_the_database_of_the_settings_without_alembic_ini(empty_database, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # no alembic.ini here
     head = ScriptDirectory.from_config(alembic_config()).get_current_head()
-    assert head == ScriptDirectory(str(ROOT / "src" / "manypens" / "core" / "migrations")).get_current_head()
+    migrations = ROOT / "packages" / "core" / "src" / "manypens" / "core" / "migrations"
+    assert head == ScriptDirectory(str(migrations)).get_current_head()
     core, draw = chains()
     draw_head = ScriptDirectory.from_config(alembic_config(chain=draw)).get_current_head()
     assert core.name == "core" and draw.name == "draw" and draw.version_table == "draw_alembic_version"
-    assert draw.versions == ROOT / "src" / "manypens" / "draw" / "migrations"
+    assert draw.versions == ROOT / "packages" / "draw" / "src" / "manypens" / "draw" / "migrations"
     assert state(empty_database) == ([], set())
     settings = Settings(database_url=empty_database, secret_key=SECRET_KEY)
     upgrade(settings)

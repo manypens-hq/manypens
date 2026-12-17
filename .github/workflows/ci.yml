@@ -4,21 +4,26 @@ name: CI
 # checks exactly what the script checks locally. (The macOS job runs the script
 # of its section, scripts/install_test.py, directly; the job that checks the
 # move to Docker runs scripts/check_docker_move.py, which needs Docker and is
-# no section of scripts/test.sh.) The section "docs" runs in the workflow Docs
+# no section of scripts/test.sh, and the job that checks the update from 0.3
+# runs scripts/upgrade_test.py, which needs the package index.) The section "docs" runs in the workflow Docs
 # (.github/workflows/docs.yml); its tests are also part of the Python tests
 # here.
 #
 # Two sizes, to keep the Actions minutes low:
 #   push to main, pull requests  a slim run: Python 3.12 with SQLite, browser
 #                                tests only in Chromium on SQLite, the
-#                                installation test with Python 3.12.
+#                                installation test with Python 3.12 (each
+#                                variant of packages: the platform alone
+#                                "core", "core+draw", and the suite).
 #   manual run (workflow_dispatch)
 #                                the full matrix. The Python tests run with
 #                                the oldest and the newest Python, 3.12 and
 #                                3.15: 3.12 with SQLite and PostgreSQL, 3.15
 #                                with SQLite. Python 3.13 and 3.14 run in the
-#                                installation test (3.12 to 3.15), which
-#                                installs the wheel and starts the server.
+#                                installation test of the suite (3.12 to
+#                                3.15), which installs the wheels and starts
+#                                the server; the other variants of packages
+#                                run with 3.12 only.
 #                                The browser tests run in Chromium and Firefox
 #                                on SQLite and PostgreSQL; the other jobs run
 #                                3.12.
@@ -38,9 +43,10 @@ name: CI
 # A push or pull request that changes nothing but Markdown files (anywhere,
 # docs/ too) starts no run of this workflow, except for the Markdown files
 # that its own checks read: the example in docs/reverse-proxy.md, the
-# fixtures under tests/, and the two generated documents that the license
-# check compares with what it would write (docs/dependencies.md,
-# THIRD_PARTY_NOTICES.md, which the package also carries). Every change to a
+# commands of the update from 0.3 in docs/installation.md, the fixtures under
+# tests/, and the two generated documents that the license
+# check compares with what it would write (docs/dependencies.md, and the
+# THIRD_PARTY_NOTICES.md that each package carries). Every change to a
 # Markdown file starts the small workflow Docs instead, or as well
 # (.github/workflows/docs.yml), which checks the links and runs the tests
 # that compare the documentation with the code (marker "docs", list in
@@ -78,9 +84,10 @@ on:
       - ".gitignore"
       - "!**.md"
       - "docs/dependencies.md"
+      - "docs/installation.md"
       - "docs/reverse-proxy.md"
       - "tests/**.md"
-      - "THIRD_PARTY_NOTICES.md"
+      - "packages/*/THIRD_PARTY_NOTICES.md"
   pull_request:
     paths:
       - "**"
@@ -90,9 +97,10 @@ on:
       - ".gitignore"
       - "!**.md"
       - "docs/dependencies.md"
+      - "docs/installation.md"
       - "docs/reverse-proxy.md"
       - "tests/**.md"
-      - "THIRD_PARTY_NOTICES.md"
+      - "packages/*/THIRD_PARTY_NOTICES.md"
   workflow_dispatch:
     inputs:
       macos:
@@ -363,17 +371,29 @@ jobs:
       - run: uv run --no-sync python scripts/check_docker_move.py manypens:local
 
   install:
-    name: Installation test (Linux, Python ${{ matrix.python-version }})
+    name: Installation test (Linux, ${{ matrix.packages }}, Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         python-version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.12", "3.13", "3.14", "3.15"]' || '["3.12"]') }}
+        # What is installed: the platform alone, the platform with Draw, and
+        # the suite manypens (scripts/install_test.py, VARIANTS)
+        packages: ["core", "core+draw", "suite"]
+        # The newer Pythons with the suite only
+        exclude:
+          - {packages: "core", python-version: "3.13"}
+          - {packages: "core", python-version: "3.14"}
+          - {packages: "core", python-version: "3.15"}
+          - {packages: "core+draw", python-version: "3.13"}
+          - {packages: "core+draw", python-version: "3.14"}
+          - {packages: "core+draw", python-version: "3.15"}
     env:
-      # Python of the virtual environment the wheel is installed into; the
+      # Python of the virtual environment the wheels are installed into; the
       # development environment that runs the test stays on 3.12.
       MP_TEST_INSTALL_PYTHON: ${{ matrix.python-version }}
+      MP_TEST_INSTALL_PACKAGES: ${{ matrix.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -381,7 +401,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
-      # Node.js only builds the wheel; the installed package runs with a PATH
+      # Node.js only builds the wheels; the installed packages run with a PATH
       # that holds nothing but its virtual environment (checked by the test).
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -394,6 +414,33 @@ jobs:
       - run: scripts/apt-update.sh
       - run: uv run --no-sync playwright install --with-deps chromium
       - run: scripts/test.sh install
+
+  upgrade:
+    # In both sizes: the update of an installation of 0.3, the last version in
+    # which the package manypens held all the files, to the suite and its
+    # packages of the work tree, with the commands of "From 0.3 to 0.4"
+    # (docs/installation.md): pip as the guide says, uv pip, the repair after
+    # pip's --upgrade, uv tool, and pipx with pip and with uv; and the command
+    # brought back after the suite alone was removed ("Removing a part").
+    # scripts/upgrade_test.py installs 0.3.0 from PyPI, and pipx with uvx.
+    name: Update from 0.3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      # Node.js only builds the wheels, as in the installation test.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked
+      - run: uv run --no-sync python scripts/upgrade_test.py --python 3.12
 
   install-macos:
     # Only in a manual run with the input "macos", once before the release: a
@@ -419,7 +466,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
-      # Node.js only builds the wheel, as in the Linux job.
+      # Node.js only builds the wheels, as in the Linux job.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -427,7 +474,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: uv sync --locked
       - run: uv run --no-sync playwright install chromium
-      - run: uv run --no-sync python scripts/install_test.py --python "$MP_TEST_INSTALL_PYTHON"
+      # The suite, as a user installs it with `pip install manypens`
+      - run: uv run --no-sync python scripts/install_test.py --python "$MP_TEST_INSTALL_PYTHON" --packages suite
       # The commands of a release (docs/development.md) in the zsh, bash, and shasum of macOS,
       # with stand-ins for gh and uv; once, they do not depend on the Python version.
       - if: matrix.python-version == '3.12'

@@ -1,36 +1,51 @@
 #!/usr/bin/env python3
-"""Installation test: install the wheel as a user would and start an instance from it.
+"""Installation test: install the wheels as a user would and start an instance from them.
 
 Usage:
-    uv run python scripts/install_test.py [--python VERSION] [--wheel PATH]
-                                          [--time-limit SECONDS]
+    uv run python scripts/install_test.py [--python VERSION] [--packages VARIANT]
+                                          [--wheels DIR] [--time-limit SECONDS]
 
     --python VERSION      Python of the fresh virtual environment (default
                           3.12); uv finds it, or installs it if it is missing
-    --wheel PATH          the wheel to install; without it, the wheel is built
-                          from this checkout with `uv build --wheel`
+    --packages VARIANT    what is installed (VARIANTS): "suite" (default, the
+                          package manypens, which brings manypens-core and
+                          manypens-draw along), "core+draw", or "core" (the
+                          platform alone, without any tool)
+    --wheels DIR          a directory with the wheels of the packages (others
+                          in it are left alone); without it, the wheels are
+                          built from this checkout with
+                          `uv build --all-packages --wheel`
     --time-limit SECONDS  time for the whole test (default 540); when it is
                           up, the test stops the step it is in, cleans up,
                           and fails
 
 Steps:
-  1. Build the wheel (needs Node.js and npm), unless --wheel names one.
-     Unpack it and check what is in it (scripts/check_package.py; without the
-     comparison with the commit, since the work tree may have changes).
+  1. Build the wheels (needs Node.js and npm), unless --wheels names them.
+     Unpack the wheels of the variant and check what is in them
+     (scripts/check_package.py; without the comparison with the commit, since
+     the work tree may have changes).
   2. Create a virtual environment with the chosen Python in a temporary
-     directory and install the wheel into it with pip.
+     directory and install the wheels of the variant into it with pip, each
+     named by its file: pip takes the dependencies between them from those
+     files and the other dependencies from the package index.
   3. From here on every command runs with PATH set to the bin directory of
      that virtual environment only, so Node.js is out of reach (checked), with
      a home directory of its own (on Linux also XDG_DATA_HOME), and in a
      working directory outside the repository. The commands see that home
      directory, and pip keeps its cache there (checked).
-  4. `manypens --version` prints the version of pyproject.toml.
+  4. `manypens --version` prints the version of the packages
+     (packages/core/pyproject.toml), and exactly the packages of the variant
+     are installed, in that version.
   5. `manypens init` without --data-dir creates manypens.toml in the default
      data directory of the platform (inside the temporary home directory).
   6. `manypens serve --port PORT` starts; the setup key is read from its log.
   7. Over HTTP: / serves the web interface, every file that index.html
-     refers to loads, /api/tools lists Draw and its bundle loads,
-     /api/health reports the version.
+     refers to loads, /api/tools lists the tools of the variant (Draw, or
+     none for "core") and their bundles load, /api/health reports the
+     version.
+  With Draw (steps 8 and 9; "core" goes on with step 10, whose database then
+  holds no table of Draw; tests/test_core_without_draw.py checks the platform
+  alone in more depth):
   8. In Chromium (Playwright of the development environment): the web
      interface opens the setup, the setup key creates the first admin account,
      the start page shows the signed-in account, a workspace and a board are
@@ -85,6 +100,12 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+# The packages each variant installs (by the file of its wheel), and the tools it then offers
+VARIANTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "suite": (("manypens", "manypens-core", "manypens-draw"), ("draw",)),
+    "core+draw": (("manypens-core", "manypens-draw"), ("draw",)),
+    "core": (("manypens-core",), ()),
+}
 SETUP_KEY = re.compile(r"Setup key \(one-time, for the first admin account\): (\S+)")
 # Files that index.html refers to on the same server (scripts, styles, icons, manifest).
 LOCAL_REFERENCE = re.compile(r"""(?:src|href)="(/[^"/][^"]*)\"""")
@@ -153,9 +174,15 @@ def step(title: str) -> Iterator[None]:
 
 
 def project_version() -> str:
-    with (ROOT / "pyproject.toml").open("rb") as f:
+    """The version of the packages; every package says the same (scripts/build_version.py)."""
+    with (ROOT / "packages" / "core" / "pyproject.toml").open("rb") as f:
         version: str = tomllib.load(f)["project"]["version"]
     return version
+
+
+def wheel_name(package: str, version: str) -> str:
+    """The file name of the wheel of a package (its name normalized with underscores)."""
+    return f"{re.sub(r'[-_.]+', '_', package).lower()}-{version}-py3-none-any.whl"
 
 
 def default_data_dir(platform: str, home: Path, xdg_data_home: Path | None) -> Path:
@@ -252,35 +279,40 @@ def find_python(version: str, cwd: Path) -> Path:
     return Path(found.stdout.strip())
 
 
-def build_wheel(out: Path, version: str) -> Path:
+def build_wheels(out: Path) -> Path:
     run(
-        ["uv", "build", "--wheel", "--out-dir", out], cwd=ROOT, timeout=900, what="uv build --wheel"
+        ["uv", "build", "--all-packages", "--wheel", "--out-dir", out],
+        cwd=ROOT,
+        timeout=900,
+        what="uv build --all-packages --wheel",
     )
-    wheels = sorted(out.glob("*.whl"))
-    if len(wheels) != 1:
-        raise Failure(f"uv build wrote {len(wheels)} wheels to {out}, expected one")
-    return check_wheel_name(wheels[0], version)
+    return out
 
 
-def check_wheel_content(wheel: Path) -> None:
-    """What is installed is what is in the wheel: unpack it and check the content. Without the
+def find_wheels(directory: Path, packages: Sequence[str], version: str) -> list[Path]:
+    """The wheels of these packages in `directory`, in the version of the packages."""
+    wheels = [directory / wheel_name(package, version) for package in packages]
+    missing = [wheel.name for wheel in wheels if not wheel.is_file()]
+    if missing:
+        found = sorted(p.name for p in directory.glob("*.whl"))
+        raise Failure(
+            f"{directory} lacks {', '.join(missing)} (version of the packages); it holds {found}"
+        )
+    return wheels
+
+
+def check_wheel_content(wheels: Sequence[Path]) -> None:
+    """What is installed is what is in the wheels: unpack them and check the content. Without the
     comparison with the commit that is checked out, because this test also runs on a work tree
     with changes; before an upload the check runs with it."""
     checked = run(
-        [sys.executable, ROOT / "scripts" / "check_package.py", "--no-tree", wheel],
+        [sys.executable, ROOT / "scripts" / "check_package.py", "--no-tree", *wheels],
         cwd=ROOT,
         timeout=300,
         what="check_package.py",
     )
     for line in checked.stdout.splitlines():
         say(f"    {line}")
-
-
-def check_wheel_name(wheel: Path, version: str) -> Path:
-    expected = f"manypens-{version}-py3-none-any.whl"
-    if wheel.name != expected:
-        raise Failure(f"the wheel is {wheel.name}, expected {expected} (version of pyproject.toml)")
-    return wheel
 
 
 def venv_environment(bin_dir: Path, home: Path, xdg_data_home: Path | None) -> dict[str, str]:
@@ -385,7 +417,7 @@ def stop(server: subprocess.Popen[bytes]) -> int | None:
         return None
 
 
-def check_http(url: str, version: str) -> None:
+def check_http(url: str, version: str, expected_tools: Sequence[str]) -> None:
     with httpx.Client(base_url=url, trust_env=False, timeout=10) as client:
         start = client.get("/")
         if start.status_code != 200 or "text/html" not in start.headers.get("content-type", ""):
@@ -409,16 +441,20 @@ def check_http(url: str, version: str) -> None:
         say(f"    / and the {len(references)} files index.html refers to: 200")
         # The interfaces of the tools (Draw): their entry modules and style sheets load
         tools = client.get("/api/tools").json().get("tools", [])
-        if [tool["name"] for tool in tools] != ["draw"]:
-            raise Failure(f"GET /api/tools lists {[tool['name'] for tool in tools]}, expected Draw")
-        for address in (tools[0]["entry"], *tools[0]["css"]):
-            response = client.get(address)
-            if response.status_code != 200 or not response.content:
-                raise Failure(
-                    f"GET {address} (the interface of Draw) answered "
-                    f"{response.status_code} with {len(response.content)} bytes"
-                )
-        say(f"    /api/tools: the interface of Draw ({tools[0]['entry']}) loads")
+        names = [tool["name"] for tool in tools]
+        if names != list(expected_tools):
+            raise Failure(f"GET /api/tools lists {names}, expected {list(expected_tools)}")
+        for tool in tools:
+            for address in (tool["entry"], *tool["css"]):
+                response = client.get(address)
+                if response.status_code != 200 or not response.content:
+                    raise Failure(
+                        f"GET {address} (the interface of {tool['name']}) answered "
+                        f"{response.status_code} with {len(response.content)} bytes"
+                    )
+            say(f"    /api/tools: the interface of {tool['name']} ({tool['entry']}) loads")
+        if not tools:
+            say("    /api/tools: no tool, as expected")
         health = client.get("/api/health")
         expected = {"status": "ok", "database": "ok", "version": version}
         if health.status_code != 200 or health.json() != expected:
@@ -638,6 +674,21 @@ def check_api(url: str, workspace_id: str, board_id: str) -> None:
     say(f"    draw_render_png: {check_png(png)} ({text})")
 
 
+def check_database_without_draw(database: Path) -> None:
+    with sqlite3.connect(database) as conn:
+        tables = [
+            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        ]
+    conn.close()
+    found = sorted(t for t in tables if t.startswith("draw_"))
+    if found or "accounts" not in tables:
+        raise Failure(
+            f"the database {database} has the tables {sorted(tables)}: expected those of the "
+            "platform and none of Draw"
+        )
+    say(f"    {database.name}: the tables of the platform, none of Draw")
+
+
 def check_database(database: Path) -> None:
     with sqlite3.connect(database) as conn:
         accounts = conn.execute("SELECT email, is_admin FROM accounts").fetchall()
@@ -651,7 +702,31 @@ def check_database(database: Path) -> None:
     say(f"    {database.name}: the admin account, the board and its imported copy")
 
 
-def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
+def check_installed(
+    python: Path, env: dict[str, str], cwd: Path, packages: Sequence[str], version: str
+) -> None:
+    """Exactly these packages of ManyPens are installed, each in the version of the packages."""
+    listed = run(
+        [
+            python,
+            "-c",
+            "import importlib.metadata as m; [print(d.metadata['Name'], d.version) "
+            "for d in m.distributions() if d.metadata['Name'].lower().startswith('manypens')]",
+        ],
+        env=env,
+        cwd=cwd,
+        timeout=60,
+        what="the installed packages",
+    ).stdout.split("\n")
+    found = sorted(line.strip() for line in listed if line.strip())
+    expected = sorted(f"{package} {version}" for package in packages)
+    if found != expected:
+        raise Failure(f"installed are {found}, expected {expected}")
+    say(f"    {', '.join(found)}")
+
+
+def install_test(python_version: str, variant: str, wheels_dir: Path | None, tmp: Path) -> None:
+    packages, tools = VARIANTS[variant]
     version = project_version()
     home, work = tmp / "home", tmp / "work"
     home.mkdir()
@@ -659,20 +734,20 @@ def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
     xdg = tmp / "xdg-data" if sys.platform != "darwin" else None
     data_dir = default_data_dir(sys.platform, home, xdg)
 
-    with step("Wheel"):
-        if wheel is None:
-            wheel = build_wheel(tmp / "dist", version)
-        else:
-            wheel = check_wheel_name(wheel.resolve(), version)
-        say(f"    {wheel} ({wheel.stat().st_size // 1024} KiB)")
+    with step(f"Wheels of {variant}"):
+        if wheels_dir is None:
+            wheels_dir = build_wheels(tmp / "dist")
+        wheels = find_wheels(wheels_dir.resolve(), packages, version)
+        for wheel in wheels:
+            say(f"    {wheel} ({wheel.stat().st_size // 1024} KiB)")
 
-    with step("Wheel unpacked and checked"):
-        check_wheel_content(wheel)
+    with step("Wheels unpacked and checked"):
+        check_wheel_content(wheels)
 
     venv = tmp / "venv"
     bin_dir = venv / "bin"
     env = venv_environment(bin_dir, home, xdg)
-    with step(f"Virtual environment with Python {python_version}, wheel installed with pip"):
+    with step(f"Virtual environment with Python {python_version}, wheels installed with pip"):
         base = find_python(python_version, tmp)
         run([base, "-m", "venv", venv], env=env, cwd=work, timeout=300, what="python -m venv")
         python = bin_dir / "python"
@@ -694,7 +769,7 @@ def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
                 f"expected {python_version}"
             )
         installed = run(
-            [python, "-m", "pip", "install", wheel],
+            [python, "-m", "pip", "install", *wheels],
             env=env,
             cwd=work,
             timeout=900,
@@ -719,6 +794,7 @@ def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
         if printed != version:
             raise Failure(f"manypens --version printed {printed!r}, expected {version!r}")
         say(f"    {printed}")
+        check_installed(python, env, work, packages, version)
 
     with step("manypens init (default data directory)"):
         init = run([manypens, "init"], env=env, cwd=work, timeout=120, what="manypens init")
@@ -760,13 +836,14 @@ def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
             say(f"    answers on {url}, setup key in the log")
 
         with step("Web interface and health over HTTP"):
-            check_http(url, version)
+            check_http(url, version, tools)
 
-        with step("In Chromium: setup, first admin account, start page, board, drawing"):
-            workspace_id, board_id = check_browser(url, key)
+        if "draw" in tools:
+            with step("In Chromium: setup, first admin account, start page, board, drawing"):
+                workspace_id, board_id = check_browser(url, key)
 
-        with step("Board file (export, import, schema) and PNG (MCP draw_render_png)"):
-            check_api(url, workspace_id, board_id)
+            with step("Board file (export, import, schema) and PNG (MCP draw_render_png)"):
+                check_api(url, workspace_id, board_id)
 
         with step("Server stops cleanly"):
             code = stop(server)
@@ -789,7 +866,10 @@ def install_test(python_version: str, wheel: Path | None, tmp: Path) -> None:
             if leaked:
                 raise Failure("manypens serve left resources behind:\n" + "\n".join(leaked))
             say(f"    exit code {code}, {SHUTDOWN!r}, no errors or leaked resources in the log")
-            check_database(data_dir / "manypens.sqlite3")
+            if "draw" in tools:
+                check_database(data_dir / "manypens.sqlite3")
+            else:
+                check_database_without_draw(data_dir / "manypens.sqlite3")
     except (Failure, TimeLimitReached):
         if server is not None and server.poll() is None:
             say(f"    (log of manypens serve)\n{tail(read(log))}")
@@ -877,10 +957,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Python version of the virtual environment (default: 3.12)",
     )
     parser.add_argument(
-        "--wheel",
+        "--packages",
+        choices=sorted(VARIANTS),
+        default="suite",
+        help="what is installed (default: suite)",
+    )
+    parser.add_argument(
+        "--wheels",
         type=Path,
-        metavar="PATH",
-        help="wheel to install (default: build one with uv build --wheel)",
+        metavar="DIR",
+        help="directory with the wheels (default: build them with uv build --all-packages --wheel)",
     )
     parser.add_argument(
         "--time-limit",
@@ -896,8 +982,8 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform == "win32":
         print("install_test.py: runs on Linux and macOS only", file=sys.stderr)
         return 2
-    if args.wheel is not None and not args.wheel.is_file():
-        print(f"install_test.py: --wheel: no file {args.wheel}", file=sys.stderr)
+    if args.wheels is not None and not args.wheels.is_dir():
+        print(f"install_test.py: --wheels: no directory {args.wheels}", file=sys.stderr)
         return 2
     for s in STOP_SIGNALS:
         signal.signal(s, stop_on_signal)
@@ -909,11 +995,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     real_data_dir_existed = real_data_dir.exists()
     tmp = Path(tempfile.mkdtemp(prefix="manypens-install-test-")).resolve()
-    say(f"Installation test, Python {args.python}, temporary directory {tmp}")
+    say(f"Installation test of {args.packages}, Python {args.python}, temporary directory {tmp}")
     failures = []
     try:
         with time_limit(args.time_limit):
-            install_test(args.python, args.wheel, tmp)
+            install_test(args.python, args.packages, args.wheels, tmp)
     except (Failure, TimeLimitReached) as exc:
         failures.append(str(exc))
     except Exception:
@@ -928,7 +1014,8 @@ def main(argv: list[str] | None = None) -> int:
     if failures:
         print("\nFAILED: " + "\nFAILED: ".join(failures), file=sys.stderr, flush=True)
         return 1
-    say(f"\nInstallation test passed (Python {args.python}, {time.monotonic() - start:.0f} s).")
+    took = time.monotonic() - start
+    say(f"\nInstallation test of {args.packages} passed (Python {args.python}, {took:.0f} s).")
     return 0
 
 

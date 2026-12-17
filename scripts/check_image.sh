@@ -7,8 +7,10 @@
 # The container (default: manypens) starts with an empty volume CONTAINER-data, its port 8100
 # published on 127.0.0.1:PORT (default: 8100); on a machine where ManyPens runs already, choose
 # another name and port. It has to become healthy (the health check of the image), answer on
-# /api/health, say VERSION for `manypens --version`, run as the user of the image (10001), and
-# end with exit code 0 within the 10 seconds of `docker stop`. Any other result ends the script
+# /api/health, say VERSION for `manypens --version`, hold the packages of the suite in VERSION
+# (PACKAGES), offer its tools (TOOLS: listed in /api/tools, which lists a tool only when its web
+# interface is complete), run as the user of the image (10001), and end with exit code 0 within
+# the 10 seconds of `docker stop`. Any other result ends the script
 # with exit code 1. The container and its volume are left for a look afterwards.
 set -euo pipefail
 
@@ -25,6 +27,10 @@ if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$port" -gt 65535 ]; then
     echo "check_image: not a port: $port" >&2
     exit 2
 fi
+
+# The packages the suite manypens installs, and the tools they bring along
+PACKAGES="manypens manypens-core manypens-draw"
+TOOLS="draw"
 
 fail() {
     echo "::error::$1"
@@ -47,6 +53,18 @@ echo
 if [ "$(docker exec "$name" manypens --version)" != "$version" ]; then
     fail "manypens --version in the image does not say $version"
 fi
+for package in $PACKAGES; do
+    if ! found="$(docker exec "$name" python -c 'import importlib.metadata, sys; print(importlib.metadata.version(sys.argv[1]))' "$package")"; then
+        found="none"
+    fi
+    if [ "$found" != "$version" ]; then
+        fail "The image holds $package in the version '$found', not $version"
+    fi
+done
+tools="$(curl --fail --silent --show-error "http://127.0.0.1:$port/api/tools" | jq -r '[.tools[].name] | sort | join(" ")')"
+if [ "$tools" != "$TOOLS" ]; then
+    fail "The image offers the tools '$tools', not $TOOLS"
+fi
 if [ "$(docker exec "$name" id -u)" != "10001" ]; then
     fail "The server does not run as the user of the image (10001)"
 fi
@@ -55,4 +73,4 @@ code="$(docker inspect --format '{{.State.ExitCode}}' "$name")"
 if [ "$code" != "0" ]; then
     fail "The server ended with $code after the stop signal"
 fi
-echo "check_image: $image is $version, healthy, runs as 10001, and stopped with exit code 0"
+echo "check_image: $image is $version with $PACKAGES, offers $TOOLS, is healthy, runs as 10001, and stopped with exit code 0"

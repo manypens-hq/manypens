@@ -1,0 +1,88 @@
+# manypens-core: the platform of ManyPens (accounts, workspaces, the web interface, the MCP server, the command
+# manypens). Its tools come in packages of their own (manypens-draw); the suite manypens installs all of them. All
+# packages of the repository have the same version and pin each other to it exactly (scripts/build_version.py).
+
+[build-system]
+# One version of the build backend, so that every build (here, in the continuous integration, and of the source
+# distribution on the machine of a user) writes the same metadata: Metadata-Version 2.4, which the checks and the
+# upload tools in use read. hatchling writes 2.5 from 1.32 on. tests/unit/test_package.py checks what the build wrote.
+# Re-check the pin when a field of a newer Metadata-Version is wanted: the expected version moves
+# with it in scripts/check_package.py, .github/workflows/packages.yml, tests/unit/test_package.py
+# (METADATA_VERSION), and tests/test_check_package.py. Every package of the repository pins the same version.
+requires = ["hatchling==1.31.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "manypens-core"
+version = "0.4.0"
+description = "The platform of ManyPens, a self-hosted collaborative whiteboard for people and agents."
+# The description is README.md with its relative links made absolute (hatch_build.py).
+dynamic = ["readme"]
+license = "AGPL-3.0-or-later"
+# THIRD_PARTY_NOTICES.md: the wheel carries third-party code (the bundled web interface); the license texts travel
+# with it (scripts/dependencies.py writes the file). TRADEMARKS.md: the wheel carries the logo and the icons of
+# ManyPens (in the web interface); the notice on the name, the logo, and the icons travels with them. LICENSE and
+# TRADEMARKS.md are copies of the files at the top of the repository (tests/unit/test_package.py).
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md"]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32,<1",
+    "sqlalchemy>=2.0",
+    "alembic>=1.14",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "argon2-cffi>=23.1",
+    "python-multipart>=0.0.34",
+    "mcp>=2.3,<3",
+    # Not used directly: FastAPI's telemetry needs it. With opentelemetry-api 1.46.0 every request of a FastAPI
+    # before 0.165.2 fails with a TypeError (get_logger with the old signature); opentelemetry-api 1.46.1 and
+    # FastAPI 0.165.2 both fix that, so only that one version is left out.
+    "opentelemetry-api>=1.44,!=1.46.0",
+]
+
+# SQLite needs nothing more; PostgreSQL needs its driver: pip install "manypens-core[postgres]".
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
+
+[project.scripts]
+manypens = "manypens.cli:main"
+
+[project.urls]
+Repository = "https://github.com/manypens-hq/manypens"
+Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/index.md"
+Changelog = "https://github.com/manypens-hq/manypens/blob/main/CHANGELOG.md"
+Issues = "https://github.com/manypens-hq/manypens/issues"
+
+# hatch_build.py: the description (README.md with absolute links) and the built web interface. The package carries
+# the shell of the web interface as manypens/static; the server finds it in the package
+# (src/manypens/core/resources.py). A wheel built from a checkout builds it with Node.js and npm (web/ at the top of
+# the repository); one built from the source distribution takes the prebuilt one in it.
+[tool.hatch.metadata.hooks.custom]
+location = "packages/core"
+readme = "packages/core/README.md"
+
+[tool.hatch.build.hooks.custom]
+location = "packages/core"
+readme = "packages/core/README.md"
+part = "core"
+built = { "static" = "index.html" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/manypens"]
+# The development build of the web interface; hatch_build.py adds a fresh build instead.
+exclude = ["/src/manypens/static"]
+
+# The source distribution is this directory as Git tracks it, with the built web interface as src/manypens/static
+# (added by hatch_build.py), and .gitignore of the top of the repository, which hatchling adds. The whole source is
+# the tag of the version in the repository.
+[tool.hatch.build.targets.sdist]
+exclude = ["/src/manypens/static"]

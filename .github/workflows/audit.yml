@@ -8,9 +8,9 @@ name: Audit
 # registry). Neither installs anything: both read the lock file.
 #
 # It runs when a push to main or a pull request changes the declared or the
-# locked dependencies (pyproject.toml, uv.lock, web/package.json,
-# web/package-lock.json) or this workflow, once a week for findings published
-# since the lock last changed, and by hand. A pull request that does not touch
+# locked dependencies (pyproject.toml at the top and of each package, uv.lock,
+# web/package.json, web/package-lock.json) or this workflow, once a week for
+# findings published since the lock last changed, and by hand. A pull request that does not touch
 # the dependencies is not held up by a finding that has nothing to do with it;
 # the weekly run reports it. The last run on main has to be green before a
 # release (docs/development.md, "Known vulnerabilities").
@@ -34,6 +34,7 @@ on:
     paths:
       - "uv.lock"
       - "pyproject.toml"
+      - "packages/*/pyproject.toml"
       - "web/package.json"
       - "web/package-lock.json"
       - ".github/workflows/audit.yml"
@@ -41,6 +42,7 @@ on:
     paths:
       - "uv.lock"
       - "pyproject.toml"
+      - "packages/*/pyproject.toml"
       - "web/package.json"
       - "web/package-lock.json"
       - ".github/workflows/audit.yml"

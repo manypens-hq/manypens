@@ -1,4 +1,4 @@
-// Reference output of the real rough.js for the Python port src/manypens/draw/rough.py
+// Reference output of the real rough.js for the Python port packages/draw/src/manypens/draw/rough.py
 // (tests/unit/test_rough_port.py). Calls rough the way web/draw/board/shapes.ts does: roughOptions, seeded, toPaths.
 //
 //   node web/scripts/rough_fixtures.mjs > tests/unit/fixtures/rough_paths.json

@@ -38,6 +38,11 @@ CHAINS = {
 VERSION_TABLES = {"core": "alembic_version", "draw": "draw_alembic_version"}
 
 
+def migrations(chain: str):
+    """The directory of the migrations of a chain, in the package of its tool."""
+    return ROOT / "packages" / chain / "src" / "manypens" / chain / "migrations"
+
+
 @pytest.fixture(params=[TEST_DATABASE])
 def engine(request, tmp_path) -> Iterator[Engine]:
     """An empty database of the kind the tests run on (MP_TEST_DATABASE; the run with the other database covers the
@@ -315,9 +320,9 @@ def test_migrations_in_the_process_leave_the_engine_of_the_application_alone(eng
     try:
         for chain in CHAINS:
             config = Config(str(ROOT / "alembic.ini"), ini_section=chain)
-            config.set_main_option("script_location", str(ROOT / "src" / "manypens" / "core" / "migrations"))
+            config.set_main_option("script_location", str(migrations("core")))
             if chain != "core":
-                config.set_main_option("version_locations", str(ROOT / "src" / "manypens" / chain / "migrations"))
+                config.set_main_option("version_locations", str(migrations(chain)))
             command.upgrade(config, "head")
         app_engine = mdb.make_engine(get_settings().database_url)
         assert app_engine.pool.checkedin() == 0, "a connection of the migrations is in the pool of the application"

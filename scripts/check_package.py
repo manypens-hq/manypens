@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the built packages before they are uploaded.
+"""Check the built packages of ManyPens before they are uploaded.
 
     check_package.py [--root DIR] [--require-tree | --no-tree] [--build-version VERSION]
                      [--rules DIR] PATH...
@@ -10,6 +10,12 @@ a dot do not count). Every package is unpacked into a temporary
 directory and what was unpacked is checked: a package is uploaded as it is, so
 what counts is what is in it, not what the build was meant to put there.
 
+Every package of the repository (packages/<name>/, with its pyproject.toml:
+manypens-core, manypens-draw, the suite manypens) is built from its own
+directory and checked against its own build configuration; a package is
+recognized by its name. A package that is not one of the repository is a
+finding.
+
 Exit codes: 0 = every package is clean, 1 = findings, 2 = wrong usage (no
 package, an unknown kind of file, an archive that cannot be read).
 
@@ -19,15 +25,22 @@ The checks
 1. The repository. The files of a package are compared with the commit that
    is checked out (HEAD) in the repository of this script, or in --root:
 
-   - The source distribution holds exactly the files of the commit, with the
-     content of the commit, and in addition PKG-INFO and the built web
-     interface. Nothing else: no untracked or ignored file, no file with
-     changes that are not committed, and no file of the commit is missing. A
-     package built from a work tree that is not clean is found this way.
+   - The source distribution holds exactly the files of the commit in the
+     directory of its package, with the content of the commit, and in
+     addition PKG-INFO, the built web interface, the copies, the description
+     when it is outside the directory (as README.md), and the .gitignore of
+     the repository, which hatchling always packs. The copies are files of the
+     commit outside the directory that the build hook puts into the package
+     ([tool.hatch.build.hooks.custom] copies: the schema and the fonts of
+     Draw); they are compared with their sources. Nothing else: no untracked
+     or ignored file, no file with changes that are not committed, and no
+     file of the commit is missing. A package built from a work tree that is
+     not clean is found this way.
    - The wheel holds the files of the commit that the build configuration
      puts into it ([tool.hatch.build.targets.wheel] in pyproject.toml: the
-     package and the paths of force-include), with the content of the commit,
-     and in addition the built web interface and its .dist-info directory.
+     package, the paths of force-include, and the copies), with the content
+     of the commit, and in addition the built web interface and its
+     .dist-info directory.
 
    Without a Git work tree (a package that was downloaded, a copy of the
    sources without their history, a repository Git refuses to read) this
@@ -39,15 +52,17 @@ The checks
 
    --build-version VERSION is for the packages of a channel that is not a
    release (scripts/build_version.py): they are built from the commit with
-   one change, the line `version = "..."` of pyproject.toml set to VERSION
-   (build_version.py --write). The comparison then takes for pyproject.toml
-   the content of the commit with exactly that line replaced, byte for byte;
-   every other difference, in that file too, stays a finding. The option
-   needs the comparison (not with --no-tree).
+   one change, the line `version = "..."` and the pins to the other packages
+   of ManyPens in the pyproject.toml of every package set to VERSION
+   (build_version.py --write). The comparison then takes for these files the
+   content of the commit with exactly that change, byte for byte; every
+   other difference, in these files too, stays a finding. The option needs
+   the comparison (not with --no-tree).
 
 2. The built web interface (PARTS: the directories that hatch_build.py fills
-   with a fresh build, which are ignored in the work tree) holds only what the
-   build writes, in the wheel and in the source distribution:
+   with a fresh build, which are ignored in the work tree; each part belongs
+   to one package) holds only what the build writes, in the wheel and in the
+   source distribution of its package:
 
    - the files with fixed names (index.html; draw.js and draw.css) and the
      manifest the build writes (MANIFEST, build.manifest of Vite);
@@ -67,9 +82,11 @@ The checks
    says how many files were not compared.
 
 3. The wheel holds nothing but the package and its .dist-info directory with
-   METADATA, WHEEL, RECORD, entry_points.txt, and the license files of
-   pyproject.toml; no tests, scripts, source maps, sources of the web
-   interface, or files of the development (WHEEL_ONLY_PACKAGE).
+   METADATA, WHEEL, RECORD, entry_points.txt (if the package has scripts or
+   entry points), and the license files of pyproject.toml; no tests,
+   scripts, source maps, sources of the web interface, or files of the
+   development (WHEEL_ONLY_PACKAGE). The wheel of the suite holds no package
+   at all, only its .dist-info directory.
 
 4. No package holds a file that never belongs into one (NEVER): databases,
    .env files, keys and certificates, the configuration file of an instance,
@@ -83,13 +100,14 @@ The checks
    with the rule sets it would load for the repository (the built-in ones and
    those named with --rules or in CHECK_CLEAN_RULES) and its allow list:
 
-   - over the source distribution as it is, since it has the layout of the
-     repository;
-   - over the wheel with every file under the path it has in the repository
-     (manypens/... as src/manypens/..., the paths of force-include and the
-     license files under their sources), so that the allow list applies to
-     the same files; the metadata are checked under their own names, except
-     RECORD, which lists the names of the files and their hashes.
+   - over the source distribution and the wheel with every file under the
+     path it has in the repository (src/manypens/... of the source
+     distribution and manypens/... of the wheel as
+     packages/<name>/src/manypens/..., the copies, the paths of
+     force-include and the license files under their sources), so that the
+     allow list applies to the same files; the metadata are checked under
+     their own names, except RECORD, which lists the names of the files and
+     their hashes.
 
    The scripts and style sheets the build of the web interface generates
    (draw.js, draw.css, and those with hashed names, see point 2) are checked
@@ -102,11 +120,14 @@ The checks
    other file in the directories of the built interface is checked with all
    rules.
 
-6. The version: the name of the file, the directory inside it, and Name and
-   Version of its metadata agree, all packages have the same version, the
-   metadata have METADATA_VERSION (the one the pinned build backend writes),
-   and, when the packages are compared with the repository, the version is
-   the one of pyproject.toml, or VERSION of --build-version.
+6. The version: the name of the file (the normalized name of the package with
+   underscores), the directory inside it, and Name and Version of its
+   metadata agree, all packages have the same version, the metadata have
+   METADATA_VERSION (the one the pinned build backend writes), every
+   requirement of another package of ManyPens (Requires-Dist) names exactly
+   that version (==VERSION), and, when the packages are compared with the
+   repository, the version is the one of pyproject.toml, or VERSION of
+   --build-version.
 
 The output names every package with its size and SHA-256, so that the files
 that were checked can be recognized as the files that are uploaded.
@@ -116,6 +137,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import email.parser
 import fnmatch
 import hashlib
@@ -179,18 +201,31 @@ WHEEL_ONLY_PACKAGE = {
 
 @dataclass(frozen=True)
 class Part:
-    """A part of the built web interface (web/scripts/build.mjs and the Vite configurations): its
-    directory in the repository, the files with fixed names the build writes, and the directory
-    whose files the build copies as they are (publicDir of Vite), if it has one."""
+    """A part of the built web interface (web/scripts/build.mjs and the Vite configurations): the
+    package of ManyPens that carries it, its directory in the repository, the files with fixed
+    names the build writes, and the directory whose files the build copies as they are (publicDir
+    of Vite), if it has one."""
 
+    package: str
     directory: str
     entries: tuple[str, ...]
     public: str | None
 
 
 PARTS = (
-    Part("src/manypens/static", ("index.html",), "web/public"),
-    Part("src/manypens/draw/static", ("draw.js", "draw.css"), None),
+    Part("manypens-core", "packages/core/src/manypens/static", ("index.html",), "web/public"),
+    Part("manypens-draw", "packages/draw/src/manypens/draw/static", ("draw.js", "draw.css"), None),
+)
+# The packages of ManyPens, each in its directory with its pyproject.toml
+PACKAGES = "packages/*/pyproject.toml"
+# Where the build hook puts the built parts and the copies in a source distribution, relative to
+# the directory of the package, and the name under which it carries a description from outside
+# that directory (hatch_build.py)
+SOURCE_PACKAGE = "src/manypens"
+README = "README.md"
+# A requirement of a package of ManyPens in the metadata: its name and what follows it
+MANYPENS_REQUIREMENT = re.compile(
+    r"(?P<name>manypens(?:[-_.][a-z]+)*)\s*(?:\[[^\]]*\])?\s*(?P<rest>.*)"
 )
 # A file with a hashed name, as the build writes them: assets/name-hash.suffix, chunks/name-hash.js
 HASHED_DIRECTORIES = ("assets/", "chunks/")  # nothing else is in them
@@ -209,7 +244,8 @@ GIT_VARIABLES = (
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",
     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES",
 )  # fmt: skip
-DIST_INFO_FILES = ("METADATA", "WHEEL", "RECORD", "entry_points.txt")
+DIST_INFO_FILES = ("METADATA", "WHEEL", "RECORD")
+ENTRY_POINTS = "entry_points.txt"  # of a package with scripts or entry points
 # The rules of the hygiene check that are about the language; see point 5 above
 LANGUAGE_RULES = frozenset(
     {check_clean.RULE_GERMAN_CHARS, check_clean.RULE_GERMAN_WORDS, check_clean.RULE_GERMAN_PATH}
@@ -233,69 +269,174 @@ class Finding:
         return f"{where}: {self.message}"
 
 
+def normalized(name: str) -> str:
+    """A name of a package as the package index compares them (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 @dataclass(frozen=True)
 class Config:
-    """What pyproject.toml says about the packages."""
+    """What the pyproject.toml of one package of ManyPens says about it. Every path is a path in
+    the repository: the package is built from its directory (packages/<name>), and takes the built
+    web interface, the copies, and a description from outside that directory through the build
+    hook (hatch_build.py, [tool.hatch.build.hooks.custom])."""
 
     name: str
     version: str
-    license_files: tuple[str, ...]
-    packages: tuple[str, ...]  # source directories of the wheel, for example src/manypens
+    directory: str  # packages/<name>
+    license_files: tuple[str, ...]  # relative to the directory
+    packages: tuple[str, ...]  # source directories of the wheel: packages/core/src/manypens
     wheel_excluded: tuple[str, ...]
     force_include: tuple[tuple[str, str], ...]  # (path in the repository, path in the wheel)
-    built: tuple[str, ...]  # the directories of the built web interface, in the repository
+    built: tuple[str, ...]  # the directories of the built web interface
+    copies: tuple[tuple[str, str], ...]  # (where the package carries it, the file it copies)
+    readme: str | None  # the description, when it is outside the directory (README.md then)
+    parts: tuple[Part, ...]
+    entry_points: bool  # whether it has scripts or entry points (entry_points.txt)
 
     @classmethod
-    def read(cls, root: Path) -> Config:
-        file = root / "pyproject.toml"
+    def read(cls, root: Path, file: Path) -> Config:
+        directory = file.parent.relative_to(root).as_posix()
+        source = f"{directory}/{SOURCE_PACKAGE}"
         try:
             with file.open("rb") as f:
                 data = tomllib.load(f)
             project = data["project"]
-            targets = data["tool"]["hatch"]["build"]["targets"]
-            wheel, sdist = targets["wheel"], targets["sdist"]
+            hatch = data["tool"]["hatch"]
+            targets = hatch["build"]["targets"]
+            wheel, sdist = targets.get("wheel", {}), targets.get("sdist", {})
+            hook = hatch["build"].get("hooks", {}).get("custom", {})
+            readme = str(hook["readme"]).strip("/") if "readme" in hook else None
             config = cls(
                 name=str(project["name"]),
                 version=str(project["version"]),
+                directory=directory,
                 license_files=tuple(project.get("license-files", ())),
-                packages=tuple(str(p).strip("/") for p in wheel["packages"]),
-                wheel_excluded=_anchored(wheel.get("exclude", ()), file),
+                packages=tuple(
+                    f"{directory}/{str(p).strip('/')}" for p in wheel.get("packages", ())
+                ),
+                wheel_excluded=_anchored(wheel.get("exclude", ()), file, directory),
                 force_include=tuple(
-                    (str(source).strip("/"), str(target).strip("/"))
+                    (f"{directory}/{str(source).strip('/')}", str(target).strip("/"))
                     for source, target in wheel.get("force-include", {}).items()
                 ),
-                built=_anchored(sdist.get("exclude", ()), file),
+                built=tuple(f"{source}/{str(path).strip('/')}" for path in hook.get("built", {})),
+                copies=tuple(
+                    (f"{source}/{str(path).strip('/')}", str(origin).strip("/"))
+                    for path, origin in hook.get("copies", {}).items()
+                ),
+                readme=readme if readme and not readme.startswith(directory + "/") else None,
+                parts=(),
+                entry_points=bool(project.get("scripts") or project.get("entry-points")),
             )
-        except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError) as exc:
+            config = dataclasses.replace(
+                config, parts=tuple(part for part in PARTS if part.package == config.name)
+            )
+            excluded = set(_anchored(sdist.get("exclude", ()), file, directory))
+        except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError) as exc:
             raise UsageError(f"{file}: the build configuration cannot be read: {exc!r}") from exc
-        if set(config.built) != {part.directory for part in PARTS}:
+        if set(config.built) != {part.directory for part in config.parts}:
             raise UsageError(
-                f"{file}: the source distribution excludes {sorted(config.built)}, but the parts "
-                f"of the built web interface are {sorted(part.directory for part in PARTS)}"
+                f"{file}: the build hook builds {sorted(config.built)}, but the parts of the "
+                f"built web interface of {config.name} are "
+                f"{sorted(part.directory for part in config.parts)}"
+            )
+        # Every file the hook carries is in a directory the source distribution leaves out of the
+        # directory of the package, and every such directory holds one
+        carried = {*config.built, *(target for target, _ in config.copies)}
+        if not all(_under(path, sorted(excluded)) for path in carried) or not all(
+            any(_under(path, [directory]) for path in carried) for directory in excluded
+        ):
+            raise UsageError(
+                f"{file}: the source distribution excludes {sorted(excluded)}, but the build hook "
+                f"puts {sorted(carried)} into it"
             )
         return config
+
+    @classmethod
+    def read_all(cls, root: Path) -> dict[str, Config]:
+        """The configuration of every package of the repository, by its normalized name."""
+        files = sorted(root.glob(PACKAGES))
+        if not files:
+            raise UsageError(f"{root}: no package of ManyPens ({PACKAGES})")
+        configs = [cls.read(root, file) for file in files]
+        return {normalized(config.name): config for config in configs}
 
     def is_built(self, path: str) -> bool:
         return _under(path, self.built)
 
-    def in_wheel(self, path: str) -> str | None:
-        """Where a file of the repository is in the wheel, or None if it is not part of it."""
-        for source, target in self.force_include:
-            if path == source or path.startswith(source + "/"):
-                return target + path[len(source) :]
-        if _under(path, self.wheel_excluded):
-            return None
+    @property
+    def dist_info_files(self) -> tuple[str, ...]:
+        """The files of the .dist-info directory the build writes, besides the license files."""
+        return (*DIST_INFO_FILES, *((ENTRY_POINTS,) if self.entry_points else ()))
+
+    @property
+    def file_name(self) -> str:
+        """The name in the file names of the packages (the normalized name with underscores)."""
+        return normalized(self.name).replace("-", "_")
+
+    def copied_from(self, path: str) -> str | None:
+        """The file of the repository a copy that the package carries at `path` comes from."""
+        for target, origin in self.copies:
+            if path == target or path.startswith(target + "/"):
+                return origin + path[len(target) :]
+        return None
+
+    def _copied_to(self, path: str) -> str | None:
+        """Where the package carries a copy of the file `path` of the repository."""
+        for target, origin in self.copies:
+            if path == origin or path.startswith(origin + "/"):
+                return target + path[len(origin) :]
+        return None
+
+    def _in_package(self, path: str) -> str | None:
         for package in self.packages:
             if path.startswith(package + "/"):
                 return f"{PurePosixPath(package).name}/{path[len(package) + 1 :]}"
         return None
 
-    def in_repository(self, member: str, dist_info: str) -> str | None:
-        """The path in the repository of a file of the wheel: where its content comes from, and
+    def in_wheel(self, path: str) -> str | None:
+        """Where a file of the repository is in the wheel, or None if it is not part of it."""
+        copy = self._copied_to(path)
+        if copy is not None:
+            return self._in_package(copy)
+        for source, target in self.force_include:
+            if path == source or path.startswith(source + "/"):
+                return target + path[len(source) :]
+        if _under(path, self.wheel_excluded):
+            return None
+        return self._in_package(path)
+
+    def in_source_distribution(self, path: str) -> str | None:
+        """Where a file of the repository is in the source distribution, or None."""
+        copy = self._copied_to(path)
+        if copy is not None:
+            return copy[len(self.directory) + 1 :]
+        if path == self.readme:
+            return README
+        if path == ".gitignore":
+            return path  # hatchling packs the one at the top of the repository
+        if not path.startswith(self.directory + "/") or self.is_built(path):
+            return None
+        if self.copied_from(path) is not None:
+            return None
+        return path[len(self.directory) + 1 :]
+
+    def in_repository(self, member: str, kind: str, dist_info: str) -> str | None:
+        """The path in the repository of a file of a package: where its content comes from, and
         the name the allow list of the hygiene check knows it by. None for a file that is in no
         place the build configuration fills."""
+        if kind == "sdist":
+            if member == "PKG-INFO":
+                return member
+            if member == README and self.readme is not None:
+                return self.readme
+            if member == ".gitignore":
+                return member
+            path = f"{self.directory}/{member}"
+            return self.copied_from(path) or path
         if member.startswith(f"{dist_info}/licenses/"):
-            return member[len(dist_info) + len("/licenses/") :]
+            return f"{self.directory}/{member[len(dist_info) + len('/licenses/') :]}"
         if member.startswith(f"{dist_info}/"):
             return member
         for source, target in self.force_include:
@@ -304,16 +445,20 @@ class Config:
         for package in self.packages:
             top = PurePosixPath(package).name
             if member.startswith(top + "/"):
-                return f"{package}/{member[len(top) + 1 :]}"
+                path = f"{package}/{member[len(top) + 1 :]}"
+                return self.copied_from(path) or path
         return None
 
 
-def _anchored(patterns: Sequence[str], file: Path) -> tuple[str, ...]:
-    """Exclusions of the build as directories: only paths anchored at the root are understood."""
+def _anchored(patterns: Sequence[str], file: Path, directory: str) -> tuple[str, ...]:
+    """Exclusions of the build as directories of the repository: only paths anchored at the
+    directory of the package are understood."""
     for pattern in patterns:
         if not pattern.startswith("/") or set(pattern) & set("*?[]!"):
-            raise UsageError(f"{file}: exclude pattern {pattern!r} is not a path from the root")
-    return tuple(pattern.strip("/") for pattern in patterns)
+            raise UsageError(
+                f"{file}: exclude pattern {pattern!r} is not a path from the package directory"
+            )
+    return tuple(f"{directory}/{pattern.strip('/')}" for pattern in patterns)
 
 
 def _under(path: str, directories: Sequence[str]) -> bool:
@@ -394,16 +539,20 @@ def blob_content(root: Path, blob: str) -> bytes:
 
 
 def with_build_version(tree: Tree, root: Path, version: str) -> Tree:
-    """The tree of the commit as the build of `version` changed it: pyproject.toml with its version
-    line set to `version` (scripts/build_version.py --write), and nothing else."""
-    if "pyproject.toml" not in tree.blobs:
-        raise UsageError(f"pyproject.toml is not a file of the commit {tree.commit[:12]}")
-    original = blob_content(root, tree.blobs["pyproject.toml"])
-    try:
-        changed = with_version(original.decode("utf-8"), version).encode("utf-8")
-    except (UnicodeDecodeError, VersionError) as exc:
-        raise UsageError(f"--build-version: pyproject.toml of the commit: {exc}") from exc
-    return tree.replaced("pyproject.toml", changed)
+    """The tree of the commit as the build of `version` changed it: the pyproject.toml of every
+    package with its version line and its pins set to `version` (scripts/build_version.py
+    --write), and nothing else."""
+    files = sorted(path for path in tree.blobs if fnmatch.fnmatchcase(path, PACKAGES))
+    if not files:
+        raise UsageError(f"the commit {tree.commit[:12]} has no package ({PACKAGES})")
+    for file in files:
+        original = blob_content(root, tree.blobs[file])
+        try:
+            changed = with_version(original.decode("utf-8"), version).encode("utf-8")
+        except (UnicodeDecodeError, VersionError) as exc:
+            raise UsageError(f"--build-version: {file} of the commit: {exc}") from exc
+        tree = tree.replaced(file, changed)
+    return tree
 
 
 @dataclass
@@ -549,13 +698,13 @@ def check_content(package: Package, config: Config) -> None:
         top, _, rest = member.partition("/")
         if top == info:
             licenses = {f"licenses/{name}" for name in config.license_files}
-            if rest not in DIST_INFO_FILES and rest not in licenses:
+            if rest not in config.dist_info_files and rest not in licenses:
                 package.report(member, f"not expected in {info}")
         elif top not in tops:
             package.report(member, f"outside the package ({', '.join(sorted(tops))}) and {info}")
         elif kind := _kind_of(rest, WHEEL_ONLY_PACKAGE):
             package.report(member, f"{kind}: not part of a wheel")
-    for name in (*DIST_INFO_FILES, *(f"licenses/{name}" for name in config.license_files)):
+    for name in (*config.dist_info_files, *(f"licenses/{n}" for n in config.license_files)):
         if f"{info}/{name}" not in package.files:
             package.report(f"{info}/{name}", "is missing")
 
@@ -564,20 +713,22 @@ def check_tree(package: Package, config: Config, tree: Tree) -> None:
     """Point 1: the files of the package are the files of the commit."""
     commit = tree.commit[:12]
     members = set(package.files)
+    expected = {}
     if package.kind == "sdist":
-        expected = {path: path for path in tree.blobs if not config.is_built(path)}
+        for path in tree.blobs:
+            target = config.in_source_distribution(path)
+            if target is not None:
+                expected[target] = path
         generated = {"PKG-INFO"}
-        origin = {member: member for member in members}
     else:
-        expected = {}
         for path in tree.blobs:
             target = config.in_wheel(path)
             if target is not None:
                 expected[target] = path
         for name in config.license_files:
-            expected[f"{package.dist_info}/licenses/{name}"] = name
-        generated = {f"{package.dist_info}/{name}" for name in DIST_INFO_FILES}
-        origin = {m: config.in_repository(m, package.dist_info) or m for m in members}
+            expected[f"{package.dist_info}/licenses/{name}"] = f"{config.directory}/{name}"
+        generated = {f"{package.dist_info}/{name}" for name in config.dist_info_files}
+    origin = origins(package, config)
     for member in sorted(members):
         if member in generated or config.is_built(origin[member]):
             continue
@@ -642,17 +793,23 @@ def _named_in(text: str, rel: str) -> bool:
     return re.search(rf"(?<![\w.@-]){name}(?![\w.@-])", text) is not None
 
 
+def origins(package: Package, config: Config) -> dict[str, str]:
+    """Every file of a package by its path in the repository (Config.in_repository), or by its
+    name in the package when it is in no place the build configuration fills."""
+    return {
+        member: config.in_repository(member, package.kind, package.dist_info) or member
+        for member in package.files
+    }
+
+
 def check_built(package: Package, config: Config, tree: Tree | None) -> int:
     """Point 2: the directories of the built web interface hold what the build writes and
     nothing else. Fills package.generated; returns the number of files that could not be compared
     with the public files of a commit."""
-    if package.kind == "sdist":
-        origin = {member: member for member in package.files}
-    else:
-        origin = {m: config.in_repository(m, package.dist_info) or m for m in package.files}
+    origin = origins(package, config)
     commit = tree.commit[:12] if tree is not None else ""
     not_compared = 0
-    for part in PARTS:
+    for part in config.parts:
         prefix = part.directory + "/"
         files = {path[len(prefix) :]: m for m, path in origin.items() if path.startswith(prefix)}
         for entry in (*part.entries, MANIFEST):
@@ -754,8 +911,10 @@ def check_version(
         package.report("", "has no metadata (PKG-INFO, or METADATA in the .dist-info directory)")
         return
     member, metadata = found
-    if package.name != config.name:
-        package.report("", f"the file is named {package.name}, the project {config.name}")
+    if package.name != config.file_name:
+        package.report(
+            "", f"the file is named {package.name}, expected {config.file_name} ({config.name})"
+        )
     if metadata["Name"] != config.name:
         package.report(member, f"Name: {metadata['Name']}, expected {config.name}")
     if metadata["Version"] != package.version:
@@ -768,6 +927,17 @@ def check_version(
             f"Metadata-Version: {metadata['Metadata-Version']}, expected {METADATA_VERSION} "
             "(the build backend pinned in pyproject.toml writes it)",
         )
+    for requirement in metadata.get_all("Requires-Dist") or []:
+        match = MANYPENS_REQUIREMENT.fullmatch(requirement.strip())
+        if match is None:
+            continue
+        pin, _, _ = match["rest"].partition(";")
+        if pin.replace(" ", "") != f"=={package.version}":
+            package.report(
+                member,
+                f"Requires-Dist: {requirement}: a package of ManyPens requires the others in "
+                f"exactly its own version (=={package.version})",
+            )
     if expected is not None and package.version != expected:
         package.report("", f"version {package.version}, but {source} {expected}")
 
@@ -796,19 +966,17 @@ def check_hygiene(
     package: Package, config: Config, allow: Sequence[check_clean.AllowEntry], work: Path
 ) -> None:
     """Point 5: the hygiene check over the unpacked content, in the layout of the repository."""
-    if package.kind == "sdist":
-        root, members = package.directory, {member: member for member in package.files}
-    else:
-        root, members = work / "layout", {}
-        for member in package.files:
-            if member == f"{package.dist_info}/RECORD":
-                continue  # names, which are checked as the paths they are, and hashes
-            path = config.in_repository(member, package.dist_info) or member
-            if _unsafe(path) or path in members:
-                path = member
-            members[path] = member
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_bytes(package.read(member))
+    root, members = work / "layout", {}
+    origin = origins(package, config)
+    for member in package.files:
+        if member == f"{package.dist_info}/RECORD":
+            continue  # names, which are checked as the paths they are, and hashes
+        path = origin[member]
+        if _unsafe(path) or path in members:
+            path = member
+        members[path] = member
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_bytes(package.read(member))
     with _no_repository_above(work):
         hits = check_clean.scan_files(root, [], allow)
     for hit in hits:
@@ -838,7 +1006,7 @@ def check(
 ) -> int:
     if build_version is not None and not compare:
         raise UsageError("--build-version needs the comparison with the commit (not --no-tree)")
-    config = Config.read(root)
+    configs = Config.read_all(root)
     try:
         extension = check_clean.configured_extension(rules, root)
         check_clean.use_extension(extension)
@@ -865,8 +1033,8 @@ def check(
             if build_version is not None:
                 tree = with_build_version(tree, root, build_version)
                 print(
-                    "check_package: with the version line of pyproject.toml set to "
-                    f"{build_version} (--build-version)"
+                    "check_package: with the version and the pins of the pyproject.toml of the "
+                    f"packages set to {build_version} (--build-version)"
                 )
 
     findings: list[Finding] = []
@@ -877,6 +1045,14 @@ def check(
             package = unpack(file, work / "unpacked")
             size = file.stat().st_size
             print(f"{sha256(file)}  {file.name}  ({size} bytes, {len(package.files)} files)")
+            versions[file.name] = package.version
+            config = configs.get(normalized(package.name))
+            if config is None:
+                names = ", ".join(sorted(c.name for c in configs.values()))
+                findings.append(
+                    Finding(file.name, "", f"not a package of this repository ({names})")
+                )
+                continue
             if build_version is not None:
                 check_version(package, config, build_version, "the build version is")
             else:
@@ -891,7 +1067,6 @@ def check(
                     "interface not compared with the public files of a commit"
                 )
             check_hygiene(package, config, allow, work)
-            versions[file.name] = package.version
             findings += package.findings
     if len(set(versions.values())) > 1:
         described = ", ".join(f"{name}: {version}" for name, version in versions.items())

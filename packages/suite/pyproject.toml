@@ -1,0 +1,62 @@
+# manypens: the suite of ManyPens, the platform with all its tools. It holds no files: it installs manypens-core and
+# manypens-draw in the same version. All packages of the repository have the same version and pin each other to it
+# exactly (scripts/build_version.py).
+
+[build-system]
+# The pinned build backend of every package of the repository (packages/core/pyproject.toml says why).
+requires = ["hatchling==1.31.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "manypens"
+version = "0.4.0"
+description = "A self-hosted collaborative whiteboard for people and agents."
+# The description is README.md of the repository with its relative links made absolute (hatch_build.py).
+dynamic = ["readme"]
+license = "AGPL-3.0-or-later"
+# A copy of the file at the top of the repository (tests/unit/test_package.py)
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+dependencies = [
+    "manypens-core==0.4.0",
+    "manypens-draw==0.4.0",
+]
+
+# SQLite needs nothing more; PostgreSQL needs its driver: pip install "manypens[postgres]".
+[project.optional-dependencies]
+postgres = ["manypens-core[postgres]==0.4.0"]
+
+# The command of manypens-core once more: pipx and `uv tool` install the commands of the package they are given, so the
+# suite names it too. Both write the same file; removing only one of the two packages removes it
+# (docs/installation.md, "Removing a part").
+[project.scripts]
+manypens = "manypens.cli:main"
+
+[project.urls]
+Repository = "https://github.com/manypens-hq/manypens"
+Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/index.md"
+Changelog = "https://github.com/manypens-hq/manypens/blob/main/CHANGELOG.md"
+Issues = "https://github.com/manypens-hq/manypens/issues"
+
+# hatch_build.py: the description is README.md at the top of the repository; the source distribution carries a copy
+# of it as README.md.
+[tool.hatch.metadata.hooks.custom]
+location = "packages/suite"
+readme = "README.md"
+
+[tool.hatch.build.hooks.custom]
+location = "packages/suite"
+readme = "README.md"
+
+# The wheel holds nothing but its metadata (and the entry point of the command).
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+

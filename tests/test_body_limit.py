@@ -539,7 +539,7 @@ def test_a_page_a_file_and_json_answer_as_without_the_body(
     assert r.status_code == 201, r.text
     image = f"/api/boards/{board.board}/images/{r.json()['imageId']}"
     paths = ["/", "/draw/b/abc", "/api/health", "/api/session"]
-    built = Path(images.__file__).resolve().parents[1] / "static"
+    built = Path(bodylimit.__file__).resolve().parents[1] / "static"
     if (built / "favicon.svg").is_file():
         paths.append("/favicon.svg")
     assets = sorted((built / "assets").glob("*.js")) if (built / "assets").is_dir() else []
@@ -628,7 +628,7 @@ def test_against_the_server_every_kind_of_answer_is_as_without_the_body(
         headers={**cookie, "X-CSRF-Token": csrf, "Origin": site_.url},
     )
     assert r.status_code == 201, r.text
-    built = Path(images.__file__).resolve().parents[1] / "static"
+    built = Path(bodylimit.__file__).resolve().parents[1] / "static"
     asset = sorted((built / "assets").glob("*.js"))[0].name
     requests = [
         ("GET", "/", {}),

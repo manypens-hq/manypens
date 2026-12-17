@@ -160,7 +160,7 @@ def test_a_step_that_hangs_ends_with_the_time_limit_and_the_cleanup(
     started: dict[str, Path] = {}
     pid_file = tmp_path / "pid"
 
-    def hanging(python_version: str, wheel: Path | None, tmp: Path) -> None:
+    def hanging(python_version: str, variant: str, wheels: Path | None, tmp: Path) -> None:
         started["tmp"] = tmp
         with install_test.step("A step that hangs"):
             install_test.run(

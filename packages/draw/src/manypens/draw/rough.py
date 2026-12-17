@@ -29,7 +29,7 @@
 # SOFTWARE.
 #
 # Math.sin and Math.cos: the notice of src/base/ieee754.cc of V8 (the license of the V8 project is in
-# THIRD_PARTY_NOTICES.md).
+# THIRD_PARTY_NOTICES.md of manypens-draw).
 #
 # The following is adapted from fdlibm (http://www.netlib.org/fdlibm).
 #

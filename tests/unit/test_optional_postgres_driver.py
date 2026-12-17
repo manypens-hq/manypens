@@ -38,10 +38,11 @@ def python(code: str, env: dict) -> subprocess.CompletedProcess:
 def test_the_package_requires_psycopg_only_with_the_postgres_extra(tmp_path):
     uv = shutil.which("uv")
     assert uv, "uv is needed to build the wheel"
-    build = subprocess.run([uv, "build", "--wheel", "--out-dir", str(tmp_path), str(ROOT)], cwd=ROOT,
-                           capture_output=True, text=True, timeout=300)
+    # The platform carries the driver as its extra; the suite passes its extra postgres on to it
+    build = subprocess.run([uv, "build", "--package", "manypens-core", "--wheel", "--out-dir", str(tmp_path)],
+                           cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert build.returncode == 0, build.stderr[-2000:]
-    (wheel,) = tmp_path.glob("manypens-*.whl")
+    (wheel,) = tmp_path.glob("manypens_core-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         (name,) = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
         metadata = email.parser.Parser().parsestr(archive.read(name).decode())

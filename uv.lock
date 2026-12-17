@@ -7,6 +7,14 @@ resolution-markers = [
     "python_full_version < '3.14'",
 ]
 
+[manifest]
+members = [
+    "manypens",
+    "manypens-core",
+    "manypens-draw",
+    "manypens-workspace",
+]
+
 [[package]]
 name = "alembic"
 version = "1.20.1"
@@ -774,29 +782,98 @@ wheels = [
 
 [[package]]
 name = "manypens"
-version = "0.3.0"
-source = { editable = "." }
+version = "0.4.0"
+source = { editable = "packages/suite" }
+dependencies = [
+    { name = "manypens-core" },
+    { name = "manypens-draw" },
+]
+
+[package.optional-dependencies]
+postgres = [
+    { name = "manypens-core", extra = ["postgres"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "manypens-core", editable = "packages/core" },
+    { name = "manypens-core", extras = ["postgres"], marker = "extra == 'postgres'", editable = "packages/core" },
+    { name = "manypens-draw", editable = "packages/draw" },
+]
+provides-extras = ["postgres"]
+
+[[package]]
+name = "manypens-core"
+version = "0.4.0"
+source = { editable = "packages/core" }
 dependencies = [
     { name = "alembic" },
     { name = "argon2-cffi" },
     { name = "fastapi" },
-    { name = "jsonschema" },
     { name = "mcp" },
     { name = "opentelemetry-api" },
-    { name = "pillow" },
-    { name = "pycrdt" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-multipart" },
-    { name = "resvg-py" },
     { name = "sqlalchemy" },
-    { name = "uharfbuzz" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.optional-dependencies]
 postgres = [
     { name = "psycopg", extra = ["binary"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.14" },
+    { name = "argon2-cffi", specifier = ">=23.1" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "opentelemetry-api", specifier = ">=1.44,!=1.46.0" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+    { name = "python-multipart", specifier = ">=0.0.34" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32,<1" },
+]
+provides-extras = ["postgres"]
+
+[[package]]
+name = "manypens-draw"
+version = "0.4.0"
+source = { editable = "packages/draw" }
+dependencies = [
+    { name = "jsonschema" },
+    { name = "manypens-core" },
+    { name = "pillow" },
+    { name = "pycrdt" },
+    { name = "resvg-py" },
+    { name = "uharfbuzz" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "manypens-core", editable = "packages/core" },
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pycrdt", specifier = ">=0.14.13" },
+    { name = "resvg-py", specifier = ">=0.5" },
+    { name = "uharfbuzz", specifier = ">=0.57,<1" },
+]
+
+[[package]]
+name = "manypens-workspace"
+version = "0"
+source = { virtual = "." }
+dependencies = [
+    { name = "manypens" },
+]
+
+[package.optional-dependencies]
+postgres = [
+    { name = "manypens", extra = ["postgres"] },
 ]
 
 [package.dev-dependencies]
@@ -815,22 +892,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "alembic", specifier = ">=1.14" },
-    { name = "argon2-cffi", specifier = ">=23.1" },
-    { name = "fastapi", specifier = ">=0.115" },
-    { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "mcp", specifier = ">=2.3,<3" },
-    { name = "opentelemetry-api", specifier = ">=1.44,!=1.46.0" },
-    { name = "pillow", specifier = ">=13.0.0" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
-    { name = "pycrdt", specifier = ">=0.14.13" },
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "pydantic-settings", specifier = ">=2.6" },
-    { name = "python-multipart", specifier = ">=0.0.34" },
-    { name = "resvg-py", specifier = ">=0.5" },
-    { name = "sqlalchemy", specifier = ">=2.0" },
-    { name = "uharfbuzz", specifier = ">=0.57,<1" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32,<1" },
+    { name = "manypens", editable = "packages/suite" },
+    { name = "manypens", extras = ["postgres"], marker = "extra == 'postgres'", editable = "packages/suite" },
 ]
 provides-extras = ["postgres"]
 

@@ -213,9 +213,10 @@ PATHS = [
     ".gitignore",
     "!**.md",
     "docs/dependencies.md",
+    "docs/installation.md",
     "docs/reverse-proxy.md",
     "tests/**.md",
-    "THIRD_PARTY_NOTICES.md",
+    "packages/*/THIRD_PARTY_NOTICES.md",
 ]
 # The filter of docs.yml: every Markdown file, and the workflow itself
 DOCS_PATHS = ["**.md", ".github/workflows/docs.yml"]
@@ -240,19 +241,49 @@ NOT_READ = {
     # The workflow of the contributor license agreement names it for the contributors to sign;
     # ci.yml and its filter do not concern that workflow
     "CLA.md": {".github/workflows/cla.yml"},
-    "README.md": {
-        # The build takes it as the long description of the package; no content of it fails the
-        # build (the hook in hatch_build.py rewrites its links and refuses nothing)
-        "pyproject.toml",
-        "hatch_build.py",
-        # Compares the description of the built packages with README.md. What README.md can get
-        # wrong there is checked without a build, with the same conditions, by
-        # tests/test_package_description.py, one of the checks of docs.yml: a link that stays
-        # relative, a link to a file that does not exist, no .png image, and no link to exactly
-        # docs/index.md (with an anchor it is another address)
-        "tests/unit/test_package.py",
-        # A file of that name in the examples of the hygiene check
-        "tests/test_check_clean.py",
+    # A file of that name in the examples of the hygiene check
+    "README.md": {"tests/test_check_clean.py"},
+}
+# The README files of the packages (README.md of the repository is the one of the suite) and the
+# copies of TRADEMARKS.md in the directories of the packages, with the file they are copies of.
+# The build packs them whatever they say: the hook of every package names README.md and rewrites
+# the links of a description, refusing nothing, and the pyproject.toml of the packages name them
+# as description and license files. scripts/check_package.py names README.md as the name of a
+# description in a source distribution, scripts/dependencies.py the notice in the documents it
+# writes, and the tests of the packages compare the built packages with these files byte for
+# byte. What they can get wrong is checked without a build by tests/test_package_description.py,
+# one of the checks of docs.yml: a link that stays relative, a link to a file that does not exist,
+# no .png image, no link to exactly docs/index.md (with an anchor it is another address), and a
+# copy that is not the file at the top of the repository
+PACKAGE_FILES = {
+    f"packages/{package}/{name}"
+    for package in ("core", "draw", "suite")
+    for name in ("pyproject.toml", "hatch_build.py")
+}
+PACKAGE_TESTS = {"tests/unit/test_package.py", "tests/test_check_package.py"}
+NOT_READ["README.md"] |= PACKAGE_FILES | PACKAGE_TESTS | {"scripts/check_package.py"}
+NOT_READ |= {
+    "packages/core/README.md": PACKAGE_FILES | PACKAGE_TESTS | {"scripts/check_package.py"},
+    "packages/draw/README.md": {
+        "packages/core/hatch_build.py",
+        "packages/draw/hatch_build.py",
+        "packages/suite/hatch_build.py",
+        "packages/draw/pyproject.toml",
+        "scripts/check_package.py",
+        *PACKAGE_TESTS,
+    },
+    "TRADEMARKS.md": {"packages/core/pyproject.toml", "packages/draw/pyproject.toml"}
+    | PACKAGE_TESTS,
+    "packages/core/TRADEMARKS.md": {
+        "packages/core/pyproject.toml",
+        "packages/draw/pyproject.toml",
+        "scripts/dependencies.py",
+        *PACKAGE_TESTS,
+    },
+    "packages/draw/TRADEMARKS.md": {
+        "packages/draw/pyproject.toml",
+        "scripts/dependencies.py",
+        *PACKAGE_TESTS,
     },
 }
 NOT_READ |= {
@@ -260,8 +291,13 @@ NOT_READ |= {
     # writes): nothing reads their content. That the pages exist is checked by the link check of
     # docs.yml, since README.md and the index link them
     "CHANGELOG.md": {"tests/unit/test_package.py"},
-    "docs/index.md": {"pyproject.toml", "tests/unit/test_package.py"},
-    "docs/configuration.md": {"src/manypens/cli.py", "tests/unit/test_cli.py"},
+    "docs/index.md": {
+        "packages/core/pyproject.toml",
+        "packages/draw/pyproject.toml",
+        "packages/suite/pyproject.toml",
+        "tests/unit/test_package.py",
+    },
+    "docs/configuration.md": {"packages/core/src/manypens/cli.py", "tests/unit/test_cli.py"},
 }
 NOT_READ |= {
     # A check run by hand with Docker, not by ci.yml: it runs the commands of the guide to the move
@@ -269,17 +305,6 @@ NOT_READ |= {
     # command, a quoted message of `manypens init`) is checked without Docker by
     # tests/test_docker_move_guide.py, one of the checks of docs.yml
     "docs/installation.md": {"scripts/check_docker_move.py"},
-}
-NOT_READ |= {
-    # The notice on the name, the logo, and the icons, which the package carries as a license
-    # file: the build packs it whatever it says, and the tests of the package compare the packed
-    # file with this one byte for byte and name it as one of the license files. No content of it
-    # fails any of them
-    "TRADEMARKS.md": {
-        "pyproject.toml",
-        "tests/unit/test_package.py",
-        "tests/test_check_package.py",
-    },
 }
 # The tests of the package name these files among the top-level entries of the source
 # distribution, which holds every tracked file whatever it says: nothing reads their content
@@ -301,6 +326,8 @@ NOT_READ["docs/development.md"] = {
     "scripts/release_notes.py",
     ".github/workflows/packages.yml",
     ".github/workflows/audit.yml",
+    # The header of the workspace points to the section on the packages
+    "pyproject.toml",
 }
 # Readers outside the checks of the documentation that find Markdown files by a pattern, with the
 # files they find: none today. A new one is added here, and its files to the filter of ci.yml.
@@ -326,6 +353,7 @@ LIMITS = {
     "proxy": 20,
     "install": 15,
     "install-macos": 20,
+    "upgrade": 15,
     "docker-move": 20,
     "licenses": 5,
     "check-clean": 10,
@@ -398,7 +426,10 @@ def python_jobs(event: str) -> set[tuple[str, str]]:
 @pytest.mark.parametrize("event", ["push", "pull_request"])
 def test_the_slim_run_tests_python_3_12_on_sqlite(event: str) -> None:
     assert python_jobs(event) == {("3.12", "sqlite")}
-    assert started("install", event) == {(("python-version", "3.12"),)}
+    assert started("install", event) == {
+        (("packages", packages), ("python-version", "3.12"))
+        for packages in ("core", "core+draw", "suite")
+    }
     assert without_group(started("e2e", event)) == {(("database", "sqlite"),)}
 
 
@@ -408,10 +439,12 @@ def test_the_full_run_tests_python_3_12_on_both_databases_and_3_15_on_sqlite() -
         ("3.12", "postgresql"),
         ("3.15", "sqlite"),
     }
-    # Python 3.13 and 3.14 in the installation test
+    # Python 3.13 and 3.14 in the installation test of the suite; the platform alone and with
+    # Draw with 3.12
     assert started("install", "workflow_dispatch") == {
-        (("python-version", version),) for version in ("3.12", "3.13", "3.14", "3.15")
-    }
+        (("packages", "suite"), ("python-version", version))
+        for version in ("3.12", "3.13", "3.14", "3.15")
+    } | {(("packages", packages), ("python-version", "3.12")) for packages in ("core", "core+draw")}
     assert without_group(started("e2e", "workflow_dispatch")) == {
         (("database", "postgresql"),),
         (("database", "sqlite"),),
@@ -738,8 +771,8 @@ def tracked() -> list[str]:
 # The files that read others: code, scripts, tests, configuration (not this test and ci.yml,
 # which name the files of the filter to describe it)
 READERS = re.compile(
-    r"^(src|tests|scripts|web|\.github)/.*\.(py|sh|ts|tsx|js|mjs|cjs|json|toml|ya?ml|html)$"
-    r"|^(pyproject\.toml|hatch_build\.py)$"
+    r"^(packages|tests|scripts|web|\.github)/.*\.(py|sh|ts|tsx|js|mjs|cjs|json|toml|ya?ml|html)$"
+    r"|^pyproject\.toml$"
 )
 
 
@@ -785,7 +818,8 @@ def test_exactly_the_markdown_files_none_of_its_tests_reads_start_no_run() -> No
     read = {path for path in markdown if heavy_readers(path, texts)}
     started = {path for path in markdown if starts_a_run(patterns, path)}
     assert "docs/reverse-proxy.md" in read
-    assert {"docs/dependencies.md", "THIRD_PARTY_NOTICES.md"} <= read  # the license check
+    notices = {"packages/core/THIRD_PARTY_NOTICES.md", "packages/draw/THIRD_PARTY_NOTICES.md"}
+    assert {"docs/dependencies.md", *notices} <= read  # the license check
     assert {"README.md", "CLA.md", "TRADEMARKS.md", "docs/extending.md"} <= set(markdown) - read
     # Every mention of a path counts as reading, also in a comment or a docstring: the safe side,
     # since a file taken for read costs a run of ci.yml at most. A mention that reads nothing goes
@@ -812,7 +846,7 @@ def test_every_markdown_file_starts_the_checks_of_the_documentation() -> None:
     new = ["docs/a-new-page.md", "A-NEW-FILE.md", "docs/deep/er/page.md", "tests/fixtures/new.md"]
     assert not [path for path in markdown + new if not starts_a_run(DOCS_PATHS, path)]
     assert starts_a_run(DOCS_PATHS, ".github/workflows/docs.yml")
-    assert not starts_a_run(DOCS_PATHS, "src/manypens/cli.py")
+    assert not starts_a_run(DOCS_PATHS, "packages/core/src/manypens/cli.py")
     assert not starts_a_run(DOCS_PATHS, "docs/images/diagram.png")
     assert {name: job["timeout-minutes"] for name, job in workflow["jobs"].items()} == {"docs": 10}
     assert workflow["permissions"] == {"contents": "read"}
@@ -962,12 +996,15 @@ def test_the_filter_is_read_as_github_reads_it() -> None:
         "docs/extending.md": False,
         "docs/reverse-proxy.md": True,
         "docs/dependencies.md": True,
-        "THIRD_PARTY_NOTICES.md": True,
+        "packages/core/THIRD_PARTY_NOTICES.md": True,
+        "packages/a-new-package/THIRD_PARTY_NOTICES.md": True,
+        "THIRD_PARTY_NOTICES.md": False,
         "docs/THIRD_PARTY_NOTICES.md": False,
+        "packages/core/README.md": False,
         "docs/images/diagram.png": True,
         "docs/.gitkeep": True,
         "tests/e2e/fixtures/a-new-list.md": True,
-        "src/manypens/cli.py": True,
+        "packages/core/src/manypens/cli.py": True,
         ".github/workflows/ci.yml": True,
         ".dockerignore": True,
     }.items():
@@ -998,9 +1035,10 @@ def test_the_files_read_by_tests_are_found() -> None:
     # The generated documents: the script that writes and compares them, and the build, which
     # packs the notices as a license file. The link check reads them too, which changes nothing
     assert "scripts/dependencies.py" in heavy_readers("docs/dependencies.md", texts)
-    assert {"scripts/dependencies.py", "pyproject.toml"} <= heavy_readers(
-        "THIRD_PARTY_NOTICES.md", texts
-    )
+    for package in ("core", "draw"):
+        assert {"scripts/dependencies.py", f"packages/{package}/pyproject.toml"} <= heavy_readers(
+            f"packages/{package}/THIRD_PARTY_NOTICES.md", texts
+        )
     # A file in a subdirectory is also named by its file name and its directory, as a path is built
     # in Python; its file name alone, or the same name in another directory, is not it
     joined = {"a.py": 'DOC = ROOT / "docs" / "extending.md"'}
@@ -1049,6 +1087,22 @@ def test_a_manual_run_checks_the_move_to_docker_with_the_image_of_its_work_tree(
     assert (ROOT / "scripts" / "check_docker_move.py").is_file()
 
 
+def test_every_run_checks_the_update_from_0_3_with_the_commands_of_the_guide() -> None:
+    """scripts/upgrade_test.py runs in both sizes, without a condition, so a change of the
+    packages or of the guide that breaks the update of an installation of 0.3 fails the run of the
+    pull request; nothing skips the check or lets it fail quietly."""
+    job = ci()["jobs"]["upgrade"]
+    assert not {"if", "needs", "continue-on-error", "strategy"} & set(job), sorted(job)
+    for step in job["steps"]:
+        assert not {"if", "continue-on-error"} & set(step), step
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    assert runs == [
+        "uv sync --locked",
+        "uv run --no-sync python scripts/upgrade_test.py --python 3.12",
+    ]
+    assert (ROOT / "scripts" / "upgrade_test.py").is_file()
+
+
 def test_every_job_has_its_time_limit() -> None:
     limits = {name: job["timeout-minutes"] for name, job in ci()["jobs"].items()}
     assert limits == LIMITS
@@ -1065,6 +1119,7 @@ AUDIT = ROOT / ".github" / "workflows" / "audit.yml"
 AUDIT_PATHS = [
     "uv.lock",
     "pyproject.toml",
+    "packages/*/pyproject.toml",
     "web/package.json",
     "web/package-lock.json",
     ".github/workflows/audit.yml",
@@ -1093,9 +1148,16 @@ def test_the_audit_runs_on_a_change_of_the_dependencies_every_week_and_by_hand()
     assert re.fullmatch(r"\d+", hour)
     assert int(hour) < 24
     for path in AUDIT_PATHS:
-        assert (ROOT / path).is_file(), path
-        assert starts_a_run(AUDIT_PATHS, path), path
-    for path in ("src/manypens/cli.py", "web/src/App.tsx", "README.md", "web/node_modules/x.json"):
+        assert list(ROOT.glob(path)), path
+        for file in ROOT.glob(path):
+            assert starts_a_run(AUDIT_PATHS, str(file.relative_to(ROOT))), file
+    assert starts_a_run(AUDIT_PATHS, "packages/a-new-package/pyproject.toml")
+    for path in (
+        "packages/core/src/manypens/cli.py",
+        "packages/core/README.md",
+        "web/src/App.tsx",
+        "README.md",
+    ):
         assert not starts_a_run(AUDIT_PATHS, path), path
 
 

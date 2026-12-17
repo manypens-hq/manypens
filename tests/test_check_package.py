@@ -1,10 +1,13 @@
 """scripts/check_package.py unpacks the built packages and checks what is in them.
 
 The packages here are written by hand, small and without a build or a network: a repository with
-one commit, and a wheel and a source distribution that hold what a build of that commit would put
-into them. Each test changes one thing and expects the finding that names it; the last tests tie
-the script to this repository (the build configuration it reads, the workflow and the installation
-test that run it).
+one commit and two packages, as this repository has them (packages/<name>/ with its
+pyproject.toml): manypens-app, which carries both parts of the built web interface and copies of
+files from outside its directory, and the suite manypens, which holds no files and requires it.
+A wheel and a source distribution hold what a build of that commit would put into them. Each test
+changes one thing and expects the finding that names it; the last tests tie the script to this
+repository (the build configuration it reads, the workflow and the installation test that run
+it).
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import os
 import shlex
 import subprocess
 import tarfile
+import tomllib
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -28,35 +32,76 @@ from test_package_description import BUILD
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "1.2.3"
-WHEEL = f"manypens-{VERSION}-py3-none-any.whl"
-SDIST = f"manypens-{VERSION}.tar.gz"
-INFO = f"manypens-{VERSION}.dist-info"
+APP = "packages/app"
+TOP = f"manypens_app-{VERSION}"
+WHEEL = f"{TOP}-py3-none-any.whl"
+SDIST = f"{TOP}.tar.gz"
+INFO = f"{TOP}.dist-info"
+# What the source distribution and the wheel leave out of the directory of the package: what the
+# build hook puts there, the built parts of the web interface and the copies
+EXCLUDED = (
+    '"/src/manypens/static", "/src/manypens/draw/static", "/src/manypens/schema", '
+    '"/src/manypens/fonts"'
+)
 PYPROJECT = f"""\
+[project]
+name = "manypens-app"
+version = "{VERSION}"
+license-files = ["LICENSE"]
+
+[project.scripts]
+manypens = "manypens.app:app"
+
+[tool.hatch.build.hooks.custom]
+location = "packages/app"
+built = {{ "static" = "index.html", "draw/static" = "draw.js" }}
+copies = {{ "schema/board.json" = "schema/board.json", "fonts" = "assets/fonts" }}
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/manypens"]
+exclude = [{EXCLUDED}]
+
+[tool.hatch.build.targets.sdist]
+exclude = [{EXCLUDED}]
+"""
+SUITE_PYPROJECT = f"""\
 [project]
 name = "manypens"
 version = "{VERSION}"
 license-files = ["LICENSE"]
+dependencies = ["manypens-app=={VERSION}"]
+
+[project.optional-dependencies]
+fast = ["manypens-app[fast]=={VERSION}"]
+
+[tool.hatch.build.hooks.custom]
+location = "packages/suite"
+readme = "ABOUT.md"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/manypens"]
-exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"schema/board.json" = "manypens/schema/board.json"
-"assets/fonts" = "manypens/fonts"
-
-[tool.hatch.build.targets.sdist]
-exclude = ["/src/manypens/static", "/src/manypens/draw/static"]
+bypass-selection = true
 """
+# The parts of the built web interface in the small repository: both are carried by manypens-app
+PARTS = (
+    check_package.Part("manypens-app", f"{APP}/src/manypens/static", ("index.html",), "web/public"),
+    check_package.Part(
+        "manypens-app", f"{APP}/src/manypens/draw/static", ("draw.js", "draw.css"), None
+    ),
+)
 # The files of the commit
 TRACKED = {
-    "pyproject.toml": PYPROJECT,
-    "LICENSE": "The license.\n",
+    f"{APP}/pyproject.toml": PYPROJECT,
+    f"{APP}/LICENSE": "The license.\n",
+    f"{APP}/.env.example": "# MP_SECRET_KEY=\n",
+    f"{APP}/src/manypens/__init__.py": '"""The package."""\n',
+    f"{APP}/src/manypens/app.py": "def app() -> None:\n    return None\n",
+    "packages/suite/pyproject.toml": SUITE_PYPROJECT,
+    "packages/suite/LICENSE": "The license.\n",
     "ABOUT.md": "# ManyPens\n\nA whiteboard.\n",
-    ".gitignore": "src/manypens/static/\nsrc/manypens/draw/static/\n.env\ndist/\nbuild/\n",
-    ".env.example": "# MP_SECRET_KEY=\n",
-    "src/manypens/__init__.py": '"""The package."""\n',
-    "src/manypens/app.py": "def app() -> None:\n    return None\n",
+    ".gitignore": (
+        "packages/*/src/manypens/static/\npackages/*/src/manypens/draw/static/\n.env\ndist/\n"
+        "build/\n"
+    ),
     "schema/board.json": '{"type": "object"}\n',
     "assets/fonts/OFL.txt": "The license of the fonts.\n",
     "assets/fonts/Mini.ttf": "The data of a font.\n",
@@ -64,6 +109,12 @@ TRACKED = {
     "web/public/theme.js": "document.documentElement.dataset.theme = 'light';\n",
     "tests/test_app.py": "def test_app() -> None:\n    assert True\n",
     "scripts/tool.sh": "#!/bin/sh\nexit 0\n",
+}
+# The copies the build hook puts into the package, by their path in the source distribution
+COPIES = {
+    "src/manypens/schema/board.json": TRACKED["schema/board.json"],
+    "src/manypens/fonts/OFL.txt": TRACKED["assets/fonts/OFL.txt"],
+    "src/manypens/fonts/Mini.ttf": TRACKED["assets/fonts/Mini.ttf"],
 }
 # What the build of the web interface writes: the files with fixed names, files with hashed names
 # (the entry names the script, the script the font, which is a copy of a file of the commit), and
@@ -126,34 +177,71 @@ def extension(api):
 """
 
 
-def metadata(version: str = VERSION, metadata_version: str = "2.4", name: str = "manypens") -> str:
+def metadata(
+    version: str = VERSION,
+    metadata_version: str = "2.4",
+    name: str = "manypens-app",
+    requires: tuple[str, ...] = (),
+) -> str:
+    required = "".join(f"Requires-Dist: {requirement}\n" for requirement in requires)
     return (
         f"Metadata-Version: {metadata_version}\nName: {name}\nVersion: {version}\n"
-        "License-File: LICENSE\n\n# ManyPens\n"
+        f"License-File: LICENSE\n{required}\n# ManyPens\n"
     )
 
 
 def wheel_files(version: str = VERSION, **kwargs: str) -> dict[str, str]:
     """What a wheel of the commit holds."""
-    info = f"manypens-{version}.dist-info"
+    info = f"manypens_app-{version}.dist-info"
     return {
-        "manypens/__init__.py": TRACKED["src/manypens/__init__.py"],
-        "manypens/app.py": TRACKED["src/manypens/app.py"],
-        **{path.removeprefix("src/"): content for path, content in BUILT.items()},
-        "manypens/schema/board.json": TRACKED["schema/board.json"],
-        "manypens/fonts/OFL.txt": TRACKED["assets/fonts/OFL.txt"],
-        "manypens/fonts/Mini.ttf": TRACKED["assets/fonts/Mini.ttf"],
+        "manypens/__init__.py": TRACKED[f"{APP}/src/manypens/__init__.py"],
+        "manypens/app.py": TRACKED[f"{APP}/src/manypens/app.py"],
+        **{path.removeprefix("src/"): content for path, content in (BUILT | COPIES).items()},
         f"{info}/METADATA": metadata(version, **kwargs),
         f"{info}/WHEEL": "Wheel-Version: 1.0\n",
         f"{info}/RECORD": "manypens/__init__.py,sha256=abc,1\n",
         f"{info}/entry_points.txt": "[console_scripts]\nmanypens = manypens.app:app\n",
-        f"{info}/licenses/LICENSE": TRACKED["LICENSE"],
+        f"{info}/licenses/LICENSE": TRACKED[f"{APP}/LICENSE"],
     }
 
 
 def sdist_files(version: str = VERSION, **kwargs: str) -> dict[str, str]:
-    """What a source distribution of the commit holds."""
-    return TRACKED | BUILT | {"PKG-INFO": metadata(version, **kwargs)}
+    """What a source distribution of the commit holds: the files of the directory of the package
+    and the .gitignore of the repository (which hatchling always packs), the built parts and the
+    copies."""
+    own = {path[len(APP) + 1 :]: c for path, c in TRACKED.items() if path.startswith(APP + "/")}
+    return (
+        own
+        | {".gitignore": TRACKED[".gitignore"]}
+        | BUILT
+        | COPIES
+        | {"PKG-INFO": metadata(version, **kwargs)}
+    )
+
+
+SUITE_REQUIRES = (f"manypens-app=={VERSION}", f"manypens-app[fast]=={VERSION}; extra == 'fast'")
+
+
+def suite_files(version: str = VERSION) -> tuple[dict[str, str], dict[str, str]]:
+    """What the wheel and the source distribution of the suite hold: its metadata and its license,
+    and in the source distribution the description from outside its directory as README.md."""
+    info = f"manypens-{version}.dist-info"
+    requires = tuple(r.replace(VERSION, version) for r in SUITE_REQUIRES)
+    data = metadata(version, name="manypens", requires=requires)
+    wheel = {
+        f"{info}/METADATA": data,
+        f"{info}/WHEEL": "Wheel-Version: 1.0\n",
+        f"{info}/RECORD": f"{info}/METADATA,sha256=abc,1\n",
+        f"{info}/licenses/LICENSE": TRACKED["packages/suite/LICENSE"],
+    }
+    sdist = {
+        "pyproject.toml": SUITE_PYPROJECT,
+        "LICENSE": TRACKED["packages/suite/LICENSE"],
+        "README.md": TRACKED["ABOUT.md"],
+        ".gitignore": TRACKED[".gitignore"],
+        "PKG-INFO": data,
+    }
+    return wheel, sdist
 
 
 def write_wheel(directory: Path, files: dict[str, str | bytes], name: str = WHEEL) -> Path:
@@ -185,9 +273,10 @@ def built_in_rules_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A repository with one commit that holds TRACKED, and an ignored and an untracked file in
-    its work tree that no package may hold."""
+    its work tree that no package may hold. Its parts of the web interface are PARTS."""
+    monkeypatch.setattr(check_package, "PARTS", PARTS)
     root = tmp_path / "repo"
     for path, content in TRACKED.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -211,6 +300,14 @@ def repo(tmp_path: Path) -> Path:
     (root / ".env").write_text("MP_SECRET_KEY=x\n", encoding="utf-8")
     (root / "notes.txt").write_text("Not for anyone else.\n", encoding="utf-8")
     return root
+
+
+def configuration_only(directory: Path) -> Path:
+    """A directory with the pyproject.toml of the packages, and nothing else."""
+    for path in (f"{APP}/pyproject.toml", "packages/suite/pyproject.toml"):
+        (directory / path).parent.mkdir(parents=True, exist_ok=True)
+        (directory / path).write_text(TRACKED[path], encoding="utf-8")
+    return directory
 
 
 def run(repo: Path, *args: str | Path) -> int:
@@ -261,6 +358,128 @@ def test_nothing_is_left_behind_and_nothing_is_written_next_to_the_packages(
     assert os.environ.get("GIT_CEILING_DIRECTORIES") is None
 
 
+# --- Several packages ----------------------------------------------------------------------------
+
+
+def suite_dist(directory: Path, version: str = VERSION) -> tuple[Path, Path]:
+    wheel, sdist = suite_files(version)
+    return (
+        write_wheel(directory, wheel, f"manypens-{version}-py3-none-any.whl"),
+        write_sdist(directory, sdist, f"manypens-{version}.tar.gz"),
+    )
+
+
+def test_the_packages_of_the_repository_are_checked_each_against_its_own_configuration(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The suite holds no files: its wheel holds its metadata and its license, without entry
+    points, and its source distribution its description from outside its directory as
+    README.md."""
+    directory = dist(tmp_path, wheel_files(), sdist_files())
+    suite_dist(directory)
+    assert run(repo, "--require-tree", directory) == 0
+    assert capsys.readouterr().out.endswith("check_package: 4 package(s) clean\n")
+    # A file of the other package, or a module, in the wheel of the suite
+    wheel, sdist = suite_files()
+    wheel["manypens/app.py"] = TRACKED[f"{APP}/src/manypens/app.py"]
+    sdist["README.md"] = "# Another description\n"
+    write_wheel(directory, wheel, f"manypens-{VERSION}-py3-none-any.whl")
+    write_sdist(directory, sdist, f"manypens-{VERSION}.tar.gz")
+    assert run(repo, "--require-tree", directory) == 1
+    found = findings(capsys)
+    wheel_name, sdist_name = f"manypens-{VERSION}-py3-none-any.whl", f"manypens-{VERSION}.tar.gz"
+    assert (
+        f"{wheel_name}: manypens/app.py: outside the package () and manypens-{VERSION}.dist-info"
+        in found
+    )
+    assert any(
+        line.startswith(f"{sdist_name}: README.md: differs from ABOUT.md of the commit ")
+        for line in found
+    ), found
+
+
+def test_a_package_of_manypens_requires_the_others_in_exactly_its_version(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wheel, _ = suite_files()
+    info = f"manypens-{VERSION}.dist-info"
+    for requirement in ("manypens-app>=1.2.3", "manypens-app==1.2.2", "manypens_app[fast]"):
+        data = metadata(name="manypens", requires=(requirement,))
+        write_wheel(
+            tmp_path, wheel | {f"{info}/METADATA": data}, f"manypens-{VERSION}-py3-none-any.whl"
+        )
+        assert run(repo, "--no-tree", tmp_path / f"manypens-{VERSION}-py3-none-any.whl") == 1
+        assert findings(capsys) == [
+            f"manypens-{VERSION}-py3-none-any.whl: {info}/METADATA: Requires-Dist: {requirement}: "
+            f"a package of ManyPens requires the others in exactly its own version (=={VERSION})"
+        ]
+    # Other requirements may name a range
+    data = metadata(name="manypens", requires=("fastapi>=0.1", *SUITE_REQUIRES))
+    write_wheel(
+        tmp_path, wheel | {f"{info}/METADATA": data}, f"manypens-{VERSION}-py3-none-any.whl"
+    )
+    assert run(repo, "--no-tree", tmp_path / f"manypens-{VERSION}-py3-none-any.whl") == 0
+
+
+def test_a_package_that_is_not_one_of_the_repository_is_found(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = write_sdist(
+        tmp_path, sdist_files(name="manypens-other"), f"manypens_other-{VERSION}.tar.gz"
+    )
+    assert run(repo, "--no-tree", other) == 1
+    assert findings(capsys) == [
+        f"manypens_other-{VERSION}.tar.gz: "
+        "not a package of this repository (manypens, manypens-app)"
+    ]
+
+
+def test_the_file_name_of_a_package_has_the_normalized_name_with_underscores(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name = f"manypens-app-{VERSION}.tar.gz"
+    files = sdist_files()
+    package = tmp_path / name
+    with tarfile.open(package, "w:gz") as archive:
+        for path, content in files.items():
+            member = tarfile.TarInfo(f"manypens-app-{VERSION}/{path}")
+            member.size = len(content.encode())
+            archive.addfile(member, io.BytesIO(content.encode()))
+    assert run(repo, "--no-tree", package) == 2
+    assert "the file name is not the name of a wheel or source distribution" in (
+        capsys.readouterr().err
+    )
+    package = write_sdist(tmp_path / "other", files, f"Manypens_App-{VERSION}.tar.gz")
+    assert run(repo, "--no-tree", package) == 1
+    assert findings(capsys) == [
+        f"Manypens_App-{VERSION}.tar.gz: the file is named Manypens_App, expected manypens_app "
+        "(manypens-app)"
+    ]
+
+
+def test_the_build_version_is_put_into_the_pins_of_the_suite_as_well(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    version = "1.2.4.dev3+pr5.g0123456789ab"
+    wheel, sdist = suite_files(version)
+    sdist["pyproject.toml"] = SUITE_PYPROJECT.replace(VERSION, version)
+    directory = tmp_path / "dist"
+    write_wheel(directory, wheel, f"manypens-{version}-py3-none-any.whl")
+    write_sdist(directory, sdist, f"manypens-{version}.tar.gz")
+    assert run(repo, "--require-tree", "--build-version", version, directory) == 0
+    capsys.readouterr()
+    # Only the version line changed, not the pins: another change of the file
+    sdist["pyproject.toml"] = SUITE_PYPROJECT.replace(
+        f'version = "{VERSION}"', f'version = "{version}"'
+    )
+    write_sdist(directory, sdist, f"manypens-{version}.tar.gz")
+    assert run(repo, "--require-tree", "--build-version", version, directory) == 1
+    (found,) = findings(capsys)
+    assert found.startswith(
+        f"manypens-{version}.tar.gz: pyproject.toml: differs from packages/suite/pyproject.toml "
+    )
+
+
 # --- The repository ------------------------------------------------------------------------------
 
 
@@ -289,18 +508,18 @@ def test_a_change_that_is_not_committed_and_a_missing_file_are_found(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     changed = sdist_files() | {"src/manypens/app.py": "def app() -> None:\n    return 1\n"}
-    del changed["schema/board.json"]
+    del changed["src/manypens/schema/board.json"]
     del changed["src/manypens/draw/static/draw.css"]
     wheel = wheel_files() | {"manypens/app.py": "def app() -> None:\n    return 1\n"}
     del wheel["manypens/fonts/OFL.txt"]
     assert run(repo, dist(tmp_path, wheel, changed)) == 1
     found = findings(capsys)
     assert [line.split(" of the commit")[0].split(": built from")[0] for line in found] == [
-        f"{WHEEL}: manypens/app.py: differs from src/manypens/app.py",
+        f"{WHEEL}: manypens/app.py: differs from {APP}/src/manypens/app.py",
         f"{WHEEL}: manypens/fonts/OFL.txt: is missing (assets/fonts/OFL.txt",
-        f"{SDIST}: src/manypens/app.py: differs from src/manypens/app.py",
-        f"{SDIST}: schema/board.json: is missing (schema/board.json",
-        f"{SDIST}: src/manypens/draw/static/draw.css: the built web interface is missing",
+        f"{SDIST}: src/manypens/app.py: differs from {APP}/src/manypens/app.py",
+        f"{SDIST}: src/manypens/schema/board.json: is missing (schema/board.json",
+        f"{SDIST}: {APP}/src/manypens/draw/static/draw.css: the built web interface is missing",
     ]
 
 
@@ -320,14 +539,12 @@ def test_without_a_repository_the_comparison_is_skipped_and_the_output_says_so(
     """A package that was downloaded, or one built on purpose from a work tree with changes: the
     other checks run."""
     files = sdist_files("1.2.4") | {"src/manypens/draft.py": "VALUE = 1\n"}
-    package = write_sdist(tmp_path, files, "manypens-1.2.4.tar.gz")
+    package = write_sdist(tmp_path, files, "manypens_app-1.2.4.tar.gz")
     if how == "--no-tree":
         assert run(repo, "--no-tree", package) == 0
         said = "check_package: not compared with the repository (--no-tree)\n"
     else:
-        copy = tmp_path / "copy"
-        copy.mkdir()
-        (copy / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+        copy = configuration_only(tmp_path / "copy")
         assert run(copy, package) == 0
         said = f"check_package: not compared with the repository: {copy} is not a Git work tree, or"
     out = capsys.readouterr().out
@@ -344,9 +561,7 @@ def test_a_directory_inside_another_repository_is_not_taken_for_its_work_tree(
 ) -> None:
     """The unpacked sources of a package that lie inside some repository are not compared with
     the commit of that repository."""
-    inside = repo / "unpacked"
-    inside.mkdir()
-    (inside / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    inside = configuration_only(repo / "unpacked")
     assert run(inside, write_sdist(tmp_path, sdist_files())) == 0
     assert (
         f"not compared with the repository: {inside} is not the root of a Git work tree\n"
@@ -457,21 +672,21 @@ def test_a_link_and_a_path_that_leaves_the_archive_are_found_and_not_unpacked(
     sdist = write_sdist(tmp_path, sdist_files())
     with tarfile.open(sdist, "w:gz") as archive:
         for path, content in sdist_files().items():
-            member = tarfile.TarInfo(f"manypens-{VERSION}/{path}")
+            member = tarfile.TarInfo(f"{TOP}/{path}")
             member.size = len(content.encode())
             archive.addfile(member, io.BytesIO(content.encode()))
-        link = tarfile.TarInfo(f"manypens-{VERSION}/passwd")
+        link = tarfile.TarInfo(f"{TOP}/passwd")
         link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
         archive.addfile(link)
-        for name in (f"manypens-{VERSION}/../outside.txt", "elsewhere/file.txt"):
+        for name in (f"{TOP}/../outside.txt", "elsewhere/file.txt"):
             member = tarfile.TarInfo(name)
             member.size = 1
             archive.addfile(member, io.BytesIO(b"x"))
     assert run(repo, sdist) == 1
     assert findings(capsys) == [
-        f"{SDIST}: manypens-{VERSION}/passwd: a link, or a path that leaves the archive",
-        f"{SDIST}: manypens-{VERSION}/../outside.txt: a link, or a path that leaves the archive",
-        f"{SDIST}: elsewhere/file.txt: outside the directory manypens-{VERSION}/",
+        f"{SDIST}: {TOP}/passwd: a link, or a path that leaves the archive",
+        f"{SDIST}: {TOP}/../outside.txt: a link, or a path that leaves the archive",
+        f"{SDIST}: elsewhere/file.txt: outside the directory {TOP}/",
     ]
     assert not (tmp_path / "outside.txt").exists()
 
@@ -631,7 +846,7 @@ def test_a_missing_file_of_the_bundle_is_found(
     del wheel["manypens/static/index.html"]
     assert run(repo, "--no-tree", write_wheel(tmp_path, wheel)) == 1
     assert findings(capsys) == [
-        f"{WHEEL}: src/manypens/static/index.html: the built web interface is missing",
+        f"{WHEEL}: {APP}/src/manypens/static/index.html: the built web interface is missing",
         f"{WHEEL}: manypens/static/assets/Mini-EfGh5678.ttf: "
         "not named by any file of the built web interface",
         f"{WHEEL}: manypens/static/assets/index-AbCd1234.js: "
@@ -654,9 +869,7 @@ def test_with_require_tree_the_comparison_has_run_or_nothing_passes(
     assert compared in capsys.readouterr().out
 
     # No repository
-    copy = tmp_path / "copy"
-    copy.mkdir()
-    (copy / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    copy = configuration_only(tmp_path / "copy")
     assert run(copy, directory) == 0
     assert "not compared with the repository" in capsys.readouterr().out
     assert run(copy, "--require-tree", directory) == 2
@@ -666,9 +879,7 @@ def test_with_require_tree_the_comparison_has_run_or_nothing_passes(
     assert "clean" not in captured.out
 
     # A repository Git cannot read
-    broken = tmp_path / "broken"
-    broken.mkdir()
-    (broken / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    broken = configuration_only(tmp_path / "broken")
     (broken / ".git").mkdir()
     (broken / ".git" / "HEAD").write_text("nothing\n", encoding="utf-8")
     assert run(broken, "--require-tree", directory) == 2
@@ -883,13 +1094,20 @@ def test_other_excluded_directories_than_the_parts_of_the_interface_are_wrong_us
 ) -> None:
     """What the source distribution leaves out of the comparison with the commit is what the
     check of the built web interface covers, or nothing runs."""
-    for excluded in ('"/src/manypens/static"', '"/src/manypens/static", "/src/manypens/data"'):
-        both = '"/src/manypens/static", "/src/manypens/draw/static"'
-        assert PYPROJECT.count(both) == 2
-        changed = PYPROJECT.replace(both, excluded)
-        (repo / "pyproject.toml").write_text(changed, encoding="utf-8")
-        assert run(repo, "--no-tree", dist(tmp_path, wheel_files(), sdist_files())) == 2
-        assert "the parts of the built web interface are" in capsys.readouterr().err
+    directory = dist(tmp_path, wheel_files(), sdist_files())
+    pyproject = repo / APP / "pyproject.toml"
+    for excluded in (
+        EXCLUDED.replace(', "/src/manypens/fonts"', ""),
+        EXCLUDED + ', "/src/manypens/data"',
+    ):
+        assert PYPROJECT.count(EXCLUDED) == 2
+        pyproject.write_text(PYPROJECT.replace(EXCLUDED, excluded), encoding="utf-8")
+        assert run(repo, "--no-tree", directory) == 2
+        assert "but the build hook puts " in capsys.readouterr().err
+    # The parts the hook builds are the parts of the package
+    pyproject.write_text(PYPROJECT.replace(', "draw/static" = "draw.js"', ""), encoding="utf-8")
+    assert run(repo, "--no-tree", directory) == 2
+    assert "the parts of the built web interface of manypens-app are" in capsys.readouterr().err
 
 
 def test_a_directory_with_anything_but_packages_is_wrong_usage(
@@ -899,7 +1117,7 @@ def test_a_directory_with_anything_but_packages_is_wrong_usage(
     (directory / ".gitignore").write_text("*\n", encoding="utf-8")  # the build tool writes one
     assert run(repo, directory) == 0
     capsys.readouterr()
-    for name in ("manypens-1.2.2.zip", "notes.txt", "manypens-1.2.3-py3.egg"):
+    for name in ("manypens_app-1.2.2.zip", "notes.txt", "manypens_app-1.2.3-py3.egg"):
         (directory / name).write_text("x", encoding="utf-8")
         assert run(repo, directory) == 2
         assert f"holds more than packages ({name})" in capsys.readouterr().err
@@ -999,11 +1217,11 @@ def test_additional_rules_apply_to_the_unpacked_content_and_to_the_built_interfa
 def test_the_allow_list_applies_to_the_files_of_the_wheel_under_their_paths_in_the_repository(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An exception for src/manypens/texts.py covers manypens/texts.py of the wheel, and no other
-    file."""
+    """An exception for packages/app/src/manypens/texts.py covers manypens/texts.py of the wheel
+    of manypens-app, and no other file."""
     allow = tmp_path / "allow.toml"
     allow.write_text(
-        '[[allow]]\npath = "src/manypens/texts.py"\nreason = "The German texts."\n',
+        f'[[allow]]\npath = "{APP}/src/manypens/texts.py"\nreason = "The German texts."\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(check_clean, "DEFAULT_ALLOW_FILE", allow)
@@ -1022,7 +1240,7 @@ def test_the_allow_list_applies_to_the_files_of_the_wheel_under_their_paths_in_t
 def test_a_version_in_the_metadata_that_is_not_the_one_of_the_file_name_is_found(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    sdist = write_sdist(tmp_path, TRACKED | BUILT | {"PKG-INFO": metadata("1.2.4")})
+    sdist = write_sdist(tmp_path, sdist_files() | {"PKG-INFO": metadata("1.2.4")})
     wheel = write_wheel(tmp_path, wheel_files() | {f"{INFO}/METADATA": metadata("1.2.4")})
     assert run(repo, sdist, wheel) == 1
     assert findings(capsys) == [
@@ -1040,12 +1258,12 @@ def test_another_metadata_version_another_name_and_another_version_than_pyprojec
     assert found.startswith(f"{SDIST}: PKG-INFO: Metadata-Version: 2.5, expected 2.4 ")
 
     assert run(repo, write_sdist(tmp_path, sdist_files(name="manypens-next"))) == 1
-    assert findings(capsys) == [f"{SDIST}: PKG-INFO: Name: manypens-next, expected manypens"]
+    assert findings(capsys) == [f"{SDIST}: PKG-INFO: Name: manypens-next, expected manypens-app"]
 
-    newer = write_sdist(tmp_path / "newer", sdist_files("1.2.4"), "manypens-1.2.4.tar.gz")
+    newer = write_sdist(tmp_path / "newer", sdist_files("1.2.4"), "manypens_app-1.2.4.tar.gz")
     assert run(repo, newer) == 1
     assert findings(capsys) == [
-        "manypens-1.2.4.tar.gz: version 1.2.4, but pyproject.toml says 1.2.3"
+        "manypens_app-1.2.4.tar.gz: version 1.2.4, but pyproject.toml says 1.2.3"
     ]
 
 
@@ -1053,10 +1271,11 @@ def test_packages_of_different_versions_are_found(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     write_wheel(tmp_path / "dist", wheel_files())
-    write_sdist(tmp_path / "dist", sdist_files("1.2.4"), "manypens-1.2.4.tar.gz")
+    write_sdist(tmp_path / "dist", sdist_files("1.2.4"), "manypens_app-1.2.4.tar.gz")
     assert run(repo, "--no-tree", tmp_path / "dist") == 1
     assert findings(capsys) == [
-        f"the packages: have different versions ({WHEEL}: {VERSION}, manypens-1.2.4.tar.gz: 1.2.4)"
+        "the packages: have different versions "
+        f"({WHEEL}: {VERSION}, manypens_app-1.2.4.tar.gz: 1.2.4)"
     ]
 
 
@@ -1073,15 +1292,16 @@ def test_a_package_without_metadata_is_found(
 
 BUILD_VERSION = "1.2.4.dev3+pr5.g0123456789ab"
 BUILT_PYPROJECT = PYPROJECT.replace(f'version = "{VERSION}"', f'version = "{BUILD_VERSION}"', 1)
+BUILD_TOP = f"manypens_app-{BUILD_VERSION}"
 
 
 def build_version_dist(tmp_path: Path, pyproject: str = BUILT_PYPROJECT) -> Path:
-    """The packages of the commit, built with the version line of pyproject.toml set to
-    BUILD_VERSION."""
+    """The packages of manypens-app of the commit, built with the version line of its
+    pyproject.toml set to BUILD_VERSION."""
     directory = tmp_path / "dist"
-    write_wheel(directory, wheel_files(BUILD_VERSION), f"manypens-{BUILD_VERSION}-py3-none-any.whl")
+    write_wheel(directory, wheel_files(BUILD_VERSION), f"{BUILD_TOP}-py3-none-any.whl")
     sdist = sdist_files(BUILD_VERSION) | {"pyproject.toml": pyproject}
-    write_sdist(directory, sdist, f"manypens-{BUILD_VERSION}.tar.gz")
+    write_sdist(directory, sdist, f"{BUILD_TOP}.tar.gz")
     return directory
 
 
@@ -1092,18 +1312,18 @@ def test_with_the_build_version_its_one_line_in_pyproject_is_accepted(
     dist = build_version_dist(tmp_path)
     assert run(repo, "--require-tree", "--build-version", BUILD_VERSION, dist) == 0
     out = capsys.readouterr().out
-    assert f"with the version line of pyproject.toml set to {BUILD_VERSION}" in out
+    assert f"pyproject.toml of the packages set to {BUILD_VERSION} (--build-version)" in out
     assert out.endswith("check_package: 2 package(s) clean\n")
 
 
 def test_without_the_build_version_the_changed_pyproject_and_the_version_are_found(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    sdist = f"manypens-{BUILD_VERSION}.tar.gz"
+    sdist = f"{BUILD_TOP}.tar.gz"
     assert run(repo, "--require-tree", build_version_dist(tmp_path)) == 1
     found = findings(capsys)
-    assert f"{sdist}: pyproject.toml: differs from pyproject.toml of the commit " in "\n".join(
-        found
+    assert f"{sdist}: pyproject.toml: differs from {APP}/pyproject.toml of the commit " in (
+        "\n".join(found)
     )
     assert f"{sdist}: version {BUILD_VERSION}, but pyproject.toml says {VERSION}" in found
 
@@ -1111,7 +1331,7 @@ def test_without_the_build_version_the_changed_pyproject_and_the_version_are_fou
 @pytest.mark.parametrize(
     ("change", "old", "new"),
     [
-        ("another line too", 'name = "manypens"', 'name = "manypens-next"'),
+        ("another line too", 'license-files = ["LICENSE"]', 'license-files = ["LICENSE.txt"]'),
         ("a line more", "[project]\n", '[project]\nreadme = "ABOUT.md"\n'),
         (
             "the version line twice",
@@ -1144,7 +1364,7 @@ def test_packages_of_another_version_than_the_build_version_are_found(
     dist = build_version_dist(tmp_path)
     assert run(repo, "--require-tree", "--build-version", other, dist) == 1
     found = findings(capsys)
-    for name in (f"manypens-{BUILD_VERSION}.tar.gz", f"manypens-{BUILD_VERSION}-py3-none-any.whl"):
+    for name in (f"{BUILD_TOP}.tar.gz", f"{BUILD_TOP}-py3-none-any.whl"):
         assert f"{name}: version {BUILD_VERSION}, but the build version is {other}" in found
     # Packages of the version of pyproject.toml, from the commit as it is
     write_wheel(tmp_path / "plain", wheel_files())
@@ -1161,53 +1381,61 @@ def test_the_build_version_needs_the_comparison_and_a_version_line_in_the_commit
     dist = build_version_dist(tmp_path)
     assert run(repo, "--no-tree", "--build-version", BUILD_VERSION, dist) == 2
     assert "--build-version needs the comparison with the commit" in capsys.readouterr().err
-    (repo / "pyproject.toml").write_text(PYPROJECT.replace("version", "version-of"), "utf-8")
+    pyproject = repo / APP / "pyproject.toml"
+    pyproject.write_text(PYPROJECT.replace("version", "version-of"), "utf-8")
     subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=Ada", "-c", "user.email=ada@example.com",
          "commit", "--quiet", "-am", "chore: no version line"],
         check=True, capture_output=True,
     )  # fmt: skip
-    (repo / "pyproject.toml").write_text(PYPROJECT, "utf-8")
+    pyproject.write_text(PYPROJECT, "utf-8")
     assert run(repo, "--require-tree", "--build-version", BUILD_VERSION, dist) == 2
-    assert "--build-version: pyproject.toml of the commit: " in capsys.readouterr().err
+    assert f"--build-version: {APP}/pyproject.toml of the commit: " in capsys.readouterr().err
 
 
 # The check of the files of a GitHub release before they are uploaded, as a maintainer runs it in a
 # clean checkout of the tag (the development guide, "A release"; tests/test_docs_match_code.py
-# holds the guide to it): $version is the version of the tag, $wheel and $sdist the two files
+# holds the guide to it): $version is the version of the tag, ${files[@]} the files of the release
 RELEASE_CHECK = (
-    'uv run python scripts/check_package.py --require-tree --build-version "$version" '
-    '"$wheel" "$sdist"'
+    'uv run python scripts/check_package.py --require-tree --build-version "$version" "${files[@]}"'
 )
 
 
 def tag_and_build(repo: Path, tmp_path: Path, project: str, tag: str) -> tuple[str, Path, Path]:
-    """The packages of a tag as the workflow builds them: pyproject.toml of the commit says
-    `project`, scripts/build_version.py --write puts the version of the tag into the work tree,
-    and the packages hold that work tree. Afterwards the work tree is the clean checkout of the
-    tag again. The version of the tag, and the wheel and the source distribution."""
+    """The packages of manypens-app of a tag as the workflow builds them: the pyproject.toml of the
+    packages of the commit say `project`, scripts/build_version.py --write puts the version of the
+    tag into the work tree, and the packages hold that work tree. Afterwards the work tree is the
+    clean checkout of the tag again. The version of the tag, and the wheel and the source
+    distribution."""
     git = ["git", "-C", str(repo), "-c", "user.name=Ada", "-c", "user.email=ada@example.com"]
     if project != VERSION:
-        (repo / "pyproject.toml").write_text(PYPROJECT.replace(VERSION, project, 1), "utf-8")
+        for path in (f"{APP}/pyproject.toml", "packages/suite/pyproject.toml"):
+            (repo / path).write_text(TRACKED[path].replace(VERSION, project), "utf-8")
         subprocess.run([*git, "commit", "-qam", "version"], check=True, capture_output=True)
     subprocess.run([*git, "tag", tag], check=True, capture_output=True)
     assert build_version.main(["--root", str(repo), "--write", "tag", tag]) == 0
     version = tag.removeprefix("v")
-    built = (repo / "pyproject.toml").read_text(encoding="utf-8")
+    built = (repo / APP / "pyproject.toml").read_text(encoding="utf-8")
     directory = tmp_path / "release"
-    wheel = write_wheel(directory, wheel_files(version), f"manypens-{version}-py3-none-any.whl")
+    top = f"manypens_app-{version}"
+    wheel = write_wheel(directory, wheel_files(version), f"{top}-py3-none-any.whl")
     sdist_content = sdist_files(version) | {"pyproject.toml": built}
-    sdist = write_sdist(directory, sdist_content, f"manypens-{version}.tar.gz")
-    subprocess.run([*git, "checkout", "--quiet", "pyproject.toml"], check=True, capture_output=True)
+    sdist = write_sdist(directory, sdist_content, f"{top}.tar.gz")
+    subprocess.run([*git, "checkout", "--quiet", "packages"], check=True, capture_output=True)
     return version, wheel, sdist
 
 
-def release_check(version: str, wheel: Path, sdist: Path) -> list[str]:
+def release_check(version: str, *files: Path) -> list[str]:
     """The arguments of check_package.py in RELEASE_CHECK."""
     words = shlex.split(RELEASE_CHECK)
     assert words[:4] == ["uv", "run", "python", "scripts/check_package.py"]
-    values = {"$version": version, "$wheel": str(wheel), "$sdist": str(sdist)}
-    return [values.get(word, word) for word in words[4:]]
+    arguments = []
+    for word in words[4:]:
+        if word == "${files[@]}":
+            arguments += [str(file) for file in files]
+        else:
+            arguments.append(version if word == "$version" else word)
+    return arguments
 
 
 @pytest.mark.parametrize(
@@ -1229,7 +1457,7 @@ def test_the_files_of_a_release_and_of_a_release_candidate_pass_the_check_before
 def test_without_the_build_version_the_files_of_a_candidate_of_the_release_have_findings(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """At the tag vX.Y.ZrcN, pyproject.toml of the commit says X.Y.Z; the workflow built the
+    """At the tag vX.Y.ZrcN, the pyproject.toml of the commit say X.Y.Z; the workflow built the
     candidate with X.Y.ZrcN in it. Without the option the check reports that line and the
     version; where the tag is the version of pyproject.toml, the option changes nothing."""
     version, wheel, sdist = tag_and_build(repo, tmp_path, VERSION, "v1.2.3rc1")
@@ -1291,6 +1519,10 @@ def test_the_same_package_twice_and_a_broken_build_configuration_are_wrong_usage
     assert run(repo, tmp_path / "dist", sdist) == 2
     assert "a package is named twice" in capsys.readouterr().err
     assert run(tmp_path, sdist) == 2
+    assert "no package of ManyPens (packages/*/pyproject.toml)" in capsys.readouterr().err
+    broken = configuration_only(tmp_path / "broken")
+    (broken / APP / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+    assert run(broken, sdist) == 2
     assert "the build configuration cannot be read" in capsys.readouterr().err
     rules = tmp_path / "no-rules"
     rules.mkdir()
@@ -1302,29 +1534,62 @@ def test_the_same_package_twice_and_a_broken_build_configuration_are_wrong_usage
 
 
 def test_the_script_reads_the_build_configuration_of_this_repository() -> None:
-    config = check_package.Config.read(ROOT)
-    assert config.name == "manypens"
-    assert config.packages == ("src/manypens",)
-    # The built web interface: the parts the build hook adds
-    assert set(config.built) == {f"{BUILD.PACKAGE}/{part}" for part in BUILD.PARTS}
+    configs = check_package.Config.read_all(ROOT)
+    assert sorted(configs) == ["manypens", "manypens-core", "manypens-draw"]
+    core, draw, suite = configs["manypens-core"], configs["manypens-draw"], configs["manypens"]
+    assert (core.directory, draw.directory, suite.directory) == (
+        "packages/core",
+        "packages/draw",
+        "packages/suite",
+    )
+    assert core.packages == ("packages/core/src/manypens",)
+    assert draw.packages == ("packages/draw/src/manypens",)
+    assert suite.packages == ()
+    # The built web interface: the parts the build hook of each package adds
     parts = {part.directory: part for part in check_package.PARTS}
-    assert set(parts) == set(config.built)
-    for part, marker in BUILD.PARTS.items():
-        assert marker in parts[f"{BUILD.PACKAGE}/{part}"].entries
-    assert config.wheel_excluded == config.built
-    assert config.license_files == ("LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md")
-    assert config.in_wheel("src/manypens/cli.py") == "manypens/cli.py"
-    assert config.in_wheel("src/manypens/static/index.html") is None
-    assert config.in_wheel("assets/fonts/OFL.txt") == "manypens/draw/fonts/OFL.txt"
-    assert config.in_wheel("tests/conftest.py") is None
-    info = "manypens-0.1.0.dist-info"
-    for path in ("src/manypens/cli.py", "assets/fonts/OFL.txt", "schema/manypens-board-v1.json"):
-        target = config.in_wheel(path)
+    assert set(parts) == {*core.built, *draw.built}
+    for config in (core, draw):
+        pyproject = tomllib.loads((ROOT / config.directory / "pyproject.toml").read_text("utf-8"))
+        hook = pyproject["tool"]["hatch"]["build"]["hooks"]["custom"]
+        assert {f"{config.directory}/{BUILD.PACKAGE}/{part}" for part in hook["built"]} == set(
+            config.built
+        )
+        for part, marker in hook["built"].items():
+            assert marker in parts[f"{config.directory}/{BUILD.PACKAGE}/{part}"].entries
+        assert {part.package for part in config.parts} == {config.name}
+    assert (core.entry_points, draw.entry_points, suite.entry_points) == (True, True, True)
+    for config in (core, draw):
+        assert config.license_files == ("LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md")
+    assert suite.license_files == ("LICENSE",)
+    assert suite.readme == "README.md"
+    assert (core.readme, draw.readme) == (None, None)  # in the directory of the package
+    assert core.in_wheel("packages/core/src/manypens/cli.py") == "manypens/cli.py"
+    assert core.in_wheel("packages/core/src/manypens/static/index.html") is None
+    assert core.in_wheel("packages/draw/src/manypens/draw/tool.py") is None
+    assert draw.in_wheel("packages/draw/src/manypens/draw/tool.py") == "manypens/draw/tool.py"
+    assert draw.in_wheel("assets/fonts/OFL.txt") == "manypens/draw/fonts/OFL.txt"
+    assert draw.in_wheel("tests/conftest.py") is None
+    assert draw.in_source_distribution("assets/fonts/OFL.txt") == "src/manypens/draw/fonts/OFL.txt"
+    assert draw.in_source_distribution("packages/draw/LICENSE") == "LICENSE"
+    assert draw.in_source_distribution(".gitignore") == ".gitignore"
+    assert draw.in_source_distribution("README.md") is None
+    assert suite.in_source_distribution("README.md") == "README.md"
+    info = "manypens_draw-0.1.0.dist-info"
+    for path in (
+        "packages/draw/src/manypens/draw/tool.py",
+        "assets/fonts/OFL.txt",
+        "schema/manypens-board-v1.json",
+    ):
+        target = draw.in_wheel(path)
         assert target is not None
-        assert config.in_repository(target, info) == path
-    assert config.in_repository(f"{info}/licenses/LICENSE", info) == "LICENSE"
-    assert config.in_repository(f"{info}/METADATA", info) == f"{info}/METADATA"
-    assert config.in_repository("elsewhere/file.py", info) is None
+        assert draw.in_repository(target, "wheel", info) == path
+        sdist_member = draw.in_source_distribution(path)
+        assert sdist_member is not None
+        assert draw.in_repository(sdist_member, "sdist", info) == path
+    assert draw.in_repository(f"{info}/licenses/LICENSE", "wheel", info) == "packages/draw/LICENSE"
+    assert draw.in_repository(f"{info}/METADATA", "wheel", info) == f"{info}/METADATA"
+    assert draw.in_repository("elsewhere/file.py", "wheel", info) is None
+    assert suite.in_repository("README.md", "sdist", info) == "README.md"
 
 
 def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations() -> None:
@@ -1342,8 +1607,9 @@ def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations()
     for setting in ("publicDir", "assetsDir", "manifest", "assetFileNames", "chunkFileNames"):
         assert setting not in shell, setting
     build = (web / "scripts" / "build.mjs").read_text(encoding="utf-8")
-    assert '["vite.config.mjs", "static"]' in build
-    assert '["vite.draw.config.mjs", join("draw", "static")]' in build
+    assert 'core: { config: "vite.config.mjs", place: "static" },' in build
+    assert 'draw: { config: "vite.draw.config.mjs", place: join("draw", "static") },' in build
+    assert 'join(web, "..", "packages", name, "src", "manypens")' in build
     # Every part writes its manifest (Vite's default place, .vite/manifest.json in the output
     # directory), and the build runs with web/ as its root, the base of the sources it names
     assert (
@@ -1358,10 +1624,16 @@ def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations()
     assert 'root: fileURLToPath(new URL(".", import.meta.url)),' in tools  # web/
     assert "configFile: join(web, config),\n    root: web,\n" in build
     by_directory = {part.directory: part for part in check_package.PARTS}
-    assert by_directory["src/manypens/static"].public == "web/public"
-    assert by_directory["src/manypens/static"].entries == ("index.html",)
-    assert by_directory["src/manypens/draw/static"].public is None
-    assert by_directory["src/manypens/draw/static"].entries == ("draw.js", "draw.css")
+    shell, tool = "packages/core/src/manypens/static", "packages/draw/src/manypens/draw/static"
+    assert set(by_directory) == {shell, tool}
+    assert (by_directory[shell].package, by_directory[tool].package) == (
+        "manypens-core",
+        "manypens-draw",
+    )
+    assert by_directory[shell].public == "web/public"
+    assert by_directory[shell].entries == ("index.html",)
+    assert by_directory[tool].public is None
+    assert by_directory[tool].entries == ("draw.js", "draw.css")
     public = [path for path in (web / "public").rglob("*") if path.is_file()]
     assert len(public) >= 10
     for path in public:
@@ -1388,14 +1660,18 @@ def test_the_expected_metadata_version_is_the_one_the_other_checks_expect() -> N
     assert f'METADATA_VERSION = "{check_package.METADATA_VERSION}"\n' in package_tests
 
 
-def test_the_installation_test_checks_the_wheel_it_installs() -> None:
-    """Before the virtual environment is made; without the comparison with the commit, because the
-    installation test also runs on a work tree with changes."""
+def test_the_installation_test_checks_the_wheels_it_installs() -> None:
+    """Before the virtual environment is made, exactly the wheels it installs; without the
+    comparison with the commit, because the installation test also runs on a work tree with
+    changes."""
     script = (ROOT / "scripts" / "install_test.py").read_text(encoding="utf-8")
-    call = '[sys.executable, ROOT / "scripts" / "check_package.py", "--no-tree", wheel]'
+    call = '[sys.executable, ROOT / "scripts" / "check_package.py", "--no-tree", *wheels]'
     assert script.count(call) == 1
     body = script[script.index("def install_test(") :]
-    check = body.index("        check_wheel_content(wheel)\n")
-    assert body.index("wheel = build_wheel(") < check < body.index('run([base, "-m", "venv", venv]')
+    check = body.index("        check_wheel_content(wheels)\n")
+    found = body.index("wheels = find_wheels(wheels_dir.resolve(), packages, version)")
+    assert body.index("wheels_dir = build_wheels(") < found < check
+    assert check < body.index('run([base, "-m", "venv", venv]')
+    assert body.count('[python, "-m", "pip", "install", *wheels]') == 1
     section = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
     assert "scripts/install_test.py --python" in section

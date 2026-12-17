@@ -340,9 +340,10 @@ start_app() {
 }
 
 # The test build of the web interface (npm run build:test): the interface with the interfaces on window that the
-# browser tests and the load test use (web/draw/board/testHooks.ts). It goes to src/manypens/static and
-# src/manypens/draw/static, where the application of the checkout finds it (web/scripts/build.mjs); a package never
-# carries it (hatch_build.py builds the interface afresh, without them).
+# browser tests and the load test use (web/draw/board/testHooks.ts). Each part goes into its package
+# (packages/core/src/manypens/static, packages/draw/src/manypens/draw/static), where the application of the checkout
+# finds it (web/scripts/build.mjs); a package never carries it (hatch_build.py builds the interface afresh, without
+# them).
 build_web() {
     (
         cd web

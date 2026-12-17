@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CONFIG = ROOT / "src" / "manypens" / "log_config.json"
+CONFIG = ROOT / "packages" / "core" / "src" / "manypens" / "log_config.json"
 
 
 def test_log_lines_of_app_and_access_carry_a_timestamp():

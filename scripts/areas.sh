@@ -20,7 +20,8 @@ TEST_HELPER_MODULES=(
 
 # Python code linted with ruff-baseline.toml instead of the strict rules.
 BASELINE_LINT_PATHS=(
-    src tests/unit tests/e2e "${TEST_HELPER_MODULES[@]}" scripts/load_test.py
+    packages/core/src packages/draw/src tests/unit tests/e2e "${TEST_HELPER_MODULES[@]}"
+    scripts/load_test.py
 )
 
 # Carried-over Python code that is formatted as ruff-baseline.toml says
@@ -28,18 +29,19 @@ BASELINE_LINT_PATHS=(
 # of the carried-over code in BASELINE_LINT_PATHS is not formatted yet.
 BASELINE_FORMAT_PATHS=(tests/e2e)
 
-# New modules under src/ (excluded as a whole in pyproject.toml) that are held to
-# the strict lint rules as well: test.sh passes them to ruff explicitly.
+# New modules under packages/*/src/ (excluded as a whole in pyproject.toml) that
+# are held to the strict lint rules as well: test.sh passes them to ruff
+# explicitly.
 STRICT_SRC_PATHS=(
-    src/manypens/extensions.py src/manypens/core/registry.py
-    src/manypens/core/migrations src/manypens/draw/tool.py
-    src/manypens/draw/migrations src/manypens/core/interfaces.py
-    src/manypens/draw/pages.py src/manypens/core/events.py
-    src/manypens/core/adminlog.py src/manypens/core/images.py
-    src/manypens/core/quotas.py src/manypens/core/signin.py
-    src/manypens/core/providers.py src/manypens/draw/events.py
-    src/manypens/core/cleanup.py src/manypens/draw/guide.py
-    src/manypens/core/shutdown.py src/manypens/core/oauth.py
-    src/manypens/core/values.py src/manypens/draw/unused.py
-    src/manypens/core/wsframes.py src/manypens/draw/previews.py
+    packages/core/src/manypens/extensions.py packages/core/src/manypens/core/registry.py
+    packages/core/src/manypens/core/migrations packages/draw/src/manypens/draw/tool.py
+    packages/draw/src/manypens/draw/migrations packages/core/src/manypens/core/interfaces.py
+    packages/draw/src/manypens/draw/pages.py packages/core/src/manypens/core/events.py
+    packages/core/src/manypens/core/adminlog.py packages/core/src/manypens/core/images.py
+    packages/core/src/manypens/core/quotas.py packages/core/src/manypens/core/signin.py
+    packages/core/src/manypens/core/providers.py packages/draw/src/manypens/draw/events.py
+    packages/core/src/manypens/core/cleanup.py packages/draw/src/manypens/draw/guide.py
+    packages/core/src/manypens/core/shutdown.py packages/core/src/manypens/core/oauth.py
+    packages/core/src/manypens/core/values.py packages/draw/src/manypens/draw/unused.py
+    packages/core/src/manypens/core/wsframes.py packages/draw/src/manypens/draw/previews.py
 )

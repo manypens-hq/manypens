@@ -9,7 +9,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[1] / "src" / "manypens"
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGES = ROOT / "packages"  # every package of the repository, with its sources in src/
 HOME = ("core/texts.py", "DEFAULT_LANGUAGE")  # the one place
 
 
@@ -56,10 +57,16 @@ def literal_defaults(tree: ast.AST) -> list[tuple[int, str, str]]:
     return sorted(found)
 
 
+def in_package(path: Path) -> str:
+    """The path of a module of a package below its directory manypens, e.g. core/texts.py."""
+    package = path.relative_to(PACKAGES).parts[0]
+    return path.relative_to(PACKAGES / package / "src" / "manypens").as_posix()
+
+
 def test_no_language_default_is_repeated_as_a_literal() -> None:
     found = [
-        (path.relative_to(PACKAGE).as_posix(), name, line, value)
-        for path in sorted(PACKAGE.rglob("*.py"))
+        (in_package(path), name, line, value)
+        for path in sorted(PACKAGES.glob("*/src/manypens/**/*.py"))
         for line, name, value in literal_defaults(ast.parse(path.read_text("utf-8")))
     ]
     assert [(f, n) for f, n, _, _ in found] == [HOME], "use DEFAULT_LANGUAGE of manypens.core.texts"

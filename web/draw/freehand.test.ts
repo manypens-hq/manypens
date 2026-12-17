@@ -1,5 +1,5 @@
 // The freehand path in the browser (shapes.ts) is exactly the path of the reference
-// tests/unit/fixtures/freehand_strokes.json, against which the server PNG (src/manypens/draw/freehand.py) is checked as
+// tests/unit/fixtures/freehand_strokes.json, against which the server PNG (packages/draw/src/manypens/draw/freehand.py) is checked as
 // well. Points far apart get intermediate points.
 import { describe, expect, it } from "vitest";
 import { densify, generate } from "./board/shapes";

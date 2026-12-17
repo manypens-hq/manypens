@@ -1,0 +1,74 @@
+# manypens-draw: ManyPens Draw, the whiteboard, a tool of the platform manypens-core. All packages of the repository
+# have the same version and pin each other to it exactly (scripts/build_version.py).
+
+[build-system]
+# The pinned build backend of every package of the repository (packages/core/pyproject.toml says why).
+requires = ["hatchling==1.31.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "manypens-draw"
+version = "0.4.0"
+description = "ManyPens Draw, the whiteboard of ManyPens, a self-hosted collaborative whiteboard for people and agents."
+# The description is README.md with its relative links made absolute (hatch_build.py).
+dynamic = ["readme"]
+license = "AGPL-3.0-or-later"
+# THIRD_PARTY_NOTICES.md: the wheel carries third-party code and fonts (the bundled interface of Draw, the fonts, the
+# ported code of Rough.js); their license texts travel with it (scripts/dependencies.py writes the file).
+# TRADEMARKS.md: the notice on the name and the logo. LICENSE and TRADEMARKS.md are copies of the files at the top of
+# the repository (tests/unit/test_package.py).
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md"]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+dependencies = [
+    "manypens-core==0.4.0",
+    "pycrdt>=0.14.13",
+    "pillow>=13.0.0",
+    "jsonschema>=4.26.0",
+    "resvg-py>=0.5",
+    "uharfbuzz>=0.57,<1",
+]
+
+# The platform finds its tools in this group (manypens.core.registry).
+[project.entry-points."manypens.extensions"]
+"tool.draw" = "manypens.draw.tool:tool"
+
+[project.urls]
+Repository = "https://github.com/manypens-hq/manypens"
+Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/index.md"
+Changelog = "https://github.com/manypens-hq/manypens/blob/main/CHANGELOG.md"
+Issues = "https://github.com/manypens-hq/manypens/issues"
+
+# hatch_build.py: the description (README.md with absolute links), the built interface of Draw as
+# manypens/draw/static, and the files of the whiteboard from the top of the repository: the schema of the board format
+# and the fonts, as manypens/draw/schema and manypens/draw/fonts (src/manypens/draw/resources.py,
+# src/manypens/draw/tool.py). A wheel built from a checkout builds the interface with Node.js and npm; one built from
+# the source distribution takes what the source distribution holds.
+[tool.hatch.metadata.hooks.custom]
+location = "packages/draw"
+readme = "packages/draw/README.md"
+
+[tool.hatch.build.hooks.custom]
+location = "packages/draw"
+readme = "packages/draw/README.md"
+part = "draw"
+built = { "draw/static" = "draw.js" }
+copies = { "draw/schema/manypens-board-v1.json" = "schema/manypens-board-v1.json", "draw/fonts" = "assets/fonts" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/manypens"]
+# The development build of the interface of Draw; hatch_build.py adds a fresh build and the copies instead.
+exclude = ["/src/manypens/draw/static", "/src/manypens/draw/schema", "/src/manypens/draw/fonts"]
+
+# The source distribution is this directory as Git tracks it, with the built interface and the copies under
+# src/manypens/draw (added by hatch_build.py), and .gitignore of the top of the repository, which hatchling adds. The
+# whole source is the tag of the version in the repository.
+[tool.hatch.build.targets.sdist]
+exclude = ["/src/manypens/draw/static", "/src/manypens/draw/schema", "/src/manypens/draw/fonts"]

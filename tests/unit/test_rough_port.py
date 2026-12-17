@@ -1,4 +1,4 @@
-"""The Python port of rough.js (src/manypens/draw/rough.py) against the output of the real rough.js.
+"""The Python port of rough.js (packages/draw/src/manypens/draw/rough.py) against the output of the real rough.js.
 
 Reference: tests/unit/fixtures/rough_paths.json, generated with `node web/scripts/rough_fixtures.mjs` on arm64.
 The comparison is character by character. On another architecture the generator gives a few numbers that differ in

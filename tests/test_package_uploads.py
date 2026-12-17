@@ -72,17 +72,18 @@ def test_nothing_uploads_a_package() -> None:
     assert WORKFLOWS / "packages.yml" in workflows
     assert len(workflows) >= 4
     # Everything under .github (composite actions too), the scripts, the code and configuration
-    # in the root of the repository (the build hook, a Makefile), and the scripts of the web
-    # interface. The documentation is checked with its own tests.
+    # in the root of the repository and of each package (the build hooks), and the scripts of
+    # the web interface. The documentation is checked with its own tests.
     others = [p for p in (ROOT / ".github").rglob("*") if p.is_file()]
     others += [p for p in (ROOT / "scripts").rglob("*") if p.is_file() and p.suffix != ".pyc"]
     code = {".py", ".toml", ".cfg", ".ini", ".sh", ".json", ".yml", ".yaml", ".mk", ""}
     others += [p for p in ROOT.iterdir() if p.is_file() and p.suffix in code]
+    others += [p for p in (ROOT / "packages").glob("*/*") if p.is_file() and p.suffix in code]
     others += [ROOT / "web" / "package.json"]
     assert {
         WORKFLOWS / "ci.yml",
         WORKFLOWS / "packages.yml",
-        ROOT / "hatch_build.py",
+        ROOT / "packages" / "core" / "hatch_build.py",
         ROOT / "pyproject.toml",
     } <= set(others)
     for path in sorted(others):

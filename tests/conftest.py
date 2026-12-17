@@ -296,6 +296,7 @@ DOCS_MODULES = {
     "test_contribution_policy.py",  # the interim wording on external contributions
     "test_install_instructions.py",  # pip install in a virtual environment only
     "test_docker_move_guide.py",   # the commands of the move to Docker, as its check runs them
+    "test_upgrade_guide.py",       # the commands of the update from 0.3, as its check runs them
 }
 
 
@@ -328,6 +329,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_check_licenses.py",
         "test_check_package.py",
         "test_core_boundary.py",
+        "test_package_dependencies.py",
         "test_ended_session.py",
         "test_events.py",
         "test_install_instructions.py",
@@ -384,6 +386,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_dev_env.py",
         "test_docker_move_guide.py",
         "test_docs_match_code.py",
+        "test_upgrade_guide.py",
         "test_draw_mcp_boards.py",
         "test_end_after_a_broken_pool.py",
         "test_image_ids_in_paths.py",
