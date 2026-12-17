@@ -46,7 +46,7 @@ INDIRECT = {
     },
     "manypens-draw": {},
     "manypens-projects": {
-        "tzdata": "zoneinfo reads the time zones of the quiet hours from it where the system has none",
+        "tzdata": "zoneinfo reads the zones of the quiet hours from it where the system has none",
     },
 }
 

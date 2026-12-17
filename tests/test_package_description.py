@@ -1,14 +1,14 @@
 """The description of each package on the package index: its README with absolute links.
 
-The suite manypens has README.md of the repository as its description, manypens-core and
-manypens-draw their own (packages/<name>/README.md). The README files keep relative links and
-images for the repository. The package index shows the same text without the repository around it,
-so the build (hatch_build.py of each package, PackageDescriptionHook) makes every relative link
+The suite manypens has README.md of the repository as its description, manypens-core, manypens-draw,
+and manypens-projects their own (packages/<name>/README.md). The README files keep relative links
+and images for the repository. The package index shows the same text without the repository around
+it, so the build (hatch_build.py of each package, PackageDescriptionHook) makes every relative link
 absolute. Checked here, without building a package: what `absolute_links` does to links of every
 form, and that nothing relative is left of the README files of this repository, that every address
 into the repository names a file that exists, and that the result is what a package index accepts
-(Markdown as UTF-8 text with a content type it knows). tests/unit/test_package.py checks the same
-in the metadata of the built wheels and source distributions.
+(Markdown as UTF-8 text with a content type it knows). tests/unit/test_package.py checks the same in
+the metadata of the built wheels and source distributions.
 
 The addresses name the tag of the version, not the main branch: the description of a version leads
 to the files of that version. Nothing here asks the network for the tag; that every address names a
@@ -40,6 +40,7 @@ DESCRIPTIONS = {
     "manypens": ("packages/suite", "README.md"),
     "manypens-core": ("packages/core", "packages/core/README.md"),
     "manypens-draw": ("packages/draw", "packages/draw/README.md"),
+    "manypens-projects": ("packages/projects", "packages/projects/README.md"),
 }
 
 

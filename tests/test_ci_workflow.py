@@ -257,7 +257,7 @@ NOT_READ = {
 # copy that is not the file at the top of the repository
 PACKAGE_FILES = {
     f"packages/{package}/{name}"
-    for package in ("core", "draw", "suite")
+    for package in ("core", "draw", "projects", "suite")
     for name in ("pyproject.toml", "hatch_build.py")
 }
 PACKAGE_TESTS = {"tests/unit/test_package.py", "tests/test_check_package.py"}
@@ -267,21 +267,41 @@ NOT_READ |= {
     "packages/draw/README.md": {
         "packages/core/hatch_build.py",
         "packages/draw/hatch_build.py",
+        "packages/projects/hatch_build.py",
         "packages/suite/hatch_build.py",
         "packages/draw/pyproject.toml",
         "scripts/check_package.py",
         *PACKAGE_TESTS,
     },
-    "TRADEMARKS.md": {"packages/core/pyproject.toml", "packages/draw/pyproject.toml"}
+    "TRADEMARKS.md": {
+        "packages/core/pyproject.toml",
+        "packages/draw/pyproject.toml",
+        "packages/projects/pyproject.toml",
+    }
     | PACKAGE_TESTS,
     "packages/core/TRADEMARKS.md": {
         "packages/core/pyproject.toml",
         "packages/draw/pyproject.toml",
+        "packages/projects/pyproject.toml",
         "scripts/dependencies.py",
         *PACKAGE_TESTS,
     },
     "packages/draw/TRADEMARKS.md": {
         "packages/draw/pyproject.toml",
+        "scripts/dependencies.py",
+        *PACKAGE_TESTS,
+    },
+    "packages/projects/README.md": {
+        "packages/core/hatch_build.py",
+        "packages/draw/hatch_build.py",
+        "packages/projects/hatch_build.py",
+        "packages/suite/hatch_build.py",
+        "packages/projects/pyproject.toml",
+        "scripts/check_package.py",
+        *PACKAGE_TESTS,
+    },
+    "packages/projects/TRADEMARKS.md": {
+        "packages/projects/pyproject.toml",
         "scripts/dependencies.py",
         *PACKAGE_TESTS,
     },
@@ -294,6 +314,7 @@ NOT_READ |= {
     "docs/index.md": {
         "packages/core/pyproject.toml",
         "packages/draw/pyproject.toml",
+        "packages/projects/pyproject.toml",
         "packages/suite/pyproject.toml",
         "tests/unit/test_package.py",
     },
@@ -428,7 +449,7 @@ def test_the_slim_run_tests_python_3_12_on_sqlite(event: str) -> None:
     assert python_jobs(event) == {("3.12", "sqlite")}
     assert started("install", event) == {
         (("packages", packages), ("python-version", "3.12"))
-        for packages in ("core", "core+draw", "suite")
+        for packages in ("core", "core+draw", "core+projects", "suite")
     }
     assert without_group(started("e2e", event)) == {(("database", "sqlite"),)}
 
@@ -440,11 +461,14 @@ def test_the_full_run_tests_python_3_12_on_both_databases_and_3_15_on_sqlite() -
         ("3.15", "sqlite"),
     }
     # Python 3.13 and 3.14 in the installation test of the suite; the platform alone and with
-    # Draw with 3.12
+    # Draw or Projects with 3.12
     assert started("install", "workflow_dispatch") == {
         (("packages", "suite"), ("python-version", version))
         for version in ("3.12", "3.13", "3.14", "3.15")
-    } | {(("packages", packages), ("python-version", "3.12")) for packages in ("core", "core+draw")}
+    } | {
+        (("packages", packages), ("python-version", "3.12"))
+        for packages in ("core", "core+draw", "core+projects")
+    }
     assert without_group(started("e2e", "workflow_dispatch")) == {
         (("database", "postgresql"),),
         (("database", "sqlite"),),
@@ -1035,7 +1059,7 @@ def test_the_files_read_by_tests_are_found() -> None:
     # The generated documents: the script that writes and compares them, and the build, which
     # packs the notices as a license file. The link check reads them too, which changes nothing
     assert "scripts/dependencies.py" in heavy_readers("docs/dependencies.md", texts)
-    for package in ("core", "draw"):
+    for package in ("core", "draw", "projects"):
         assert {"scripts/dependencies.py", f"packages/{package}/pyproject.toml"} <= heavy_readers(
             f"packages/{package}/THIRD_PARTY_NOTICES.md", texts
         )

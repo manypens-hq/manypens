@@ -40,7 +40,7 @@ dependencies = [
 
 [project.urls]
 Repository = "https://github.com/manypens-hq/manypens"
-Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/projects.md"
+Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/index.md"
 Changelog = "https://github.com/manypens-hq/manypens/blob/main/CHANGELOG.md"
 Issues = "https://github.com/manypens-hq/manypens/issues"
 

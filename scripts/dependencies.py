@@ -49,9 +49,9 @@ NOTICES = {
     "manypens-draw": "packages/draw/THIRD_PARTY_NOTICES.md",
     "manypens-projects": "packages/projects/THIRD_PARTY_NOTICES.md",
 }
-# The packages whose part of the web interface bundles no code of other projects (their bundle takes
-# React and the rest from the shell at runtime), and that carry no fonts: what part 1 of their notices
-# says instead of the lists
+# The packages whose part of the web interface bundles no code of other projects (their bundle
+# takes React and the rest from the shell at runtime), and that carry no fonts: what part 1 of
+# their notices says instead of the lists
 NO_THIRD_PARTY_CODE = {
     "manypens-projects": (
         "Nothing: its part of the built web interface (`manypens/projects/static`) bundles no "
