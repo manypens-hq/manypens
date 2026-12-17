@@ -471,10 +471,19 @@ def test_write_changes_the_version_and_the_pins_of_every_package_and_nothing_els
     repo.tag("v0.0.9")
     code, values, err = run(repo, capsys, "--write", "pr", "5")
     assert code == 0
-    assert set(values) == {"channel", "version", "docker_tags"}
+    assert set(values) == {"channel", "version", "docker_tags", "packages", "files"}
     assert values["channel"] == "pr"
     assert values["docker_tags"] == f"pr-5 pr-5-{head[:12]}"
     version = values["version"]
+    assert values["packages"] == "manypens manypens-core manypens-draw"
+    assert values["files"].split() == [
+        f"manypens-{version}-py3-none-any.whl",
+        f"manypens-{version}.tar.gz",
+        f"manypens_core-{version}-py3-none-any.whl",
+        f"manypens_core-{version}.tar.gz",
+        f"manypens_draw-{version}-py3-none-any.whl",
+        f"manypens_draw-{version}.tar.gz",
+    ]
     assert repo.pyprojects() == {package: pyproject_of(package, version) for package in PACKAGES}
     assert '"manypens-core[postgres]==' + version + '"' in repo.pyproject("suite")
     assert 'target-version = "py312"' in repo.pyproject()
@@ -596,3 +605,36 @@ def test_the_packages_of_this_repository_have_their_version_line_in_project_and_
         assert changed.replace("9.9.9.dev1+g0123456789ab", version) == text
         pins += len(build_version.PIN.findall(text))
     assert pins == 4  # draw on core; the suite on core, on draw, and on core with its extra
+
+
+def test_the_files_are_named_and_sorted_as_the_build_and_sort_name_them() -> None:
+    names = ["manypens", "manypens-core", "manypens.Draw"]
+    files = build_version.distribution_files(names, "1.2.3.dev4+pr5.gabc")
+    assert files == [
+        "manypens-1.2.3.dev4+pr5.gabc-py3-none-any.whl",
+        "manypens-1.2.3.dev4+pr5.gabc.tar.gz",
+        "manypens_core-1.2.3.dev4+pr5.gabc-py3-none-any.whl",
+        "manypens_core-1.2.3.dev4+pr5.gabc.tar.gz",
+        "manypens_draw-1.2.3.dev4+pr5.gabc-py3-none-any.whl",
+        "manypens_draw-1.2.3.dev4+pr5.gabc.tar.gz",
+    ]
+    sorted_by_sort = subprocess.run(
+        ["sort"],
+        input="\n".join(reversed(files)) + "\n",
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "LC_ALL": "C"},
+    ).stdout.split()
+    assert sorted_by_sort == files
+
+
+def test_promote_names_no_files(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+    repo.commit("0.1.0")
+    repo.tag("v0.1.0")
+    published = repo.root.parent / "published"
+    published.write_text("v0.1.0\n", encoding="utf-8")
+    code, values, _ = run(repo, capsys, "promote", "v0.1.0", "--published", str(published))
+    assert code == 0
+    assert "files" not in values
+    assert "packages" not in values

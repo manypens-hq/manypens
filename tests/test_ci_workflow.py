@@ -213,6 +213,7 @@ PATHS = [
     ".gitignore",
     "!**.md",
     "docs/dependencies.md",
+    "docs/installation.md",
     "docs/reverse-proxy.md",
     "tests/**.md",
     "packages/*/THIRD_PARTY_NOTICES.md",
@@ -352,6 +353,7 @@ LIMITS = {
     "proxy": 20,
     "install": 15,
     "install-macos": 20,
+    "upgrade": 15,
     "docker-move": 20,
     "licenses": 5,
     "check-clean": 10,
@@ -424,7 +426,10 @@ def python_jobs(event: str) -> set[tuple[str, str]]:
 @pytest.mark.parametrize("event", ["push", "pull_request"])
 def test_the_slim_run_tests_python_3_12_on_sqlite(event: str) -> None:
     assert python_jobs(event) == {("3.12", "sqlite")}
-    assert started("install", event) == {(("python-version", "3.12"),)}
+    assert started("install", event) == {
+        (("packages", packages), ("python-version", "3.12"))
+        for packages in ("core", "core+draw", "suite")
+    }
     assert without_group(started("e2e", event)) == {(("database", "sqlite"),)}
 
 
@@ -434,10 +439,12 @@ def test_the_full_run_tests_python_3_12_on_both_databases_and_3_15_on_sqlite() -
         ("3.12", "postgresql"),
         ("3.15", "sqlite"),
     }
-    # Python 3.13 and 3.14 in the installation test
+    # Python 3.13 and 3.14 in the installation test of the suite; the platform alone and with
+    # Draw with 3.12
     assert started("install", "workflow_dispatch") == {
-        (("python-version", version),) for version in ("3.12", "3.13", "3.14", "3.15")
-    }
+        (("packages", "suite"), ("python-version", version))
+        for version in ("3.12", "3.13", "3.14", "3.15")
+    } | {(("packages", packages), ("python-version", "3.12")) for packages in ("core", "core+draw")}
     assert without_group(started("e2e", "workflow_dispatch")) == {
         (("database", "postgresql"),),
         (("database", "sqlite"),),
@@ -1078,6 +1085,22 @@ def test_a_manual_run_checks_the_move_to_docker_with_the_image_of_its_work_tree(
         "uv run --no-sync python scripts/check_docker_move.py manypens:local",
     ]
     assert (ROOT / "scripts" / "check_docker_move.py").is_file()
+
+
+def test_every_run_checks_the_update_from_0_3_with_the_commands_of_the_guide() -> None:
+    """scripts/upgrade_test.py runs in both sizes, without a condition, so a change of the
+    packages or of the guide that breaks the update of an installation of 0.3 fails the run of the
+    pull request; nothing skips the check or lets it fail quietly."""
+    job = ci()["jobs"]["upgrade"]
+    assert not {"if", "needs", "continue-on-error", "strategy"} & set(job), sorted(job)
+    for step in job["steps"]:
+        assert not {"if", "continue-on-error"} & set(step), step
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    assert runs == [
+        "uv sync --locked",
+        "uv run --no-sync python scripts/upgrade_test.py --python 3.12",
+    ]
+    assert (ROOT / "scripts" / "upgrade_test.py").is_file()
 
 
 def test_every_job_has_its_time_limit() -> None:

@@ -284,6 +284,54 @@ message instead of changing anything. To go back, restore the backup, or take th
 back with the newer version first
 ([Going back to an earlier version](operations.md#going-back-to-an-earlier-version)).
 
+### From 0.3 to 0.4
+
+Since 0.4 the package `manypens` holds no files of its own: it installs
+ManyPens in parts, `manypens-core` (the platform and the command `manypens`)
+and `manypens-draw` (the whiteboard), in its own version. Up to 0.3 the
+package `manypens` held all the files itself. An update of such an
+installation with pip's `--upgrade` (the command above, or `pipx upgrade
+manypens`) breaks it: pip installs the new parts first and then removes the
+old `manypens` with every file it had installed, which the new parts have
+just put in the same places. Afterwards the command `manypens` is gone (the
+shell says `command not found`) and `import manypens` ends with
+`ModuleNotFoundError: No module named 'manypens'`.
+
+So remove the old version first, then install the new one:
+
+```bash
+source ~/manypens-venv/bin/activate
+pip uninstall --yes manypens
+pip install manypens
+```
+
+The installation of [Running as a service](#running-as-a-service):
+
+```bash
+sudo /opt/manypens/venv/bin/pip uninstall --yes manypens
+sudo /opt/manypens/venv/bin/pip install manypens
+```
+
+A new virtual environment works as well; the data directory and
+`manypens.toml` are not part of it and stay as they are. pipx:
+`pipx reinstall manypens`. uv removes the old files before it puts in the new
+ones, so `uv tool upgrade manypens` and an upgrade with `uv pip` need nothing
+more. The same holds for the extra `postgres`: install
+`"manypens[postgres]"` again after the uninstall.
+
+If an installation was already updated with pip's `--upgrade` and fails like
+this, put the files of the parts back in the
+version of the installed `manypens`:
+
+```bash
+source ~/manypens-venv/bin/activate
+version="$(python -c 'import importlib.metadata; print(importlib.metadata.version("manypens"))')"
+pip install --force-reinstall --no-deps "manypens-core==$version" "manypens-draw==$version"
+```
+
+Later updates (0.4 to a newer version) work with the command above again: from then on the files belong to the parts, which the
+update replaces in place.
+
 ## Running as a service
 
 Always start the server with `manypens serve`, not with `uvicorn` directly.
@@ -669,6 +717,10 @@ or of a pull request has a version that is not on the package index
 pip cannot install such a version, and no release may open its database
 ([Pre-release images](#pre-release-images)). The way back from such an image
 is the data directory of before.
+
+A virtual environment of ManyPens 0.3 or older takes a version 0.4 or newer
+only after `sudo /opt/manypens/venv/bin/pip uninstall --yes manypens`
+([From 0.3 to 0.4](#from-03-to-04)).
 
 `docker compose down` removes the container and its network, not the volume.
 The data directory of before the move is kept as

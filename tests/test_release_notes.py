@@ -55,6 +55,7 @@ def test_a_release_is_installed_from_the_package_index() -> None:
     assert "`ghcr.io/manypens-hq/manypens:1.2.0`" in text
     assert "/blob/v1.2.0/docs/installation.md" in text
     assert "gh attestation verify manypens-1.2.0-py3-none-any.whl" in text
+    assert "(and so on for the others)" in text
     assert text.endswith("## Changes\n\n### Added\n\n- A board of many pens.\n")
 
 
@@ -82,7 +83,12 @@ def test_a_release_candidate_is_installed_from_its_checked_wheel() -> None:
     text = release_notes.notes("1.3.0rc2", CHANGELOG)
     assert "**A release candidate, for trials: not for production.**" in text
     assert "shasum -a 256 --check --ignore-missing SHA256SUMS" in text
-    assert 'pip install "./manypens-1.3.0rc2-py3-none-any.whl"' in text
+    # Every package of the repository from its wheel, the suite with the packages it installs
+    assert (
+        'pip install "./manypens-1.3.0rc2-py3-none-any.whl" '
+        '"./manypens_core-1.3.0rc2-py3-none-any.whl" "./manypens_draw-1.3.0rc2-py3-none-any.whl"\n'
+    ) in text
+    assert release_notes.package_names() == ["manypens", "manypens-core", "manypens-draw"]
     assert "manypens==" not in text
     assert "package index" not in text  # uploaded there only after the release is published
     assert text.index("shasum -a 256 --check") < text.index("pip install")
@@ -172,3 +178,8 @@ def test_the_script_writes_the_notes_and_fails_on_an_error(
 
     assert release_notes.main(["--changelog", str(tmp_path / "missing.md"), "1.2.0"]) == 1
     assert capsys.readouterr().out == ""
+
+
+def test_the_wheels_are_those_of_the_packages_given() -> None:
+    text = release_notes.notes("1.3.0rc2", CHANGELOG, packages=["manypens", "manypens-x.y"])
+    assert 'pip install "./manypens-1.3.0rc2-py3-none-any.whl" "./manypens_x_y-1.3.0rc2-' in text

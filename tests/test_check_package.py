@@ -1395,10 +1395,9 @@ def test_the_build_version_needs_the_comparison_and_a_version_line_in_the_commit
 
 # The check of the files of a GitHub release before they are uploaded, as a maintainer runs it in a
 # clean checkout of the tag (the development guide, "A release"; tests/test_docs_match_code.py
-# holds the guide to it): $version is the version of the tag, $wheel and $sdist the two files
+# holds the guide to it): $version is the version of the tag, ${files[@]} the files of the release
 RELEASE_CHECK = (
-    'uv run python scripts/check_package.py --require-tree --build-version "$version" '
-    '"$wheel" "$sdist"'
+    'uv run python scripts/check_package.py --require-tree --build-version "$version" "${files[@]}"'
 )
 
 
@@ -1426,12 +1425,17 @@ def tag_and_build(repo: Path, tmp_path: Path, project: str, tag: str) -> tuple[s
     return version, wheel, sdist
 
 
-def release_check(version: str, wheel: Path, sdist: Path) -> list[str]:
+def release_check(version: str, *files: Path) -> list[str]:
     """The arguments of check_package.py in RELEASE_CHECK."""
     words = shlex.split(RELEASE_CHECK)
     assert words[:4] == ["uv", "run", "python", "scripts/check_package.py"]
-    values = {"$version": version, "$wheel": str(wheel), "$sdist": str(sdist)}
-    return [values.get(word, word) for word in words[4:]]
+    arguments = []
+    for word in words[4:]:
+        if word == "${files[@]}":
+            arguments += [str(file) for file in files]
+        else:
+            arguments.append(version if word == "$version" else word)
+    return arguments
 
 
 @pytest.mark.parametrize(
@@ -1656,14 +1660,18 @@ def test_the_expected_metadata_version_is_the_one_the_other_checks_expect() -> N
     assert f'METADATA_VERSION = "{check_package.METADATA_VERSION}"\n' in package_tests
 
 
-def test_the_installation_test_checks_the_wheel_it_installs() -> None:
-    """Before the virtual environment is made; without the comparison with the commit, because the
-    installation test also runs on a work tree with changes."""
+def test_the_installation_test_checks_the_wheels_it_installs() -> None:
+    """Before the virtual environment is made, exactly the wheels it installs; without the
+    comparison with the commit, because the installation test also runs on a work tree with
+    changes."""
     script = (ROOT / "scripts" / "install_test.py").read_text(encoding="utf-8")
-    call = '[sys.executable, ROOT / "scripts" / "check_package.py", "--no-tree", wheel]'
+    call = '[sys.executable, ROOT / "scripts" / "check_package.py", "--no-tree", *wheels]'
     assert script.count(call) == 1
     body = script[script.index("def install_test(") :]
-    check = body.index("        check_wheel_content(wheel)\n")
-    assert body.index("wheel = build_wheel(") < check < body.index('run([base, "-m", "venv", venv]')
+    check = body.index("        check_wheel_content(wheels)\n")
+    found = body.index("wheels = find_wheels(wheels_dir.resolve(), packages, version)")
+    assert body.index("wheels_dir = build_wheels(") < found < check
+    assert check < body.index('run([base, "-m", "venv", venv]')
+    assert body.count('[python, "-m", "pip", "install", *wheels]') == 1
     section = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
     assert "scripts/install_test.py --python" in section

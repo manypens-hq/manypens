@@ -115,7 +115,7 @@ sections:
 | `web` | the unit tests of the web interface (Vitest), the type check, a production build |
 | `e2e` | the browser tests in Chromium and Firefox (Playwright) |
 | `proxy` | browser tests in Chromium through nginx, configured with the example of [Running behind nginx](reverse-proxy.md) |
-| `install` | the installation test: builds the wheel, [unpacks and checks it](#the-check-before-every-upload), installs it into a fresh virtual environment, starts the server from there, and checks it over HTTP and in Chromium; it ends with a failure after 9 minutes in all (`--time-limit` of `scripts/install_test.py`) |
+| `install` | the installation test: builds the wheels, [unpacks and checks them](#the-check-before-every-upload), installs the packages of `MP_TEST_INSTALL_PACKAGES` (`suite`, the default, `core+draw`, or `core`) into a fresh virtual environment, starts the server from there, and checks it over HTTP and, with Draw, in Chromium; it ends with a failure after 9 minutes in all (`--time-limit` of `scripts/install_test.py`) |
 | `licenses` | the license check (`scripts/check_licenses.py`): every dependency against the list of allowed licenses, and whether [Dependencies](dependencies.md) and the `THIRD_PARTY_NOTICES.md` of [`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and [`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md) are current |
 | `docs` | the checks of the documentation, see [below](#checking-the-documentation) |
 | `clean` | the hygiene check, see [below](#the-hygiene-check) |
@@ -320,34 +320,41 @@ that says why, for example
 `npm audit` has no such option: update the package, or the package that
 pulls it in.
 
-## Uploading the package
+## Uploading the packages
 
-The package is uploaded by hand, by a maintainer, and only as part of
+ManyPens is published as several packages of one version: `manypens-core`,
+`manypens-draw`, and the suite `manypens`, which installs the others in
+exactly its own version (each `pyproject.toml` pins them with `==`). They are
+uploaded together, by hand, by a maintainer, and only as part of
 [a release](#a-release): no workflow uploads to a package index. The files
 that are uploaded are the ones the workflow Packages built, checked, and
-attested for the tag.
+attested for the tag: a wheel and a source distribution of each package.
 
 ### The check before every upload
 
-Before every upload the wheel and the source distribution are unpacked and
+Before every upload the wheels and the source distributions are unpacked and
 checked. This is a fixed rule: no file is uploaded that
 `scripts/check_package.py` has not passed. For a release, the files of its
 GitHub release are checked as described under [A release](#a-release). Files
 of your own are built into an empty `dist/` and checked like this:
 
 ```bash
-uv build --wheel --out-dir dist
-uv build --sdist --out-dir dist
+uv build --all-packages --wheel --out-dir dist
+uv build --all-packages --sdist --out-dir dist
 uv run python scripts/check_package.py --require-tree dist/
 ```
 
 What is uploaded is what is in the files, not what the build was meant to
 put there, so the script unpacks each of them and checks the content:
 
-- The source distribution holds exactly the files of the commit that is
-  checked out, with their committed content, plus `PKG-INFO` and the built
-  web interface; the wheel holds the package, the built web interface, and
-  its metadata. An untracked or ignored file, or a change that is not
+- The source distribution of a package holds exactly the files of its
+  directory (`packages/<name>/`) in the commit that is checked out, with their
+  committed content, plus `PKG-INFO`, the `.gitignore` of the repository
+  (which the build backend adds), and what its build hook adds: the built
+  part of the web interface and the copies under `src/manypens/` (Draw: the
+  schema and the fonts). The wheel holds the modules of the package, those
+  additions, and its metadata. Each file is checked against the
+  configuration of its own package. An untracked or ignored file, or a change that is not
   committed, is a finding: build from a clean work tree, into an empty
   `dist/`.
 - The built web interface holds only what its build writes: the bundles,
@@ -361,8 +368,10 @@ put there, so the script unpacks each of them and checks the content:
   maps.
 - [The hygiene check](#the-hygiene-check) runs over the unpacked content,
   with the same rule sets as for the repository.
-- The file names and the metadata carry the same version, the one of
-  `pyproject.toml`, or the one of `--build-version`.
+- The file names and the metadata carry the same version, the one of the
+  `pyproject.toml` of the packages, or the one of `--build-version`; a
+  package that requires another package of ManyPens requires it in exactly
+  that version.
 
 It prints the SHA-256 of every file it checked; compare them with what the
 index shows after the upload. Exit code 0 means clean, 1 findings, 2 that
@@ -371,7 +380,7 @@ nothing could be checked. The header of the script describes every check.
 With `--require-tree` the script stops with exit code 2 if it cannot compare
 the files with the commit, for example because Git does not answer; without
 the option it would only say so and check the rest. Before an upload, always
-use it. `scripts/test.sh install` runs the script on the wheel it builds
+use it. `scripts/test.sh install` runs the script on the wheels it builds
 without the comparison (`--no-tree`), so that the installation test also runs
 on a work tree with changes.
 
@@ -422,8 +431,8 @@ TestPyPI: it shows how the package and its description look on an index. It
 is a trial only; what is on TestPyPI is not a release. The links and the
 image of the description lead to the files of the tag of the version; they
 work once that tag is public. After [the check](#the-check-before-every-upload),
-on a branch whose `pyproject.toml` says a version that is not on TestPyPI yet
-(for example `0.3.0.dev1`):
+on a branch whose packages say a version that is not on TestPyPI yet
+(for example `0.4.0.dev1`):
 
 ```bash
 unset UV_PUBLISH_URL UV_PUBLISH_INDEX UV_PUBLISH_CHECK_URL UV_PUBLISH_TOKEN \
@@ -447,21 +456,24 @@ set, and otherwise to the real index.
 
 ### Installing from TestPyPI
 
-To try an installation, take only ManyPens from TestPyPI and its dependencies
-from the real index. Install it into a new virtual environment, outside the
-checkout and its `.venv`, as in [Installation](installation.md#install-and-start).
-Replace X.Y.Z with the version you uploaded, for example 0.3.0.dev1:
+To try an installation, take only the packages of ManyPens from TestPyPI and
+their dependencies from the real index. Install them into a new virtual
+environment, outside the checkout and its `.venv`, as in
+[Installation](installation.md#install-and-start).
+Replace X.Y.Z with the version you uploaded, for example 0.4.0.dev1:
 
 ```bash
 version=X.Y.Z
 python3 -m venv ~/manypens-trial
 source ~/manypens-trial/bin/activate
-pip download --no-deps --index-url https://test.pypi.org/simple/ --dest ~/manypens-trial "manypens==$version"
-pip install ~/manypens-trial/"manypens-$version-py3-none-any.whl"
+pip download --no-deps --index-url https://test.pypi.org/simple/ --dest ~/manypens-trial "manypens==$version" "manypens-core==$version" "manypens-draw==$version"
+pip install ~/manypens-trial/"manypens-$version-py3-none-any.whl" ~/manypens-trial/"manypens_core-$version-py3-none-any.whl" ~/manypens-trial/"manypens_draw-$version-py3-none-any.whl"
 ```
 
-`--dest` puts the downloaded file into the directory of the trial, not into
-the current directory, which may be the checkout.
+`--dest` puts the downloaded files into the directory of the trial, not into
+the current directory, which may be the checkout. pip takes the packages of
+ManyPens from the files it is given, and the other dependencies from the
+real index.
 
 Name the version: without it pip takes the newest final release, and a
 pre-release only if there is nothing else.
@@ -473,9 +485,9 @@ a dependency would be installed, and its code run, instead of the real one.
 
 ## Pre-releases and releases on GitHub
 
-The workflow Packages (`.github/workflows/packages.yml`) builds the wheel,
-the source distribution, and the [Docker image](installation.md#docker) for
-four channels. It uploads nothing to a package index.
+The workflow Packages (`.github/workflows/packages.yml`) builds the wheels
+and the source distributions of all packages, and the
+[Docker image](installation.md#docker), for four channels. It uploads nothing to a package index.
 
 | Channel | Started by | Version | Image tags | GitHub release |
 |---|---|---|---|---|
@@ -487,10 +499,11 @@ four channels. It uploads nothing to a package index.
 A pull request from a fork runs no job of the workflow. A manual run builds
 and checks, and pushes nothing.
 
-The version in `pyproject.toml` stays the version of the next release. For pr
+The version in `packages/*/pyproject.toml` stays the version of the next release. For pr
 and edge, `scripts/build_version.py` derives a development version from it
-and the history (its header explains the parts) and writes it into
-`pyproject.toml` of the work tree of the run, never into a commit. A tag is
+and the history (its header explains the parts) and writes it, and the pins
+between the packages, into every `pyproject.toml` of the packages in the work tree
+of the run, never into a commit. A tag is
 built only if it is the commit checked out and `pyproject.toml` says its
 version (a release candidate may also have its release there). A release
 candidate is built only for the newest line: once its release or a newer one
@@ -508,12 +521,13 @@ of deriving a version lower than the releases that are out.
 
 Every run checks the packages as [before every upload](#the-check-before-every-upload),
 with `scripts/check_package.py --require-tree --build-version VERSION`: the
-option accepts the derived version line of `pyproject.toml` as the only
+option accepts the derived version and pins of the `pyproject.toml` files as the only
 difference from the commit. The image of each platform is then built from
-exactly that wheel on a runner of that platform, without emulation:
+exactly these wheels on a runner of that platform, without emulation:
 linux/amd64 on `ubuntu-24.04`, linux/arm64 on `ubuntu-24.04-arm` (the job
 platform, once for each). There it is started and checked
-(`scripts/check_image.sh`: health, version, user, clean stop), and only then
+(`scripts/check_image.sh`: health, the version of every package, Draw
+loaded, user, clean stop), and only then
 the job logs in to the registry and pushes the image by its digest, without
 a tag. The push builds once more from the cache of the same builder; it has
 to give the image configuration that was tested, and the pushed manifest has
@@ -524,15 +538,16 @@ these two, and attests the build provenance of the index and of the files;
 `gh attestation verify` checks it. The image that is published is therefore
 the one that was started, on both platforms.
 
-To build the image locally, from the work tree or from a checked wheel:
+To build the image locally, from the work tree or from checked wheels:
 
 ```bash
 docker build --tag manypens:local .
 docker buildx build --build-arg WHEEL_SOURCE=dist --build-context dist=wheel/ --tag manypens:local .
 ```
 
-With `WHEEL_SOURCE=dist` the build context `dist` has to hold exactly one
-wheel; the build argument `WHEEL_SHA256` makes the build check its SHA-256.
+With `WHEEL_SOURCE=dist` the build context `dist` has to hold the wheels of
+all packages and their `SHA256SUMS`, nothing else; the build checks every
+wheel against it.
 
 `scripts/check_docker_move.py` runs the commands of
 [Moving a pip installation to Docker](installation.md#moving-a-pip-installation-to-docker)
@@ -550,6 +565,18 @@ uv run python scripts/check_docker_move.py manypens:local
 
 `tests/test_docker_move_guide.py` makes sure, without Docker, that the check
 still runs every step of the guide as it is written.
+
+`scripts/upgrade_test.py` runs the commands of
+[From 0.3 to 0.4](installation.md#from-03-to-04): it installs `manypens==0.3.0`
+from the package index into fresh virtual environments and updates them to
+the wheels of the work tree with pip as the guide says, with `uv pip`, and with
+pip's `--upgrade` followed by the repair of the guide. It needs the package
+index and takes about a minute; the job "Update from 0.3" of the workflow CI
+runs it in every run:
+
+```bash
+uv run python scripts/upgrade_test.py
+```
 
 The workflow Image cleanup (`.github/workflows/images-cleanup.yml`) deletes
 the images of closed pull requests (`pr-P` and every `pr-P-HASH`), when a pull
@@ -572,12 +599,13 @@ the workflow built, upload exactly these files by hand. The upload of a
 release candidate to the package index is the rehearsal of the upload of the
 release.
 
-1. On `main`, `pyproject.toml` says the version, `CHANGELOG.md` has its
-   section, and the last run of the workflow Audit is green
+1. On `main`, the `pyproject.toml` of every package says the version (and
+   pins the other packages to it; `scripts/build_version.py` checks that),
+   `CHANGELOG.md` has its section, and the last run of the workflow Audit is green
    ([Known vulnerabilities](#known-vulnerabilities)).
 2. For a release candidate, push the tag `vX.Y.ZrcN`. The workflow publishes
-   the image `X.Y.ZrcN` and a pre-release on GitHub with the wheel, the
-   source distribution, and `SHA256SUMS`. A pre-release is published at
+   the image `X.Y.ZrcN` and a pre-release on GitHub with the wheels, the
+   source distributions, and `SHA256SUMS`. A pre-release is published at
    once, not as a draft: anyone can download its files before the upload,
    and GitHub never marks it as the latest release. Upload its files as in
    step 4. On the package index, pip takes a release candidate only when it
@@ -585,7 +613,7 @@ release.
    `--pre`; an installation without either stays on the newest release.
 3. For the release, push the tag `vX.Y.Z`. The workflow builds and checks as
    for every channel, pushes the image as `X.Y.Z-candidate` only, and creates
-   a draft release with the three files. No image tag `X.Y.Z` or `latest`
+   a draft release with these files. No image tag `X.Y.Z` or `latest`
    exists yet.
 4. Upload the files of the GitHub release (the pre-release, or the draft of
    the release) to the package index, by hand. This is the usual way: the
@@ -593,7 +621,7 @@ release.
    package index and on the release, and the text of the release stays
    true. In a clean checkout of the tag (`git status` shows nothing),
    download them, check them against `SHA256SUMS`, verify the attestation of
-   each, and run the check before every upload over exactly these two files.
+   each, and run the check before every upload over exactly these files.
    A draft is visible only to those who may write to the repository: `gh`
    has to be logged in (`gh auth login`) with such an account.
 
@@ -610,35 +638,41 @@ release.
    mkdir "$release"
    gh release download "v$version" --repo manypens-hq/manypens --dir "$release"
    (cd "$release" && shasum -a 256 --check --strict SHA256SUMS)
-   wheel="$release/manypens-$version-py3-none-any.whl"
-   sdist="$release/manypens-$version.tar.gz"
-   for file in "$wheel" "$sdist"; do
+   files=()
+   for package in manypens_core manypens_draw manypens; do
+     files+=("$release/$package-$version-py3-none-any.whl" "$release/$package-$version.tar.gz")
+   done
+   for file in "${files[@]}"; do
      gh attestation verify "$file" --repo manypens-hq/manypens \
        --signer-workflow manypens-hq/manypens/.github/workflows/packages.yml \
        --source-ref "refs/tags/v$version" --source-digest "$(git rev-parse "v$version^{commit}")" \
        --deny-self-hosted-runners
    done
-   uv run python scripts/check_package.py --require-tree --build-version "$version" "$wheel" "$sdist"
+   uv run python scripts/check_package.py --require-tree --build-version "$version" "${files[@]}"
    ```
 
    `shasum` is there on macOS and on most Linux systems (it comes with
    Perl), unlike `sha256sum`, which macOS has only in newer versions and
    with options of its own. The attestation of the workflow covers the
    files of `SHA256SUMS`, one by one; `SHA256SUMS` itself stays out of the
-   check of the packages, so the two files are named one by one. Add any
-   further checks of your own.
+   check of the packages, so the files are named one by one, in `files`: the
+   wheel and the source distribution of each package (file names with `_`
+   for `-`). The packages come in the order of the upload, the suite
+   `manypens` last, so that the index never offers the suite before the
+   packages it requires. Add any further checks of your own.
 
    `--build-version "$version"` is the option the workflow checked its
    files with: before it builds, it writes the version of the tag into the
-   line `version = "..."` of `pyproject.toml`. For a release candidate whose
-   `pyproject.toml` says the version of its release (`X.Y.Z` at the tag
-   `vX.Y.ZrcN`), that line is the one difference between the files and the
-   checkout, and the option accepts exactly it; without it the check reports
-   `pyproject.toml` and the version. Where `pyproject.toml` says the version
-   of the tag already, the option changes nothing.
+   line `version = "..."` and the pins of the `pyproject.toml` of each
+   package. For a release candidate whose packages say the version of its
+   release (`X.Y.Z` at the tag `vX.Y.ZrcN`), those lines are the one
+   difference between the files and the checkout, and the option accepts
+   exactly them; without it the check reports `pyproject.toml` and the
+   version. Where the packages say the version of the tag already, the
+   option changes nothing.
 
    Every command has to succeed. If one fails, stop: upload nothing. Then,
-   in the same shell, upload exactly these two files to the upload address
+   in the same shell, upload exactly these files to the upload address
    of the real index, the dry run first (see
    [Uploading by hand](#uploading-by-hand)), with an API token of the real
    index:
@@ -648,8 +682,8 @@ release.
      UV_PUBLISH_USERNAME UV_PUBLISH_PASSWORD UV_KEYRING_PROVIDER
    if uv --version | awk '{ split($2, v, "."); ok = (v[1] + 0 > 0 || v[2] + 0 > 13 ||
        (v[2] + 0 == 13 && v[3] + 0 >= 2)) } END { exit ok ? 0 : 1 }'; then
-     uv publish --dry-run --publish-url https://upload.pypi.org/legacy/ "$wheel" "$sdist" &&
-       uv publish --publish-url https://upload.pypi.org/legacy/ "$wheel" "$sdist"
+     uv publish --dry-run --publish-url https://upload.pypi.org/legacy/ "${files[@]}" &&
+       uv publish --publish-url https://upload.pypi.org/legacy/ "${files[@]}"
    else
      echo "Nothing was uploaded: this needs uv 0.13.2 or newer, not $(uv --version 2>&1)." >&2
      echo "Update uv the way it was installed: brew upgrade uv (Homebrew)," >&2
@@ -665,15 +699,23 @@ release.
    the token instead of pasting it. Nothing was uploaded: run the commands
    of the upload again, in the same shell.
 
+   `uv publish` uploads the files one by one, in the order of `files`. Each
+   package has a project of its own on the index, and the token has to
+   cover all of them. The first upload of a new package needs a token for
+   the whole account: a token for one project exists only once the project
+   does. If the upload stops
+   halfway, run the commands of the upload again: the index answers a file
+   it has already with success and leaves it as it is, as long as it is the
+   same file.
+
 5. Only if the files of the draft cannot be taken: build and check your own
    on the checked-out tag, as described under
    [The check before every upload](#the-check-before-every-upload) (`dist/`
-   holds the wheel and the source distribution, nothing else), and upload
-   them in the same way, with `dist/*` in place of `"$wheel" "$sdist"`.
-   Then the draft no longer offers what the package index has, and its
-   text, which says that the attached files were built by the workflow and
-   how to verify their attestation, no longer holds. Replace its files and
-   its `SHA256SUMS` with yours, and its text: with `--replaced`,
+   holds the wheels and the source distributions, nothing else). Then the
+   draft no longer offers what the package index will have, and its text,
+   which says that the attached files were built by the workflow and how to
+   verify their attestation, no longer holds. Replace its files and its
+   `SHA256SUMS` with yours, and its text: with `--replaced`,
    `scripts/release_notes.py` writes the same text with a sentence saying
    that the attached files are the ones on the package index, with their
    SHA-256 sums in `SHA256SUMS`. Still on the checked-out tag:
@@ -683,14 +725,19 @@ release.
    own="$HOME/release-$version-own"
    mkdir "$own"
    (cd dist && shasum -a 256 -- *.whl *.tar.gz) > "$own/SHA256SUMS"
-   gh release upload "v$version" --repo manypens-hq/manypens --clobber \
-     "dist/manypens-$version-py3-none-any.whl" "dist/manypens-$version.tar.gz" \
-     "$own/SHA256SUMS"
+   files=()
+   for package in manypens_core manypens_draw manypens; do
+     files+=("dist/$package-$version-py3-none-any.whl" "dist/$package-$version.tar.gz")
+   done
+   gh release upload "v$version" --repo manypens-hq/manypens --clobber "${files[@]}" "$own/SHA256SUMS"
    python3 scripts/release_notes.py --replaced "$version" > "$own/notes.md"
    gh release edit "v$version" --repo manypens-hq/manypens --notes-file "$own/notes.md"
    ```
 
-   The image stays the one built from the wheel of the workflow, and the
+   Then, in the same shell, upload these files with the commands of the
+   upload in step 4: `files` names them now.
+
+   The image stays the one built from the wheels of the workflow, and the
    attestation of the files covers only the files of the workflow. This
    step is for a release only: a release candidate whose files cannot be
    taken is replaced by the next release candidate, with a tag of its own.

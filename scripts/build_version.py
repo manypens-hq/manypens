@@ -63,6 +63,12 @@ The output is one line per value, for $GITHUB_OUTPUT:
     channel=edge
     version=0.1.1.dev3+g0123456789ab
     docker_tags=edge
+    packages=manypens manypens-core manypens-draw
+    files=manypens-0.1.1.dev3+g0123456789ab-py3-none-any.whl manypens-0.1.1.dev3+g... (and so on)
+
+packages names the packages of the work tree (sorted), files the wheel and the source
+distribution that the build of each has (sorted as `LC_ALL=C sort` sorts them): the files that
+the workflow expects, nothing more and nothing less. promote builds nothing and says neither.
 
 Without --write nothing is written. With it the version is put into the pyproject.toml of every
 package in the work tree, unless it is there already: into the one line `version = "..."` of the
@@ -84,6 +90,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -165,6 +172,27 @@ def package_files(root: Path) -> list[Path]:
     if not files:
         raise VersionError(f"{root} has no package ({PACKAGES})")
     return files
+
+
+def package_names(root: Path) -> list[str]:
+    """The names of the packages of ManyPens in `root`, sorted."""
+    names = []
+    for file in package_files(root):
+        try:
+            names.append(tomllib.loads(file.read_text(encoding="utf-8"))["project"]["name"])
+        except (OSError, tomllib.TOMLDecodeError, KeyError) as exc:
+            raise VersionError(f"{file} names no package: {exc}") from exc
+    return sorted(names)
+
+
+def distribution_files(names: Sequence[str], version: str) -> list[str]:
+    """The wheel and the source distribution of each package in `version`, sorted: the file names
+    a build backend gives them (the name normalized with underscores, PEP 427 and PEP 625)."""
+    files = []
+    for name in names:
+        stem = re.sub(r"[-_.]+", "_", name).lower()
+        files += [f"{stem}-{version}-py3-none-any.whl", f"{stem}-{version}.tar.gz"]
+    return sorted(files)
 
 
 class Repository:
@@ -389,6 +417,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     for line in build.lines():
         print(line)
+    if args.channel != "promote":
+        try:
+            names = package_names(root)
+        except VersionError as exc:
+            print(f"build_version: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"packages={' '.join(names)}")
+        print(f"files={' '.join(distribution_files(names, build.version))}")
     return 0
 
 

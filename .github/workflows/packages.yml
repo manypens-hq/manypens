@@ -1,17 +1,19 @@
 name: Packages
 
 # Pre-release builds through GitHub, before anything is uploaded to the
-# package index. Every run builds the wheel, the source distribution, and the
-# Docker image ghcr.io/manypens-hq/manypens; the channel follows from what
-# started it (scripts/build_version.py derives the version and the tags of the
-# image):
+# package index. Every run builds the wheel and the source distribution of
+# every package (packages/*: manypens-core, manypens-draw, and the suite
+# manypens, all in one version) and the Docker image
+# ghcr.io/manypens-hq/manypens with the suite; the channel follows from what
+# started it (scripts/build_version.py derives the version, the tags of the
+# image, and the names of the files):
 #
 #   pr      a push to a pull request whose branch is in this repository (not
 #           a fork): images :pr-<number> (moves on with the next push) and
 #           :pr-<number>-<hash> (stays), version X.Y.Z.devN+pr<number>.g<hash>
 #   edge    a push to main: image :edge, version X.Y.Z.devN+g<hash>
 #   rc      a tag vX.Y.ZrcN: image :X.Y.ZrcN, and a GitHub pre-release with
-#           the wheel, the source distribution, and SHA256SUMS
+#           the wheels, the source distributions, and SHA256SUMS
 #   stable  a tag vX.Y.Z, which has to be the version of pyproject.toml:
 #           image :X.Y.Z-candidate, and a draft of the GitHub release with
 #           the same files
@@ -26,28 +28,30 @@ name: Packages
 # commit in its labels, the attestation of this workflow for the tag) and tags
 # exactly that image, whose digest stays the same.
 #
-# The version of pyproject.toml stays the source of every release. For the
-# other channels the job build writes the derived version into the one line
-# `version = "..."` of pyproject.toml in the work tree of the runner; nothing
-# is committed. scripts/check_package.py --build-version accepts exactly that
-# change when it compares the packages with the commit.
+# The version of the packages (the pyproject.toml of each) stays the source of
+# every release. For the other channels the job build writes the derived
+# version into the one line `version = "..."` and the pins between the
+# packages (manypens-core==...) of each pyproject.toml in the work tree of the
+# runner; nothing is committed. scripts/check_package.py --build-version
+# accepts exactly that change when it compares the packages with the commit.
 #
 # Nothing here uploads to a package index.
 #
 # The jobs:
 #   build     (contents: read) derives the version, builds the wheel and the
-#             source distribution, checks their names, their metadata, and
-#             their description, unpacks them and checks what is in them
-#             (scripts/check_package.py: the files of the commit, nothing
-#             else), writes SHA256SUMS, and keeps the three files as an
-#             artifact of the run.
+#             source distribution of every package, checks their names, their
+#             metadata, and their description, unpacks them and checks what
+#             is in them (scripts/check_package.py: the files of the commit,
+#             nothing else, each against the configuration of its package),
+#             writes SHA256SUMS, and keeps the files as an artifact of the
+#             run.
 #   platform  (packages: write, to push) once per platform, each on a runner
 #             of that platform without emulation: linux/amd64 on ubuntu-24.04,
 #             linux/arm64 on ubuntu-24.04-arm. Checks the files of the
-#             artifact against SHA256SUMS, builds the image from that wheel,
-#             and starts it (scripts/check_image.sh: it has to become healthy,
-#             answer, say the version, run as its own user, and stop
-#             cleanly). Only after that it logs in to the registry and pushes
+#             artifact against SHA256SUMS, builds the image from those
+#             wheels, and starts it (scripts/check_image.sh: it has to become
+#             healthy, answer, say the version, hold every package in it,
+#             offer ManyPens Draw, run as its own user, and stop cleanly). Only after that it logs in to the registry and pushes
 #             the image by its digest, without a tag: a build from the cache
 #             of the same builder, which has to give the configuration that
 #             was tested, or the job fails.
@@ -59,7 +63,7 @@ name: Packages
 #             (signed with Sigstore, stored by GitHub, free for a public
 #             repository; `gh attestation verify`).
 #   release   (contents: write, which creating a release needs) only for a
-#             tag: the GitHub release with the three files.
+#             tag: the GitHub release with the files of the artifact.
 #   promote   (packages: write, to tag; attestations: read, to verify) only
 #             when a release that is not a pre-release is published. All
 #             runs of it share one queue (concurrency group packages-promote,
@@ -133,6 +137,8 @@ jobs:
       channel: ${{ steps.version.outputs.channel }}
       version: ${{ steps.version.outputs.version }}
       docker_tags: ${{ steps.version.outputs.docker_tags }}
+      packages: ${{ steps.version.outputs.packages }}
+      files: ${{ steps.version.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,7 +151,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
-      # Node.js builds the web interface that both files carry.
+      # Node.js builds the web interface that the packages carry.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -167,40 +173,46 @@ jobs:
             set -- edge
           fi
           uv run --no-project python scripts/build_version.py --write "$@" | tee -a "$GITHUB_OUTPUT"
-      - name: Build the wheel and the source distribution
+      - name: Build the wheels and the source distributions
         run: |
-          uv build --wheel --out-dir dist
-          uv build --sdist --out-dir dist
+          uv build --all-packages --wheel --out-dir dist
+          uv build --all-packages --sdist --out-dir dist
       - name: Check the names, the versions, and the description
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          PACKAGES: ${{ steps.version.outputs.packages }}
+          FILES: ${{ steps.version.outputs.files }}
         run: |
-          project="$(uv run --no-project python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          if [ "$project" != "$VERSION" ]; then
-            echo "::error::pyproject.toml says $project, the build is $VERSION"
-            exit 1
-          fi
-          wheel="manypens-$VERSION-py3-none-any.whl"
-          sdist="manypens-$VERSION.tar.gz"
-          if [ "$(ls dist | sort | tr '\n' ' ')" != "$wheel $sdist " ]; then
-            echo "::error::Expected exactly $wheel and $sdist in dist/, found: $(ls dist | tr '\n' ' ')"
-            exit 1
-          fi
-          unzip -p "dist/$wheel" "manypens-$VERSION.dist-info/METADATA" > "$RUNNER_TEMP/wheel-metadata"
-          tar -xzOf "dist/$sdist" "manypens-$VERSION/PKG-INFO" > "$RUNNER_TEMP/sdist-metadata"
-          for metadata in "$RUNNER_TEMP/wheel-metadata" "$RUNNER_TEMP/sdist-metadata"; do
-            if ! grep -qxF "Version: $VERSION" "$metadata" || ! grep -qxF "Name: manypens" "$metadata"; then
-              echo "::error::$(basename "$metadata") does not say Name: manypens and Version: $VERSION"
-              exit 1
-            fi
-            if ! grep -qxF "Metadata-Version: 2.4" "$metadata"; then
-              echo "::error::$(basename "$metadata") does not say Metadata-Version: 2.4, which the pinned build backend writes (build-system.requires in pyproject.toml)"
+          for file in packages/*/pyproject.toml; do
+            project="$(uv run --no-project python -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' "$file")"
+            if [ "$project" != "$VERSION" ]; then
+              echo "::error::$file says $project, the build is $VERSION"
               exit 1
             fi
           done
-          uvx twine==7.0.0 check --strict "dist/$wheel" "dist/$sdist"
+          if [ "$(ls dist | LC_ALL=C sort | tr '\n' ' ')" != "$FILES " ]; then
+            echo "::error::Expected exactly $FILES in dist/, found: $(ls dist | tr '\n' ' ')"
+            exit 1
+          fi
+          for name in $PACKAGES; do
+            stem="${name//-/_}"
+            unzip -p "dist/$stem-$VERSION-py3-none-any.whl" "$stem-$VERSION.dist-info/METADATA" > "$RUNNER_TEMP/$stem-wheel-metadata"
+            tar -xzOf "dist/$stem-$VERSION.tar.gz" "$stem-$VERSION/PKG-INFO" > "$RUNNER_TEMP/$stem-sdist-metadata"
+            for metadata in "$RUNNER_TEMP/$stem-wheel-metadata" "$RUNNER_TEMP/$stem-sdist-metadata"; do
+              if ! grep -qxF "Version: $VERSION" "$metadata" || ! grep -qxF "Name: $name" "$metadata"; then
+                echo "::error::$(basename "$metadata") does not say Name: $name and Version: $VERSION"
+                exit 1
+              fi
+              if ! grep -qxF "Metadata-Version: 2.4" "$metadata"; then
+                echo "::error::$(basename "$metadata") does not say Metadata-Version: 2.4, which the pinned build backend writes (build-system.requires in the pyproject.toml of the packages)"
+                exit 1
+              fi
+            done
+          done
+          uvx twine==7.0.0 check --strict dist/*.whl dist/*.tar.gz
       # The files of the commit and the built web interface, nothing else; the
-      # one change that is accepted is the version line of pyproject.toml.
+      # one change that is accepted is the version and the pins that the
+      # derived version put into the pyproject.toml of each package.
       - name: Check the unpacked packages
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -225,7 +237,7 @@ jobs:
           retention-days: ${{ github.ref_type == 'tag' && 90 || 14 }}
 
   # Each platform on a runner of its own, without emulation: the image is built
-  # from the checked wheel, started and checked, and only then pushed, by its
+  # from the checked wheels, started and checked, and only then pushed, by its
   # digest and without a tag. The push builds again from the cache of the same
   # builder; it has to give the image configuration that was tested, and the
   # pushed manifest has to name it, or the job fails. A manual run, and a run
@@ -260,10 +272,10 @@ jobs:
           path: dist
       - name: Check the files of the artifact
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          FILES: ${{ needs.build.outputs.files }}
         run: |
-          expected="SHA256SUMS manypens-$VERSION-py3-none-any.whl manypens-$VERSION.tar.gz "
-          if [ "$(ls dist | sort | tr '\n' ' ')" != "$expected" ]; then
+          expected="SHA256SUMS $FILES "
+          if [ "$(ls dist | LC_ALL=C sort | tr '\n' ' ')" != "$expected" ]; then
             echo "::error::Expected $expected in the artifact, found: $(ls dist | tr '\n' ' ')"
             exit 1
           fi
@@ -282,11 +294,9 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           mkdir "$RUNNER_TEMP/wheel"
-          cp dist/*.whl "$RUNNER_TEMP/wheel/"
-          wheel_sha256="$(sha256sum dist/*.whl | cut -d ' ' -f 1)"
+          cp dist/*.whl dist/SHA256SUMS "$RUNNER_TEMP/wheel/"
           printf '%s\n' --platform "$PLATFORM" --provenance=false --sbom=false \
             --build-arg WHEEL_SOURCE=dist --build-context "dist=$RUNNER_TEMP/wheel" \
-            --build-arg "WHEEL_SHA256=$wheel_sha256" \
             --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" \
             --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" > "$RUNNER_TEMP/build-arguments"
           mapfile -t arguments < "$RUNNER_TEMP/build-arguments"
@@ -364,10 +374,10 @@ jobs:
           path: dist
       - name: Check the files of the artifact
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          FILES: ${{ needs.build.outputs.files }}
         run: |
-          expected="SHA256SUMS manypens-$VERSION-py3-none-any.whl manypens-$VERSION.tar.gz "
-          if [ "$(ls dist | sort | tr '\n' ' ')" != "$expected" ]; then
+          expected="SHA256SUMS $FILES "
+          if [ "$(ls dist | LC_ALL=C sort | tr '\n' ' ')" != "$expected" ]; then
             echo "::error::Expected $expected in the artifact, found: $(ls dist | tr '\n' ' ')"
             exit 1
           fi
@@ -473,10 +483,10 @@ jobs:
           path: dist
       - name: Check the files of the artifact
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          FILES: ${{ needs.build.outputs.files }}
         run: |
-          expected="SHA256SUMS manypens-$VERSION-py3-none-any.whl manypens-$VERSION.tar.gz "
-          if [ "$(ls dist | sort | tr '\n' ' ')" != "$expected" ]; then
+          expected="SHA256SUMS $FILES "
+          if [ "$(ls dist | LC_ALL=C sort | tr '\n' ' ')" != "$expected" ]; then
             echo "::error::Expected $expected in the artifact, found: $(ls dist | tr '\n' ' ')"
             exit 1
           fi
@@ -490,6 +500,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           CHANNEL: ${{ needs.build.outputs.channel }}
           VERSION: ${{ needs.build.outputs.version }}
+          FILES: ${{ needs.build.outputs.files }}
         run: |
           case "$CHANNEL" in
             rc) kind=(--prerelease --latest=false) ;;
@@ -500,9 +511,10 @@ jobs:
               ;;
           esac
           python3 scripts/release_notes.py "$VERSION" > "$RUNNER_TEMP/notes.md"
+          read -r -a files <<< "$FILES"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${kind[@]}" \
             --title "ManyPens $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
-            "dist/manypens-$VERSION-py3-none-any.whl" "dist/manypens-$VERSION.tar.gz" dist/SHA256SUMS
+            "${files[@]/#/dist/}" dist/SHA256SUMS
 
   promote:
     name: Promote the image of the release

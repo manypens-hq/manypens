@@ -4,13 +4,14 @@
     release_notes.py [--changelog FILE] [--replaced] VERSION
 
 The workflow Packages (.github/workflows/packages.yml) creates a GitHub release for every tag
-vX.Y.Z and vX.Y.ZrcN, with the wheel, the source distribution, and SHA256SUMS attached. This
+vX.Y.Z and vX.Y.ZrcN, with the wheel and the source distribution of every package (packages/*:
+the suite manypens and the packages it installs) and SHA256SUMS attached. This
 script writes its text to standard output: how to install the version (the Python package and the
 Docker image), how to check the attached files, and the section of the version in the changelog
 (the file CHANGELOG.md of the repository), if it has one. A release candidate takes the section of
 its own version, else the one of the release it is for.
 
-A release candidate is installed from the wheel attached to its release: its release is published
+A release candidate is installed from the wheels attached to its release: its release is published
 at once, before its files are uploaded to the package index by hand. A release is installed from
 the package index, where it is uploaded by hand before its draft is published.
 
@@ -29,6 +30,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -39,6 +41,19 @@ IMAGE = "ghcr.io/manypens-hq/manypens"
 STABLE = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)")
 CANDIDATE = re.compile(rf"(?P<release>{STABLE.pattern})rc(?:0|[1-9]\d*)")
 HEADING = re.compile(r"^## (?P<title>[^\n]*)$", re.MULTILINE)
+
+
+def package_names(root: Path = REPO_ROOT) -> list[str]:
+    """The packages of ManyPens (packages/*/pyproject.toml), sorted: the suite manypens first."""
+    return sorted(
+        tomllib.loads(file.read_text(encoding="utf-8"))["project"]["name"]
+        for file in root.glob("packages/*/pyproject.toml")
+    )
+
+
+def wheel_name(package: str, version: str) -> str:
+    """The file name of the wheel of a package (its name with underscores, PEP 427)."""
+    return f"{re.sub(r'[-_.]+', '_', package).lower()}-{version}-py3-none-any.whl"
 
 
 def section(changelog: str, version: str) -> str | None:
@@ -53,9 +68,16 @@ def section(changelog: str, version: str) -> str | None:
     return None
 
 
-def notes(version: str, changelog: str, *, replaced: bool = False) -> str:
+def notes(
+    version: str,
+    changelog: str,
+    *,
+    replaced: bool = False,
+    packages: Sequence[str] | None = None,
+) -> str:
     """The text of the release of `version`; `replaced`: the attached files are the ones uploaded
-    to the package index, not those of the workflow."""
+    to the package index, not those of the workflow; `packages`: the packages of the release (by
+    default those of the repository)."""
     candidate = CANDIDATE.fullmatch(version)
     if candidate is None and not STABLE.fullmatch(version):
         raise ValueError(f"{version!r} is neither a release nor a release candidate")
@@ -65,18 +87,18 @@ def notes(version: str, changelog: str, *, replaced: bool = False) -> str:
             "candidate takes their place"
         )
     tag = f"v{version}"
-    wheel = f"manypens-{version}-py3-none-any.whl"
+    wheels = [wheel_name(package, version) for package in packages or package_names()]
     lines = [f"ManyPens {version}", ""]
     if candidate:
         lines += [
-            "**A release candidate, for trials: not for production.** Install it from the wheel "
+            "**A release candidate, for trials: not for production.** Install it from the wheels "
             "attached to this release.",
             "",
         ]
     lines += ["## Install", ""]
     if candidate:
         lines += [
-            "Download the wheel and SHA256SUMS of this release into one directory, then:",
+            "Download the wheels (`.whl`) and SHA256SUMS of this release into one directory, then:",
             "",
             "```bash",
             # shasum (of Perl) is there on macOS and on most Linux systems; sha256sum is not on
@@ -84,7 +106,7 @@ def notes(version: str, changelog: str, *, replaced: bool = False) -> str:
             "shasum -a 256 --check --ignore-missing SHA256SUMS",
             "python3 -m venv ~/manypens-venv",
             "source ~/manypens-venv/bin/activate",
-            f'pip install "./{wheel}"',
+            "pip install " + " ".join(f'"./{wheel}"' for wheel in wheels),
             "```",
             "",
             "On a Linux system without `shasum` (it comes with Perl), "
@@ -111,9 +133,9 @@ def notes(version: str, changelog: str, *, replaced: bool = False) -> str:
         )
     else:
         lines.append(
-            "The attached files were built and checked by the workflow of this tag. Their build "
-            f"provenance can be verified with `gh attestation verify {wheel} --repo "
-            "manypens-hq/manypens`."
+            "The attached files were built and checked by the workflow of this tag. The build "
+            f"provenance of each can be verified with `gh attestation verify {wheels[0]} --repo "
+            "manypens-hq/manypens` (and so on for the others)."
         )
     lines += ["", "## Changes", ""]
     text = section(changelog, version)

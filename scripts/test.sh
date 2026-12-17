@@ -20,11 +20,13 @@
 #            example of docs/reverse-proxy.md (marker "proxy"); nginx comes
 #            from MP_NGINX_BIN, the PATH, or /usr/sbin, or runs in the Docker
 #            image in MP_NGINX_IMAGE; without nginx the section fails
-#   install  installation test (scripts/install_test.py): builds the wheel,
-#            unpacks it and checks what is in it (scripts/check_package.py),
-#            installs it with pip into a fresh virtual environment without
-#            Node.js, runs `manypens init` and `manypens serve` from there and
-#            checks the instance over HTTP and in Chromium
+#   install  installation test (scripts/install_test.py): builds the wheels
+#            of the packages, unpacks them and checks what is in them
+#            (scripts/check_package.py), installs them with pip into a fresh
+#            virtual environment without Node.js (the suite manypens, or the
+#            packages of MP_TEST_INSTALL_PACKAGES), runs `manypens init` and
+#            `manypens serve` from there and checks the instance over HTTP
+#            and in Chromium
 #   licenses license check of every dependency against the list of allowed
 #            licenses, the assessments of the packages with compiled parts,
 #            and whether docs/dependencies.md and the THIRD_PARTY_NOTICES.md
@@ -76,6 +78,10 @@
 #   MP_TEST_INSTALL_PYTHON=3.12
 #                          Python version of the virtual environment of the
 #                          "install" section; uv installs it if it is missing.
+#   MP_TEST_INSTALL_PACKAGES=suite
+#                          what the "install" section installs: suite (the
+#                          package manypens with everything), core+draw, or
+#                          core (the platform alone).
 #   MP_TEST_ZSH=required   fail instead of skipping the tests that run the
 #                          commands of the documentation in zsh when zsh is
 #                          missing; the continuous integration sets it in the
@@ -326,12 +332,13 @@ if selected proxy; then
 fi
 
 if selected install; then
-    step "Installation test (Python ${MP_TEST_INSTALL_PYTHON:-3.12})"
+    step "Installation test (${MP_TEST_INSTALL_PACKAGES:-suite}, Python ${MP_TEST_INSTALL_PYTHON:-3.12})"
     set +e
     (
         set -e
         check_browsers chromium
-        run uv run --no-sync python scripts/install_test.py --python "${MP_TEST_INSTALL_PYTHON:-3.12}"
+        run uv run --no-sync python scripts/install_test.py --python "${MP_TEST_INSTALL_PYTHON:-3.12}" \
+            --packages "${MP_TEST_INSTALL_PACKAGES:-suite}"
     )
     section_ran install
 fi

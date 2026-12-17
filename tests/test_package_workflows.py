@@ -178,10 +178,30 @@ DERIVE_ENV = {
 FROM_THE_WHEEL = (
     "--build-arg WHEEL_SOURCE=dist",
     '--build-context "dist=$RUNNER_TEMP/wheel"',
-    '--build-arg "WHEEL_SHA256=$wheel_sha256"',
+    'cp dist/*.whl dist/SHA256SUMS "$RUNNER_TEMP/wheel/"',
     "--provenance=false --sbom=false",
 )
 CHECK_ARTIFACT = "(cd dist && sha256sum --check --strict SHA256SUMS)"
+# The files of the artifact: exactly those the job build names (build_version.py), and SHA256SUMS
+ARTIFACT_FILES = (
+    'expected="SHA256SUMS $FILES "\n',
+    """if [ "$(ls dist | LC_ALL=C sort | tr '\\n' ' ')" != "$expected" ]; then\n""",
+)
+BUILT_FILES = "${{ needs.build.outputs.files }}"
+
+
+def artifact_check_problems(job: str, step: dict[str, Any]) -> list[str]:
+    """The check of the downloaded artifact: the files the job build names, and their sums."""
+    found = []
+    if step.get("env") != {"FILES": BUILT_FILES}:
+        found.append(f"{job}: the check of the artifact gets {step.get('env')!r}")
+    run = str(step.get("run", ""))
+    found += [
+        f"{job}: the check of the artifact lacks {part!r}"
+        for part in ARTIFACT_FILES
+        if part not in run
+    ]
+    return found
 
 
 def load(text: str) -> dict[str, Any]:
@@ -556,17 +576,39 @@ def build_problems(job: dict[str, Any]) -> list[str]:
     outputs = job.get("outputs") or {}
     if outputs != {
         key: "${{ steps.version.outputs." + key + " }}"
-        for key in ("channel", "version", "docker_tags")
+        for key in ("channel", "version", "docker_tags", "packages", "files")
     }:
         found.append(f"build: outputs {outputs!r}")
 
-    built = index(steps, running("uv build --sdist --out-dir dist"))
+    built = index(steps, running("uv build --all-packages --sdist --out-dir dist"))
     named = index(steps, running("check --strict"))
     checked = [n for n, step in enumerate(steps) if "check_package" in str(step.get("run", ""))]
     summed = index(steps, running("sha256sum -- *.whl *.tar.gz > SHA256SUMS"))
     kept = index(steps, uses("actions/upload-artifact"))
-    if index(steps, running("uv build --wheel --out-dir dist")) < 0 or built < 0:
-        found.append("build: the wheel and the source distribution are not built into dist")
+    if index(steps, running("uv build --all-packages --wheel --out-dir dist")) < 0 or built < 0:
+        found.append("build: the wheels and the source distributions are not built into dist")
+    if named >= 0:
+        if steps[named].get("env") != {
+            "VERSION": VERSION,
+            "PACKAGES": "${{ steps.version.outputs.packages }}",
+            "FILES": "${{ steps.version.outputs.files }}",
+        }:
+            found.append(f"build: the check of the names gets {steps[named].get('env')!r}")
+        found += missing(
+            "build",
+            "the check of the names",
+            str(steps[named]["run"]),
+            (
+                "for file in packages/*/pyproject.toml; do\n",
+                'if [ "$project" != "$VERSION" ]; then\n',
+                """if [ "$(ls dist | LC_ALL=C sort | tr '\\n' ' ')" != "$FILES " ]; then\n""",
+                "for name in $PACKAGES; do\n",
+                '! grep -qxF "Version: $VERSION" "$metadata" '
+                '|| ! grep -qxF "Name: $name" "$metadata"',
+                'grep -qxF "Metadata-Version: 2.4" "$metadata"',
+                "uvx twine==7.0.0 check --strict dist/*.whl dist/*.tar.gz",
+            ),
+        )
     if len(checked) != 1 or str(steps[checked[0]].get("run")).strip() != CHECK:
         found.append(f"build: the check of the packages {[steps[n].get('run') for n in checked]}")
     elif steps[checked[0]].get("env") != {"VERSION": VERSION}:
@@ -614,6 +656,7 @@ def platform_problems(job: dict[str, Any]) -> list[str]:
         ]
     if steps[downloaded].get("with") != {"name": "packages", "path": "dist"}:
         found.append("platform: the files are not those of the artifact of the job build")
+    found += artifact_check_problems("platform", steps[checked])
     found += missing(
         "platform",
         "the builder",
@@ -633,7 +676,6 @@ def platform_problems(job: dict[str, Any]) -> list[str]:
         str(build["run"]),
         (
             *FROM_THE_WHEEL,
-            'cp dist/*.whl "',
             '--platform "$PLATFORM" ',
             '--build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"',
             ' > "$RUNNER_TEMP/build-arguments"\n',
@@ -700,6 +742,7 @@ def publish_problems(job: dict[str, Any]) -> list[str]:
         return [f"publish: the steps are not in the order check, tag, attest: {order}"]
     if steps[packages].get("with") != {"name": "packages", "path": "dist"}:
         found.append("publish: the files are not those of the artifact of the job build")
+    found += artifact_check_problems("publish", steps[checked])
     if not uses("actions/download-artifact")(steps[digests]) or steps[digests].get("with") != {
         "pattern": "digest-*",
         "path": "digests",
@@ -755,12 +798,14 @@ def release_problems(job: dict[str, Any]) -> list[str]:
     order = [downloaded, checked, created]
     if min(order) < 0 or order != sorted(order):
         return [f"release: the steps are not in the order check, create: {order}"]
+    found += artifact_check_problems("release", steps[checked])
     step = steps[created]
     if step.get("env") != {
         "GH_TOKEN": "${{ github.token }}",
         "TAG": "${{ github.ref_name }}",
         "CHANNEL": "${{ needs.build.outputs.channel }}",
         "VERSION": BUILT_VERSION,
+        "FILES": BUILT_FILES,
     }:
         found.append(f"release: the environment {step.get('env')!r}")
     run = str(step["run"])
@@ -774,8 +819,8 @@ def release_problems(job: dict[str, Any]) -> list[str]:
             "    exit 1\n    ;;\nesac\n",
             'python3 scripts/release_notes.py "$VERSION" > "$RUNNER_TEMP/notes.md"',
             'gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${kind[@]}"',
-            '"dist/manypens-$VERSION-py3-none-any.whl" "dist/manypens-$VERSION.tar.gz" '
-            "dist/SHA256SUMS\n",
+            'read -r -a files <<< "$FILES"\n',
+            '"${files[@]/#/dist/}" dist/SHA256SUMS\n',
         ),
     )
     if run.count("--latest") != 1 or run.count("--draft") != 1 or run.count("--prerelease") != 1:
@@ -1041,9 +1086,44 @@ PACKAGE_CHANGES = [
         "--build-context",
     ),
     (
-        "the wheel not checked by the image",
-        '            --build-arg "WHEEL_SHA256=$wheel_sha256" \\\n',
+        "the sums not given to the image",
+        'cp dist/*.whl dist/SHA256SUMS "$RUNNER_TEMP/wheel/"',
+        'cp dist/*.whl "$RUNNER_TEMP/wheel/"',
+    ),
+    (
+        "only one package built",
+        "uv build --all-packages --wheel --out-dir dist",
+        "uv build --wheel --out-dir dist",
+    ),
+    (
+        "any files in the artifact",
+        'expected="SHA256SUMS $FILES "',
+        "expected=\"SHA256SUMS $(ls dist | grep -v SHA256SUMS | tr '\\n' ' ')\"",
+    ),
+    (
+        "the files of the artifact not named by the build",
+        "          FILES: ${{ needs.build.outputs.files }}\n        run: |\n          expected=",
+        "          FILES: manypens.whl\n        run: |\n          expected=",
+    ),
+    (
+        "any files built",
+        """if [ "$(ls dist | LC_ALL=C sort | tr '\\n' ' ')" != "$FILES " ]; then""",
+        "if false; then",
+    ),
+    (
+        "the name of a package not checked",
+        '|| ! grep -qxF "Name: $name" "$metadata"',
         "",
+    ),
+    (
+        "a package of another version",
+        'if [ "$project" != "$VERSION" ]; then',
+        "if false; then",
+    ),
+    (
+        "twine on the wheels alone",
+        "check --strict dist/*.whl dist/*.tar.gz",
+        "check --strict dist/*.whl",
     ),
     ("provenance of buildx", " --provenance=false --sbom=false \\\n", " \\\n"),
     (
@@ -1185,14 +1265,14 @@ PACKAGE_CHANGES = [
     ),
     (
         "more files in the release",
-        '"dist/manypens-$VERSION.tar.gz" dist/SHA256SUMS',
+        '"${files[@]/#/dist/}" dist/SHA256SUMS',
         "dist/* dist/SHA256SUMS",
     ),
     ("a release without the tag checked", " --verify-tag ", " "),
     (
         "a second release",
-        '            "dist/manypens-$VERSION-py3-none-any.whl"',
-        '            "dist/manypens-$VERSION-py3-none-any.whl" --draft',
+        '            "${files[@]/#/dist/}"',
+        '            "${files[@]/#/dist/}" --draft',
     ),
     ("the release at another commit", f"          ref: {RELEASE_TAG}\n", ""),
     (
@@ -1308,6 +1388,11 @@ IMAGE_CHECKS = (
     'if [ "$status" != "healthy" ]; then\n    fail ',
     'curl --fail --silent --show-error "http://127.0.0.1:$port/api/health"\n',
     'if [ "$(docker exec "$name" manypens --version)" != "$version" ]; then\n    fail ',
+    'PACKAGES="manypens manypens-core manypens-draw"\nTOOLS="draw"\n',
+    "for package in $PACKAGES; do\n",
+    'if [ "$found" != "$version" ]; then\n        fail ',
+    '"http://127.0.0.1:$port/api/tools" | jq -r \'[.tools[].name] | sort | join(" ")\')"\n',
+    'if [ "$tools" != "$TOOLS" ]; then\n    fail ',
     'if [ "$(docker exec "$name" id -u)" != "10001" ]; then\n    fail ',
     'docker stop --timeout 10 "$name"\n',
     'if [ "$code" != "0" ]; then\n    fail ',
@@ -1337,6 +1422,10 @@ IMAGE_CHECK_CHANGES = [
     ("the health not asked", "curl --fail --silent", "curl --silent"),
     ("any version", '"$(docker exec "$name" manypens --version)" != "$version"', "false"),
     ("any user", '"$(docker exec "$name" id -u)" != "10001"', "false"),
+    ("a package of any version", 'if [ "$found" != "$version" ]; then', "if false; then"),
+    ("the whiteboard missing", 'TOOLS="draw"', 'TOOLS=""'),
+    ("the suite missing", 'PACKAGES="manypens manypens-core', 'PACKAGES="manypens-core'),
+    ("any tools", 'if [ "$tools" != "$TOOLS" ]; then', "if false; then"),
     ("a stop that kills", "docker stop --timeout 10", "docker kill"),
     ("any exit code", 'if [ "$code" != "0" ]; then', 'if [ "$code" = "none" ]; then'),
     ("a failure that goes on", '    echo "::error::$1"\n    exit 1\n', '    echo "::error::$1"\n'),
@@ -1461,7 +1550,13 @@ def checkout(tmp_path: Path) -> Callable[..., dict[str, str]]:
         subprocess.run(["git", "-C", str(root), *args], env=env, check=True, capture_output=True)
 
     def commit(version: str, tag: str | None = None) -> None:
-        (root / "pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "{version}"\n')
+        # Two packages, one of which pins the other, as the packages of ManyPens do
+        for name, pins in (("manypens-core", ""), ("manypens", f'"manypens-core=={version}"')):
+            package = root / "packages" / name.removeprefix("manypens-")
+            package.mkdir(parents=True, exist_ok=True)
+            (package / "pyproject.toml").write_text(
+                f'[project]\nname = "{name}"\nversion = "{version}"\ndependencies = [{pins}]\n'
+            )
         git("add", "-A")
         git("commit", "--quiet", "--allow-empty", "-m", f"version {version}")
         if tag:
@@ -1494,7 +1589,7 @@ def checkout(tmp_path: Path) -> Callable[..., dict[str, str]]:
                 check=True,
             )
         finally:
-            git("checkout", "--quiet", "pyproject.toml")
+            git("checkout", "--quiet", "packages")
             git("checkout", "--quiet", "main")
         values = dict(line.split("=", 1) for line in output.read_text().splitlines())
         assert done.stdout.splitlines() == output.read_text().splitlines()
@@ -1524,6 +1619,14 @@ def test_each_event_builds_its_channel_and_a_release_only_its_candidate(
     assert re.fullmatch(r"0\.2\.0\.dev1\+pr5\.g[0-9a-f]{12}", pull_request["version"])
     commit = pull_request["version"][-12:]
     assert pull_request["docker_tags"] == f"pr-5 pr-5-{commit}"
+    assert pull_request["packages"] == "manypens manypens-core"
+    version = pull_request["version"]
+    assert pull_request["files"].split() == [
+        f"manypens-{version}-py3-none-any.whl",
+        f"manypens-{version}.tar.gz",
+        f"manypens_core-{version}-py3-none-any.whl",
+        f"manypens_core-{version}.tar.gz",
+    ]
     assert {name: (b["channel"], b["docker_tags"]) for name, b in built.items()} == {
         "a push to main": ("edge", "edge"),
         "a manual run": ("edge", "edge"),
@@ -1748,13 +1851,27 @@ def dockerfile_problems(text: str) -> list[str]:
         if part not in venv:
             found.append(f"the virtual environment lacks {part!r}")
     export = by_name.get("requirements", "")
-    for part in ('"--frozen"', '"--no-dev"', '"--extra", "postgres"', '"--no-emit-project"'):
+    for part in ('"--frozen"', '"--no-dev"', '"--extra", "postgres"', '"--no-emit-workspace"'):
         if part not in export:
             found.append(f"the dependencies are not exported with {part}")
+    # uv.lock describes the workspace: every package of it has to be there for the export
+    for package in sorted((ROOT / "packages").glob("*/pyproject.toml")):
+        directory = package.parent.relative_to(ROOT).as_posix()
+        if f"COPY {directory}/pyproject.toml {directory}/\n" not in export:
+            found.append(f"the export lacks {directory}/pyproject.toml")
+    if "uv build --all-packages --wheel --out-dir /wheel" not in by_name.get("wheel-tree", ""):
+        found.append("the wheels of the sources are not those of every package")
     dist = by_name.get("wheel-dist", "")
-    for part in ("COPY --from=dist / /wheel/", "sha256sum --check --strict", "-ne 1 ]"):
+    for part in (
+        "COPY --from=dist / /wheel/",
+        '[ -f SHA256SUMS ] || { echo "The build context dist has no SHA256SUMS" >&2; exit 1; }',
+        "SHA256SUMS) ;;",
+        '*.whl) grep -q "  $file\\$" SHA256SUMS \\\n                || { echo',
+        '*) echo "The build context dist has to hold only wheels and SHA256SUMS',
+        "sha256sum --check --strict --ignore-missing SHA256SUMS",
+    ):
         if part not in dist:
-            found.append(f"the wheel of the build context is not checked with {part!r}")
+            found.append(f"the wheels of the build context are not checked with {part!r}")
     if "wheel-${WHEEL_SOURCE} AS wheel\n" not in text:
         found.append("the wheel is not chosen by WHEEL_SOURCE")
     return found
@@ -1803,8 +1920,17 @@ DOCKERFILE_CHANGES = [
     ("the dependencies not checked", "\n    && /opt/manypens/bin/pip check", ""),
     ("the development tools", '"--no-dev", ', ""),
     ("the lock not frozen", '"--frozen", ', ""),
-    ("the SHA-256 of the wheel not checked", " | sha256sum --check --strict", " | cat"),
-    ("several wheels", "-ne 1 ]", "-lt 1 ]"),
+    (
+        "the sums of the wheels not checked",
+        "sha256sum --check --strict --ignore-missing SHA256SUMS",
+        "true",
+    ),
+    ("a wheel not in SHA256SUMS", 'grep -q "  $file\\$" SHA256SUMS', "true"),
+    ("other files", '*) echo "The build context dist has to hold only', '*) true; echo "'),
+    ("no SHA256SUMS", "[ -f SHA256SUMS ] ||", "true ||"),
+    ("the workspace exported", '"--no-emit-workspace"', '"--no-emit-project"'),
+    ("a package missing in the export", "COPY packages/draw/pyproject.toml packages/draw/\n", ""),
+    ("one package from the sources", "RUN uv build --all-packages --wheel", "RUN uv build --wheel"),
     (
         "no source of the image",
         'org.opencontainers.image.source="https://github.com/manypens-hq/manypens" \\\n',
