@@ -10,6 +10,7 @@ import re
 import pytest
 from editor_helpers import create_board
 from playwright.sync_api import Browser, Page, Route, expect
+from select_helpers import choose, expect_value
 from touch_helpers import PHONE
 
 from conftest import ADMIN_PASSWORD, api_client, browser_login
@@ -134,9 +135,9 @@ def test_the_order_and_the_view_are_chosen_and_kept(browser: Browser, fresh_inst
     expect(page.get_by_test_id("board-row").first.get_by_test_id("board-when")).to_have_text("Changed just now")
     expect(page.get_by_test_id("board-row").last.get_by_test_id("board-when")).to_have_text("Created just now")
     expect(page.get_by_test_id("board-sort")).to_have_accessible_name("Sort boards")
-    page.get_by_test_id("board-sort").select_option("name")
+    choose(page.get_by_test_id("board-sort"), "name")
     expect(names).to_have_text(["alpha", "Middle", "Renamed", "Zeta"])
-    page.get_by_test_id("board-sort").select_option("created")
+    choose(page.get_by_test_id("board-sort"), "created")
     expect(names).to_have_text(["Middle", "Zeta", "alpha", "Renamed"])
     expect(page.get_by_test_id("board-list")).to_have_attribute("data-view", "grid")
     page.get_by_role("radio", name="List").check()
@@ -146,7 +147,7 @@ def test_the_order_and_the_view_are_chosen_and_kept(browser: Browser, fresh_inst
     # After a reload the choice is still there
     page.reload()
     expect(page.get_by_test_id("board-list")).to_have_attribute("data-view", "list")
-    expect(page.get_by_test_id("board-sort")).to_have_value("created")
+    expect_value(page.get_by_test_id("board-sort"), "created")
     expect(names).to_have_text(["Middle", "Zeta", "alpha", "Renamed"])
     page.get_by_role("radio", name="Grid").check()
     expect(page.get_by_test_id("board-list")).to_have_attribute("data-view", "grid")

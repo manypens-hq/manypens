@@ -33,6 +33,7 @@ import httpx
 import pytest
 from editor_helpers import BOARD_NAME, BoardSetup, create_board, eventually, wait_drawn
 from playwright.sync_api import Browser, Page, Request, Route, expect
+from select_helpers import choose, expect_options, expect_value
 from sqlalchemy import update
 from sqlalchemy.orm import Session as DbSession
 
@@ -274,12 +275,12 @@ def test_an_app_connects_works_and_is_disconnected_in_the_settings(
     expect(page.locator("a")).to_have_count(0)
     # Anna owns the workspace: viewer or editor, never owner; the viewer role comes first
     expect(page.get_by_test_id("consent-workspace")).to_have_accessible_name("Workspace")
-    expect(page.get_by_test_id("consent-workspace").locator("option")).to_have_text(["Team A"])
+    expect_options(page.get_by_test_id("consent-workspace"), ["Team A"])
     role = page.get_by_test_id("consent-role")
     expect(role).to_have_accessible_name("Role")
-    expect(role.locator("option")).to_have_text(["Viewer", "Editor"])
-    expect(role).to_have_value("viewer")
-    role.select_option("editor")
+    expect_options(role, ["Viewer", "Editor"])
+    expect_value(role, "viewer")
+    choose(role, "editor")
     expect(page.get_by_test_id("consent-allow")).to_have_text("Allow")
     page.get_by_test_id("consent-allow").click()
 
@@ -364,8 +365,8 @@ def test_the_role_is_never_more_than_the_own(browser: Browser, team: BoardSetup,
         page.goto(app.authorization_url())
         consent_path(page, team.url)
         role = page.get_by_test_id("consent-role")
-        expect(role.locator("option")).to_have_text(roles)
-        expect(role).to_have_value("viewer")
+        expect_options(role, roles)
+        expect_value(role, "viewer")
         page.context.close()
 
 
@@ -638,7 +639,7 @@ def test_the_consent_page_in_german(browser: Browser, team: BoardSetup, callback
     expect(page.get_by_test_id("consent-warning")).to_have_text(de["consent.warning"])
     expect(page.get_by_test_id("consent-loopback")).to_have_text(de["consent.loopback"])
     expect(page).to_contain_text(de["consent.clientHint"])
-    expect(page.get_by_test_id("consent-role").locator("option")).to_have_text([de["role.viewer"], de["role.editor"]])
+    expect_options(page.get_by_test_id("consent-role"), [de["role.viewer"], de["role.editor"]])
     expect(page.get_by_test_id("consent-allow")).to_have_text(de["consent.allow"])
     expect(page.get_by_test_id("consent-deny")).to_have_text(de["consent.deny"])
     assert de["consent.title"] != EN["consent.title"]
@@ -729,19 +730,47 @@ def test_the_role_follows_the_chosen_workspace(browser: Browser, team: BoardSetu
     ben.goto(app.authorization_url())
     consent_path(ben, team.url)
     workspace, role = ben.get_by_test_id("consent-workspace"), ben.get_by_test_id("consent-role")
-    expect(workspace.locator("option")).to_have_text(["Team A", "Team B"])
-    role.select_option("editor")
-    expect(role).to_have_value("editor")
+    expect_options(workspace, ["Team A", "Team B"])
+    choose(role, "editor")
+    expect_value(role, "editor")
     # In "Team B" Ben is a viewer: the editor role chosen before falls back to viewer
-    workspace.select_option(label="Team B")
-    expect(role.locator("option")).to_have_text(["Viewer"])
-    expect(role).to_have_value("viewer")
+    choose(workspace, label="Team B")
+    expect_value(role, "viewer")
+    expect_options(role, ["Viewer"])
     ben.get_by_test_id("consent-allow").click()
     expect(ben.locator("#back")).to_be_visible()
     (query,) = callback.queries
     assert query["code"].startswith("mpk_")
     (connection,) = connections_of(team, "Ben")
     assert (connection["workspace"]["id"], connection["role"]) == (other, "viewer")
+    ben.context.close()
+
+
+def test_the_choices_of_the_consent_page_are_comboboxes_of_the_shell(
+    browser: Browser, team: BoardSetup, callback: Callback
+) -> None:
+    """No select element of the browser: the workspace and the role are chosen in the combobox of the shell, by
+    keyboard as well, and the role chosen there is the role of the connection."""
+    second_workspace(team)
+    app = loopback_app(team.url, callback)
+    ben = signed_in(browser, team, "Ben")
+    ben.goto(app.authorization_url())
+    consent_path(ben, team.url)
+    workspace, role = ben.get_by_test_id("consent-workspace"), ben.get_by_test_id("consent-role")
+    expect(ben.get_by_role("combobox")).to_have_count(2)
+    assert ben.evaluate("document.querySelectorAll('select').length") == 0
+    expect(workspace).to_have_accessible_name("Workspace")
+    expect_value(workspace, team.workspace_id)
+    expect(role).to_have_attribute("aria-describedby", "consent-role-hint")
+    role.focus()
+    role.press("End")
+    role.press("Enter")
+    expect_value(role, "editor")
+    expect(role).to_be_focused()
+    ben.get_by_test_id("consent-allow").click()
+    expect(ben.locator("#back")).to_be_visible()
+    (connection,) = connections_of(team, "Ben")
+    assert (connection["workspace"]["id"], connection["role"]) == (team.workspace_id, "editor")
     ben.context.close()
 
 
@@ -754,7 +783,7 @@ def test_a_workspace_the_person_left_is_offered_no_more(browser: Browser, team: 
     ben.goto(app.authorization_url())
     consent_path(ben, team.url)
     workspace = ben.get_by_test_id("consent-workspace")
-    expect(workspace).to_have_value(team.workspace_id)
+    expect_value(workspace, team.workspace_id)
     anna = login(team.url, team.emails["Anna"], ADMIN_PASSWORD)
     try:
         members = anna.get(f"/api/workspaces/{team.workspace_id}").json()["members"]
@@ -765,9 +794,9 @@ def test_a_workspace_the_person_left_is_offered_no_more(browser: Browser, team: 
         anna.close()
     ben.get_by_test_id("consent-allow").click()
     expect(ben.get_by_test_id("consent-error")).to_have_text(EN["consent.error.workspace_unavailable"])
-    expect(workspace.locator("option")).to_have_text(["Team B"])
-    expect(workspace).to_have_value(other)
-    expect(ben.get_by_test_id("consent-role")).to_have_value("viewer")
+    expect_value(workspace, other)
+    expect_options(workspace, ["Team B"])
+    expect_value(ben.get_by_test_id("consent-role"), "viewer")
     assert callback.queries == []
     ben.get_by_test_id("consent-allow").click()
     expect(ben.locator("#back")).to_be_visible()

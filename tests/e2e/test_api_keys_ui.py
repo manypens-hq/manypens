@@ -5,6 +5,7 @@ the page, and the server refuses them its content."""
 import pytest
 from editor_helpers import create_board
 from playwright.sync_api import Browser, expect
+from select_helpers import choose
 
 from conftest import api_set_language, browser_login, interface_texts
 
@@ -37,7 +38,7 @@ def test_owner_creates_and_revokes_key(browser: Browser, fresh_instance):
     expect(form.locator("#key-name")).to_have_attribute("placeholder", "e.g. Planner")
     form.locator("#key-name").fill("Research agent")
     expect(form.locator("#key-role")).to_have_accessible_name("Role")
-    form.locator("#key-role").select_option("editor")
+    choose(form.locator("#key-role"), "editor")
     expect(form.locator("#key-days")).to_have_accessible_name("Valid (days)")
     form.locator("#key-days").fill("30")
     expect(form.locator("button[type=submit]")).to_have_text("Create key")

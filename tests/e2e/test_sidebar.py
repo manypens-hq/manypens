@@ -9,6 +9,7 @@ import re
 import pytest
 from editor_helpers import create_board, eventually, open_board
 from playwright.sync_api import Browser, Page, Route, expect
+from select_helpers import choose
 
 from conftest import (
     api_client,
@@ -285,7 +286,7 @@ def test_the_sidebar_follows_the_language_of_the_account(browser: Browser, fresh
     page = browser.new_context(viewport=WIDE).new_page()
     browser_setup_admin(page, fresh_instance)
     page.get_by_test_id("nav-settings").click()
-    page.get_by_test_id("settings-language").select_option("de")
+    choose(page.get_by_test_id("settings-language"), "de")
     german = interface_texts("de")
     expect(page.get_by_test_id("workspace-name")).to_have_text(german["nav.chooseWorkspace"])
     expect(page.get_by_role("group", name=german["nav.tools"])).to_be_visible()

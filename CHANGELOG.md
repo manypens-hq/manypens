@@ -9,6 +9,11 @@ release may change.
 
 ### Added
 
+- **`Select` for tools.** The shell gives tools its choice of one value
+  through `@manypens/shell`: a button with the chosen value and a chevron, a
+  list in the look of the menus with a check mark at the chosen entry, in
+  the light and the dark scheme, usable with the keyboard and by finger. See
+  [docs/extending.md](docs/extending.md).
 - **The place of a tool in the navigation.** A tool interface may name its
   place with the optional field `order`: tools with a lower number come
   first, tools without one after them, and tools of the same place by name.
@@ -18,6 +23,13 @@ release may change.
 
 ### Changed
 
+- **One kind of choice on every page.** The order of the boards, the role
+  of a member and of a new key, the filters of the action log, the language
+  in the settings, and the workspace and role on the consent page of an app
+  no longer open the list of the browser but the list of the shell, the
+  same as the workspace switcher and the menus of a board. The arrow keys,
+  Home, End, typing the first letters, Enter, and Space choose; Escape
+  closes only the list, also in a dialog; the list stays inside the window.
 - **The head of a board on a phone.** Below 720 px the menus File, Edit,
   Arrange, and Help fold into one "···" button at the end of the head, each
   under its own name in its list; for a viewer the role moves from the head

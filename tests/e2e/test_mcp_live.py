@@ -10,6 +10,7 @@ import pytest
 from editor_helpers import BOARD_NAME, create_board, drag, open_board, to_screen, tool
 from multi_helpers import local, wait_local
 from playwright.sync_api import Browser, expect
+from select_helpers import choose, option_texts
 
 from conftest import browser_login
 from mcp_client import Agent, text_of
@@ -189,13 +190,8 @@ def test_action_log_visible_to_owner_only(browser: Browser, instance):
     expect(denied).to_contain_text("Reader")
     expect(denied).to_contain_text("draw_delete_elements")
     expect(denied).to_contain_text(BOARD_NAME)
-    log.get_by_test_id("log-filter-key").select_option(
-        label=next(
-            o
-            for o in log.get_by_test_id("log-filter-key").locator("option").all_inner_texts()
-            if o.startswith("Reader")
-        )
-    )
+    key_filter = log.get_by_test_id("log-filter-key")
+    choose(key_filter, label=next(o for o in option_texts(key_filter) if o.startswith("Reader")))
     expect(log.get_by_test_id("log-row")).to_have_count(1)
     ctx.close()
     for name in ("Ben", "Carla"):

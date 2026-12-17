@@ -12,6 +12,7 @@ import { ConfirmDialog } from "./dialog";
 import { FormDialog } from "./formdialog";
 import { PageHead, SectionHead } from "./pagehead";
 import { isoDay } from "./apikeys";
+import { Select } from "./select";
 
 type Nav = (path: string) => void;
 
@@ -890,13 +891,13 @@ export function LanguageSelect(props: { id: string; label: string; value: Langua
   return (
     <div className="field">
       <label htmlFor={props.id}>{props.label}</label>
-      <select id={props.id} data-testid={props.id} value={props.value} onChange={(e) => props.onChange(e.target.value as Language)}>
-        {LANGUAGES.map((l) => (
-          <option key={l} value={l} lang={l}>
-            {t(`lang.${l}` as TextKey)}
-          </option>
-        ))}
-      </select>
+      <Select
+        id={props.id}
+        testId={props.id}
+        value={props.value}
+        options={LANGUAGES.map((l) => ({ value: l, label: t(`lang.${l}` as TextKey), lang: l }))}
+        onChange={props.onChange}
+      />
     </div>
   );
 }

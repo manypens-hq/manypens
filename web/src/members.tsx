@@ -10,6 +10,7 @@ import { errorMessage, t, tCount, type TextKey } from "./i18n";
 import { Icon } from "./icons";
 import { Field } from "./pages";
 import { PageHead } from "./pagehead";
+import { Select } from "./select";
 import type { Member, Role, WorkspaceDetail } from "./workspace";
 
 const ROLES: Role[] = ["owner", "editor", "viewer"];
@@ -56,13 +57,7 @@ function RoleSelect(props: { id: string; label: string; value: Role; onChange: (
       <label htmlFor={props.id} className={props.hideLabel ? "visually-hidden" : undefined}>
         {props.label}
       </label>
-      <select id={props.id} value={props.value} onChange={(e) => props.onChange(e.target.value as Role)}>
-        {ROLES.map((r) => (
-          <option key={r} value={r}>
-            {roleText(r)}
-          </option>
-        ))}
-      </select>
+      <Select id={props.id} value={props.value} options={ROLES.map((r) => ({ value: r, label: roleText(r) }))} onChange={props.onChange} />
     </div>
   );
 }
