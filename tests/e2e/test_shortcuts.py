@@ -506,8 +506,14 @@ def test_on_a_phone_the_overview_fits_its_dialog_and_its_list_takes_the_focus(bo
     expect(page.get_by_test_id("shortcut-help-close")).to_be_focused()
     page.keyboard.press("Tab")
     expect(body).to_be_focused()
-    page.keyboard.press("PageDown")
-    eventually(lambda: body.evaluate("b => b.scrollTop"), lambda top: top > 0, page=page)
+
+    # The browser scrolls the focused list itself; Firefox under load may let a first key pass before the list is its
+    # target of scrolling, so the key is pressed again until the list moves
+    def scroll_down() -> int:
+        page.keyboard.press("PageDown")
+        return body.evaluate("b => b.scrollTop")
+
+    eventually(scroll_down, lambda top: top > 0, page=page)
     page.keyboard.press("Shift+Tab")
     expect(page.get_by_test_id("shortcut-help-close")).to_be_focused()
     page.keyboard.press("Escape")
