@@ -462,9 +462,12 @@ export function Editor(props: {
   // computer keeps it open as before
   const [styleOpen, setStyleOpen] = useState(false);
   // Upright only if the toolbar then fits into the area; otherwise flat (in low windows it would reach out at the
-  // bottom). With 44 px tools for fingers the toolbar is longer by the same factor, and it has to fit below the
-  // 52 px head, else it would be placed next to the head in the middle of the screen.
-  const toolbarRoom = coarse ? EDGE + 52 + PANEL_GAP + (NOMINAL.toolbar.width * 44) / 36 + EDGE : NOMINAL.toolbar.width + 2 * EDGE;
+  // bottom). With 44 px tools for fingers the toolbar is longer by the same factor, its 12 px grip becomes 44 px
+  // (draw.css, "Fingers"), and it has to fit below the 52 px head, else it would be placed next to the head in the
+  // middle of the screen.
+  const toolbarRoom = coarse
+    ? EDGE + 52 + PANEL_GAP + ((NOMINAL.toolbar.width - 12) * 44) / 36 + 44 + EDGE
+    : NOMINAL.toolbar.width + 2 * EDGE;
   const toolbarUpright = !compact && toolbarVertical(layout.toolbar) && size.height >= toolbarRoom;
   // Draw once more after a change of the arrangement: only then are the bars measured in their new shape
   // (at the edge the toolbar changes between flat and upright)
@@ -576,6 +579,13 @@ export function Editor(props: {
     setShortTop(short);
     // measure only on changes of the arrangement, the area, or the number of participants, not on every frame
   }, [layout, size.width, size.height, compact, toolbarUpright, barDrag, peerCount, measured]);
+  // A name cut off with an ellipsis shows in full as a hint: on hover, and on a tap on a touch screen
+  const nameRef = useRef<HTMLHeadingElement>(null);
+  const [nameCut, setNameCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = nameRef.current;
+    setNameCut(!!el && el.scrollWidth > el.clientWidth + 1);
+  }, [boardName, size.width, compact, measured]);
   const [view, setViewState] = useState<View>(() => loadView(boardId) ?? { x: 0, y: 0, zoom: 1 });
 
   const viewRef = useRef(view);
@@ -2139,6 +2149,39 @@ export function Editor(props: {
 
   const toolList = canEdit ? TOOLS : TOOLS.filter((x) => VIEW_TOOLS.includes(x.tool));
 
+  // The menus of the head: in a row on wider screens, folded into one on a phone (the same entries and actions)
+  const fileItems: MenuItem[] = [
+    { id: "exportPng", label: "file.exportPng" },
+    { id: "exportPngTransparent", label: "file.exportPngTransparent" },
+    { id: "exportSvg", label: "file.exportSvg" },
+    { id: "exportSelectionPng", label: "file.exportSelectionPng", disabled: !selected.length },
+    { id: "exportSelectionSvg", label: "file.exportSelectionSvg", disabled: !selected.length },
+    "separator",
+    { id: "exportJson", label: "file.exportJson" },
+    ...(canEdit ? [{ id: "importJson", label: "file.importJson" } as const] : []),
+  ];
+  const fileAction = (id: string) =>
+    id === "exportJson" ? exportJson()
+    : id === "importJson" ? jsonRef.current?.click()
+    : exportImage(id.endsWith("Svg") ? "svg" : "png", id.startsWith("exportSelection"), id === "exportPngTransparent");
+  const editItems: MenuItem[] = [
+    { id: "undo", label: "edit.undo", hint: `${MOD}+Z`, disabled: !undoManager.canUndo() },
+    { id: "redo", label: "edit.redo", hint: `${MOD}+Y`, disabled: !undoManager.canRedo() },
+    "separator",
+    { id: "cut", label: "edit.cut", hint: `${MOD}+X`, disabled: !selected.length },
+    { id: "copy", label: "edit.copy", hint: `${MOD}+C`, disabled: !selected.length },
+    { id: "paste", label: "edit.paste", hint: `${MOD}+V` },
+    { id: "duplicate", label: "edit.duplicate", hint: `${MOD}+D`, disabled: !selected.length },
+    "separator",
+    { id: "selectAll", label: "edit.selectAll", hint: `${MOD}+A`, disabled: !elsRef.current.length },
+  ];
+  const editAction = (id: string) =>
+    id === "undo" || id === "redo" ? undoRedo(id === "redo")
+    : id === "duplicate" ? duplicateSelected()
+    : id === "selectAll" ? setSelected(elsRef.current.map((el) => el.id))
+    : clipboardAction(id);
+  const helpItems: MenuItem[] = [{ id: "shortcuts", label: "help.shortcuts", hint: "?" }];
+
   return (
     <div className="editor" data-testid="editor">
       {/* The head of the board: the first island at the top left. The way back to the workspace, the name of the
@@ -2163,58 +2206,47 @@ export function Editor(props: {
             <span className="board-head-rule" aria-hidden="true" />
           </>
         )}
-        <h1 className="board-name" data-testid="board-name">{boardName}</h1>
+        <h1 className="board-name" data-testid="board-name" ref={nameRef} data-tip={nameCut ? boardName : undefined}
+          data-tip-pin={nameCut ? "" : undefined}>
+          {boardName}
+        </h1>
         <span className="board-head-rule" aria-hidden="true" />
         <div className="menubar" role="menubar" aria-label={t("editor.menu")}>
-        <Menu
-          label="file.menu"
-          testId="menu-file"
-          items={[
-            { id: "exportPng", label: "file.exportPng" },
-            { id: "exportPngTransparent", label: "file.exportPngTransparent" },
-            { id: "exportSvg", label: "file.exportSvg" },
-            { id: "exportSelectionPng", label: "file.exportSelectionPng", disabled: !selected.length },
-            { id: "exportSelectionSvg", label: "file.exportSelectionSvg", disabled: !selected.length },
-            "separator",
-            { id: "exportJson", label: "file.exportJson" },
-            ...(canEdit ? [{ id: "importJson", label: "file.importJson" } as const] : []),
-          ]}
-          onSelect={(id) =>
-            id === "exportJson" ? exportJson()
-            : id === "importJson" ? jsonRef.current?.click()
-            : exportImage(id.endsWith("Svg") ? "svg" : "png", id.startsWith("exportSelection"), id === "exportPngTransparent")}
-        />
-        {canEdit && (
-          <>
+        {compact ? (
+          // On a phone the menus fold into one "···" button at the end of the head, so that the name keeps its room;
+          // each menu is a part of its list under its own name, the role of a viewer a line above them
           <Menu
-            label="edit.menu"
-            testId="menu-edit"
-            items={[
-              { id: "undo", label: "edit.undo", hint: `${MOD}+Z`, disabled: !undoManager.canUndo() },
-              { id: "redo", label: "edit.redo", hint: `${MOD}+Y`, disabled: !undoManager.canRedo() },
-              "separator",
-              { id: "cut", label: "edit.cut", hint: `${MOD}+X`, disabled: !selected.length },
-              { id: "copy", label: "edit.copy", hint: `${MOD}+C`, disabled: !selected.length },
-              { id: "paste", label: "edit.paste", hint: `${MOD}+V` },
-              { id: "duplicate", label: "edit.duplicate", hint: `${MOD}+D`, disabled: !selected.length },
-              "separator",
-              { id: "selectAll", label: "edit.selectAll", hint: `${MOD}+A`, disabled: !elsRef.current.length },
+            label="editor.menu"
+            testId="menu-more"
+            more
+            note={!canEdit ? props.roleText : undefined}
+            groups={[
+              { label: "file.menu", items: fileItems },
+              ...(canEdit ? [{ label: "edit.menu", items: editItems }, { label: "arrange.menu", items: arrangeItems }] as const : []),
+              { label: "help.menu", items: helpItems },
             ]}
-            onSelect={(id) =>
-              id === "undo" || id === "redo" ? undoRedo(id === "redo")
-              : id === "duplicate" ? duplicateSelected()
-              : id === "selectAll" ? setSelected(elsRef.current.map((el) => el.id))
-              : clipboardAction(id)}
+            onSelect={(id) => (fileItems.some((x) => x !== "separator" && x.id === id) ? fileAction(id)
+              : editItems.some((x) => x !== "separator" && x.id === id) ? editAction(id)
+              : id === "shortcuts" ? setHelpOpen(true)
+              : arrange(id))}
           />
-          <Menu label="arrange.menu" testId="menu-arrange" items={arrangeItems} onSelect={arrange} />
+        ) : (
+          <>
+            <Menu label="file.menu" testId="menu-file" items={fileItems} onSelect={fileAction} />
+            {canEdit && (
+              <>
+                <Menu label="edit.menu" testId="menu-edit" items={editItems} onSelect={editAction} />
+                <Menu label="arrange.menu" testId="menu-arrange" items={arrangeItems} onSelect={arrange} />
+              </>
+            )}
+            {!canEdit && props.roleText && (
+              <span className="board-role" data-testid="board-role">
+                {props.roleText}
+              </span>
+            )}
+            <Menu label="help.menu" testId="menu-help" items={helpItems} onSelect={() => setHelpOpen(true)} />
           </>
         )}
-        {!canEdit && props.roleText && (
-          <span className="board-role" data-testid="board-role">
-            {props.roleText}
-          </span>
-        )}
-        <Menu label="help.menu" testId="menu-help" items={[{ id: "shortcuts", label: "help.shortcuts", hint: "?" }]} onSelect={() => setHelpOpen(true)} />
         </div>
       </div>
       <div className={panelClass("toolbar", toolbarUpright ? " upright" : "")} ref={toolbarRef} style={panelStyle("toolbar")} role="toolbar" aria-label={t("editor.tools")}
