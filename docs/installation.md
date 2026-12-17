@@ -346,14 +346,23 @@ database of a [backup](#backups) made before the update): pip would install
 
 The command `manypens` belongs to the package `manypens` and to
 `manypens-core`, so that pipx and `uv tool` find it in the package they
-install. Removing only one of the two from an environment (`pip uninstall
-manypens` while `manypens-core` stays) removes the command as well. It comes
-back with the files of `manypens-core`, in its installed version:
+install. Removing only the suite from an environment (`pip uninstall
+manypens` while `manypens-core` and `manypens-draw` stay) removes the command
+as well. It comes back with the files of `manypens-core`, in its installed
+version:
 
 ```bash
 source ~/manypens-venv/bin/activate
 version="$(python -c 'import importlib.metadata; print(importlib.metadata.version("manypens-core"))')"
 pip install --force-reinstall --no-deps "manypens-core==$version"
+```
+
+Removing only `manypens-core` removes the platform itself; while the suite
+stays, installing the suite again brings it back, with the command:
+
+```bash
+source ~/manypens-venv/bin/activate
+pip install manypens
 ```
 
 ## Running as a service

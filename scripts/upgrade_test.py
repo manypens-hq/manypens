@@ -279,6 +279,8 @@ def way_uv_tool(way: Way) -> None:
         if not line.startswith("constraints = ")
     ]
     receipt.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    if "constraints" in tomllib.loads(receipt.read_text(encoding="utf-8"))["tool"]:
+        raise Failure(f"{receipt} still holds constraints: uv writes them differently now")
     way.initialized()
     way.pin(way.version)
     way.shell("uv", "tool", "upgrade", "manypens")

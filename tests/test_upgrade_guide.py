@@ -56,8 +56,9 @@ def test_the_check_finds_the_block_that_brings_the_command_back() -> None:
     assert block.startswith(venv + "\n")
     assert 'importlib.metadata.version("manypens-core")' in block
     assert block.endswith('\npip install --force-reinstall --no-deps "manypens-core==$version"\n')
-    # The repair of an update with --upgrade is a block of the section before, not of this one
-    assert check.guide_blocks(check.REMOVED_SECTION) == [block]
+    # The repair of an update with --upgrade is a block of the section before, not of this one;
+    # the other block of the section installs the suite again after manypens-core was removed
+    assert check.guide_blocks(check.REMOVED_SECTION) == [block, f"{venv}\npip install manypens\n"]
 
 
 def test_a_block_the_guide_does_not_have_stops_the_check() -> None:
