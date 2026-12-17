@@ -18,14 +18,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from agents import Agent, Result, access_key, connection
-from conftest import LiveClient, new_workspace
-from manypens.core.models import AgentAction
 from sqlalchemy import func, select
-from test_access import Scene, bind, make_scene, read, start
-from test_work_items import create_project, create_task
 
-from manypens_projects.mcp_tools import (
+from manypens.core.models import AgentAction
+from manypens.projects.mcp_tools import (
     ANSWER_TOOLS,
     CLOSE_TOOLS,
     KEEP_OUT_OF_TEXT,
@@ -36,7 +32,11 @@ from manypens_projects.mcp_tools import (
     RUN_ENDED,
     USE_MANAGER,
 )
-from manypens_projects.models import Access, Message, Mission, PlanChange, Release, Task
+from manypens.projects.models import Access, Message, Mission, PlanChange, Release, Task
+from projects.agents import Agent, Result, access_key, connection
+from projects.support import LiveClient, new_workspace
+from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_work_items import create_project, create_task
 
 
 @pytest.fixture
@@ -195,7 +195,7 @@ def test_the_main_session_plans_a_mission_that_a_worker_run_starts_in(scene: Sce
     assert gone.text == "M-2 has no active release to this worker access"
 
 
-LOCALES = Path(__file__).parents[1] / "web" / "src" / "locales"
+LOCALES = Path(__file__).parents[2] / "web" / "projects" / "locales"
 
 
 def locale_text(language: str, key: str) -> str:
@@ -928,8 +928,7 @@ def test_the_tools_check_the_role_of_the_key_themselves(scene: Scene) -> None:
     # The platform refuses a viewer key for the action of a planning call before the tool runs;
     # the tool checks the role again, should a call reach it with another action.
     from manypens.extensions import Denied, Role
-
-    from manypens_projects.mcp_tools import ProjectsTools
+    from manypens.projects.mcp_tools import ProjectsTools
 
     with scene.client.app.state.sessionmaker() as db:
         access = db.get(Access, uuid.UUID(scene.manager_access))
@@ -949,7 +948,7 @@ def test_without_the_built_interface_there_is_no_start_prompt(
 ) -> None:
     # The texts come with the build of the web interface; a server without it says so and
     # releases nothing.
-    from manypens_projects import start_prompt
+    from manypens.projects import start_prompt
 
     let_plan(scene)
     monkeypatch.setattr(start_prompt, "TEXTS", tmp_path / "missing.json")

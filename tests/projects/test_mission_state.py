@@ -11,16 +11,16 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import LiveClient, Person
-from test_access import Scene, make_scene, read, start
-from test_after_done import close
-from test_pickup import poll, rewind
-from test_planning import let_plan, planned
-from test_reports import project_page, reported
-from test_work_items import create_mission
 
-from manypens_projects import pickup
-from manypens_projects.mcp_tools import CONTEXT_DONE, MISSION_CLOSED, RUN_ENDED
+from manypens.projects import pickup
+from manypens.projects.mcp_tools import CONTEXT_DONE, MISSION_CLOSED, RUN_ENDED
+from projects.support import LiveClient, Person
+from projects.test_access import Scene, make_scene, read, start
+from projects.test_after_done import close
+from projects.test_pickup import poll, rewind
+from projects.test_planning import let_plan, planned
+from projects.test_reports import project_page, reported
+from projects.test_work_items import create_mission
 
 
 @pytest.fixture

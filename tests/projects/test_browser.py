@@ -19,17 +19,20 @@ from pathlib import Path
 
 import httpx
 import pytest
-from choices import choose
-from conftest import SECRET_KEY
+from playwright.sync_api import Browser, Locator, Page, expect
+from sqlalchemy.orm import sessionmaker
+
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.core.migrate import upgrade
 from manypens.core.models import Account, Membership, Session, Workspace
 from manypens.core.security import new_token, sha256_hex
-from playwright.sync_api import Browser, Locator, Page, expect
-from sqlalchemy.orm import sessionmaker
+from projects.choices import choose
+from projects.support import SECRET_KEY
 
-GERMAN = Path(__file__).parents[1] / "web" / "src" / "locales" / "de.ts"
+pytestmark = pytest.mark.e2e
+
+GERMAN = Path(__file__).parents[2] / "web" / "projects" / "locales" / "de.ts"
 
 
 @dataclass

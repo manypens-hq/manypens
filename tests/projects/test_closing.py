@@ -13,17 +13,10 @@ import uuid
 from typing import Any
 
 import pytest
-from agents import access_key
-from conftest import LiveClient, new_workspace
-from manypens.core.models import AgentAction
 from sqlalchemy import select
-from test_access import Scene, bind, make_scene, read, start
-from test_answers import called
-from test_planning import let_plan
-from test_reports import mission_page, task_page
-from test_work_items import create_mission, create_project, create_task
 
-from manypens_projects.mcp_tools import (
+from manypens.core.models import AgentAction
+from manypens.projects.mcp_tools import (
     CLOSE_EDITOR,
     CLOSE_NO_TASKS,
     CLOSE_OPEN_TASKS,
@@ -35,7 +28,14 @@ from manypens_projects.mcp_tools import (
     RUN_ENDED,
     USE_MANAGER,
 )
-from manypens_projects.models import Access, Mission, PlanChange, Task
+from manypens.projects.models import Access, Mission, PlanChange, Task
+from projects.agents import access_key
+from projects.support import LiveClient, new_workspace
+from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_answers import called
+from projects.test_planning import let_plan
+from projects.test_reports import mission_page, task_page
+from projects.test_work_items import create_mission, create_project, create_task
 
 TOOL = "projects_set_state"
 
@@ -152,8 +152,7 @@ def test_the_tool_checks_the_role_of_the_key_itself(scene: Scene) -> None:
     # The platform refuses a viewer key for the action of the call before the tool runs; the tool
     # checks the role again, should a call reach it with another action.
     from manypens.extensions import Denied, Role
-
-    from manypens_projects.mcp_tools import ProjectsTools
+    from manypens.projects.mcp_tools import ProjectsTools
 
     with scene.client.app.state.sessionmaker() as db:
         access = db.get(Access, uuid.UUID(scene.manager_access))

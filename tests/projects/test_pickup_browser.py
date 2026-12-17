@@ -4,14 +4,18 @@ after it is not reported yet; once the run reports that it works on, the context
 
 from __future__ import annotations
 
-from conftest import LiveClient
-from manypens.core.models import Account
+import pytest
 from playwright.sync_api import Browser, expect
-from test_access import make_scene, start
-from test_access_browser import signed_in
-from test_pickup import acked, waiting
-from test_reports import OPTIONS, answer, asked, reported
-from test_reports_browser import german
+
+from manypens.core.models import Account
+from projects.support import LiveClient
+from projects.test_access import make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_pickup import acked, waiting
+from projects.test_reports import OPTIONS, answer, asked, reported
+from projects.test_reports_browser import german
+
+pytestmark = pytest.mark.e2e
 
 
 def test_people_see_which_run_picked_up_an_answer(browser: Browser, live: LiveClient) -> None:

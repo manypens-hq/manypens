@@ -6,15 +6,18 @@ takes no task and none of its tasks opens again: the page says why."""
 from __future__ import annotations
 
 import pytest
-from choices import choose, expect_value
-from conftest import LiveClient
 from playwright.sync_api import Browser, Locator, Page, expect
-from test_access import Scene, make_scene
-from test_access_browser import signed_in
-from test_after_done import close
-from test_mission_state import set_state
-from test_planning import locale_text
-from test_reach_browser import speaks
+
+from projects.choices import choose, expect_value
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene
+from projects.test_access_browser import signed_in
+from projects.test_after_done import close
+from projects.test_mission_state import set_state
+from projects.test_planning import locale_text
+from projects.test_reach_browser import speaks
+
+pytestmark = pytest.mark.e2e
 
 
 @pytest.fixture

@@ -12,13 +12,16 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import LiveClient
-from manypens.core.models import Account
 from playwright.sync_api import Browser, Page, expect
-from test_access import Scene, make_scene, start
-from test_access_browser import signed_in
-from test_reports import asked, reported
-from test_work_items import create_task
+
+from manypens.core.models import Account
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import asked, reported
+from projects.test_work_items import create_task
+
+pytestmark = pytest.mark.e2e
 
 LONG_OPTIONS = [
     "Keep the old colors of the start page and change only the buttons of the price page",
@@ -69,7 +72,7 @@ def scene(live: LiveClient) -> Scene:
     create_task(
         found.owner,
         found.project,
-        "Fix src/manypens_projects/static/assets/the-backlog-table-of-the-project-page.tsx",
+        "Fix src/manypens/projects/static/assets/the-backlog-table-of-the-project-page.tsx",
         missionId=found.mission["id"],
     )
     _, token = start(found.worker, "M-1")

@@ -16,17 +16,12 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from agents import Agent, access_key
-from conftest import LiveClient
+from sqlalchemy import func, select
+
 from manypens.core.models import AgentAction
 from manypens.extensions import utcnow
-from sqlalchemy import func, select
-from test_access import Scene, bind, make_scene, start
-from test_pickup import acked, polled, waiting
-from test_reports import OPTIONS, answer, asked, project_page, reported, task_page
-
-from manypens_projects import mcp_tools
-from manypens_projects.mcp_tools import (
+from manypens.projects import mcp_tools
+from manypens.projects.mcp_tools import (
     ANSWER_EDITOR,
     ANSWER_SWITCH,
     ANSWER_TOOLS,
@@ -37,7 +32,12 @@ from manypens_projects.mcp_tools import (
     NO_ACCESS,
     USE_MANAGER,
 )
-from manypens_projects.models import MANAGER_WAIT, Access, Answer, Message, Question, Report
+from manypens.projects.models import MANAGER_WAIT, Access, Answer, Message, Question, Report
+from projects.agents import Agent, access_key
+from projects.support import LiveClient
+from projects.test_access import Scene, bind, make_scene, start
+from projects.test_pickup import acked, polled, waiting
+from projects.test_reports import OPTIONS, answer, asked, project_page, reported, task_page
 
 
 @pytest.fixture
@@ -405,8 +405,7 @@ def test_a_viewer_key_cannot_answer(scene: Scene) -> None:
 def test_the_tools_check_the_role_of_the_key_themselves(scene: Scene) -> None:
     # The frame refuses a viewer key for these tools already; the tools refuse it again.
     from manypens.extensions import Denied, Role
-
-    from manypens_projects.mcp_tools import ProjectsTools
+    from manypens.projects.mcp_tools import ProjectsTools
 
     with scene.client.app.state.sessionmaker() as db:
         access = db.get(Access, uuid.UUID(scene.manager_access))
@@ -640,7 +639,7 @@ def test_a_viewer_reads_but_cannot_switch_and_only_owners_switch(scene: Scene) -
 def test_a_call_read_before_the_switch_went_off_is_not_recorded(scene: Scene) -> None:
     # The main session read its access while it could answer; the owner switched "may answer" off
     # before the call recorded itself. The owner wins: the call does not count.
-    from manypens_projects import answering
+    from manypens.projects import answering
 
     let_answer(scene)
     with scene.client.app.state.sessionmaker() as db:

@@ -9,15 +9,18 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import pytest
-from conftest import LiveClient, new_workspace
-from manypens.core.models import Account, Session
 from playwright.sync_api import Browser, Locator, Request, Route, expect
 from sqlalchemy import delete
-from test_access_browser import signed_in
-from test_reports_browser import german
-from test_work_items import create_project, create_task
 
-# The pace of the pages (REFRESH_MS of web/src/ui.tsx).
+from manypens.core.models import Account, Session
+from projects.support import LiveClient, new_workspace
+from projects.test_access_browser import signed_in
+from projects.test_reports_browser import german
+from projects.test_work_items import create_project, create_task
+
+pytestmark = pytest.mark.e2e
+
+# The pace of the pages (REFRESH_MS of web/projects/ui.tsx).
 REFRESH_MS = 10_000
 START = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 HIDE = """() => {
@@ -80,7 +83,9 @@ class TaskPage:
     def hold_loads(self) -> list[Route]:
         """Every further load of the task waits until the test answers the route it is in."""
         held: list[Route] = []
-        self.page.route(re.compile(re.escape(self.api) + "$"), held.append)
+        # A function of Python, not the method of the list: Playwright marks the handler it is
+        # given with an attribute, which a built-in method cannot have.
+        self.page.route(re.compile(re.escape(self.api) + "$"), lambda route: held.append(route))
         return held
 
     def answer_loads(self) -> None:

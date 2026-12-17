@@ -10,16 +10,16 @@ import uuid
 from typing import Any
 
 import pytest
-from conftest import LiveClient
-from manypens.core.models import AgentAction
 from sqlalchemy import select
-from test_access import Scene, make_scene, start
-from test_answers import called
-from test_planning import let_plan
-from test_reports import mission_page, reported, task_page
 
-from manypens_projects.mcp_tools import LINK_REFUSED, PLAN_SWITCH
-from manypens_projects.models import ContextChange, Task
+from manypens.core.models import AgentAction
+from manypens.projects.mcp_tools import LINK_REFUSED, PLAN_SWITCH
+from manypens.projects.models import ContextChange, Task
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_answers import called
+from projects.test_planning import let_plan
+from projects.test_reports import mission_page, reported, task_page
 
 PR = "https://github.com/acme/site/pull/12"
 TOKEN_LIKE = "mpa_" + "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2H1g0F9e"

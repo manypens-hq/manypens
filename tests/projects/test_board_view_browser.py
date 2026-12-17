@@ -15,14 +15,17 @@ import time
 from typing import Any
 
 import pytest
-from choices import choose, expect_value
-from conftest import LiveClient
-from manypens.core.models import Account
 from playwright.sync_api import Browser, Page, Route, expect
-from test_access import Scene, make_scene, start
-from test_access_browser import signed_in
-from test_reports import asked, reported
-from test_reports_browser import german
+
+from manypens.core.models import Account
+from projects.choices import choose, expect_value
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import asked, reported
+from projects.test_reports_browser import german
+
+pytestmark = pytest.mark.e2e
 
 PR = "https://github.com/acme/site/pull/12"
 # One word without a place to break it: the card has to cut it itself.
@@ -267,8 +270,9 @@ def test_a_phone_shows_one_column_at_a_time(
     button = pressed.bounding_box()
     assert row is not None
     assert button is not None
-    assert row["x"] <= button["x"], (row, button)
-    assert button["x"] + button["width"] <= row["x"] + row["width"], (row, button)
+    # Within half a pixel: Firefox places a scrolled row at fractions of a pixel.
+    assert row["x"] - 0.5 <= button["x"], (row, button)
+    assert button["x"] + button["width"] <= row["x"] + row["width"] + 0.5, (row, button)
     # A row swiped aside stays there when the board shows a change on its next refresh.
     picker = page.locator(".projects-column-picker")
     picker.evaluate("row => { row.scrollLeft = row.scrollWidth; }")

@@ -4,13 +4,17 @@ confirms it. Viewers read messages but write none."""
 
 from __future__ import annotations
 
-from conftest import LiveClient
-from manypens.core.models import Account
+import pytest
 from playwright.sync_api import Browser, expect
-from test_access import make_scene, start
-from test_access_browser import signed_in
-from test_pickup import acked, polled
-from test_reports_browser import german
+
+from manypens.core.models import Account
+from projects.support import LiveClient
+from projects.test_access import make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_pickup import acked, polled
+from projects.test_reports_browser import german
+
+pytestmark = pytest.mark.e2e
 
 
 def test_people_write_messages_and_see_who_picked_them_up(

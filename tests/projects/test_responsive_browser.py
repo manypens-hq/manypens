@@ -12,18 +12,20 @@ from itertools import pairwise
 from typing import Any
 
 import pytest
-from conftest import LiveClient
 from playwright.sync_api import Browser, FloatRect, Page, expect
-from test_access import Scene, make_scene, start
-from test_access_browser import signed_in
-from test_reports import asked
-from test_reports_browser import german
-from test_work_items import create_mission, create_task
 
-from manypens_projects.models import Task
+from manypens.projects.models import Task
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import asked
+from projects.test_reports_browser import german
+from projects.test_work_items import create_mission, create_task
+
+pytestmark = pytest.mark.e2e
 
 LONG_AREA = "frontend_and_design_system/navigation.sidebar_and_the_top_bar_of_every_page"
-LONG_MISSION = "Rename src/manypens_projects/static/assets/very_long_module_name_without_spaces.tsx"
+LONG_MISSION = "Rename src/manypens/projects/static/assets/very_long_module_name_without_spaces.tsx"
 
 
 @pytest.fixture
@@ -267,7 +269,7 @@ def test_a_long_task_title_breaks_at_its_separators(
 ) -> None:
     """A path in a title breaks after a slash rather than inside a word, where the line allows."""
     create_task(
-        scene.owner, scene.project, "Fix src/manypens_projects/static/assets/the_backlog_table.tsx"
+        scene.owner, scene.project, "Fix src/manypens/projects/static/assets/the_backlog_table.tsx"
     )
     page = open_page(browser, live, scene, f"/projects/p/{scene.project}/backlog", 1280, 900)
     cell = page.get_by_test_id("backlog-table").locator("[data-ref='T-5'] .projects-title-cell")

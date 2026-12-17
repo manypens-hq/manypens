@@ -10,12 +10,15 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from agents import connection
-from choices import choose, expect_value, listbox, options
-from conftest import LiveClient
 from playwright.sync_api import Browser, Locator, Page, expect
-from test_access import Scene, bind, make_scene
-from test_access_browser import signed_in
+
+from projects.agents import connection
+from projects.choices import choose, expect_value, listbox, options
+from projects.support import LiveClient
+from projects.test_access import Scene, bind, make_scene
+from projects.test_access_browser import signed_in
+
+pytestmark = pytest.mark.e2e
 
 
 @pytest.fixture

@@ -15,15 +15,15 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from agents import Agent, Result, access_key, connection
-from conftest import LiveClient, Person, Workspace, new_workspace
-from manypens.core.models import AgentAction
 from sqlalchemy import select
-from test_work_items import create_mission, create_project, create_task
 
-from manypens_projects import access as rules
-from manypens_projects.mcp_tools import NO_ACCESS, RUN_ENDED
-from manypens_projects.models import DONE, Release, Run, Task
+from manypens.core.models import AgentAction
+from manypens.projects import access as rules
+from manypens.projects.mcp_tools import NO_ACCESS, RUN_ENDED
+from manypens.projects.models import DONE, Release, Run, Task
+from projects.agents import Agent, Result, access_key, connection
+from projects.support import LiveClient, Person, Workspace, new_workspace
+from projects.test_work_items import create_mission, create_project, create_task
 
 
 @dataclass

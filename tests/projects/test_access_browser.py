@@ -7,19 +7,25 @@ from __future__ import annotations
 
 import re
 
-from agents import access_key, connection
-from choices import choose, expect_value
-from conftest import LiveClient, Person, new_workspace
+import pytest
 from playwright.sync_api import Browser, Page, expect
-from test_access import read
-from test_work_items import create_mission, create_project, create_task
 
-from manypens_projects.mcp_tools import RUN_ENDED
+from manypens.projects.mcp_tools import RUN_ENDED
+from projects.agents import access_key, connection
+from projects.choices import choose, expect_value
+from projects.support import LiveClient, Person, new_workspace
+from projects.test_access import read
+from projects.test_work_items import create_mission, create_project, create_task
+
+pytestmark = pytest.mark.e2e
 
 
 def signed_in(browser: Browser, client: LiveClient, person: Person) -> Page:
     context = browser.new_context(base_url=client.url)
-    context.grant_permissions(["clipboard-read", "clipboard-write"], origin=client.url)
+    # Chromium asks for these permissions; Firefox knows neither and lets the page read the
+    # clipboard by its settings instead (CLIPBOARD_PREFS in conftest.py).
+    if browser.browser_type.name == "chromium":
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=client.url)
     token = person.cookie.removeprefix("mp_session=")
     context.add_cookies([{"name": "mp_session", "value": token, "url": client.url}])
     return context.new_page()

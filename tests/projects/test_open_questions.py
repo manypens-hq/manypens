@@ -14,15 +14,15 @@ from contextlib import contextmanager
 from typing import Any
 
 import pytest
-from conftest import LiveClient, Person
-from manypens.extensions import utcnow
 from sqlalchemy import event, select
-from test_access import Scene, make_scene, start
-from test_answers import let_answer, pass_time, present
-from test_reports import answer, asked, project_page
-from test_work_items import create_project, create_task
 
-from manypens_projects.models import MANAGER_WAIT, Question
+from manypens.extensions import utcnow
+from manypens.projects.models import MANAGER_WAIT, Question
+from projects.support import LiveClient, Person
+from projects.test_access import Scene, make_scene, start
+from projects.test_answers import let_answer, pass_time, present
+from projects.test_reports import answer, asked, project_page
+from projects.test_work_items import create_project, create_task
 
 
 @pytest.fixture

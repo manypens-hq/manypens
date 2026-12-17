@@ -5,14 +5,17 @@ Switched off again, the main session plans no more."""
 
 from __future__ import annotations
 
-from conftest import LiveClient
-from manypens.core.models import Account
+import pytest
 from playwright.sync_api import Browser, expect
-from test_access import make_scene, start
-from test_access_browser import signed_in
-from test_reports_browser import german
 
-from manypens_projects.mcp_tools import PLAN_SWITCH
+from manypens.core.models import Account
+from manypens.projects.mcp_tools import PLAN_SWITCH
+from projects.support import LiveClient
+from projects.test_access import make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports_browser import german
+
+pytestmark = pytest.mark.e2e
 
 
 def test_an_owner_lets_the_main_session_plan(browser: Browser, live: LiveClient) -> None:

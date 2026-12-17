@@ -7,9 +7,10 @@ import uuid
 from typing import Any
 
 import pytest
-from conftest import Workspace, new_workspace
 from fastapi.testclient import TestClient
-from test_work_items import create_mission, create_project, create_task
+
+from projects.support import Workspace, new_workspace
+from projects.test_work_items import create_mission, create_project, create_task
 
 
 def bind(workspace: Workspace, project: str, role: str = "worker", **fields: Any) -> dict[str, Any]:

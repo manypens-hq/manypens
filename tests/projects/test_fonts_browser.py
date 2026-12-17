@@ -7,10 +7,13 @@ The scene is that of the tests of the accesses, with a description and a branch 
 from __future__ import annotations
 
 import pytest
-from conftest import LiveClient
 from playwright.sync_api import Browser, expect
-from test_access import Scene, make_scene
-from test_access_browser import signed_in
+
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene
+from projects.test_access_browser import signed_in
+
+pytestmark = pytest.mark.e2e
 
 
 @pytest.fixture
@@ -39,6 +42,12 @@ FONTS = """() => {
 }"""
 
 
+def unquoted(families: str) -> str:
+    """A list of font families without the quotes around names: Chromium keeps them in the computed
+    value, Firefox leaves them out."""
+    return families.replace('"', "")
+
+
 def test_fixed_width_text_uses_the_mono_font_of_the_shell(
     browser: Browser, live: LiveClient, scene: Scene
 ) -> None:
@@ -55,4 +64,4 @@ def test_fixed_width_text_uses_the_mono_font_of_the_shell(
     for selector in in_history["found"]:
         families = in_history["found"][selector] + in_description["found"][selector]
         assert families, selector
-        assert set(families) == {in_history["mono"]}, (selector, families)
+        assert {unquoted(f) for f in families} == {unquoted(in_history["mono"])}, (selector, families)

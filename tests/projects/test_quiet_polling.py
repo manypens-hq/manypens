@@ -20,17 +20,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from conftest import LiveClient
 from sqlalchemy import event, select
 from sqlalchemy.engine import Engine
-from test_access import Scene, make_scene, start
-from test_after_done import overview_runs
-from test_pickup import acked, poll, polled, rewind
-from test_reports import answer, asked, project_page, reported
 
-from manypens_projects import pickup, quiet
-from manypens_projects.mcp_tools import TOO_SOON
-from manypens_projects.models import (
+from manypens.projects import pickup, quiet
+from manypens.projects.mcp_tools import TOO_SOON
+from manypens.projects.models import (
     Answer,
     Message,
     Mission,
@@ -42,6 +37,11 @@ from manypens_projects.models import (
     Task,
     WorkspaceSettings,
 )
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_after_done import overview_runs
+from projects.test_pickup import acked, poll, polled, rewind
+from projects.test_reports import answer, asked, project_page, reported
 
 MINUTE = timedelta(minutes=1)
 HOUR = timedelta(hours=1)

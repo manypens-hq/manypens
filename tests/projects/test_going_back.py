@@ -14,19 +14,19 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from conftest import LiveClient
+from sqlalchemy import Connection, inspect, text
+
 from manypens.core import migrate
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.core.migrate import upgrade
-from sqlalchemy import Connection, inspect, text
-from test_access import make_scene, start
-from test_answers import called
-from test_links import patch_mission, patch_task
-from test_reports import answer, asked, reported
-from test_work_items import create_mission, create_project, create_task
-
-from manypens_projects.models import Import
+from manypens.projects.models import Import
+from projects.support import LiveClient
+from projects.test_access import make_scene, start
+from projects.test_answers import called
+from projects.test_links import patch_mission, patch_task
+from projects.test_reports import answer, asked, reported
+from projects.test_work_items import create_mission, create_project, create_task
 
 HEAD = "projects_0014"
 CHAIN = "projects"

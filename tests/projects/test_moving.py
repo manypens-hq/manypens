@@ -12,25 +12,25 @@ import uuid
 from typing import Any
 
 import pytest
-from agents import access_key
-from conftest import LiveClient, new_workspace
-from manypens.extensions import utcnow
 from sqlalchemy import select
-from test_access import Scene, bind, make_scene, start
-from test_answers import called
-from test_planning import let_plan
-from test_reports import asked, mission_page, reported, task_page
-from test_work_items import create_mission, create_project, create_task
 
-from manypens_projects import api
-from manypens_projects.mcp_tools import (
+from manypens.extensions import utcnow
+from manypens.projects import api
+from manypens.projects.mcp_tools import (
     MOVE_REFUSED,
     NO_ACCESS,
     PLAN_SWITCH,
     RUN_ENDED,
     USE_MANAGER,
 )
-from manypens_projects.models import ContextChange, PlanChange, Release, Run, RunTask, Task
+from manypens.projects.models import ContextChange, PlanChange, Release, Run, RunTask, Task
+from projects.agents import access_key
+from projects.support import LiveClient, new_workspace
+from projects.test_access import Scene, bind, make_scene, start
+from projects.test_answers import called
+from projects.test_planning import let_plan
+from projects.test_reports import asked, mission_page, reported, task_page
+from projects.test_work_items import create_mission, create_project, create_task
 
 
 @pytest.fixture

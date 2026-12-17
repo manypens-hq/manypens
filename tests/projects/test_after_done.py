@@ -12,15 +12,15 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from conftest import LiveClient
 from sqlalchemy import select
-from test_access import Scene, make_scene, start
-from test_pickup import ack, age_questions, poll, polled, rewind
-from test_reports import answer, asked, project_page, report, reported
 
-from manypens_projects import pickup
-from manypens_projects.mcp_tools import CONTEXT_DONE, POLL_NOTE, RUN_ENDED
-from manypens_projects.models import Report
+from manypens.projects import pickup
+from manypens.projects.mcp_tools import CONTEXT_DONE, POLL_NOTE, RUN_ENDED
+from manypens.projects.models import Report
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_pickup import ack, age_questions, poll, polled, rewind
+from projects.test_reports import answer, asked, project_page, report, reported
 
 
 @pytest.fixture

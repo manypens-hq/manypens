@@ -4,14 +4,17 @@ server, without a way to change it."""
 
 from __future__ import annotations
 
-from conftest import LiveClient
-from manypens.core.models import Account
+import pytest
 from playwright.sync_api import Browser, Page, expect
-from test_access import Scene, make_scene
-from test_access_browser import signed_in
-from test_reports_browser import german
 
-from manypens_projects.models import WorkspaceSettings
+from manypens.core.models import Account
+from manypens.projects.models import WorkspaceSettings
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene
+from projects.test_access_browser import signed_in
+from projects.test_reports_browser import german
+
+pytestmark = pytest.mark.e2e
 
 
 def open_quiet_hours(page: Page, scene: Scene) -> None:

@@ -5,17 +5,19 @@ sees the runs that reported done and stopped polling, in English and in German."
 from __future__ import annotations
 
 import pytest
-from conftest import LiveClient
-from manypens.core.models import Account
 from playwright.sync_api import Browser, expect
-from test_access import Scene, make_scene, start
-from test_access_browser import signed_in
-from test_after_done import close
-from test_pickup import rewind
-from test_planning import let_plan, locale_text, planned
-from test_reports import reported
 
-from manypens_projects import pickup
+from manypens.core.models import Account
+from manypens.projects import pickup
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_after_done import close
+from projects.test_pickup import rewind
+from projects.test_planning import let_plan, locale_text, planned
+from projects.test_reports import reported
+
+pytestmark = pytest.mark.e2e
 
 
 @pytest.fixture

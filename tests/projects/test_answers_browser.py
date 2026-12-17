@@ -5,13 +5,17 @@ gave, and every answer names who gave it: a person, or the main session."""
 
 from __future__ import annotations
 
-from conftest import LiveClient
-from manypens.core.models import Account
+import pytest
 from playwright.sync_api import Browser, expect
-from test_access import make_scene, start
-from test_access_browser import signed_in
-from test_reports import OPTIONS, asked
-from test_reports_browser import german
+
+from manypens.core.models import Account
+from projects.support import LiveClient
+from projects.test_access import make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import OPTIONS, asked
+from projects.test_reports_browser import german
+
+pytestmark = pytest.mark.e2e
 
 
 def test_questions_go_to_the_main_session_and_on_to_people(

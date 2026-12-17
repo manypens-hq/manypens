@@ -7,14 +7,17 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from choices import expect_options
-from conftest import LiveClient
+import pytest
 from playwright.sync_api import Browser, Page, expect
 from sqlalchemy import select
-from test_access import Scene, make_scene, start
-from test_access_browser import signed_in
 
-from manypens_projects.models import Release
+from manypens.projects.models import Release
+from projects.choices import expect_options
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_access_browser import signed_in
+
+pytestmark = pytest.mark.e2e
 
 
 def no_window_dialogs(page: Page) -> list[str]:

@@ -7,10 +7,13 @@ mission; the owner released T-1, T-3, and M-1 to the worker access."""
 from __future__ import annotations
 
 import pytest
-from conftest import LiveClient
 from playwright.sync_api import Browser, Page, expect
-from test_access import Scene, make_scene
-from test_access_browser import signed_in
+
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene
+from projects.test_access_browser import signed_in
+
+pytestmark = pytest.mark.e2e
 
 
 @pytest.fixture

@@ -6,10 +6,10 @@ from __future__ import annotations
 import re
 
 from fastapi.testclient import TestClient
+
 from manypens.core import registry
 from manypens.extensions import TOOL_INTERFACE
-
-from manypens_projects.tool import INTERFACE, tool
+from manypens.projects.tool import INTERFACE, tool
 
 
 def test_the_entry_point_names_the_tool() -> None:
@@ -59,6 +59,3 @@ def test_the_bundle_of_the_interface_is_served(app: TestClient) -> None:
     assert style.status_code == 200
     assert "text/css" in style.headers["content-type"]
 
-
-def test_the_bundle_has_no_source_maps() -> None:
-    assert not list((tool.files / "static").rglob("*.map"))

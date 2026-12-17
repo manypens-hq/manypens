@@ -17,18 +17,18 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from conftest import LiveClient, Person, sign_in
-from manypens.core.models import Account, Membership
 from sqlalchemy import func, select
-from test_access import Scene, make_scene, start
-from test_inbox import inbox, pool, waiting_inbox  # noqa: F401
-from test_messages import manager_read
-from test_planning import let_plan, mission_page, planned, task_page
-from test_reports import reported
 
-from manypens_projects import mcp_tools, reports
-from manypens_projects.mcp_tools import INBOX_LOOK_AGAIN_S
-from manypens_projects.models import Access, Message, PlanChange, Release, Report
+from manypens.core.models import Account, Membership
+from manypens.projects import mcp_tools, reports
+from manypens.projects.mcp_tools import INBOX_LOOK_AGAIN_S
+from manypens.projects.models import Access, Message, PlanChange, Release, Report
+from projects.support import LiveClient, Person, sign_in
+from projects.test_access import Scene, make_scene, start
+from projects.test_inbox import inbox, pool, waiting_inbox  # noqa: F401
+from projects.test_messages import manager_read
+from projects.test_planning import let_plan, mission_page, planned, task_page
+from projects.test_reports import reported
 
 LABEL = "Coding agents"
 

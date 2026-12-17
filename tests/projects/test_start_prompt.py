@@ -11,9 +11,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import LiveClient
-from test_access import Scene, make_scene, start
-from test_planning import (
+
+from manypens.projects import start_prompt
+from manypens.projects.mcp_tools import KEEP_OUT_OF_TEXT, NOTES_REFUSED, PROMPT_REFUSED
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_planning import (
     dashboard_prompt,
     general_part,
     item_id,
@@ -22,9 +25,6 @@ from test_planning import (
     plan_state,
     planned,
 )
-
-from manypens_projects import start_prompt
-from manypens_projects.mcp_tools import KEEP_OUT_OF_TEXT, NOTES_REFUSED, PROMPT_REFUSED
 
 # Something shaped like an access key of the platform and like an access token of a connection.
 KEY = "mp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v"

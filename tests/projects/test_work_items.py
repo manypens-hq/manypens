@@ -11,8 +11,9 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from conftest import Person, Response, Workspace, new_workspace, sign_in
 from fastapi.testclient import TestClient
+
+from projects.support import Person, Response, Workspace, new_workspace, sign_in
 
 ROLES_THAT_EDIT = ("owner", "editor")
 
@@ -514,8 +515,7 @@ def test_nothing_imports_and_tasks_imported_earlier_keep_their_source(
             assert person.request(method, path, body).status_code in (404, 405), (method, path)
     # A task an earlier version imported, closed in its source, still shows where it came from.
     from manypens.extensions import utcnow
-
-    from manypens_projects.models import DONE, Import, Task
+    from manypens.projects.models import DONE, Import, Task
 
     sessionmaker = owner.client.app.state.sessionmaker  # type: ignore[attr-defined]
     with sessionmaker() as db:

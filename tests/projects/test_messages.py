@@ -15,24 +15,24 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from agents import Agent, Result, access_key
-from conftest import LiveClient, Person, new_workspace
-from manypens.core.models import AgentAction
 from sqlalchemy import select
-from test_access import Scene, bind, make_scene, read, start
-from test_pickup import ack, acked, get, go_quiet, polled, waiting
-from test_reports import OPTIONS, answer, asked, mission_page, reported, task_page
-from test_work_items import create_mission, create_project, create_task
 
-from manypens_projects import pickup
-from manypens_projects.mcp_tools import (
+from manypens.core.models import AgentAction
+from manypens.projects import pickup
+from manypens.projects.mcp_tools import (
     ANSWER_SWITCH,
     KEEP_OUT_OF_TEXT,
     NO_ACCESS,
     RUN_ENDED,
     TOO_SOON,
 )
-from manypens_projects.models import Answer, Message, Pickup, Question, Report, RunTask
+from manypens.projects.models import Answer, Message, Pickup, Question, Report, RunTask
+from projects.agents import Agent, Result, access_key
+from projects.support import LiveClient, Person, new_workspace
+from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_pickup import ack, acked, get, go_quiet, polled, waiting
+from projects.test_reports import OPTIONS, answer, asked, mission_page, reported, task_page
+from projects.test_work_items import create_mission, create_project, create_task
 
 
 @dataclass

@@ -10,14 +10,18 @@ import json
 import re
 from pathlib import Path
 
-from conftest import LiveClient
-from manypens.core.models import Account
+import pytest
 from playwright.sync_api import Browser, expect
-from test_access import make_scene, read, start
-from test_access_browser import signed_in
-from test_reports import OPTIONS, answer, asked, reported
 
-GERMAN = Path(__file__).parents[1] / "web" / "src" / "locales" / "de.ts"
+from manypens.core.models import Account
+from projects.support import LiveClient
+from projects.test_access import make_scene, read, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import OPTIONS, answer, asked, reported
+
+pytestmark = pytest.mark.e2e
+
+GERMAN = Path(__file__).parents[2] / "web" / "projects" / "locales" / "de.ts"
 
 
 def german(key: str) -> str:

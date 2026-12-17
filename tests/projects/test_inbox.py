@@ -17,19 +17,19 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from agents import Agent, _run_sync, access_key
-from conftest import LiveClient
-from manypens.extensions import utcnow
 from sqlalchemy import select
-from test_access import Scene, bind, make_scene, start
-from test_answers import called, let_answer
-from test_reports import asked, reported
 
-from manypens_projects import mcp_tools, messages
-from manypens_projects.access import Context
-from manypens_projects.api import lock_workspace
-from manypens_projects.mcp_tools import INBOX_LOOK_AGAIN_S, INBOX_WAIT_MAX
-from manypens_projects.models import Access, Answer, Question, Release, Report, Task
+from manypens.extensions import utcnow
+from manypens.projects import mcp_tools, messages
+from manypens.projects.access import Context
+from manypens.projects.api import lock_workspace
+from manypens.projects.mcp_tools import INBOX_LOOK_AGAIN_S, INBOX_WAIT_MAX
+from manypens.projects.models import Access, Answer, Question, Release, Report, Task
+from projects.agents import Agent, _run_sync, access_key
+from projects.support import LiveClient
+from projects.test_access import Scene, bind, make_scene, start
+from projects.test_answers import called, let_answer
+from projects.test_reports import asked, reported
 
 
 @pytest.fixture

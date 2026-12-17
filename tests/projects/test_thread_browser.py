@@ -5,11 +5,15 @@ control is large enough for a finger."""
 
 from __future__ import annotations
 
-from conftest import LiveClient
+import pytest
 from playwright.sync_api import Browser, expect
-from test_access import make_scene, start
-from test_access_browser import signed_in
-from test_reports import OPTIONS, asked
+
+from projects.support import LiveClient
+from projects.test_access import make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import OPTIONS, asked
+
+pytestmark = pytest.mark.e2e
 
 
 def test_an_answer_is_chosen_first_and_then_sent(browser: Browser, live: LiveClient) -> None:

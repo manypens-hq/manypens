@@ -15,11 +15,12 @@ from datetime import timedelta
 from typing import Any
 
 import httpx2
-from conftest import LiveClient, Person
-from manypens.core.models import ApiKey, OAuthClient, OAuthToken, utcnow
-from manypens.core.security import sha256_hex
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+
+from manypens.core.models import ApiKey, OAuthClient, OAuthToken, utcnow
+from manypens.core.security import sha256_hex
+from projects.support import LiveClient, Person
 
 
 def _run_sync(make: Callable[[], Awaitable[Any]]) -> Any:

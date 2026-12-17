@@ -10,12 +10,13 @@ import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
 from conftest import TEST_DATABASE
-from manypens.core.config import Settings
-from manypens.core.db import make_engine
-from manypens.core.migrate import Chain, alembic_config, chains, upgrade
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
+
+from manypens.core.config import Settings
+from manypens.core.db import make_engine
+from manypens.core.migrate import Chain, alembic_config, chains, upgrade
 
 VERSION_TABLE = "projects_alembic_version"
 # A time as raw SQL inserts take it on both databases.
@@ -116,9 +117,8 @@ def test_upgrade_and_downgrade(settings: Settings) -> None:
 
 def test_the_models_create_their_tables(settings: Settings) -> None:
     # The models alone make valid tables too (their checks are valid SQL on both databases).
+    import manypens.projects.models  # noqa: F401
     from manypens.extensions import Base
-
-    import manypens_projects.models  # noqa: F401
 
     engine = make_engine(settings.database_url)
     try:

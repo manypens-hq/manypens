@@ -7,13 +7,15 @@ from __future__ import annotations
 import re
 
 import pytest
-from conftest import LiveClient
 from playwright.sync_api import Browser, Page, expect
-from test_access import Scene, make_scene, start
-from test_pickup import rewind
-from test_reports import asked, reported
 
-from manypens_projects import pickup
+from manypens.projects import pickup
+from projects.support import LiveClient
+from projects.test_access import Scene, make_scene, start
+from projects.test_pickup import rewind
+from projects.test_reports import asked, reported
+
+pytestmark = pytest.mark.e2e
 
 # The contrast ratio (WCAG) of the text of `el` to what lies behind it: every colour is resolved by
 # painting it on a canvas, and the backgrounds of the element and its ancestors are laid over each

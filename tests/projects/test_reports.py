@@ -12,16 +12,16 @@ import uuid
 from typing import Any
 
 import pytest
-from agents import Agent, Result, access_key
-from conftest import LiveClient, Person
-from manypens.core.models import AgentAction
 from sqlalchemy import select
-from test_access import Scene, bind, make_scene, read, start
-from test_work_items import create_mission
 
-from manypens_projects import access as rules
-from manypens_projects.mcp_tools import ANSWER_SWITCH, NO_ACCESS, RUN_ENDED
-from manypens_projects.models import DONE, Question, Report, Run, RunTask, Task
+from manypens.core.models import AgentAction
+from manypens.projects import access as rules
+from manypens.projects.mcp_tools import ANSWER_SWITCH, NO_ACCESS, RUN_ENDED
+from manypens.projects.models import DONE, Question, Report, Run, RunTask, Task
+from projects.agents import Agent, Result, access_key
+from projects.support import LiveClient, Person
+from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_work_items import create_mission
 
 OPTIONS = ["Keep the old colors", "Use the new colors", "Ask the designer"]
 
@@ -710,9 +710,10 @@ def test_no_run_stores_the_token_of_another_run(scene: Scene) -> None:
 
 
 def test_another_workspace_sees_nothing(scene: Scene) -> None:
-    from agents import connection
-    from conftest import new_workspace
-    from test_work_items import create_project, create_task
+    from projects.agents import connection
+    from projects.test_work_items import create_project, create_task
+
+    from projects.support import new_workspace
 
     _, token = start(scene.worker, "T-1")
     ref = asked(scene.worker, token, "T-1", "Which?", OPTIONS)

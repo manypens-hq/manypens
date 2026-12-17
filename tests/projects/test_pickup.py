@@ -14,18 +14,27 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from agents import Agent, Result, connection
-from conftest import LiveClient
+from sqlalchemy import select
+
 from manypens.core.models import AgentAction
 from manypens.extensions import utcnow
-from sqlalchemy import select
-from test_access import Scene, bind, make_scene, read, start
-from test_reports import OPTIONS, answer, ask, asked, mission_page, report, reported, task_page
-
-from manypens_projects import access as rules
-from manypens_projects import pickup
-from manypens_projects.mcp_tools import RUN_ENDED, TOO_SOON
-from manypens_projects.models import Pickup, Question, Run, RunInherit
+from manypens.projects import access as rules
+from manypens.projects import pickup
+from manypens.projects.mcp_tools import RUN_ENDED, TOO_SOON
+from manypens.projects.models import Pickup, Question, Run, RunInherit
+from projects.agents import Agent, Result, connection
+from projects.support import LiveClient
+from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_reports import (
+    OPTIONS,
+    answer,
+    ask,
+    asked,
+    mission_page,
+    report,
+    reported,
+    task_page,
+)
 
 
 @pytest.fixture

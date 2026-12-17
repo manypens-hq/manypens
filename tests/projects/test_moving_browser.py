@@ -6,16 +6,19 @@ from __future__ import annotations
 
 import uuid
 
-from choices import expect_options
-from conftest import LiveClient
-from manypens.core.models import Account
+import pytest
 from playwright.sync_api import Browser, expect
-from test_access import make_scene, start
-from test_access_browser import signed_in
-from test_reports import reported
-from test_reports_browser import german
 
-from manypens_projects.models import Task
+from manypens.core.models import Account
+from manypens.projects.models import Task
+from projects.choices import expect_options
+from projects.support import LiveClient
+from projects.test_access import make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import reported
+from projects.test_reports_browser import german
+
+pytestmark = pytest.mark.e2e
 
 PR = "https://github.com/acme/site/pull/12"
 

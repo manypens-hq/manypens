@@ -9,13 +9,16 @@ from __future__ import annotations
 import re
 
 import pytest
-from choices import choose, expect_options
-from conftest import LiveClient, Person
 from playwright.sync_api import Browser, Dialog, Page, expect
-from test_access import Scene, make_scene, start
-from test_access_browser import signed_in
-from test_reports import asked, reported
-from test_work_items import create_mission, create_task
+
+from projects.choices import choose, expect_options
+from projects.support import LiveClient, Person
+from projects.test_access import Scene, make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import asked, reported
+from projects.test_work_items import create_mission, create_task
+
+pytestmark = pytest.mark.e2e
 
 
 @pytest.fixture

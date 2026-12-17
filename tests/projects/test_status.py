@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from manypens_projects.reports import (
+from manypens.projects.reports import (
     ANSWERED,
     DONE_REPORTED,
     NEEDS_INPUT,
