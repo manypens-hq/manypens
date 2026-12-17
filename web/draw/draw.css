@@ -80,6 +80,12 @@
 .menu-list hr { border: none; border-top: 1px solid var(--line); margin: 6px -6px; }
 /* In the menu the shortcut is calm text at the right edge */
 .menu-list kbd { min-width: 0; padding: 0; border: none; background: none; font-size: 12px; color: var(--text-3); }
+/* The menus folded into one (phone): the "···" button, the name of each menu above its entries, and the role of a
+   viewer as a calm line at the top */
+.menu-more { display: inline-flex; align-items: center; justify-content: center; width: 32px; padding: 0; }
+.menu-group { display: flex; flex-direction: column; }
+.menu-heading, .menu-note { margin: 0; padding: 6px 10px 4px; font-size: 12px; line-height: 16px; color: var(--text-3); }
+.menu-heading { font-weight: 600; }
 
 .editor { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
 /* Fingers zoom the board, never the page: no pinch zoom and no double-tap zoom of the browser anywhere in the editor,
@@ -339,10 +345,11 @@
   .style-panel { top: 120px; left: 12px; }
   /* Moving bars and layouts do not exist here: on the phone this fixed layout applies */
   .bar-grip { display: none; }
-  /* The name gives way first; where the menus still do not fit, they scroll sideways inside the head like the
-     toolbar, so the head never reaches past the window */
-  .board-head h1.board-name { flex-shrink: 1000; }
-  .menubar { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+  /* The menus are folded into one "···" button (Editor.tsx, compact): only the name gives way, so it keeps all the
+     room the fixed buttons leave and ends in an ellipsis. With the sidebar button, the way back, and the menu button
+     that room is still more than 6rem on a phone of 320 px; a new part in the head has to keep it so. */
+  .board-head > :not(h1.board-name), .menubar { flex: none; }
+  .board-head h1.board-name { flex: 1 1 auto; }
 }
 /* Up to the width of a tablet: a menu opens below the whole head and stays inside the window; a long one scrolls in
    itself. Under its own button a menu at the end of a long head would reach past the right edge. */
@@ -373,6 +380,9 @@
   .board-back, .menu-button, .menu-list button, .style-toggle { height: 44px; min-width: 44px; justify-content: center; }
   .menu-list button { justify-content: space-between; }
   .toolbar .tool { width: 44px; height: 44px; }
+  /* The grips of the bars take a fingertip as well: their box is 44 px each way, the stroke in it stays small */
+  .bar-grip, .toolbar:not(.upright) > .bar-grip, .participants > .bar-grip { width: 44px; height: 44px; }
+  .viewbar > .bar-grip, .toolbar.upright > .bar-grip { width: 100%; height: 44px; }
   .toolbar [data-testid="tool-hand"]:not(:last-child)::before { top: 10px; bottom: 10px; }
   .viewbar { grid-template-columns: repeat(3, 44px); }
   .viewbar button { width: 44px; height: 44px; }

@@ -1,12 +1,27 @@
 // Menu above the canvas. Usable with mouse and keyboard: Enter/Space opens it, the arrow keys change the entry,
 // Esc closes it.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Icon } from "@manypens/shell";
 import { t, type TextKey } from "../i18n";
 
 export type MenuItem = { id: string; label: TextKey; hint?: string; disabled?: boolean } | "separator";
+/** A part of a menu under its own heading: one of the menus of the head, where they are folded into one. */
+export type MenuGroup = { label: TextKey; items: MenuItem[] };
 
-export function Menu(props: { label: TextKey; testId: string; items: MenuItem[]; onSelect: (id: string) => void }) {
-  const { label, testId, items, onSelect } = props;
+export function Menu(props: {
+  label: TextKey;
+  testId: string;
+  /** The entries of a plain menu, or `groups` for one with a heading per part. */
+  items?: MenuItem[];
+  groups?: MenuGroup[];
+  onSelect: (id: string) => void;
+  /** Shows the "···" sign instead of the label; the label stays the name of the button and of the list. */
+  more?: boolean;
+  /** A calm line above the entries, such as the role of a viewer; also the description of the button. */
+  note?: string;
+}) {
+  const { label, testId, onSelect, more, note } = props;
+  const groups = props.groups ?? [{ label, items: props.items ?? [] }];
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -44,13 +59,15 @@ export function Menu(props: { label: TextKey; testId: string; items: MenuItem[];
     <div className="menu" ref={ref}>
       <button
         type="button"
-        className="menu-button"
+        className={more ? "menu-button menu-more" : "menu-button"}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={more ? t(label) : undefined}
+        aria-description={note}
         data-testid={testId}
         onClick={() => setOpen((o) => !o)}
       >
-        {t(label)}
+        {more ? <Icon name="more" size={18} /> : t(label)}
       </button>
       {open && (
         <div
@@ -70,26 +87,47 @@ export function Menu(props: { label: TextKey; testId: string; items: MenuItem[];
             }
           }}
         >
-          {items.map((item, i) =>
-            item === "separator" ? (
-              <hr key={`sep-${i}`} />
-            ) : (
-              <button
-                key={item.id}
-                type="button"
-                role="menuitem"
-                disabled={item.disabled}
-                data-testid={`menu-${item.id}`}
-                onClick={() => {
-                  setOpen(false);
-                  onSelect(item.id);
-                }}
-              >
-                <span>{t(item.label)}</span>
-                {item.hint && <kbd>{item.hint}</kbd>}
-              </button>
-            ),
+          {note && (
+            <p className="menu-note" aria-hidden="true">
+              {note}
+            </p>
           )}
+          {groups.map((group, g) => {
+            const entries = group.items.map((item, i) =>
+              item === "separator" ? (
+                <hr key={`sep-${i}`} />
+              ) : (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  disabled={item.disabled}
+                  data-testid={`menu-${item.id}`}
+                  onClick={() => {
+                    setOpen(false);
+                    onSelect(item.id);
+                  }}
+                >
+                  <span>{t(item.label)}</span>
+                  {item.hint && <kbd>{item.hint}</kbd>}
+                </button>
+              ),
+            );
+            if (!props.groups) return <Fragment key={group.label}>{entries}</Fragment>;
+            // Folded menus: each one under its name, as a group that assistive technology announces by that name
+            const headingId = `${testId}-${g}`;
+            return (
+              <Fragment key={group.label}>
+                {g > 0 && <hr />}
+                <div role="group" aria-labelledby={headingId} className="menu-group">
+                  <p className="menu-heading" id={headingId} aria-hidden="true">
+                    {t(group.label)}
+                  </p>
+                  {entries}
+                </div>
+              </Fragment>
+            );
+          })}
         </div>
       )}
     </div>
