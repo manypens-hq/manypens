@@ -25,7 +25,17 @@ from tool_site import standin_in_process
 from manypens.core import cleanup, passwords, security
 from manypens.core.config import Settings, load_settings
 from manypens.core.db import make_engine
-from manypens.core.models import Account, Invitation, PasswordReset, Session, utcnow
+from manypens.core.models import (
+    Account,
+    Agent,
+    AgentSession,
+    ApiKey,
+    Invitation,
+    PasswordReset,
+    Session,
+    Workspace,
+    utcnow,
+)
 from manypens.main import create_app
 
 PASSWORD = "a-long-password"
@@ -151,7 +161,7 @@ def test_the_log_counts_in_words_that_fit(db, caplog):
     with caplog.at_level("INFO", logger="manypens"):
         cleanup.remove_ended(db)
     assert caplog.messages[-1] == (
-        "Removed ended data: 2 sessions, 1 password reset link, 0 invitations"
+        "Removed ended data: 2 sessions, 1 password reset link, 0 invitations, 0 sessions as agents"
     )
 
 
@@ -160,9 +170,19 @@ def test_ended_rows_are_removed_and_the_others_stay(db):
     for ENDED_INVITATIONS_KEPT (30 days) after it was used or, unused, after it expired."""
     assert timedelta(days=30) == cleanup.ENDED_INVITATIONS_KEPT
     every_kind(db, new_account(db))
-    assert cleanup.remove_ended(db) == {"sessions": 1, "password_resets": 2, "invitations": 3}
+    assert cleanup.remove_ended(db) == {
+        "sessions": 1,
+        "password_resets": 2,
+        "invitations": 3,
+        "agent_sessions": 0,
+    }
     assert left(db) == REMAINING
-    assert cleanup.remove_ended(db) == {"sessions": 0, "password_resets": 0, "invitations": 0}
+    assert cleanup.remove_ended(db) == {
+        "sessions": 0,
+        "password_resets": 0,
+        "invitations": 0,
+        "agent_sessions": 0,
+    }
 
 
 def test_many_ended_rows_go_in_short_transactions(db):
@@ -335,7 +355,12 @@ def test_without_the_password_sign_in_every_reset_link_has_ended(db):
     with the ended ones, the other rows as with the password."""
     every_kind(db, new_account(db))
     removed = cleanup.remove_ended(db, password_sign_in=False)
-    assert removed == {"sessions": 1, "password_resets": 3, "invitations": 3}
+    assert removed == {
+        "sessions": 1,
+        "password_resets": 3,
+        "invitations": 3,
+        "agent_sessions": 0,
+    }
     assert left(db) == {**REMAINING, "resets": set()}
 
 
@@ -416,3 +441,52 @@ def test_the_session_lifetime_is_a_setting(tmp_path, monkeypatch):
         expected = "session_lifetime_days (MP_SESSION_LIFETIME_DAYS or in manypens.toml)"
         assert expected in started.stderr, started.stderr
         assert "Traceback" not in started.stderr
+
+
+def test_sessions_as_agents_go_once_ended_or_idle_for_a_day(db):
+    """A session as an agent ends with its key, its grant, or its agent (ended_at), or after a day
+    without a call; then it goes. An open one used lately stays."""
+    account = new_account(db)
+    with db() as session_, session_.begin():
+        workspace = Workspace(name="Team")
+        session_.add(workspace)
+        session_.flush()
+        key = ApiKey(
+            workspace_id=workspace.id,
+            name="Connection",
+            role="editor",
+            key_hash=security.sha256_hex("key"),
+            prefix="mp_x",
+            created_by=account,
+            expires_at=utcnow() + DAY,
+        )
+        agent = Agent(
+            workspace_id=workspace.id,
+            handle="writer",
+            name="Writer",
+            color="#336699",
+            role="editor",
+            created_by_kind="account",
+            created_by_id=str(account),
+        )
+        session_.add_all([key, agent])
+        session_.flush()
+        for name, used, ended in (
+            ("open", timedelta(hours=-23), None),
+            ("idle", -DAY - timedelta(minutes=1), None),
+            ("ended", timedelta(minutes=-1), timedelta(minutes=-1)),
+        ):
+            session_.add(
+                AgentSession(
+                    token_hash=security.sha256_hex(name),
+                    agent_id=agent.id,
+                    key_id=key.id,
+                    last_used_at=utcnow() + used,
+                    ended_at=None if ended is None else utcnow() + ended,
+                )
+            )
+    assert cleanup.remove_ended(db)["agent_sessions"] == 2
+    with db() as session_:
+        assert list(session_.scalars(select(AgentSession.token_hash))) == [
+            security.sha256_hex("open")
+        ]

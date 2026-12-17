@@ -279,8 +279,11 @@ class Tools:
         try:
             key = await run_in_threadpool(self._as_agent, key, tool)
             if not allowed(key["role"], action):
-                who = key["agent"]["name"] if key.get("agent") else key["name"]
-                raise Denied("denied", f'"{who}" has the {key["role"]} role and cannot {_CANNOT[action]}')
+                if key.get("agent"):  # the lower of the roles of the agent and the key, either may limit it
+                    who = f'"{key["agent"]["name"]}" works with the {key["role"]} role'
+                else:
+                    who = f'"{key["name"]}" has the {key["role"]} role'
+                raise Denied("denied", f"{who} and cannot {_CANNOT[action]}")
             if target_ref is not None:
                 target = await run_in_threadpool(self.find_target, key, target_ref)
             outcome = await work(key, target)

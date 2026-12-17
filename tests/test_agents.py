@@ -342,14 +342,16 @@ def test_the_role_of_a_call_is_the_lower_of_key_and_agent(site: Site) -> None:
     message = site.refused(
         editor_key, "draw_create_board", {"name": "No", "agent_token": as_reader}
     )
-    assert '"Reader" has the viewer role and cannot make changes' in message
+    assert '"Reader" works with the viewer role and cannot make changes' in message
     as_writer = site.start(editor_key, "writer")
     site.ok(editor_key, "draw_create_board", {"name": "Yes", "agent_token": as_writer})
     from_viewer = site.ok(viewer_key, "agent_start", {"agent": "writer"})
     assert from_viewer["role"] == "viewer"
-    site.refused(
+    message = site.refused(
         viewer_key, "draw_create_board", {"name": "No", "agent_token": from_viewer["agent_token"]}
     )
+    # an editor agent limited by the viewer role of its connection
+    assert '"Writer" works with the viewer role and cannot make changes' in message
     # A change of the role of the agent counts from the next call on
     assert site.change(writer["id"], role="viewer").status_code == 200
     site.refused(

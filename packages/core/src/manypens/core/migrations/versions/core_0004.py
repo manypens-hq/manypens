@@ -204,8 +204,8 @@ def downgrade_loses(connection: sa.Connection) -> list[str]:
         ),
         (
             "SELECT COUNT(*) FROM agent_actions WHERE agent_id IS NOT NULL OR actor_kind = 'agent'",
-            "the agent of an entry of the action log",
-            "the agents of entries of the action log",
+            "entry of the action log that loses its agent",
+            "entries of the action log that lose their agent",
         ),
         (
             "SELECT COUNT(*) " + ABOUT_AGENTS,

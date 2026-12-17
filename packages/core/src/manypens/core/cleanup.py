@@ -1,6 +1,6 @@
 """Removal of data that has ended: sessions after their end, links of password resets once they
-are used or expired, invitations some time after they were used or expired, and what OAuth no
-longer needs.
+are used or expired, invitations some time after they were used or expired, sessions as agents
+once they ended or were idle too long (manypens.core.agents), and what OAuth no longer needs.
 
 With another authentication than the password (the setting auth, manypens.core.auth) every reset
 link counts as ended: none can be used then (the endpoints of the reset answer 409), and a link
@@ -13,8 +13,8 @@ without end and removes the hashes of tokens nobody can use any more.
 
 Invitations stay a while after their end (`ENDED_INVITATIONS_KEPT`): the administration area lists
 every invitation with its state (open, used, expired), and an administrator who looks there after
-a few days still sees that an invitation expired or was used. Sessions and reset links appear
-nowhere and go right away.
+a few days still sees that an invitation expired or was used. Sessions, reset links, and sessions
+as agents appear nowhere and go right away.
 
 Of OAuth (manypens.core.oauth), pending authorization requests, codes, and tokens go once they
 have expired (a used code or refresh token stays until then, so that a second use is still
@@ -44,7 +44,9 @@ from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 
+from .agents import IDLE as AGENT_IDLE
 from .models import (
+    AgentSession,
     ApiKey,
     Invitation,
     OAuthClient,
@@ -59,7 +61,7 @@ from .models import (
 log = logging.getLogger("manypens")
 
 # Once an hour: the removal only keeps the tables small (every row checks its end when it is
-# used), and a run with nothing to remove costs three short reads.
+# used), and a run with nothing to remove costs four short reads.
 INTERVAL_S = 3600.0
 # How long the administration area still lists an invitation after it was used or expired.
 ENDED_INVITATIONS_KEPT = timedelta(days=30)
@@ -106,6 +108,16 @@ def _ended(
                 )
             ),
         ),
+        (
+            "agent_sessions",
+            AgentSession.token_hash,
+            select(AgentSession.token_hash).where(
+                or_(
+                    AgentSession.ended_at.is_not(None),
+                    AgentSession.last_used_at <= now - AGENT_IDLE,
+                )
+            ),
+        ),
     ]
 
 
@@ -132,10 +144,11 @@ def remove_ended(
                 break
     if any(removed.values()):
         log.info(
-            "Removed ended data: %s, %s, %s",
+            "Removed ended data: %s, %s, %s, %s",
             _count(removed["sessions"], "session", "sessions"),
             _count(removed["password_resets"], "password reset link", "password reset links"),
             _count(removed["invitations"], "invitation", "invitations"),
+            _count(removed["agent_sessions"], "session as an agent", "sessions as agents"),
         )
     return removed
 

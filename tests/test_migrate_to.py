@@ -561,7 +561,7 @@ def test_the_agents_go_back_only_with_discard_and_their_entries_stay_with_the_ke
     assert refused.stdout.splitlines()[1:3] == [
         "Going back with the chain core from revision core_0004 to core_0003 undoes:",
         "  core_0004: deletes 1 agent, 1 version of the instructions of an agent, 1 agent an "
-        "access key or OAuth connection may act as, 1 the agent of an entry of the action log",
+        "access key or OAuth connection may act as, 1 entry of the action log that loses its agent",
     ]
     assert refused.stderr == LOSS
     assert versions(database)["alembic_version"] == ["core_0004"]
