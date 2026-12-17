@@ -303,6 +303,61 @@ other web pages (no CORS).
   when the account is disabled, removed from the workspace, or its role is
   lowered.
 
+## Agents
+
+An agent is a member of a workspace that is not a person: it has a handle
+(`writer`, lower case letters, digits, and hyphens, at most 32), a name, a
+color, a role (`editor` or `viewer`), and instructions. People see it under
+its own name, in the action log and on a board while it works there. Owners
+and editors of a workspace create and change agents in the API of the
+workspace; only owners choose which agents an access key or a connected app
+may act as, and set the two switches of an agent: whether it may manage
+agents itself (`mayManageAgents`), and whether agents may change it over MCP
+(`mcpManaged`).
+
+### Acting as an agent
+
+A key (or a connected app) that may act as no agent works as before. One that
+may act as an agent has to name the agent in every call:
+
+1. `agent_list` lists the agents the key may act as.
+2. `agent_start` with the handle of an agent starts a session as it and
+   returns an `agent_token`, the role of the session, and the current
+   instructions of the agent with their version.
+3. Every other tool takes the `agent_token` as an argument; every tool lists
+   it in its schema. A call without a valid token is refused, except for
+   `agent_list` and `agent_start`.
+
+A call as an agent works with the lower of the two roles, that of the key and
+that of the agent; both are checked on every call. The token works only with
+the key that started it. It ends when the key is revoked or expires, when the
+key may no longer act as the agent, when the agent is disabled, and after a
+day without a call; then `agent_start` starts a new session.
+
+The token is a secret of the session: it is stored only as a hash, and it is
+in no entry of the action log, the admin log, or an event, also for calls that
+were refused.
+
+### Managing agents over MCP
+
+| Tool | What it does |
+|---|---|
+| `agent_list` | Lists the agents the key may act as, with the role a session as each would have. |
+| `agent_start` | Starts a session as an agent: `agent_token`, role, and instructions. |
+| `agent_create` | Creates an agent (handle, name, role, color, instructions); the key may act as it. |
+| `agent_update` | Changes the name, color, role, or instructions of an agent, or disables it. |
+
+`agent_create` and `agent_update` work only for a session as an agent that
+may manage agents. Such an agent changes the agents it created and the agents
+a person created and allowed (`mcpManaged`), and none of these: itself, an
+agent that may manage agents, an agent created by another agent, and an agent
+with a role above that of its own session. It never gives a role above that of
+its own session. The two switches are set by owners only, in the API.
+Disabling an agent ends its sessions.
+
+Every change of the instructions keeps the earlier versions with their author
+and time (at most 16 KiB of text each); `agent_start` returns the newest.
+
 ## Tools
 
 Every tool of ManyPens Draw starts with `draw_`. The description each tool
@@ -576,7 +631,8 @@ address, an IPv6 client per /64 network. They never lock out a valid key:
 Every tool call is recorded in the action log of the workspace, which its
 owners see under "Agent log" of the workspace (the page "Agent activity log" at
 `/w/<workspace id>/log`): the time, the key, the
-tool, the board, the elements touched, and the result.
+tool, the board, the elements touched, and the result. A call as an agent
+names the agent, with the key as its connection.
 
 | Result | Shown as | Meaning |
 |---|---|---|
@@ -597,4 +653,5 @@ by the app itself, or by one of the rules in
 [Connected apps](#connected-apps)). The calls of a connected app appear under
 its name.
 While an agent works on a board, people there see it as a participant with
-the name of its key and a pointer at the place of its last change.
+the name of its key (or of the agent it acts as) and a pointer at the place
+of its last change.

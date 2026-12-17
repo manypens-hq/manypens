@@ -242,6 +242,11 @@ def migrate(settings: Settings) -> Migration:
 # migrations. A migration says what its downgrade would delete with a function `downgrade_loses(connection)` in its
 # module: a list of what the database holds that the earlier revision cannot keep, such as "3 boards" (empty: nothing,
 # or only what is rebuilt by itself). A migration without it cannot be checked, and going back over it is refused.
+#
+# A migration of a tool that needs a revision of the platform (its tables refer to tables or columns the platform got
+# in that revision) names it with the module variable `requires_core = "core_0004"`. The platform cannot go back below
+# a revision that an applied migration of a tool needs, and such a migration cannot be applied while the platform is
+# below it (`manypens migrate` brings the platform up first anyway; this holds for --chain ... --to).
 
 BASE = "base"
 
@@ -332,6 +337,55 @@ def downgrade_loses(settings: Settings, chain: Chain, revision: str, connection)
                           f"deletes ({reason_of(settings, exc)}). Nothing changed.") from None
 
 
+def requires_core(chain: Chain, revision: str) -> str | None:
+    """The revision of the platform a migration of a tool needs (`requires_core` of its module), or None."""
+    script = ScriptDirectory.from_config(alembic_config(chain=chain))
+    needed = getattr(script.get_revision(revision).module, "requires_core", None)
+    return needed if isinstance(needed, str) and needed else None
+
+
+def _core_position(needed: str, chain: Chain, revision: str, core_order: list[str]) -> int:
+    if needed not in core_order:
+        raise ConfigError(f"The migration {revision} of the chain {chain.name} needs the revision {needed} of the "
+                          f"platform, which this version of ManyPens does not know (revisions: "
+                          f"{', '.join(core_order)}). Nothing changed.")
+    return core_order.index(needed)
+
+
+def check_core_below(settings: Settings, found: list[Chain], goal: str | None) -> None:
+    """Refuse to take the platform back to `goal` (None: base) while an applied migration of a tool needs a later
+    revision of it; the message names the chain that has to go back first, and to which revision."""
+    core_order = revisions_of(core_chain())
+    at = core_order.index(goal) if goal is not None else -1
+    for chain in found:
+        if chain.name == CORE:
+            continue
+        current = current_revision(settings, chain)
+        if current is None:
+            continue
+        order = revisions_of(chain)
+        for position, revision in enumerate(order[:order.index(current) + 1]):
+            needed = requires_core(chain, revision)
+            if needed is not None and _core_position(needed, chain, revision, core_order) > at:
+                before = order[position - 1] if position else BASE
+                raise ConfigError(f"The migration {revision} of the tool {chain.name} needs the revision {needed} of "
+                                  f"the platform: take the chain {chain.name} back to {before} first (manypens "
+                                  f"migrate --chain {chain.name} --to {before}). Nothing changed.")
+
+
+def check_core_reached(settings: Settings, chain: Chain, up: list[str]) -> None:
+    """Refuse to apply migrations of a tool while the platform is below a revision one of them needs."""
+    core_order = revisions_of(core_chain())
+    core = current_revision(settings, core_chain())
+    at = core_order.index(core) if core in core_order else -1
+    for revision in up:
+        needed = requires_core(chain, revision)
+        if needed is not None and _core_position(needed, chain, revision, core_order) > at:
+            raise ConfigError(f"The migration {revision} of the tool {chain.name} needs the revision {needed} of the "
+                              f"platform, which is at {f'revision {core}' if core else 'no tables'}: migrate the "
+                              "platform first (manypens migrate). Nothing changed.")
+
+
 def later_chains(settings: Settings, found: list[Chain]) -> list[str]:
     """The names of the chains other than the platform that have tables in the database, also those of tools that
     are not installed any more (found by their version tables)."""
@@ -350,7 +404,8 @@ def later_chains(settings: Settings, found: list[Chain]) -> list[str]:
 def plan(settings: Settings, target: str, chain_name: str | None = None) -> Plan:
     """What going to the revision `target` (or `base`) of a chain would do, checked against the database, which stays
     as it is. Raises ConfigError for an unknown chain or revision, and for going back with the platform to base while
-    a tool still has tables (they refer to those of the platform)."""
+    a tool still has tables (they refer to those of the platform), below a revision that an applied migration of a tool
+    needs (`requires_core`), and for migrations of a tool that need a revision the platform has not reached."""
     found = chains()
     check_all(settings, found)
     chain = find_chain(target, chain_name, found)
@@ -365,12 +420,17 @@ def plan(settings: Settings, target: str, chain_name: str | None = None) -> Plan
         if to > at and chain.name != CORE and current_revision(settings, core_chain()) is None:
             raise ConfigError(f"The tables of the tool {chain.name} refer to those of the platform, which has none: "
                               "migrate the platform first (manypens migrate). Nothing changed.")
-        return Plan(chain, current, goal, up=order[at + 1:to + 1], down=[])
+        up = order[at + 1:to + 1]
+        if chain.name != CORE:
+            check_core_reached(settings, chain, up)
+        return Plan(chain, current, goal, up=up, down=[])
     if goal is None and chain.name == CORE:
         others = later_chains(settings, found)
         if others:
             raise ConfigError(f"The tables of the tools refer to those of the platform: take the chain of "
                               f"{', '.join(others)} to {BASE} first. Nothing changed.")
+    if chain.name == CORE:
+        check_core_below(settings, found, goal)
     engine = make_engine(settings.database_url, poolclass=NullPool)
     try:
         with engine.connect() as connection:

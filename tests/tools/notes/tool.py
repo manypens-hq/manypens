@@ -26,7 +26,7 @@ def start(app: FastAPI) -> Parts:
 
 tool = Tool(
     name="notes",
-    tool_interface=1,
+    tool_interface=2,
     files=Path(__file__).parent,
     start=start,
     models=models,

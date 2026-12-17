@@ -42,25 +42,25 @@ tool = Tool(name={name!r}, {version}files=Path(__file__).parent, start=lambda ap
 """
 
 
-def tool_source(name: str, version: str = "tool_interface=1, ") -> str:
+def tool_source(name: str, version: str = "tool_interface=2, ") -> str:
     return TOOL.format(name=name, version=version)
 
 
 # --- The version of the tool interface -----------------------------------------------------------
 
 
-def test_the_platform_and_its_tools_are_at_version_1_of_the_tool_interface():
-    assert extensions.TOOL_INTERFACE == registry.TOOL_INTERFACE == 1
-    assert frozenset({1}) == registry.SUPPORTED_TOOL_INTERFACES
-    assert draw_tool.tool.tool_interface == 1
+def test_the_platform_and_its_tools_are_at_version_2_of_the_tool_interface():
+    assert extensions.TOOL_INTERFACE == registry.TOOL_INTERFACE == 2
+    assert frozenset({2}) == registry.SUPPORTED_TOOL_INTERFACES
+    assert draw_tool.tool.tool_interface == 2
 
 
 CASES = {
     "another version": (
-        tool_source("later", "tool_interface=2, "),
-        "tool.later",
-        r"The extension tool\.later \(.*\) is built for version 2 of the tool interface; this "
-        r"version of ManyPens supports version 1$",
+        tool_source("earlier", "tool_interface=1, "),
+        "tool.earlier",
+        r"The extension tool\.earlier \(.*\) is built for version 1 of the tool interface; this "
+        r"version of ManyPens supports version 2$",
     ),
     "a version that is no number": (
         tool_source("text", "tool_interface='1', "),
@@ -117,7 +117,7 @@ def test_a_tool_that_breaks_a_rule_of_its_name_or_version_is_refused(modules, ca
 def test_a_tool_with_a_name_of_letters_and_digits_is_loaded(modules):  # noqa: F811
     names = modules({"tool": tool_source("draw2")})
     (found,) = registry.load([entry("tool.draw2", f"{names['tool']}:tool")])
-    assert (found.name, found.tool_interface) == ("draw2", 1)
+    assert (found.name, found.tool_interface) == ("draw2", 2)
 
 
 RESERVED = {"core", "manypens", "shell", "system", "admin", "agent", "alembic", "api", "password"}
@@ -158,7 +158,7 @@ TOOL_WITH_MODELS = """
 from pathlib import Path
 from manypens.core.registry import Parts, Tool
 import {models} as models
-tool = Tool(name={name!r}, tool_interface=1, files=Path(__file__).parent, start=lambda app: Parts(),
+tool = Tool(name={name!r}, tool_interface=2, files=Path(__file__).parent, start=lambda app: Parts(),
             models=models)
 """
 
@@ -236,9 +236,9 @@ def test_the_version_table_of_a_tool_starts_with_its_name():
 
 BROKEN = {
     "another version": (
-        {"tool.later": "later:tool"},
-        {"later": tool_source("later", "tool_interface=2, ")},
-        "is built for version 2 of the tool interface; this version of ManyPens supports version 1",
+        {"tool.earlier": "earlier:tool"},
+        {"earlier": tool_source("earlier", "tool_interface=1, ")},
+        "is built for version 1 of the tool interface; this version of ManyPens supports version 2",
     ),
     "a table without the prefix": (
         {"tool.shelf": "shelftool:tool"},
@@ -390,6 +390,11 @@ def test_a_tool_cannot_have_two_mcp_prompts_of_the_same_name():
     assert str(refused.value) == "The tool alpha has two MCP prompts named alpha_guide"
 
 
+# The MCP tools of the platform (manypens.core.agent_tools), on every server before those of
+# the tools
+AGENT_TOOLS = ["agent_list", "agent_start", "agent_create", "agent_update"]
+
+
 def test_a_prompt_with_the_name_of_its_tool_is_served():
     """A prompt and a tool may share a name: MCP keeps them apart."""
 
@@ -399,7 +404,7 @@ def test_a_prompt_with_the_name_of_its_tool_is_served():
 
     server = Registry([fake_tool("alpha")], [Parts(mcp=mcp)]).mcp_server(APP)
     assert [p.name for p in asyncio.run(server.list_prompts())] == ["alpha_guide"]
-    assert [t.name for t in asyncio.run(server.list_tools())] == ["alpha_guide"]
+    assert [t.name for t in asyncio.run(server.list_tools())] == [*AGENT_TOOLS, "alpha_guide"]
 
 
 @pytest.mark.parametrize(
@@ -432,7 +437,12 @@ def test_the_mcp_tools_of_each_tool_carry_its_name_and_their_frame_names_the_too
     )
     server = running.mcp_server(APP)
     listed = [t.name for t in asyncio.run(server.list_tools())]
-    assert listed == ["alpha_read", "beta_read", longest]
+    assert listed == [
+        *AGENT_TOOLS,
+        "alpha_read",
+        "beta_read",
+        longest,
+    ]  # those of the platform first
     assert [frame.tool for frame in frames] == ["alpha", "beta"]
 
 
@@ -447,7 +457,7 @@ def mcp(server):
         return "x"
     return {frame}
 
-tool = Tool(name="loose", tool_interface=1, files=Path(__file__).parent,
+tool = Tool(name="loose", tool_interface=2, files=Path(__file__).parent,
             start=lambda app: Parts(mcp=mcp))
 """
 
@@ -506,3 +516,22 @@ def test_an_mcp_tool_without_the_name_of_its_tool_stops_serve_and_the_applicatio
     assert started.stderr.startswith("ManyPens cannot start. "), started.stderr
     assert message in started.stderr
     assert "Traceback" not in started.stderr
+
+
+def test_an_mcp_tool_of_a_tool_cannot_take_the_agent_token_itself():
+    """The platform adds the argument agent_token to every MCP tool and takes it out before the
+    tool is called: a tool that declares it is refused."""
+
+    def mcp(server: Any) -> Any:
+        @server.tool(name="alpha_read", description="A tool of the tests.")
+        async def read(agent_token: str) -> str:
+            return agent_token
+
+        return Tools(APP)
+
+    with pytest.raises(ExtensionError) as refused:
+        Registry([fake_tool("alpha")], [Parts(mcp=mcp)]).mcp_server(APP)
+    assert str(refused.value) == (
+        "The tool alpha cannot have an MCP tool alpha_read with an argument agent_token: the "
+        "platform adds it to every MCP tool"
+    )

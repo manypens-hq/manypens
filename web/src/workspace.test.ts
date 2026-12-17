@@ -10,7 +10,7 @@ afterEach(() => setLanguage(DEFAULT_LANGUAGE));
 
 const ID = "0b6f1c2e-4a5d-4e6f-8a9b-0c1d2e3f4a5b";
 const account = { id: "1", email: "a@x.test", name: "A", language: "en", isAdmin: false };
-const draw = { name: "draw", title: { en: "Draw", de: "Draw" }, path: "/draw", entry: "/d.js", css: [], public: ["/r"], toolInterface: 1 };
+const draw = { name: "draw", title: { en: "Draw", de: "Draw" }, path: "/draw", entry: "/d.js", css: [], public: ["/r"], toolInterface: 2 };
 
 describe("The addresses of the pages of a workspace", () => {
   it("are /w/<id>/members, /w/<id>/keys, and /w/<id>/log", () => {

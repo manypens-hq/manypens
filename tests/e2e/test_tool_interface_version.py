@@ -17,7 +17,7 @@ from conftest import browser_login
 
 pytestmark = pytest.mark.e2e
 
-MESSAGE = "Draw cannot be opened: it is built for version 2 of the tool interface, and this server supports version 1."
+MESSAGE = "Draw cannot be opened: it is built for version 3 of the tool interface, and this server supports version 2."
 
 
 def signed_in(browser: Browser, fresh_instance) -> tuple[Page, str, list[str], list[str]]:
@@ -44,8 +44,8 @@ def test_a_tool_whose_manifest_names_another_version_is_not_loaded(browser: Brow
     def later(route: Route) -> None:
         answer = route.fetch()
         tools = answer.json()
-        assert [t["toolInterface"] for t in tools["tools"]] == [1]
-        tools["tools"][0]["toolInterface"] = 2
+        assert [t["toolInterface"] for t in tools["tools"]] == [2]
+        tools["tools"][0]["toolInterface"] = 3
         route.fulfill(response=answer, body=json.dumps(tools))
 
     page.route(f"{url}/api/tools", later)
@@ -58,7 +58,7 @@ def test_a_tool_whose_manifest_names_another_version_is_not_loaded(browser: Brow
 
 def test_a_bundle_whose_entry_names_another_version_is_not_opened(browser: Browser, fresh_instance):
     page, url, scripts, _ = signed_in(browser, fresh_instance)
-    bundle = "export const toolInterface = 2;\nexport function mount() { document.title = 'mounted'; }\n"
+    bundle = "export const toolInterface = 3;\nexport function mount() { document.title = 'mounted'; }\n"
     page.route(
         f"{url}/assets/tools/draw/draw.js",
         lambda route: route.fulfill(body=bundle, content_type="text/javascript"),

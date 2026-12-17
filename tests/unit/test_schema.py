@@ -31,7 +31,7 @@ from manypens.draw.models import Board, BoardUpdate, Image
 CHAINS = {
     "core": {"accounts", "sessions", "setup_state", "invitations", "workspaces", "memberships", "password_resets",
              "api_keys", "agent_actions", "admin_actions", "api_oauth_clients", "api_oauth_requests", "api_oauth_codes",
-             "api_oauth_tokens"},
+             "api_oauth_tokens", "agents", "agent_instructions", "agent_keys", "agent_sessions"},
     "draw": {"draw_boards", "draw_board_updates", "draw_images", "draw_board_images", "draw_read_links",
              "draw_board_previews"},
 }
@@ -106,7 +106,7 @@ def test_alembic_check_finds_no_difference_after_upgrade(engine, chain):
 
 
 def test_every_chain_has_its_own_start_migration_and_version_table(engine):
-    assert versions(engine) == {"core": ["core_0003"], "draw": ["draw_0002"]}
+    assert versions(engine) == {"core": ["core_0004"], "draw": ["draw_0002"]}
 
 
 def test_downgrade_removes_every_table_and_upgrade_restores_them(engine):
@@ -188,9 +188,11 @@ def test_an_entry_of_the_action_log_outlives_its_deleted_key(engine):
             None, "key", str(key_id), "Build agent", "mp_AbC123")
     with engine.connect() as conn:
         keys = {tuple(fk["constrained_columns"]): fk for fk in inspect(conn).get_foreign_keys("agent_actions")}
-    assert set(keys) == {("key_id",), ("workspace_id",)}  # none on actor_id
+    assert set(keys) == {("key_id",), ("workspace_id",), ("agent_id",)}  # none on actor_id
     assert keys[("key_id",)]["referred_table"] == "api_keys"
     assert keys[("key_id",)]["options"].get("ondelete") == "SET NULL"
+    assert keys[("agent_id",)]["referred_table"] == "agents"
+    assert keys[("agent_id",)]["options"].get("ondelete") == "SET NULL"
 
 
 def test_the_setup_state_id_has_no_counter(engine):

@@ -21,7 +21,7 @@
 // - The libraries that exist only once (React, ReactDOM, Yjs, y-protocols, lib0) and the parts of the shell a
 //   tool may use (sdk.ts) come from the shell: modules.ts.
 // - This interface has a version (TOOL_INTERFACE in shared-modules.ts). A tool names the version it is built for in
-//   its manifest and in its entry module (`export const toolInterface = 1`); the shell opens no tool for another
+//   its manifest and in its entry module (`export const toolInterface = 2`); the shell opens no tool for another
 //   version and says so on its pages.
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type SessionState } from "./api";

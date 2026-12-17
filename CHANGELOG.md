@@ -7,7 +7,45 @@ release may change.
 
 ## Unreleased
 
+### Added
+
+- **Agents as members of a workspace.** An agent has a handle, a name, a
+  color, a role (`editor` or `viewer`), and instructions whose earlier
+  versions are kept. Owners and editors create and change agents in the API
+  of the workspace; owners choose which agents an access key or a connected
+  app may act as (named agents, or every agent a person created) and whether
+  an agent may manage agents itself. A key that may act as an agent starts a
+  session with `agent_start` and names it in every call with the argument
+  `agent_token`; such a call works with the lower of the roles of the key and
+  the agent. The token ends with the key, when the key may no longer act as
+  the agent, when the agent is disabled, and after a day without a call.
+  [MCP](docs/mcp.md#agents) describes it.
+- The MCP tools `agent_list`, `agent_start`, `agent_create`, and
+  `agent_update`, on every server; an agent that may manage agents creates
+  agents and changes those it may change over MCP, never itself and never
+  above its own role.
+- The action log names the agent a call acted as, with the key as its
+  connection; on a board an agent appears under its own name.
+- The events `core.agent.created`, `core.agent.updated`,
+  `core.agent.disabled`, and `core.agent.instructions_changed`, kept in the
+  admin log, and the optional field `agent` of `core.mcp.called`.
+- The migration `core_0004` adds the tables of the agents; going back
+  (`manypens migrate --to core_0003`) deletes them and keeps the entries of
+  the action log as entries of their keys.
+
 ### Changed
+
+- **Version 2 of the tool interface.** Tools are built for
+  `TOOL_INTERFACE = 2` (also `export const toolInterface = 2` of a web
+  interface); a tool for version 1 is refused. What changed for a tool: the
+  key of an MCP call has `agent`, `agents_all`, and `key_role`, and `role` is
+  that of the call; the platform adds the argument `agent_token` to every MCP
+  tool, and a tool may not declare it; `agent_gone` of the events of a tool
+  takes the ID of the agent as a second argument (None: every agent of the
+  key and the key itself); a migration of a tool can name the revision of
+  the platform it needs (`requires_core`). The server instructions start with
+  those of the agent tools. [Extending ManyPens](docs/extending.md) has the
+  details.
 
 - **ManyPens comes in parts.** The package `manypens` holds no files of its
   own any more: it installs `manypens-core` (the platform and the extra

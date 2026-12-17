@@ -344,12 +344,16 @@ chain; `--yes` goes on without asking, for scripts. Nothing changes when:
 
 - a downgrade would delete data that the earlier revision cannot keep, such
   as the OAuth connections when `core_0002` is undone, or the mark of the
-  reset links an administrator created when `core_0003` is undone. The list
+  reset links an administrator created when `core_0003` is undone, or the
+  agents when `core_0004` is undone (the entries of the action log stay, as
+  entries of their keys). The list
   names them. `--discard` goes back all the same and deletes them; it does
   not replace the confirmation (`--yes --discard` in a script).
 - a migration to undo does not say what its downgrade deletes (an extension
   that does not declare it, see [Extending](extending.md#tools)). Restore the
   backup instead.
+- the platform would go below a revision that an applied migration of a tool
+  needs (`requires_core`); the message names the chain to take back first.
 
 Then start the older version. `manypens serve` and `manypens migrate` of the
 newer version would migrate the database forward again.

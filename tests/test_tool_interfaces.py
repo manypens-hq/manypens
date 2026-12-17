@@ -38,7 +38,7 @@ TITLE = {"en": "Gadget", "de": "Gadget (de)"}
 TOOL_MODULE = """
 from pathlib import Path
 from manypens.core.registry import Interface, Parts, Tool
-tool = Tool(name={name!r}, tool_interface=1, files=Path(__file__).parent, start=lambda app: Parts(),
+tool = Tool(name={name!r}, tool_interface=2, files=Path(__file__).parent, start=lambda app: Parts(),
             interface=Interface({interface}))
 """
 
@@ -111,7 +111,7 @@ def test_the_manifest_of_a_tool_without_icon_and_count_stays_as_it_was(load):
         "entry": "/assets/tools/gadget/gadget.js",
         "css": ["/assets/tools/gadget/gadget.css"],
         "public": ["/x"],
-        "toolInterface": 1,
+        "toolInterface": 2,
     }
 
 
@@ -247,7 +247,7 @@ def test_the_tools_are_listed_with_their_manifest_without_an_account(client):
                 "entry": "/assets/tools/draw/draw.js",
                 "css": ["/assets/tools/draw/draw.css"],
                 "public": ["/r"],
-                "toolInterface": 1,
+                "toolInterface": 2,
                 "icon": "pen",
             }
         ]
@@ -288,7 +288,7 @@ def bundle(directory: Path, *files: str) -> Path:
 
 def tool(name: str, files: Path, interface: Interface | None) -> Tool:
     return Tool(
-        name=name, tool_interface=1, files=files, start=lambda app: Parts(), interface=interface
+        name=name, tool_interface=2, files=files, start=lambda app: Parts(), interface=interface
     )
 
 
@@ -320,7 +320,7 @@ def test_a_tool_whose_bundle_is_missing_is_named_in_the_log_and_not_offered(tmp_
         "entry": "/assets/tools/complete/a.js",
         "css": ["/assets/tools/complete/a.css"],
         "public": [],
-        "toolInterface": 1,
+        "toolInterface": 2,
     }
 
 

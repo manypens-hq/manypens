@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from . import security
+from . import agents, security
 from .auth import Db, account_names, error, require_account, require_csrf
 from .models import (
     ACTOR_ACCOUNT,
@@ -90,14 +90,17 @@ def key_json(key: ApiKey, db: DbSession) -> dict:
 
 def keys_json(db: DbSession, keys: Sequence[ApiKey]) -> list[dict]:
     """The keys as key_json gives them. The names of their creators and the clients of the OAuth connections are
-    loaded with one query each, however many keys there are."""
+    loaded with one query each, however many keys there are. Every key also says which agents it may act as
+    (`agentsAll`: every agent a person created; `agents`: the IDs of those granted by name)."""
     creators = account_names(db, (key.created_by for key in keys))
+    grants = agents.keys_grants(db, keys)
     client_ids = {key.client_id for key in keys if key.client_id and is_connection(key)}
     clients = {}
     if client_ids:
         clients = {c.id: c for c in db.scalars(select(OAuthClient).where(OAuthClient.id.in_(client_ids)))}
-    return [_key_json(key, creators.get(key.created_by) if key.created_by else None,
-                      clients.get(key.client_id) if key.client_id else None) for key in keys]
+    return [{**_key_json(key, creators.get(key.created_by) if key.created_by else None,
+                         clients.get(key.client_id) if key.client_id else None),
+             "agentsAll": key.agents_all, "agents": grants[key.id]} for key in keys]
 
 
 def _key_json(key: ApiKey, creator: str | None, client: OAuthClient | None) -> dict:
@@ -222,8 +225,10 @@ def revoke(db: DbSession, key: ApiKey, reason: str, *, actor_kind: str = ACTOR_S
            account_name: str | None = None) -> None:
     """Revoke a key or a connection (the caller has locked it and knows it is not revoked yet) and record it in the
     action log: the actor, the key it is about, and the code `reason` as its message, with `account_name` where the
-    reason names an account. The caller commits and afterward calls `forget_agents`."""
+    reason names an account. Its sessions as agents end with it. The caller commits and afterward calls
+    `forget_agents`."""
     key.revoked_at = utcnow()
+    agents.end_sessions(db, key_id=key.id)
     db.add(AgentAction(workspace_id=key.workspace_id, actor_kind=actor_kind, actor_id=actor_id, key_id=key.id,
                        key_name=key.name, key_prefix=key.prefix, tool=CORE_TOOL, action=REVOCATION,
                        target_id=None, target_name=None, item_ids=[], result="revoked", message=reason,
@@ -257,9 +262,9 @@ def revoke_connections_above(db: DbSession, account_id: uuid.UUID, workspace_id:
 def forget_agents(tools, key_ids: list[str]) -> None:
     """Agents of revoked keys disappear from every tool at once (as with a manual revocation); `tools` is the
     registry of the application (manypens.core.registry.Registry), which tells every tool. Called in the event loop,
-    to which the hubs of the tools belong."""
+    to which the hubs of the tools belong. Every agent the key acted as goes with it."""
     for key_id in key_ids:
-        tools.agent_gone(key_id)
+        tools.agent_gone(key_id, None)
 
 
 def _owner(db: Db, me: Account, workspace_id: uuid.UUID) -> None:
@@ -332,7 +337,7 @@ def revoke_key(workspace_id: uuid.UUID, key_id: uuid.UUID, request: Request, db:
     if tools is not None:
         # This route runs in a worker thread, but the hubs of the tools belong to the event loop: hand the call over
         # to the loop.
-        from_thread.run_sync(tools.agent_gone, str(key.id))
+        from_thread.run_sync(tools.agent_gone, str(key.id), None)
     return key_json(key, db)
 
 
@@ -367,7 +372,8 @@ def agent_log(workspace_id: uuid.UUID, request: Request, db: Db, me: Me, target:
                      "tool": a.tool, "action": a.action,
                      "targetId": str(a.target_id) if a.target_id else None,
                      "targetName": targets.get(a.target_id, a.target_name) if a.target_id else None,
-                     "itemIds": a.item_ids, "result": a.result, "message": a.message, "accountName": a.account_name}
+                     "itemIds": a.item_ids, "result": a.result, "message": a.message, "accountName": a.account_name,
+                     "agentId": str(a.agent_id) if a.agent_id else None, "agentName": a.agent_name}
                     for a in rows],
         "more": more,
         "targets": [{"id": str(i), "name": n} for i, n in sorted(targets.items(), key=lambda x: x[1])],

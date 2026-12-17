@@ -32,7 +32,7 @@ export function layout() {
 }
 
 /** The version of the tool interface of the shell this module is built for. */
-export const toolInterface = 1;
+export const toolInterface = 2;
 
 /** For the tests: the React this bundle renders with. */
 export { React };

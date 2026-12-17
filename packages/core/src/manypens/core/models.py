@@ -1,6 +1,7 @@
 """Data model of the platform: accounts and sessions, the setup key, invitations, workspaces and their members,
 password resets, access keys and OAuth connections, the OAuth clients with their pending requests, codes, and tokens,
-the action log of the agents, and the admin log. The tables of a tool come with the
+the agents of a workspace with their instructions, the connections that may act as them, and their sessions, the
+action log of the agents, and the admin log. The tables of a tool come with the
 tool (its `models`, manypens.core.registry.Tool); none of the tables here refers to one of them."""
 
 import uuid
@@ -16,6 +17,8 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
+    UniqueConstraint,
     false,
     func,
 )
@@ -218,6 +221,9 @@ class ApiKey(Base):
         ForeignKey("api_oauth_clients.id", ondelete="SET NULL", name="api_keys_client_id_fkey"), nullable=True,
         index=True)
     resource: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    # The key may act as every agent of its workspace that a person created (manypens.core.agents); the agents it may
+    # act as besides are in agent_keys.
+    agents_all: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class OAuthRequest(Base):
@@ -274,11 +280,92 @@ class OAuthToken(Base):
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
-# Who can act in the action log of the agents (AgentAction.actor_kind): an access key, an account, the platform.
+class Agent(Base):
+    """An agent of a workspace: a member without an account, which no one signs in as. An access key or an OAuth
+    connection of the workspace acts as it once it may (AgentKey, ApiKey.agents_all) and has started a session as it
+    (AgentSession, manypens.core.agents). Its role (editor or viewer) limits every call: a call works with the lower
+    of the role of the key and the role of the agent.
+
+    `handle` is unique in its workspace (lower case letters, digits, and hyphens, starting with a letter).
+    `may_manage_agents` lets it create agents and change those it created over MCP; `mcp_managed` lets an agent with
+    that right change this one although a person created it. Only an owner sets either. Who created it is
+    `created_by_kind` (account or agent) with its ID; an agent is never deleted, only disabled (`disabled_at`), so
+    that the log keeps naming it. `instructions_version` is the number of its current instructions
+    (AgentInstruction)."""
+
+    __tablename__ = "agents"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "handle", name="agents_workspace_id_handle_key"),
+        CheckConstraint("role IN ('editor', 'viewer')", name="agents_role"),
+        CheckConstraint("created_by_kind IN ('account', 'agent')", name="agents_created_by_kind"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    handle: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(100))
+    color: Mapped[str] = mapped_column(String(7))
+    role: Mapped[str] = mapped_column(String(10))
+    may_manage_agents: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    mcp_managed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    instructions_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    disabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # No foreign key: the account or agent that created it may be gone, the agent stays.
+    created_by_kind: Mapped[str] = mapped_column(String(10))
+    created_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class AgentInstruction(Base):
+    """A version of the instructions of an agent (Markdown): every change adds a version, none is changed afterward.
+    The author is an account or an agent (`author_kind`, its ID, and its name at that time)."""
+
+    __tablename__ = "agent_instructions"
+    __table_args__ = (CheckConstraint("author_kind IN ('account', 'agent')", name="agent_instructions_author_kind"),)
+
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    text: Mapped[str] = mapped_column(Text)
+    author_kind: Mapped[str] = mapped_column(String(10))
+    author_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    author_name: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class AgentKey(Base):
+    """An agent that an access key or an OAuth connection may act as (besides those of ApiKey.agents_all)."""
+
+    __tablename__ = "agent_keys"
+
+    key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), primary_key=True)
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True,
+                                                index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class AgentSession(Base):
+    """A session of a key as an agent, which agent_start begins: only the SHA-256 of its token is stored. The token
+    is valid only together with the key that started it, while the key may act as the agent, the agent is not
+    disabled, and it was used within the idle time (manypens.core.agents.IDLE); `ended_at` ends it for good."""
+
+    __tablename__ = "agent_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
+    key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    last_used_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+# Who can act in the action log of the agents (AgentAction.actor_kind) and in the admin log: an access key, an
+# account, the platform, an agent (a key that acts as one of the agents of its workspace).
 ACTOR_KEY = "key"
 ACTOR_ACCOUNT = "account"
 ACTOR_SYSTEM = "system"
-ACTOR_KINDS = (ACTOR_KEY, ACTOR_ACCOUNT, ACTOR_SYSTEM)
+ACTOR_AGENT = "agent"
+ACTOR_KINDS = (ACTOR_KEY, ACTOR_ACCOUNT, ACTOR_SYSTEM, ACTOR_AGENT)
 # The tool of the entries of the platform itself (AgentAction.tool); no tool of the platform has this name
 # (manypens.core.registry.RESERVED_NAMES).
 CORE_TOOL = "core"
@@ -289,7 +376,8 @@ class AgentAction(Base):
     its name and prefix at that time), the tool of the platform and what was called, the target with its name, the
     affected items, and the result. Entries the platform writes itself (a key revoked because of a change of roles)
     have the tool `core` and the actor `system`; a key an owner revokes by hand has the tool `core` and that account as
-    its actor. The key itself is never stored.
+    its actor. A call of a key that acts as an agent has the agent as its actor (`agent`, its ID, and `agent_name`),
+    and the key as its connection. The key itself is never stored, nor the token of a session as an agent.
 
     `message` of a call of an MCP tool is a text for people (why a call was refused or failed). An entry of the
     platform carries a code there instead, which the web client translates (manypens.core.apikeys): its `action` is
@@ -330,6 +418,11 @@ class AgentAction(Base):
     item_ids: Mapped[list] = mapped_column(JSON, default=list)
     result: Mapped[str] = mapped_column(String(20))  # ok, denied, invalid, not_found, error, rate_limited, revoked
     message: Mapped[str | None] = mapped_column(String(500), nullable=True)  # a text, or a code (see above)
+    # The agent the key acted as (actor `agent`), with its name at that time; NULL for every other entry, and the ID
+    # once the agent is deleted with its workspace.
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL", name="agent_actions_agent_id_fkey"), nullable=True, index=True)
+    agent_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # Name of the account of an entry, as it was at that time: the account an entry of the platform is about (a key
     # revoked because its account was disabled), or the account that acted (an owner who revoked a key by hand);
     # empty for every other entry.

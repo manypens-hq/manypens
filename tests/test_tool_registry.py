@@ -8,7 +8,8 @@
   database is touched.
 - The registry hands the events of the platform on to every tool and puts their answers together;
   two tools cannot have an MCP tool of the same name; the instructions of the whiteboard alone are
-  those of the whiteboard. The API routes of the tools answer before those of the access keys.
+  those of the agents of the platform followed by those of the whiteboard. The API routes of the
+  tools answer before those of the access keys.
 - GET requests to the paths a tool exempts (the images of a board) do not count toward the rate
   limit of the API, other requests do.
 """
@@ -34,7 +35,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session as DbSession
 from tool_site import distribution
 
-from manypens.core import registry, security
+from manypens.core import agent_tools, registry, security
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.core.models import Account
@@ -48,7 +49,7 @@ SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
 TOOL_MODULE = """
 from pathlib import Path
 from manypens.core.registry import Interface, Parts, Tool
-tool = Tool(name={name!r}, tool_interface=1, files=Path(__file__).parent, start=lambda app: Parts(),
+tool = Tool(name={name!r}, tool_interface=2, files=Path(__file__).parent, start=lambda app: Parts(),
             interface=Interface(path={path!r}), migrations={migrations!r}, exempt={exempt!r})
 """
 
@@ -131,12 +132,12 @@ def test_the_application_gets_the_whiteboard_only_through_the_registry(tmp_path)
     )
 
 
-def test_the_instructions_of_the_whiteboard_alone_are_its_own(tmp_path):
+def test_the_instructions_of_the_whiteboard_alone_follow_those_of_the_agents(tmp_path):
     from manypens.app import create_app
 
     settings = Settings(database_url=f"sqlite:///{tmp_path / 'db.sqlite3'}", secret_key=SECRET_KEY)
     app = create_app(settings, announce_setup_key=False)
-    assert app.state.mcp.instructions == mcp_tools.INSTRUCTIONS
+    assert app.state.mcp.instructions == agent_tools.INSTRUCTIONS + "\n\n" + mcp_tools.INSTRUCTIONS
     assert app.state.registry.tools == (draw_tool.tool,)
     assert app.state.registry.parts[0].events is app.state.hub  # the hub of the board channel
 
@@ -352,15 +353,15 @@ class FakeEvents:
         self.calls.append(("role_changed", account_id, workspace_id, role))
         return self.closes
 
-    def agent_gone(self, key_id: str) -> None:
-        self.calls.append(("agent_gone", key_id))
+    def agent_gone(self, key_id: str, agent_id: str | None = None) -> None:
+        self.calls.append(("agent_gone", key_id, agent_id))
 
 
 WORKSPACE = uuid.UUID(int=7)
 
 
 def fake_tool(name: str) -> Tool:
-    return Tool(name=name, tool_interface=1, files=Path(), start=lambda app: Parts())
+    return Tool(name=name, tool_interface=2, files=Path(), start=lambda app: Parts())
 
 
 def test_the_registry_hands_the_events_to_every_tool_and_joins_their_answers():
@@ -377,11 +378,13 @@ def test_the_registry_hands_the_events_to_every_tool_and_joins_their_answers():
     assert asyncio.run(running.disconnect_account(account)) == 5
     assert asyncio.run(running.role_changed(account, WORKSPACE, None)) == 5
     running.agent_gone(key)
+    running.agent_gone(key, "agent-1")
     expected = [
         ("end_sessions", account),
         ("disconnect_account", account),
         ("role_changed", account, WORKSPACE, None),
-        ("agent_gone", key),
+        ("agent_gone", key, None),
+        ("agent_gone", key, "agent-1"),
     ]
     assert first.calls == expected
     assert second.calls == expected
@@ -413,8 +416,14 @@ def test_the_instructions_of_several_tools_follow_each_other():
         [Parts(instructions="First."), Parts(), Parts(instructions="Second.")],
     )
     server = running.mcp_server(SimpleNamespace(version="0.0.0", state=SimpleNamespace()))
-    assert server.instructions == "First.\n\nSecond."
-    assert asyncio.run(server.list_tools()) == []
+    assert server.instructions == agent_tools.INSTRUCTIONS + "\n\nFirst.\n\nSecond."
+    # The agent tools of the core come with every server, the tools themselves brought none.
+    assert {t.name for t in asyncio.run(server.list_tools())} == {
+        "agent_list",
+        "agent_start",
+        "agent_create",
+        "agent_update",
+    }
 
 
 def test_a_route_of_a_tool_answers_before_the_routes_of_the_access_keys(
@@ -433,7 +442,7 @@ def test_a_route_of_a_tool_answers_before_the_routes_of_the_access_keys(
 
     probe = Tool(
         name="probe",
-        tool_interface=1,
+        tool_interface=2,
         files=Path(),
         start=lambda app: Parts(routers=(router,)),
     )
@@ -495,7 +504,7 @@ def test_the_images_of_the_whiteboard_do_not_count_toward_the_rate_limit(clean_d
 
 def test_a_tool_whose_start_returns_no_parts_is_refused():
     app = SimpleNamespace(state=SimpleNamespace())
-    tool = Tool(name="empty", tool_interface=1, files=Path(), start=lambda app: None)
+    tool = Tool(name="empty", tool_interface=2, files=Path(), start=lambda app: None)
     with pytest.raises(
         ExtensionError, match=r"^The tool empty did not start: start returned no Parts$"
     ):
@@ -514,7 +523,7 @@ def started_with(routes: list[tuple[str, str]], channels: tuple[str, ...] = ()) 
         channel.add_api_websocket_route(path, lambda websocket: None)
     tool = Tool(
         name="paths",
-        tool_interface=1,
+        tool_interface=2,
         files=Path(),
         start=lambda app: Parts(routers=(router,), channels=(channel,)),
     )
@@ -564,7 +573,7 @@ def test_routes_of_an_included_router_are_checked_with_their_prefix() -> None:
     for router, path in ((outer, "/oauth/extra"), (nested, "/api/oauth/oauth/extra")):
         tool = Tool(
             name="paths",
-            tool_interface=1,
+            tool_interface=2,
             files=Path(),
             start=lambda app, router=router: Parts(routers=(router,)),
         )
@@ -611,7 +620,7 @@ def test_a_tool_whose_start_fails_is_named():
     ):
         Registry.start(
             app,
-            [fake_tool("alpha"), Tool(name="faulty", tool_interface=1, files=Path(), start=start)],
+            [fake_tool("alpha"), Tool(name="faulty", tool_interface=2, files=Path(), start=start)],
         )
 
 
@@ -635,7 +644,7 @@ from manypens.core.registry import Parts, Tool
 def start(app):
     {body}
 
-tool = Tool(name={name!r}, tool_interface=1, files=Path(__file__).parent, start=start)
+tool = Tool(name={name!r}, tool_interface=2, files=Path(__file__).parent, start=start)
 """
 
 NOT_STARTING = {
@@ -712,8 +721,8 @@ class FailingEvents(FakeEvents):
         await super().role_changed(account_id, workspace_id, role)
         raise self.error
 
-    def agent_gone(self, key_id: str) -> None:
-        super().agent_gone(key_id)
+    def agent_gone(self, key_id: str, agent_id: str | None = None) -> None:
+        super().agent_gone(key_id, agent_id)
         raise self.error
 
 

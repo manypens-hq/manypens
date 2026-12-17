@@ -161,6 +161,23 @@ whatever the account (30 per minute each by default;
 - Keys are accepted only by `/mcp`. They do not sign in to the web interface
   and do not fetch images.
 
+### Agents
+
+- A key acts as an agent only if an owner allowed it, for named agents or
+  for every agent a person created. Such a key has to act as one of them in
+  every call: a call without a valid agent token is refused.
+- A call as an agent has the lower of the roles of the key and the agent,
+  checked on every call.
+- An agent token is 256 random bits, of which the server stores only the
+  SHA-256. It works only with the key that started it and ends with the key,
+  when the key may no longer act as the agent, when the agent is disabled,
+  and after a day without a call. It is never written to the action log, the
+  admin log, an event, or the server log.
+- An agent never changes itself, an agent that may manage agents, or an
+  agent another agent created, and never gives a role above its own; only
+  owners decide which agents may manage agents and which keys act as which
+  agents.
+
 ### Apps connected with OAuth
 
 MCP clients that only speak OAuth connect through a consent page instead of

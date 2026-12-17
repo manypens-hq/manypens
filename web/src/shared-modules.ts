@@ -11,7 +11,7 @@
  * the platform for its tools (manypens.extensions.TOOL_INTERFACE). A tool names the version it is built for in its
  * manifest (GET /api/tools) and in its entry module (`export const toolInterface`); the shell opens no tool for
  * another version. The shell provides it at runtime as globalThis.ManyPens.toolInterface. */
-export const TOOL_INTERFACE = 1;
+export const TOOL_INTERFACE = 2;
 
 /** The packages whose modules come from the shell. */
 export const SHARED_PACKAGES = ["react", "react-dom", "yjs", "y-protocols", "lib0"] as const;

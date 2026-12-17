@@ -76,7 +76,7 @@ assert registry.tables_of("gizmo.parts") == {"gizmo_parts"}
 
 import wrong
 
-tool = Tool(name="wrong", tool_interface=1, files=Path(), start=lambda app: Parts(), models=wrong)
+tool = Tool(name="wrong", tool_interface=2, files=Path(), start=lambda app: Parts(), models=wrong)
 
 class Entry:
     name = "tool.wrong"

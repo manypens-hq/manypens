@@ -25,27 +25,27 @@ const MOUNT = "export function mount() { return { update() {}, unmount() {} }; }
 
 describe("A tool for the tool interface of the shell", () => {
   it("is at version 1", () => {
-    expect(TOOL_INTERFACE).toBe(1);
+    expect(TOOL_INTERFACE).toBe(2);
   });
 
   it("is loaded when its manifest and its entry module name this version", async () => {
-    const module = await loadTool(tool(`export const toolInterface = 1; ${MOUNT}`));
-    expect(module.toolInterface).toBe(1);
+    const module = await loadTool(tool(`export const toolInterface = 2; ${MOUNT}`));
+    expect(module.toolInterface).toBe(2);
     expect(typeof module.mount).toBe("function");
   });
 });
 
 describe("A tool for another version of the tool interface", () => {
   it("is refused by its manifest before anything of it is loaded", async () => {
-    const refused = await loadTool(tool('throw new Error("loaded");', 2)).catch((e: unknown) => e);
+    const refused = await loadTool(tool('throw new Error("loaded");', 3)).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(ToolVersionError);
-    expect((refused as ToolVersionError).version).toBe(2);
+    expect((refused as ToolVersionError).version).toBe(3);
   });
 
   it("is refused by its entry module, also one that names no version", async () => {
     for (const [code, version] of [
-      [`export const toolInterface = 2; ${MOUNT}`, 2],
-      [`export const toolInterface = "1"; ${MOUNT}`, "1"],
+      [`export const toolInterface = 1; ${MOUNT}`, 1],
+      [`export const toolInterface = "2"; ${MOUNT}`, "2"],
       [MOUNT, undefined],
     ] as const) {
       const refused = await loadTool(tool(code)).catch((e: unknown) => e);
@@ -79,7 +79,7 @@ describe("A tool that fails to load for another reason", () => {
 });
 
 describe("The optional fields of a tool", () => {
-  const base: ToolManifest = { name: "notes", title: { en: "Notes" }, path: "/notes", entry: "/x.js", css: [], public: [], toolInterface: 1 };
+  const base: ToolManifest = { name: "notes", title: { en: "Notes" }, path: "/notes", entry: "/x.js", css: [], public: [], toolInterface: 2 };
 
   afterEach(() => {
     vi.unstubAllGlobals();

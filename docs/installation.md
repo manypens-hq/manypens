@@ -59,7 +59,7 @@ create the virtual environment themselves and put `manypens` into
 Created /home/you/.local/share/manypens/manypens.toml with a generated secret (readable only by you).
 Data directory: /home/you/.local/share/manypens
 Database: sqlite:////home/you/.local/share/manypens/manypens.sqlite3
-The database was migrated from a new database to revision core_0003 (3 migrations).
+The database was migrated from a new database to revision core_0004 (4 migrations).
 The tables of the tool draw were created at revision draw_0002 (2 migrations).
 
 Next: create the first admin account.
@@ -277,8 +277,8 @@ starting the server, if you prefer to migrate first and look at the result:
 
 ```text
 Database: sqlite:////var/lib/manypens/manypens.sqlite3
-The database was migrated from revision core_0002 to revision core_0003 (1 migration).
-The tables of the tool draw were migrated from revision draw_0001 to revision draw_0002 (1 migration).
+The database was migrated from revision core_0003 to revision core_0004 (1 migration).
+The tables of the tool draw are up to date (revision draw_0002).
 ```
 
 Make a [backup](#backups) before an update. A database that a newer version of

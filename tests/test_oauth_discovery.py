@@ -271,7 +271,7 @@ def test_a_tool_with_routes_under_the_paths_of_oauth_does_not_start(
     for path in paths:
         taken.add_api_route(path, lambda: {"tool": True}, methods=["GET", "POST"])
     intruder = Tool(
-        name="intruder", tool_interface=1, files=Path(), start=lambda app: Parts(routers=(taken,))
+        name="intruder", tool_interface=2, files=Path(), start=lambda app: Parts(routers=(taken,))
     )
     tools = registry.installed()
     monkeypatch.setattr(registry, "installed", lambda: (*tools, intruder))
@@ -353,7 +353,7 @@ def test_a_tool_that_adds_a_route_under_the_paths_of_oauth_another_way_does_not_
     apart as routes of low priority."""
     (tmp_path / "index.html").write_text("tool", encoding="utf-8")
     intruder = Tool(
-        name="intruder", tool_interface=1, files=Path(), start=lambda app: start(app, tmp_path)
+        name="intruder", tool_interface=2, files=Path(), start=lambda app: start(app, tmp_path)
     )
     tools = registry.installed()
     monkeypatch.setattr(registry, "installed", lambda: (*tools, intruder))
@@ -379,7 +379,7 @@ def test_a_tool_may_add_routes_elsewhere_in_those_ways(
         router.frontend("/tool-files", directory=tmp_path)
         return Parts(routers=(router,))
 
-    guest = Tool(name="guest", tool_interface=1, files=Path(), start=start)
+    guest = Tool(name="guest", tool_interface=2, files=Path(), start=start)
     tools = registry.installed()
     monkeypatch.setattr(registry, "installed", lambda: (*tools, guest))
     app = create_app(settings_for(clean_db), announce_setup_key=False)

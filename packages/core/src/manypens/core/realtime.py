@@ -107,9 +107,10 @@ class Hub:
         # Accounts whose sessions ended (disabled, new password set), with the time (time.monotonic()) it happened.
         # Also closes a connection that was between the check of its session and joining (session_ended_since).
         self.sessions_ended = RecentEnds()
-        # revoked API keys: a call that is still running does not enter the agent again
+        # revoked API keys, and keys that no longer act as an agent ((key ID, agent ID)): a call that is still running
+        # does not enter the agent again
         self.revoked_keys = RecentEnds()
-        # active agents per board: key ID → (identity, pointer, expiry timer)
+        # active agents per board: participant (`agent_participant`) → (identity, pointer, expiry timer)
         self.agents: dict[uuid.UUID, dict[str, AgentPresence]] = {}
         self.agent_idle_s = presence.AGENT_IDLE_S
 
@@ -190,44 +191,60 @@ class Hub:
 
     # --- Agents as participants ------------------------------------------------------------------------------------
 
-    def agent_active(self, board_id: uuid.UUID, key_id: str, name: str, pointer: dict | None) -> None:
-        """An API key has worked in the board: participant with a name, pointer at the element it edited last
-        (pointer None: the pointer stays where it was). After AGENT_IDLE_S without a further action it disappears."""
-        if key_id in self.revoked_keys:  # the call was still running when the key was revoked
-            return
+    def agent_active(self, board_id: uuid.UUID, key_id: str, name: str, pointer: dict | None,
+                     agent_id: str | None = None) -> None:
+        """An API key has worked in the board, on its own or as the agent `agent_id` (manypens.core.agents):
+        participant with a name (that of the agent, if it acted as one), pointer at the element it edited last
+        (pointer None: the pointer stays where it was). After AGENT_IDLE_S without a further action it disappears.
+        Each agent of a key is a participant of its own."""
+        if key_id in self.revoked_keys or (key_id, agent_id) in self.revoked_keys:
+            return  # the call was still running when the key was revoked or stopped acting as the agent
+        participant = agent_participant(key_id, agent_id)
         agents = self.agents.setdefault(board_id, {})
-        agent = agents.get(key_id)
+        agent = agents.get(participant)
         if agent is None:
-            agent = agents[key_id] = AgentPresence(presence.Identity(id=f"agent:{key_id}", name=name, agent=True))
+            agent = agents[participant] = AgentPresence(
+                presence.Identity(id=f"agent:{participant}", name=name, agent=True))
         if pointer is not None:
             agent.pointer = pointer
         if agent.timer:
             agent.timer.cancel()
         loop = asyncio.get_running_loop()
-        agent.timer = loop.call_later(self.agent_idle_s, self._agent_idle, board_id, key_id)
+        agent.timer = loop.call_later(self.agent_idle_s, self._agent_idle, board_id, participant)
         room = self.rooms.get(board_id)
         if room is not None:
-            room.presence.put_agent(presence.agent_client_id(key_id), agent.identity, agent.pointer, agent)
+            room.presence.put_agent(presence.agent_client_id(participant), agent.identity, agent.pointer, agent)
             self._schedule_presence(room, 0)
 
-    def _agent_idle(self, board_id: uuid.UUID, key_id: str) -> None:
+    def _agent_idle(self, board_id: uuid.UUID, participant: str) -> None:
         agents = self.agents.get(board_id, {})
-        agents.pop(key_id, None)
+        agents.pop(participant, None)
         if not agents:
             self.agents.pop(board_id, None)
         room = self.rooms.get(board_id)
-        if room is not None and room.presence.remove_agent(presence.agent_client_id(key_id)):
+        if room is not None and room.presence.remove_agent(presence.agent_client_id(participant)):
             self._schedule_presence(room, 0)
 
-    def agent_gone(self, key_id: str) -> None:
-        """Key revoked: its entry disappears in all boards at once and does not come back, not even through a call
-        that was still running when the key was revoked."""
-        self.revoked_keys.add(key_id)
-        for board_id in [b for b, agents in self.agents.items() if key_id in agents]:
-            agent = self.agents[board_id].get(key_id)
-            if agent and agent.timer:
-                agent.timer.cancel()
-            self._agent_idle(board_id, key_id)
+    def agent_gone(self, key_id: str, agent_id: str | None = None) -> None:
+        """The key no longer acts as the agent `agent_id`, or, with None, the key was revoked: the participant (with
+        None every participant of the key, on its own and as any agent) disappears in all boards at once and does not
+        come back, not even through a call that was still running at that moment. A key that may act as the agent
+        again shows it again once RecentEnds.KEPT_S have passed."""
+        self.revoked_keys.add(key_id if agent_id is None else (key_id, agent_id))
+        gone = (lambda p: p.split(":", 1)[0] == key_id) if agent_id is None else (
+            lambda p: p == agent_participant(key_id, agent_id))
+        for board_id in list(self.agents):
+            for participant in [p for p in self.agents.get(board_id, {}) if gone(p)]:
+                agent = self.agents[board_id].get(participant)
+                if agent and agent.timer:
+                    agent.timer.cancel()
+                self._agent_idle(board_id, participant)
+
+
+def agent_participant(key_id: str, agent_id: str | None) -> str:
+    """The participant of a key in the realtime channels: the key itself (its ID), or the key as an agent
+    (`<key ID>:<agent ID>`)."""
+    return key_id if agent_id is None else f"{key_id}:{agent_id}"
 
 
 DEFAULT_PORTS = {"http": 80, "https": 443}

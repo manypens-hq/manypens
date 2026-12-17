@@ -43,11 +43,14 @@ from mcp_client import Agent, text_of
 from sqlalchemy import inspect, text
 from tool_site import NOTES, distribution
 
+from manypens.core.agent_tools import INSTRUCTIONS as AGENT_INSTRUCTIONS
 from manypens.core.db import make_engine
 from manypens.draw.mcp_tools import INSTRUCTIONS as BOARD_INSTRUCTIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
+# The MCP tools of the platform, before those of every tool
+AGENT_TOOLS = ["agent_list", "agent_start", "agent_create", "agent_update"]
 BOARD_TOOLS = [
     "draw_get_guide",
     "draw_list_boards",
@@ -174,12 +177,12 @@ def python(code: str, server: Server) -> subprocess.CompletedProcess[str]:
 
 def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     log = server.log.read_text()
-    assert "manypens: The database was migrated from a new database to revision core_0003" in log
+    assert "manypens: The database was migrated from a new database to revision core_0004" in log
     assert "manypens: The tables of the tool draw were created at revision draw_0002" in log
     assert "manypens: The tables of the tool notes were created at revision notes_0001" in log
     assert log.index("tool draw were created") < log.index("tool notes were created")
     found = tables(server.database_url)
-    assert found["alembic_version"] == ["core_0003"]
+    assert found["alembic_version"] == ["core_0004"]
     assert found["draw_alembic_version"] == ["draw_0002"]
     assert found["notes_alembic_version"] == ["notes_0001"]
     assert {"notes_notes", "draw_boards", "accounts"} <= set(found)
@@ -193,8 +196,10 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     notes_instructions = (
         "Notes: notes_read_note gives the title and the text of a note of the same workspace."
     )
-    assert application["instructions"] == BOARD_INSTRUCTIONS + "\n\n" + notes_instructions
-    assert application["tools"] == [*BOARD_TOOLS, "notes_read_note"]
+    assert application["instructions"] == "\n\n".join(
+        [AGENT_INSTRUCTIONS, BOARD_INSTRUCTIONS, notes_instructions]
+    )
+    assert application["tools"] == [*AGENT_TOOLS, *BOARD_TOOLS, "notes_read_note"]
     assert application["interfaces"] == [
         ["draw", "/draw", "static/draw.js"],
         ["notes", "/notes", "web/index.js"],
@@ -251,7 +256,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     )
     assert created.status_code == 201, created.text
     agent = Agent(server.url, created.json()["key"])
-    assert agent.tools() == [*BOARD_TOOLS, "notes_read_note"]
+    assert agent.tools() == [*AGENT_TOOLS, *BOARD_TOOLS, "notes_read_note"]
     read = agent.call("notes_read_note", {"note_id": note["id"]})
     assert not read.is_error, text_of(read)
     assert read.structured_content == {"id": note["id"], "title": "Agenda", "text": "1. Coffee"}

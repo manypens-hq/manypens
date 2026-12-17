@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = json.loads((ROOT / "schema" / "examples" / "example-board.json").read_text(encoding="utf-8"))
 TOOLS = {"draw_get_guide", "draw_list_boards", "draw_read_board", "draw_create_elements", "draw_update_elements",
          "draw_delete_elements", "draw_render_png", "draw_create_board", "draw_rename_board", "draw_copy_board",
-         "draw_upload_image"}
+         "draw_upload_image", "agent_list", "agent_start", "agent_create", "agent_update"}
 
 
 def csrf(c: httpx.Client) -> dict:

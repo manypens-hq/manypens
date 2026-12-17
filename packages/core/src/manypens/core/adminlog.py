@@ -1,5 +1,5 @@
-"""The admin log: what administrators did to accounts, and every change of a role in a workspace
-(the removal of a member included).
+"""The admin log: what administrators did to accounts, every change of a role in a workspace (the
+removal of a member included), and every change of an agent.
 
 It is the built-in receiver of the events of the platform (manypens.core.events) and keeps those of
 `ADMIN_EVENTS` in the table admin_actions: the time, who acted, the event as the code of the action,
@@ -34,8 +34,8 @@ log = logging.getLogger("manypens.adminlog")
 RETRY_S = 0.2
 NAMES = frozenset(event_type.name for event_type in ADMIN_EVENTS)
 # The fields of an admin event that have columns of their own; every other field goes into
-# `details`.
-COLUMNS = ("actor", "account")
+# `details`. The target is the account of the event, or its agent.
+COLUMNS = ("actor", "account", "agent")
 
 
 class AdminLog(EventSink):
@@ -86,7 +86,7 @@ class AdminLog(EventSink):
 
     def _write(self, event: Event) -> None:
         data = event.data
-        acting, account = data["actor"], data["account"]
+        acting, account = data["actor"], data.get("account") or data["agent"]
         with self.sessions() as db, db.begin():
             db.add(
                 AdminAction(

@@ -39,7 +39,7 @@ def promote_ben(anna, ws: str) -> None:
 def test_demoting_an_owner_revokes_his_keys_in_that_workspace(team, monkeypatch):  # noqa: F811
     ws, anna, ben, carla, dora = team
     gone: list[str] = []
-    monkeypatch.setattr(realtime.Hub, "agent_gone", lambda self, key_id: gone.append(key_id))
+    monkeypatch.setattr(realtime.Hub, "agent_gone", lambda self, key_id, agent_id=None: gone.append(key_id))
     promote_ben(anna, ws)
     key = new_key(ben, ws, "Ben's agent")
     assert member(anna, ws, "Ben")["activeKeys"] == 1  # the interface asks for confirmation with this number

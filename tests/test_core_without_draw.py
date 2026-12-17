@@ -3,7 +3,8 @@ without manypens-draw (and without its dependencies), as a user installs the pla
 
 There `manypens init`, `migrate`, and `serve` work: the database gets only the tables of the
 platform; health, the setup of the first admin account, sign-in, and a workspace work over the API;
-the MCP server has no tools; the paths of the whiteboard answer 404; and the web interface is served
+the MCP server has only the agent tools of the platform; the paths of the whiteboard answer 404;
+and the web interface is served
 without a crash. On the kind of database of the test run (MP_TEST_DATABASE): SQLite in the data
 directory, or an empty PostgreSQL database.
 """
@@ -61,6 +62,10 @@ CORE_TABLES = {
     "api_oauth_requests",
     "api_oauth_codes",
     "api_oauth_tokens",
+    "agents",
+    "agent_instructions",
+    "agent_keys",
+    "agent_sessions",
 }
 
 
@@ -186,20 +191,20 @@ def test_the_platform_runs_without_the_whiteboard(platform_only, database, tmp_p
     init = run([manypens, "init", "--data-dir", str(data)], cwd=tmp_path, env=env)
     assert init.returncode == 0, init.stdout + init.stderr
     assert (
-        "The database was migrated from a new database to revision core_0003 (3 migrations)."
+        "The database was migrated from a new database to revision core_0004 (4 migrations)."
         in init.stdout
     )
     assert "tool" not in init.stdout  # no chain of a tool
     migrated = run([manypens, "migrate", "--data-dir", str(data)], cwd=tmp_path, env=env)
     assert migrated.returncode == 0, migrated.stderr
-    assert migrated.stdout.splitlines()[-1] == "The database is up to date (revision core_0003)."
+    assert migrated.stdout.splitlines()[-1] == "The database is up to date (revision core_0004)."
     assert tables(url) == CORE_TABLES | {"alembic_version"}
     engine = make_engine(url)
     try:
         with engine.connect() as conn:
             assert conn.execute(
                 text("SELECT version_num FROM alembic_version")
-            ).scalars().all() == ["core_0003"]
+            ).scalars().all() == ["core_0004"]
     finally:
         engine.dispose()
 
@@ -265,7 +270,12 @@ def test_the_platform_runs_without_the_whiteboard(platform_only, database, tmp_p
             json={"name": "Bot", "role": "editor", "expiresInDays": 1},
         )
         assert created.status_code == 201, created.text
-        assert Agent(base, created.json()["key"]).tools() == []
+        assert sorted(Agent(base, created.json()["key"]).tools()) == [
+            "agent_create",
+            "agent_list",
+            "agent_start",
+            "agent_update",
+        ]
         assert signed.get(f"/api/workspaces/{ws_id}/agent-log").json()["targets"] == []
 
         board = uuid.uuid4()
@@ -289,7 +299,7 @@ def test_the_platform_runs_without_the_whiteboard(platform_only, database, tmp_p
         proc.wait(timeout=10)
         unregister_instance(proc.pid)
     served = log.read_text()
-    assert "manypens: The database is up to date (revision core_0003)." in served
+    assert "manypens: The database is up to date (revision core_0004)." in served
     assert "of the tool" not in served
     assert "Traceback" not in served
     assert " ERROR" not in served

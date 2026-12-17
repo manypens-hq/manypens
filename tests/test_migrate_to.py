@@ -35,7 +35,18 @@ from manypens import cli
 from manypens.core import migrate
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
-from manypens.core.models import Account, ApiKey, OAuthClient, PasswordReset, Workspace, utcnow
+from manypens.core.models import (
+    Account,
+    Agent,
+    AgentAction,
+    AgentInstruction,
+    AgentKey,
+    ApiKey,
+    OAuthClient,
+    PasswordReset,
+    Workspace,
+    utcnow,
+)
 from manypens.draw.models import Board
 
 SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
@@ -168,7 +179,7 @@ def test_the_whiteboard_goes_back_and_forward_again_and_keeps_its_boards(databas
     )
     after = versions(database)
     assert after["draw_alembic_version"] == ["draw_0001"]
-    assert after["alembic_version"] == ["core_0003"]
+    assert after["alembic_version"] == ["core_0004"]
     assert "draw_board_previews" not in after["tables"]
     assert "draw_boards" in after["tables"]
     again = manypens(database, tmp_path, "--to", "draw_0002")
@@ -196,8 +207,9 @@ def test_going_back_over_data_the_earlier_revision_cannot_keep_is_refused(databa
     for extra in ([], ["--yes"]):
         refused = manypens(database, tmp_path, "--to", "core_0001", *extra)
         assert refused.returncode == 2, refused.stdout + refused.stderr
-        assert refused.stdout.splitlines()[1:4] == [
-            "Going back with the chain core from revision core_0003 to core_0001 undoes:",
+        assert refused.stdout.splitlines()[1:5] == [
+            "Going back with the chain core from revision core_0004 to core_0001 undoes:",
+            "  core_0004: deletes nothing the earlier revision cannot keep",
             "  core_0003: deletes the mark of 1 unused password reset link created by an "
             "administrator",
             "  core_0002: deletes 1 OAuth connection, 1 registered OAuth client",
@@ -218,7 +230,7 @@ def test_discard_alone_still_asks(database, tmp_path):
     proc = manypens(database, tmp_path, "--to", "core_0002", "--discard")
     assert proc.returncode == 2
     assert proc.stderr == f"manypens migrate: {CONFIRM} Nothing changed.\n"
-    assert versions(database)["alembic_version"] == ["core_0003"]
+    assert versions(database)["alembic_version"] == ["core_0004"]
 
 
 def test_without_a_terminal_and_without_yes_nothing_changes(database, tmp_path):
@@ -270,12 +282,12 @@ def test_the_platform_goes_to_base_only_after_the_tools(database, tmp_path):
     core = manypens(database, tmp_path, "--to", "base", "--chain", "core", "--yes")
     assert core.returncode == 0, core.stdout + core.stderr
     assert core.stdout.splitlines()[-1] == (
-        "The database went back from revision core_0003 to no tables (base) (3 migrations undone)."
+        "The database went back from revision core_0004 to no tables (base) (4 migrations undone)."
     )
     assert versions(database) == {"alembic_version": [], "draw_alembic_version": [], "tables": []}
     forward = manypens(database, tmp_path)
     assert forward.returncode == 0, forward.stdout + forward.stderr
-    assert versions(database)["alembic_version"] == ["core_0003"]
+    assert versions(database)["alembic_version"] == ["core_0004"]
 
 
 def test_every_account_and_board_is_named_before_the_start_revisions_go(database, tmp_path):
@@ -301,7 +313,7 @@ def test_every_account_and_board_is_named_before_the_start_revisions_go(database
         (
             ["--to", "core_0009"],
             "No chain of migrations has the revision core_0009 (core: core_0001, "
-            "core_0002, core_0003; draw: draw_0001, draw_0002)",
+            "core_0002, core_0003, core_0004; draw: draw_0001, draw_0002)",
         ),
         (
             ["--to", "core_0001", "--chain", "draw"],
@@ -439,7 +451,7 @@ def test_the_platform_stays_while_a_tool_that_is_not_installed_has_tables(databa
         "manypens migrate: The tables of the tools refer to those of the platform: take the chain "
         "of notes to base first. Nothing changed.\n"
     )
-    assert versions(database)["alembic_version"] == ["core_0003"]
+    assert versions(database)["alembic_version"] == ["core_0004"]
 
 
 BROKEN_DOWNGRADE = """
@@ -485,3 +497,128 @@ def test_a_failing_downgrade_or_check_changes_nothing_and_says_why(
     assert proc.stderr == f"manypens migrate: {message}\n"
     assert "Traceback" not in proc.stdout + proc.stderr
     assert versions(database) == before
+
+
+def agent_at_work(url: str) -> str:
+    """An agent with instructions, a key that may act as it, and an entry of the action log of a
+    call as the agent; returns the ID of the key."""
+    engine = make_engine(url)
+    try:
+        with Session(engine) as db, db.begin():
+            account = Account(email=f"{uuid.uuid4().hex}@example.test", name="Anna")
+            workspace = Workspace(name="Team")
+            db.add_all([account, workspace])
+            db.flush()
+            key = oauth_connection(account, workspace)
+            agent = Agent(
+                workspace_id=workspace.id,
+                handle="writer",
+                name="Writer",
+                color="#336699",
+                role="editor",
+                created_by_kind="account",
+                created_by_id=str(account.id),
+            )
+            db.add_all([key, agent])
+            db.flush()
+            db.add_all(
+                [
+                    AgentInstruction(
+                        agent_id=agent.id,
+                        version=1,
+                        text="Write.",
+                        author_kind="account",
+                        author_id=str(account.id),
+                        author_name="Anna",
+                    ),
+                    AgentKey(key_id=key.id, agent_id=agent.id),
+                    AgentAction(
+                        workspace_id=workspace.id,
+                        actor_kind="agent",
+                        actor_id=str(agent.id),
+                        key_id=key.id,
+                        key_name=key.name,
+                        key_prefix=key.prefix,
+                        tool="draw",
+                        action="draw_list_boards",
+                        result="ok",
+                        agent_id=agent.id,
+                        agent_name=agent.name,
+                    ),
+                ]
+            )
+            return str(key.id)
+    finally:
+        engine.dispose()
+
+
+def test_the_agents_go_back_only_with_discard_and_their_entries_stay_with_the_key(
+    database, tmp_path
+):
+    key_id = agent_at_work(database)
+    refused = manypens(database, tmp_path, "--to", "core_0003", "--yes")
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    assert refused.stdout.splitlines()[1:3] == [
+        "Going back with the chain core from revision core_0004 to core_0003 undoes:",
+        "  core_0004: deletes 1 agent, 1 version of the instructions of an agent, 1 agent an "
+        "access key or OAuth connection may act as, 1 the agent of an entry of the action log",
+    ]
+    assert refused.stderr == LOSS
+    assert versions(database)["alembic_version"] == ["core_0004"]
+    done = manypens(database, tmp_path, "--to", "core_0003", "--yes", "--discard")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert versions(database)["alembic_version"] == ["core_0003"]
+    assert not {"agents", "agent_instructions", "agent_keys", "agent_sessions"} & set(
+        versions(database)["tables"]
+    )
+    assert "agents_all" not in columns(database, "api_keys")
+    assert not {"agent_id", "agent_name"} & columns(database, "agent_actions")
+    engine = make_engine(database)
+    try:
+        with engine.connect() as conn:
+            entry = conn.execute(text("SELECT actor_kind, actor_id FROM agent_actions")).one()
+    finally:
+        engine.dispose()
+    assert tuple(entry) == ("key", key_id)  # the call is kept as one of the key
+    again = manypens(database, tmp_path)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert versions(database)["alembic_version"] == ["core_0004"]
+
+
+NOTES_NEED_AGENTS = """
+
+requires_core = "core_0004"
+"""
+
+
+def test_a_migration_of_a_tool_holds_the_platform_at_the_revision_it_needs(database, tmp_path):
+    site = notes_site(tmp_path, declared=True)
+    migration = site / "notes" / "migrations" / "notes_0001.py"  # the copy that is installed
+    migration.write_text(migration.read_text() + NOTES_NEED_AGENTS)
+    env = {"PYTHONPATH": str(site)}
+    assert manypens(database, tmp_path, **env).returncode == 0
+    assert versions(database)["notes_alembic_version"] == ["notes_0001"]
+    below = manypens(database, tmp_path, "--to", "core_0003", "--yes", "--discard", **env)
+    assert below.returncode == 2
+    assert below.stderr == (
+        "manypens migrate: The migration notes_0001 of the tool notes needs the revision core_0004 "
+        "of the platform: take the chain notes back to base first (manypens migrate --chain notes "
+        "--to base). Nothing changed.\n"
+    )
+    assert versions(database)["alembic_version"] == ["core_0004"]
+    notes = manypens(database, tmp_path, "--to", "base", "--chain", "notes", "--yes", **env)
+    assert notes.returncode == 0, notes.stdout + notes.stderr
+    core = manypens(database, tmp_path, "--to", "core_0003", "--yes", **env)
+    assert core.returncode == 0, core.stdout + core.stderr
+    early = manypens(database, tmp_path, "--to", "notes_0001", **env)
+    assert early.returncode == 2
+    assert early.stderr == (
+        "manypens migrate: The migration notes_0001 of the tool notes needs the revision core_0004 "
+        "of the platform, which is at revision core_0003: migrate the platform first (manypens "
+        "migrate). Nothing changed.\n"
+    )
+    assert versions(database)["notes_alembic_version"] == []
+    everything = manypens(database, tmp_path, **env)  # the platform first, then the notes
+    assert everything.returncode == 0, everything.stdout + everything.stderr
+    assert versions(database)["alembic_version"] == ["core_0004"]
+    assert versions(database)["notes_alembic_version"] == ["notes_0001"]
