@@ -59,8 +59,8 @@ Stable:
 - **The extension interface**: what `manypens.extensions` exports, with the
   version number of the tool interface (`TOOL_INTERFACE`, today 1), the names
   of the entry points, and the events with their versions. Since 0.3.0 also
-  the optional fields `icon` and `count_path` of a tool interface and the
-  events `core.member.removed` and `draw.board.deleted`. See
+  the optional fields `icon`, `count_path`, and `order` of a tool interface
+  and the events `core.member.removed` and `draw.board.deleted`. See
   [Extending ManyPens](extending.md).
 - **Signing in to MCP with OAuth**, since 0.2.0: the addresses of the
   metadata and of the endpoints, dynamic client registration, the scope

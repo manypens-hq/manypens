@@ -7,35 +7,7 @@ release may change.
 
 ## Unreleased
 
-### Fixed
-
-- The list of accounts in the administration is readable on a tablet: where
-  its seven columns left the address a letter per line, each account is now
-  a block of its own, as on a phone.
-- The dialog of the read links of a board takes the focus when it opens,
-  keeps it, closes with Escape or its button at the bottom, and gives the
-  focus back to its button. A dialog whose content is taller than the window
-  scrolls it instead of squeezing its buttons.
-- The overview of the keyboard shortcuts fits a phone, names each row by its
-  area without empty headers, and its list can be scrolled with the keys.
-- When the session or the tools cannot be loaded, the shell shows the reason
-  as a card with a button that loads the page again, instead of a red line
-  on an empty page. A workspace page that cannot be loaded offers to try
-  again, as the pages of Draw do.
-- The message of a page that is not found or cannot be loaded is its
-  heading, and the card of the workspace pages is as narrow as the one of
-  Draw. The menus in the head of a board are a group of buttons for screen
-  readers, not a menu bar.
-
-### Internal
-
-- The browser tests that share one instance across a module spread their
-  pages over more accounts, so each account stays well below the limit of
-  300 API requests a minute, also with Chromium and Firefox on the same
-  instance. In the tests of narrow and touch screens a page refused for that
-  limit fails at once with the reason instead of after a timeout.
-
-## 0.3.0
+## 0.3.0 - 2026-12-17
 
 A new shell with a sidebar and pages of their own for each workspace, the
 sidebar also beside every board, boards as cards with previews, boards that
@@ -43,6 +15,9 @@ work with fingers and pens, pages that fit narrow, low, and touch screens, one
 kind of choice on every page, PNG images of the server with color emoji and
 Chinese, Japanese, and Korean text, a sturdier core, and a test script that
 runs every section and names those that fail.
+The optional fields of a tool interface, the events for a removed member and
+a deleted board, and `manypens migrate --to` are stable from this release on,
+like the other interfaces under [What is stable](docs/index.md#what-is-stable).
 
 ### Added
 
@@ -214,13 +189,17 @@ runs every section and names those that fail.
   creating a workspace open as dialogs; removing a member, revoking a key,
   and disabling an account ask first. Sign-in shows the mark and the host,
   and settings and administration use cards and tables. The admin log says
-  when entries could not be written (`missedEntries`).
+  when entries could not be written (`missedEntries`). A workspace page that
+  cannot be loaded offers to try again, as the pages of Draw do, and its
+  message is as narrow a card as theirs.
 - **Narrow, low, and touch screens.** The action of a page head moves below
   the title instead of lying over it; the pages do not scroll sideways at
   320 px; the menus of the board head and of the file menu stay inside the
   window also on a tablet held upright; the sidebar scrolls in a low window
-  instead of pressing its parts together; the list of accounts keeps its
-  columns. On a touch screen every control of the shell and its pages is at
+  instead of pressing its parts together; the list of accounts in the
+  administration keeps its columns on a wide screen and shows each account
+  as a block of its own below 1180 px, instead of leaving the address a
+  letter per line. On a touch screen every control of the shell and its pages is at
   least 44 px.
   The head of a long dialog stays while its body scrolls, scrollbars are
   thin and follow the theme, and "All workspaces" in the workspace switcher
@@ -240,6 +219,18 @@ runs every section and names those that fail.
 
 ### Fixed
 
+- **The dialog of the read links of a board** takes the focus when it
+  opens, keeps it, closes with Escape or its button at the bottom, and gives
+  the focus back to its button. A dialog whose content is taller than the
+  window scrolls it instead of squeezing its buttons.
+- **The overview of the keyboard shortcuts** fits a phone, names each row by
+  its area without empty headers, and its list can be scrolled with the keys.
+- **When the session or the tools cannot be loaded**, the shell shows the
+  reason as a card with a button that loads the page again, instead of a red
+  line on an empty page. The message of a page that is not found or cannot
+  be loaded is its heading.
+- **The menus in the head of a board** are a group of buttons for screen
+  readers, not a menu bar.
 - **Adding a member twice at the same time** answers 409 `already_member` to
   the request that comes second, instead of 500. The membership of the first
   request stands, with its role.
@@ -455,6 +446,14 @@ runs every section and names those that fail.
   `MP_DEV_PORT`, and a browser test opens a board through it.
 - The reference image takes the area behind the label of an arrow from the
   server.
+- The picture of a board at the top of the README shows the sidebar and the
+  head of a board. A browser test makes it, and checks that the picture in
+  the repository has its size; see [docs/development.md](docs/development.md).
+- The browser tests that share one instance across a module spread their
+  pages over more accounts, so each account stays well below the limit of
+  300 API requests a minute, also with Chromium and Firefox on the same
+  instance. In the tests of narrow and touch screens a page refused for that
+  limit fails at once with the reason instead of after a timeout.
 
 ## 0.2.0 - 2026-12-11
 
