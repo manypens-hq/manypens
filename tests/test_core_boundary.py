@@ -15,6 +15,9 @@ Three checks, each from another side:
   another module of the package, so that whatever one module needs of another is part of the
   public interface of that module, also across the line between manypens.core and manypens.draw.
 
+The tools build on the platform alone: no module of manypens.draw imports manypens.projects, and
+none of manypens.projects imports manypens.draw.
+
 Each check has a counter-example that it has to find.
 """
 
@@ -114,6 +117,78 @@ def test_no_module_of_the_core_imports_from_outside_the_core(path: Path):
         path.read_text(encoding="utf-8"), module_name(path), path.name == "__init__.py"
     )
     assert not found, f"{path.relative_to(ROOT)} imports from outside {CORE_PACKAGE}: {found}"
+
+
+# The tools of the repository: each builds on the platform alone, never on another tool
+TOOLS = {"manypens.draw": "draw", "manypens.projects": "projects"}
+
+
+def imported_modules(source: str, importer: str, is_package: bool = False) -> set[str]:
+    """The absolute names of the modules and of the names in them that a source imports, also
+    relatively and with importlib.import_module or __import__ and a string."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            target = resolve(node.module or "", node.level, importer, is_package)
+            found |= {target, *(f"{target}.{a.name}" for a in node.names)}
+        elif isinstance(node, ast.Call):
+            func = node.func
+            called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            first = node.args[0] if node.args else None
+            if called in ("import_module", "__import__") and isinstance(first, ast.Constant):
+                found.add(str(first.value))
+    return found
+
+
+def other_tools(names: set[str], own: str) -> list[str]:
+    """The names that belong to a tool other than `own`."""
+    return sorted(
+        name
+        for name in names
+        for tool in TOOLS
+        if tool != own and (name == tool or name.startswith(tool + "."))
+    )
+
+
+def tool_files() -> list[tuple[str, Path]]:
+    return [
+        (tool, path)
+        for tool, directory in TOOLS.items()
+        for path in sorted(
+            (ROOT / "packages" / directory / "src" / "manypens" / directory).rglob("*.py")
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tool", "path"), tool_files(), ids=lambda v: v if isinstance(v, str) else v.name
+)
+def test_no_tool_imports_another_tool(tool: str, path: Path):
+    names = imported_modules(
+        path.read_text(encoding="utf-8"), module_name(path), path.name == "__init__.py"
+    )
+    assert other_tools(names, tool) == [], path.relative_to(ROOT)
+
+
+@pytest.mark.parametrize(
+    ("source", "importer"),
+    [
+        ("import manypens.draw.boards", "manypens.projects.api"),
+        ("from manypens.draw import models", "manypens.projects.api"),
+        ("from ...draw import models", "manypens.projects.sub.api"),
+        ("importlib.import_module('manypens.projects.tool')", "manypens.draw.tool"),
+    ],
+)
+def test_the_tool_check_finds_an_import_of_another_tool(source: str, importer: str):
+    own = next(tool for tool in TOOLS if importer.startswith(tool + "."))
+    assert other_tools(imported_modules(source, importer), own) != []
+
+
+def test_the_tool_check_leaves_the_platform_and_the_own_tool_alone():
+    source = "from manypens.core import db\nfrom . import models\nimport manypens.projects.quiet"
+    assert other_tools(imported_modules(source, "manypens.projects.api"), "manypens.projects") == []
 
 
 def one_line(source: str) -> str:
@@ -236,7 +311,8 @@ def test_the_import_check_notices_a_module_outside_the_core(extra: str, expected
 
 
 def owners(metadata: MetaData, models: dict[str, str]) -> dict[str, str]:
-    """The package (core or draw) of every table: that of the module of its mapped class."""
+    """The package (core, draw, or projects) of every table: that of the module of its mapped
+    class."""
     return {
         table: module.split(".")[1] for table, module in models.items() if table in metadata.tables
     }
@@ -258,21 +334,36 @@ def mapped_tables() -> tuple[MetaData, dict[str, str]]:
     from manypens.core import models  # noqa: F401  (registers the tables of the platform)
     from manypens.core.db import Base
     from manypens.draw import models as draw_models  # noqa: F401  (and those of the whiteboard)
+    from manypens.projects import models as projects_models  # noqa: F401  (and of Projects)
 
     modules = {m.local_table.name: m.class_.__module__ for m in Base.registry.mappers}
     return Base.metadata, modules
 
 
-def test_every_table_belongs_to_the_core_or_to_the_whiteboard():
+def test_every_table_belongs_to_the_core_or_to_a_tool():
     metadata, modules = mapped_tables()
     assert sorted(modules) == sorted(metadata.tables)  # every table has a model
     owner = owners(metadata, modules)
-    assert set(owner.values()) == {"core", "draw"}, owner
+    assert set(owner.values()) == {"core", "draw", "projects"}, owner
     assert owner["accounts"] == "core"
     assert owner["draw_boards"] == "draw"
+    assert owner["projects_projects"] == "projects"
 
 
-def test_no_table_of_the_core_refers_to_a_table_of_the_whiteboard():
+def test_no_table_of_a_tool_refers_to_a_table_of_another_tool():
+    metadata, modules = mapped_tables()
+    owner = owners(metadata, modules)
+    found = [
+        f"{table.name}.{fk.parent.name} -> {fk.column.table.name}"
+        for table in metadata.tables.values()
+        if owner[table.name] != "core"
+        for fk in table.foreign_keys
+        if owner[fk.column.table.name] not in {"core", owner[table.name]}
+    ]
+    assert found == []
+
+
+def test_no_table_of_the_core_refers_to_a_table_of_a_tool():
     metadata, modules = mapped_tables()
     assert foreign_keys_from_core_to_tool(metadata, owners(metadata, modules)) == []
 

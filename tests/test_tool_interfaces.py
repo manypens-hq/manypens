@@ -249,7 +249,18 @@ def test_the_tools_are_listed_with_their_manifest_without_an_account(client):
                 "public": ["/r"],
                 "toolInterface": 1,
                 "icon": "pen",
-            }
+            },
+            {
+                "name": "projects",
+                "title": {"en": "Projects", "de": "Projects"},
+                "path": "/projects",
+                "entry": "/assets/tools/projects/projects.js",
+                "css": ["/assets/tools/projects/projects.css"],
+                "public": [],
+                "toolInterface": 1,
+                "icon": "kanban",
+                "countPath": "/api/projects/workspaces/{workspace}/open-questions",
+            },
         ]
     }
 

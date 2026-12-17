@@ -20,7 +20,7 @@ from manypens.projects.mcp_tools import ANSWER_SWITCH, NO_ACCESS, RUN_ENDED
 from manypens.projects.models import DONE, Question, Report, Run, RunTask, Task
 from projects.agents import Agent, Result, access_key
 from projects.support import LiveClient, Person
-from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_access import Scene, bind, make_scene, reached, read, start
 from projects.test_work_items import create_mission
 
 OPTIONS = ["Keep the old colors", "Use the new colors", "Ask the designer"]
@@ -711,9 +711,8 @@ def test_no_run_stores_the_token_of_another_run(scene: Scene) -> None:
 
 def test_another_workspace_sees_nothing(scene: Scene) -> None:
     from projects.agents import connection
-    from projects.test_work_items import create_project, create_task
-
     from projects.support import new_workspace
+    from projects.test_work_items import create_project, create_task
 
     _, token = start(scene.worker, "T-1")
     ref = asked(scene.worker, token, "T-1", "Which?", OPTIONS)
@@ -734,3 +733,95 @@ def test_another_workspace_sees_nothing(scene: Scene) -> None:
         == 404
     )
     assert other.owner.get(f"/api/projects/{scene.project}").status_code == 404
+
+
+# --- Viewers and people outside the workspace change nothing --------------------------------------
+
+
+def changing_routes(scene: Scene) -> set[tuple[str, str]]:
+    """Every route of Projects that changes something, as (method, path with {id} for each ID),
+    read from the route table of the application."""
+
+    def routes(table: list[Any]) -> list[Any]:
+        # The routers of a tool are included as a whole (FastAPI keeps them as _IncludedRouter)
+        out: list[Any] = []
+        for route in table:
+            out += (
+                routes(route.original_router.routes)
+                if hasattr(route, "original_router")
+                else [route]
+            )
+        return out
+
+    found = set()
+    for route in routes(scene.client.app.routes):
+        path = getattr(route, "path", "")
+        if not path.startswith("/api/projects/"):
+            continue
+        template = "/".join("{id}" if s.startswith("{") else s for s in path.split("/"))
+        for method in getattr(route, "methods", set()) & {"POST", "PUT", "PATCH", "DELETE"}:
+            found.add((method, template))
+    return found
+
+
+def test_viewers_and_outsiders_change_nothing_on_any_route(scene: Scene) -> None:
+    """Every changing route of Projects, with a body it accepts and the IDs of things that exist: a
+    viewer is refused (403), someone outside the workspace finds nothing (404), and what the owner
+    reads afterwards is the same. The list follows the route table: a new changing route fails
+    here until it is added."""
+    run, token = start(scene.worker, "T-1")
+    ref = asked(scene.worker, token, "T-1", "Which colors?", OPTIONS)
+    question = question_id(scene, ref)
+    release = scene.release("T-2")["id"]
+    ws, project, mission = scene.workspace.id, scene.project, scene.mission["id"]
+    task, other = scene.tasks["T-1"]["id"], scene.tasks["T-3"]["id"]
+    access = scene.worker_access
+    requests: list[tuple[str, str, Any]] = [
+        ("POST", f"/api/projects/workspaces/{ws}", {"name": "Mine"}),
+        ("PATCH", f"/api/projects/{project}", {"name": "Renamed"}),
+        ("DELETE", f"/api/projects/{project}", None),
+        ("POST", f"/api/projects/{project}/tasks", {"title": "New task"}),
+        ("PATCH", f"/api/projects/tasks/{task}", {"title": "Renamed task"}),
+        ("POST", f"/api/projects/{project}/assignment", {"taskIds": [other], "missionId": mission}),
+        ("POST", f"/api/projects/tasks/{task}/move", {"projectId": scene.other_project}),
+        ("POST", f"/api/projects/{project}/missions", {"title": "New mission"}),
+        ("PATCH", f"/api/projects/missions/{mission}", {"goal": "Another goal."}),
+        ("POST", f"/api/projects/{project}/access", {"keyId": str(uuid.uuid4()), "role": "worker"}),
+        ("PATCH", f"/api/projects/access/{access}", {"mayPlan": True}),
+        ("DELETE", f"/api/projects/access/{access}", None),
+        ("POST", f"/api/projects/access/{access}/releases", {"taskId": scene.tasks["T-4"]["id"]}),
+        ("DELETE", f"/api/projects/releases/{release}", None),
+        ("POST", f"/api/projects/runs/{run}/end", None),
+        ("POST", f"/api/projects/questions/{question}/answer", {"option": 0}),
+        ("POST", f"/api/projects/missions/{mission}/messages", {"text": "Hello"}),
+        ("POST", f"/api/projects/tasks/{task}/messages", {"text": "Hello"}),
+        (
+            "PUT",
+            f"/api/projects/workspaces/{ws}/quiet-hours",
+            {"timezone": "Europe/Berlin", "start": "22:00", "end": "06:00"},
+        ),
+    ]
+    ids = {str(i) for i in (ws, project, mission, task, access, release, run, question)}
+    covered = {
+        (m, "/".join("{id}" if s in ids else s for s in p.split("/"))) for m, p, _ in requests
+    }
+    assert covered == changing_routes(scene)
+
+    def state() -> list[Any]:
+        owner = scene.owner
+        return [
+            owner.get(f"/api/projects/workspaces/{ws}").json(),
+            project_page(scene),
+            mission_page(scene),
+            [task_page(scene, t) for t in scene.tasks],
+            scene.overview(),
+            owner.get(f"/api/projects/workspaces/{ws}/quiet-hours").json(),
+        ]
+
+    before = state()
+    for person, status in ((scene.workspace.viewer, 403), (scene.workspace.outsider, 404)):
+        for method, path, body in requests:
+            response = person.request(method, path, body)
+            assert response.status_code == status, (method, path, response.text[:300])
+    assert state() == before
+    assert reached(scene.worker, "T-1", token)  # the run goes on

@@ -64,4 +64,5 @@ def test_fixed_width_text_uses_the_mono_font_of_the_shell(
     for selector in in_history["found"]:
         families = in_history["found"][selector] + in_description["found"][selector]
         assert families, selector
-        assert {unquoted(f) for f in families} == {unquoted(in_history["mono"])}, (selector, families)
+        mono = unquoted(in_history["mono"])
+        assert {unquoted(f) for f in families} == {mono}, (selector, families)

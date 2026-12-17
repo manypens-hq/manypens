@@ -41,6 +41,7 @@ from manypens.core.models import Account
 from manypens.core.registry import ExtensionError, Interface, Parts, Registry, Tool
 from manypens.draw import mcp_tools
 from manypens.draw import tool as draw_tool
+from manypens.projects import tool as projects_tool
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
@@ -83,8 +84,13 @@ def modules(tmp_path, monkeypatch):
 
 def test_the_whiteboard_announces_itself_through_its_entry_point():
     found = {e.name: e.value for e in metadata.entry_points(group="manypens.extensions")}
-    assert found == {"tool.draw": "manypens.draw.tool:tool"}
-    assert registry.installed() == (draw_tool.tool,)
+    # Projects, the other tool of the repository, announces itself the same way; the tools load in
+    # the order of their names
+    assert found == {
+        "tool.draw": "manypens.draw.tool:tool",
+        "tool.projects": "manypens.projects.tool:tool",
+    }
+    assert registry.installed() == (draw_tool.tool, projects_tool.tool)
     tool = draw_tool.tool
     assert (tool.name, tool.interface, tool.models.__name__) == (
         "draw",
@@ -131,9 +137,11 @@ def test_the_application_gets_the_whiteboard_only_through_the_registry(tmp_path)
     )
 
 
-def test_the_instructions_of_the_whiteboard_alone_are_its_own(tmp_path):
+def test_the_instructions_of_the_whiteboard_alone_are_its_own(tmp_path, monkeypatch):
     from manypens.app import create_app
 
+    # The whiteboard as the only installed tool (the workspace also installs Projects)
+    monkeypatch.setattr(registry, "installed", lambda: (draw_tool.tool,))
     settings = Settings(database_url=f"sqlite:///{tmp_path / 'db.sqlite3'}", secret_key=SECRET_KEY)
     app = create_app(settings, announce_setup_key=False)
     assert app.state.mcp.instructions == mcp_tools.INSTRUCTIONS

@@ -87,22 +87,25 @@ def write(url: str, *statements: str) -> None:
         engine.dispose()
 
 
-def test_migrate_runs_the_platform_first_then_the_whiteboard(empty_database, tmp_path):
+def test_migrate_runs_the_platform_first_then_the_tools(empty_database, tmp_path):
     first = manypens("migrate", empty_database, tmp_path)
     assert first.returncode == 0, first.stderr
     lines = first.stdout.splitlines()
-    assert lines[-2:] == [
+    assert lines[-3:] == [
         "The database was migrated from a new database to revision core_0003 (3 migrations).",
         "The tables of the tool draw were created at revision draw_0002 (2 migrations).",
+        "The tables of the tool projects were created at revision projects_0014 (14 migrations).",
     ]
     tables = schema(empty_database)
     assert tables["alembic_version"] == ["core_0003"]
     assert tables["draw_alembic_version"] == ["draw_0002"]
+    assert tables["projects_alembic_version"] == ["projects_0014"]
     second = manypens("migrate", empty_database, tmp_path)
     assert second.returncode == 0, second.stderr
-    assert second.stdout.splitlines()[-2:] == [
+    assert second.stdout.splitlines()[-3:] == [
         "The database is up to date (revision core_0003).",
         "The tables of the tool draw are up to date (revision draw_0002).",
+        "The tables of the tool projects are up to date (revision projects_0014).",
     ]
     assert schema(empty_database) == tables
 

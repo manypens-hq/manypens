@@ -58,4 +58,3 @@ def test_the_bundle_of_the_interface_is_served(app: TestClient) -> None:
     style = app.get("/assets/tools/projects/projects.css")
     assert style.status_code == 200
     assert "text/css" in style.headers["content-type"]
-

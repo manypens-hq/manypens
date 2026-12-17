@@ -27,11 +27,13 @@ from manypens.core.config import Settings
 from manypens.core.migrate import upgrade
 from projects.support import SECRET_KEY, LiveClient, Workspace, free_port, new_workspace
 
-
 # Firefox lets a page read the clipboard (navigator.clipboard.readText) only with these settings:
 # the tests read what a button of the pages copied. Chromium takes permissions of the context
 # instead (signed_in in test_access_browser.py).
-CLIPBOARD_PREFS = {"dom.events.asyncClipboard.readText": True, "dom.events.testing.asyncClipboard": True}
+CLIPBOARD_PREFS = {
+    "dom.events.asyncClipboard.readText": True,
+    "dom.events.testing.asyncClipboard": True,
+}
 
 
 @pytest.fixture(scope="session")
