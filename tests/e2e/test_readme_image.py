@@ -51,34 +51,34 @@ def filled(color: str) -> dict:
 # The flow chart of the agent, in board units. The board opens at the origin at 100 %: the canvas beside the sidebar
 # shows about 1040 by 720 units, under the head of the board from about 100 down and right of the zoom controls.
 FLOW_CHART = [
-    {"type": "text", "x": 40, "y": 110, "text": "Order flow", "fontSize": 28},
+    {"type": "text", "x": 40, "y": 200, "text": "Order flow", "fontSize": 28},
     {
         "id": "received",
         "type": "rectangle",
         "x": 40,
-        "y": 180,
+        "y": 270,
         "width": 180,
         "height": 80,
         "label": "Order received",
         "style": filled(BLUE),
     },
-    {"id": "paid", "type": "diamond", "x": 300, "y": 160, "width": 140, "height": 120, "label": "Paid?"},
+    {"id": "paid", "type": "diamond", "x": 300, "y": 250, "width": 140, "height": 120, "label": "Paid?"},
     {
         "id": "ship",
         "type": "rectangle",
         "x": 520,
-        "y": 180,
+        "y": 270,
         "width": 180,
         "height": 80,
         "label": "Pack and ship",
         "style": filled(GREEN),
     },
-    {"id": "done", "type": "ellipse", "x": 790, "y": 180, "width": 150, "height": 80, "label": "Done"},
+    {"id": "done", "type": "ellipse", "x": 790, "y": 270, "width": 150, "height": 80, "label": "Done"},
     {
         "id": "reminder",
         "type": "rectangle",
         "x": 290,
-        "y": 380,
+        "y": 470,
         "width": 160,
         "height": 80,
         "label": "Send reminder",
@@ -88,18 +88,20 @@ FLOW_CHART = [
     {"type": "arrow", "startBinding": {"elementId": "paid"}, "endBinding": {"elementId": "ship"}, "label": "yes"},
     {"type": "arrow", "startBinding": {"elementId": "ship"}, "endBinding": {"elementId": "done"}},
     {"type": "arrow", "startBinding": {"elementId": "paid"}, "endBinding": {"elementId": "reminder"}, "label": "no"},
+    {
+        "type": "text",
+        "x": 40,
+        "y": 390,
+        "text": 'Drawn over MCP\nby the agent "Planner"',
+        "style": {"strokeColor": "#1971c2"},
+    },
 ]
-# Where the agent works last: its pointer and its name stay there
-SIGNATURE = {
-    "type": "text",
-    "x": 40,
-    "y": 540,
-    "text": 'Drawn over MCP by the agent "Planner"',
-    "style": {"strokeColor": "#1971c2"},
-}
-# The note of the person and the circle around it
-NOTE = (650, 410, 850, 500)
-CIRCLE = (750, 455, 145, 88)  # center and radii
+# The last element the agent draws, a line under its caption: the pointer of an agent stays at the center of the
+# element it edited last, so its pointer and name rest below the caption, not on its letters
+UNDERLINE = {"type": "line", "x": 40, "y": 446, "points": [[0, 0], [200, 0]], "style": {"strokeColor": "#1971c2"}}
+# The note of the person and the loop around it
+NOTE = (620, 450, 820, 540)
+LOOP = (720, 495, 140, 80)  # center and radii
 
 
 def make_board(instance: Instance) -> tuple[str, str, str]:
@@ -145,19 +147,47 @@ def person_draws(page: Page, board: str) -> None:
     page.keyboard.press("Escape")
     expect(editor).to_have_count(0)
 
-    # A loop that ends a little past its start and a little wider, as a hand draws it
+    # A loop with the pen that is not quite round, presses unevenly, and ends a little past its start, as a hand
+    # draws it. Pen input with a pressure goes through the DevTools protocol: the mouse of Playwright always presses
+    # with 0.5.
     tool(page, "freehand")
-    cx, cy, rx, ry = CIRCLE
+    cx, cy, rx, ry = LOOP
     turns = [i / 86 * 2.15 * math.pi for i in range(87)]
-    points = [(cx + rx * (1 + t / 200) * math.cos(t), cy + ry * (1 + t / 200) * math.sin(t)) for t in turns]
-    page.mouse.move(*at(*points[0]))
-    page.mouse.down()
-    for point in points[1:]:
-        page.mouse.move(*at(*point))
-    page.mouse.up()
+    wobble = [1 + 0.05 * math.sin(2 * t + 0.6) + 0.02 * math.sin(5 * t) + t / 200 for t in turns]
+    points = [
+        (cx + rx * w * math.cos(t - 2.2), cy + ry * w * math.sin(t - 2.2)) for t, w in zip(turns, wobble, strict=True)
+    ]
+    pen = page.context.new_cdp_session(page)
+
+    def press(kind: str, point: tuple[float, float], pressure: float) -> None:
+        x, y = at(*point)
+        pen.send(
+            "Input.dispatchMouseEvent",
+            {
+                "type": kind,
+                "x": x,
+                "y": y,
+                "button": "left",
+                "buttons": 1,
+                "clickCount": 1,
+                "pointerType": "pen",
+                "force": pressure,
+            },
+        )
+
+    press("mousePressed", points[0], 0.1)
+    for i, point in enumerate(points[1:], start=1):
+        press("mouseMoved", point, 0.22 + 0.1 * math.sin(i / 9) + 0.04 * math.sin(i / 2.3))
+    press("mouseReleased", points[-1], 0.1)
+    pen.detach()
+    # the thinnest width of the style panel for the stroke, chosen on it
+    tool(page, "select")
+    page.mouse.click(*at(*points[20]))
+    page.get_by_test_id("style-panel").get_by_test_id("style-width-1").click()
+    page.keyboard.press("Escape")
 
     tool(page, "arrow")
-    drag(page, at(680, 360), at(630, 275))
+    drag(page, at(700, 405), at(650, 355))
     page.keyboard.press("Escape")
 
 
@@ -174,7 +204,7 @@ def make_image(browser: Browser, instance: Instance) -> bytes:
         agent = Agent(instance.url, key)
         agent_draws(agent, board, FLOW_CHART)
         person_draws(page, board)
-        agent_draws(agent, board, [SIGNATURE])
+        agent_draws(agent, board, [UNDERLINE])
         expect(page.locator(".pointers").get_by_text("Planner")).to_be_visible()
         # the pointer of the person rests outside the board, nothing is selected or hovered
         page.mouse.move(0, WINDOW["height"] - 1)
