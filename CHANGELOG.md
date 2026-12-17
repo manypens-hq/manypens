@@ -52,6 +52,11 @@ release may change.
 - The reference image takes the area behind the label of an arrow from the
   server, and Chromium measures that area to a fraction of a pixel, as the
   server and Firefox do.
+- The browser tests that share one instance across a module spread their
+  pages over more accounts, so each account stays well below the limit of
+  300 API requests a minute, also with Chromium and Firefox on the same
+  instance. In the tests of narrow and touch screens a page refused for that
+  limit fails at once with the reason instead of after a timeout.
 
 ## 0.3.0
 

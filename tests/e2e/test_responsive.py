@@ -2,16 +2,20 @@
 sideways, the heads of the pages keep the title clear of their action, menus and dialogs stay inside the window,
 targets for a finger have room for it, and menus and scrollbars take their colours from the theme.
 
-One instance with two owners (English and German) serves the whole module; every test opens its own browser
-context.
+One instance serves the whole module; every test opens its own browser context. Requests to the API are limited per
+account and minute (300 by default), and the tests of the module open many pages: so each group of tests signs in as
+an owner of its own, which keeps every owner far below the limit, and go() fails at once with a clear message when a
+page meets the limit all the same.
 """
 
 import re
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, Page, Response, expect
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import (
     ADMIN_PASSWORD,
@@ -28,10 +32,18 @@ from conftest import (
 pytestmark = [pytest.mark.e2e, pytest.mark.only_browser("chromium")]
 
 WORKSPACE = "Product design and research team workspace"
+# The owners per language and group of tests. Each owner of LANGUAGES, DETAIL_OWNERS and TARGET_OWNERS has a
+# workspace with a long name and one board in it; each of HEAD_OWNERS a board with a very long name.
+# the pages of the shell and the board, at both phone widths
 LANGUAGES = {"en": "Olga", "de": "Otto"}
-# per language the owner of the board with the long name, an account of its own: requests to the API are limited per
-# account and minute, and the pages of the module are many
+# the menus of the board head, the dialogs, the colours of the theme, and the sidebar
+DETAIL_OWNERS = {"en": "Dora", "de": "Dirk"}
+# the sizes of the targets for a finger
+TARGET_OWNERS = {"en": "Tilda"}
+# the folded head of a board with a long name and the grips of the bars
 HEAD_OWNERS = {"en": "Hanna", "de": "Hugo"}
+WORKSPACE_OWNERS = [*LANGUAGES.values(), *DETAIL_OWNERS.values(), *TARGET_OWNERS.values()]
+GERMAN = [owners["de"] for owners in (LANGUAGES, DETAIL_OWNERS, HEAD_OWNERS)]
 
 
 LONG_BOARD = "Quarterly planning of the product roadmap and the research of the design team"
@@ -60,14 +72,14 @@ class Team:
 
 @pytest.fixture(scope="module")
 def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
-    """Per language an owner with a workspace with a long name and one board in it, shared by a read link, and a
-    second owner with a board with a very long name, shared by a read link as well."""
+    """Per owner of WORKSPACE_OWNERS a workspace with a long name and one board in it, shared by a read link; per owner
+    of HEAD_OWNERS a board with a very long name, shared by a read link as well."""
     started = _instance(Path(tmp_path_factory.mktemp("responsive")))
     instance = next(started)
     try:
-        emails = api_create_accounts(instance, [*LANGUAGES.values(), *HEAD_OWNERS.values()])
-        api_set_language(instance.url, emails[LANGUAGES["de"]], "de")
-        api_set_language(instance.url, emails[HEAD_OWNERS["de"]], "de")
+        emails = api_create_accounts(instance, [*WORKSPACE_OWNERS, *HEAD_OWNERS.values()])
+        for name in GERMAN:
+            api_set_language(instance.url, emails[name], "de")
         workspaces, boards, long_boards, long_links = {}, {}, {}, {}
         for name, email in emails.items():
             workspaces[name] = api_create_workspace(instance.url, WORKSPACE, email)
@@ -77,7 +89,9 @@ def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
                 csrf = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
                 if name in HEAD_OWNERS.values():
                     long_boards[name] = c.post(
-                        f"/api/workspaces/{workspaces[name]}/boards", json={"name": LONG_BOARD}, headers=csrf
+                        f"/api/workspaces/{workspaces[name]}/boards",
+                        json={"name": LONG_BOARD},
+                        headers=csrf,
                     ).json()["id"]
                     link = c.post(f"/api/boards/{long_boards[name]}/read-links", headers=csrf)
                     link.raise_for_status()
@@ -135,9 +149,34 @@ def pages(team: Team, lang: str) -> list[str]:
 
 
 def go(page: Page, url: str) -> None:
-    page.goto(url)
-    page.wait_for_load_state("load")
-    page.locator("main h1, [data-testid=board-head]").first.wait_for()
+    """Opens a page and waits for its head. A page whose requests the API refused for the limit per account (429,
+    "Too many attempts") never shows one: the test fails at once with that reason instead of after the timeout."""
+    limited: list[str] = []
+
+    def note(response: Response) -> None:
+        if response.status == 429:
+            limited.append(response.url)
+
+    page.on("response", note)
+    try:
+        page.goto(url)
+        page.wait_for_load_state("load")
+        head = page.locator("main h1, [data-testid=board-head]").first
+        deadline = time.monotonic() + 30  # as long as Playwright waits by default
+        while not limited:
+            try:
+                head.wait_for(timeout=250)
+                break
+            except PlaywrightTimeoutError:
+                if time.monotonic() > deadline:
+                    pytest.fail(f"{url}: the page shows no head after 30 s")
+    finally:
+        page.remove_listener("response", note)
+    if limited:
+        pytest.fail(
+            f"{url}: the API answered 429 (Too many attempts) to {limited[0]}: the account reached the limit of "
+            "requests per minute; give the tests that sign in as it an owner of their own"
+        )
     page.wait_for_timeout(200)  # fonts and the measured rows of the board head settle
 
 
@@ -202,7 +241,10 @@ def test_on_a_narrow_page_the_action_lies_below_the_title_at_the_right_edge(
     as wide as its content, not across the page and not over the title."""
     page = open_page(browser, team, lang, width)
     name = LANGUAGES[lang]
-    for url, action in (("/draw", "create-workspace-open"), (f"/draw/w/{team.workspaces[name]}", "create-board-open")):
+    for url, action in (
+        ("/draw", "create-workspace-open"),
+        (f"/draw/w/{team.workspaces[name]}", "create-board-open"),
+    ):
         go(page, team.url + url)
         head = box(page, ".page-head.with-action")
         title = box(page, ".page-head.with-action h1")
@@ -214,7 +256,7 @@ def test_on_a_narrow_page_the_action_lies_below_the_title_at_the_right_edge(
 
 
 def test_on_a_wide_page_the_action_stays_beside_the_title(browser: Browser, team: Team):
-    page = open_page(browser, team, "de", 1280, touch=False)
+    page = open_page(browser, team, "de", 1280, touch=False, owners=DETAIL_OWNERS)
     go(page, team.url + "/draw")
     head = box(page, ".page-head.with-action")
     title = box(page, ".page-head.with-action h1")
@@ -232,15 +274,16 @@ INSIDE = """
 
 
 @pytest.mark.parametrize(
-    ("width", "height", "lang"), [(320, 640, "de"), (360, 740, "de"), (768, 1024, "en"), (768, 1024, "de")]
+    ("width", "height", "lang"),
+    [(320, 640, "de"), (360, 740, "de"), (768, 1024, "en"), (768, 1024, "de")],
 )
 def test_the_menus_of_the_board_head_open_inside_the_window(
     browser: Browser, team: Team, width: int, height: int, lang: str
 ):
     """Each menu of the head of a board can be reached and opens inside the window, in German, where the head is
     widest, as in English."""
-    page = open_page(browser, team, lang, width, height)
-    go(page, f"{team.url}/draw/b/{team.boards[LANGUAGES[lang]]}")
+    page = open_page(browser, team, lang, width, height, owners=DETAIL_OWNERS)
+    go(page, f"{team.url}/draw/b/{team.boards[DETAIL_OWNERS[lang]]}")
     assert page.evaluate(SIDEWAYS) <= 1
     head = page.get_by_test_id("board-head")
     assert head.evaluate(INSIDE)
@@ -414,8 +457,8 @@ def test_in_a_low_window_the_parts_of_the_sidebar_do_not_lie_on_each_other(
 ):
     """A low window has less room than the sidebar needs: it scrolls instead of pressing its parts together, and the
     account at its end can still be reached."""
-    page = open_page(browser, team, "de", width, height)
-    go(page, f"{team.url}/w/{team.workspaces['Otto']}/members")
+    page = open_page(browser, team, "de", width, height, owners=DETAIL_OWNERS)
+    go(page, f"{team.url}/w/{team.workspaces[DETAIL_OWNERS['de']]}/members")
     if drawer:
         page.get_by_test_id("sidebar-open").tap()
     sidebar = page.get_by_test_id("sidebar")
@@ -441,10 +484,16 @@ TOO_SMALL = r"""
 
 @pytest.mark.parametrize(("width", "height"), [(390, 844), (1024, 768), (844, 390)])
 def test_targets_for_a_finger_are_at_least_44_pixels(browser: Browser, team: Team, width: int, height: int):
-    page = open_page(browser, team, "en", width, height)
-    name = LANGUAGES["en"]
-    ws = team.workspaces[name]
-    for url in ("/draw", f"/draw/w/{ws}", f"/w/{ws}/members", f"/w/{ws}/keys", f"/w/{ws}/log", "/settings"):
+    page = open_page(browser, team, "en", width, height, owners=TARGET_OWNERS)
+    ws = team.workspaces[TARGET_OWNERS["en"]]
+    for url in (
+        "/draw",
+        f"/draw/w/{ws}",
+        f"/w/{ws}/members",
+        f"/w/{ws}/keys",
+        f"/w/{ws}/log",
+        "/settings",
+    ):
         go(page, team.url + url)
         assert page.evaluate(TOO_SMALL) == [], url
     page.context.close()
@@ -452,7 +501,7 @@ def test_targets_for_a_finger_are_at_least_44_pixels(browser: Browser, team: Tea
 
 def test_with_a_mouse_the_targets_keep_their_size(browser: Browser, team: Team):
     """The larger targets are for fingers only: with a mouse the buttons of the pages keep their height."""
-    page = open_page(browser, team, "en", 390, touch=False)
+    page = open_page(browser, team, "en", 390, touch=False, owners=TARGET_OWNERS)
     go(page, team.url + "/draw")
     assert box(page, "[data-testid=create-workspace-open]")["height"] < 43.5
     page.context.close()
@@ -462,8 +511,8 @@ def test_with_a_mouse_the_targets_keep_their_size(browser: Browser, team: Team):
 def test_in_the_shortcuts_dialog_only_the_body_scrolls(browser: Browser, team: Team, theme: str):
     """In a low window the head of the dialog stays where it is while its body scrolls, inside the rounded box, and the
     scrollbar has room of its own beside the content."""
-    page = open_page(browser, team, "en", 1280, 520, touch=False, theme=theme)
-    go(page, f"{team.url}/draw/b/{team.boards['Olga']}")
+    page = open_page(browser, team, "en", 1280, 520, touch=False, theme=theme, owners=DETAIL_OWNERS)
+    go(page, f"{team.url}/draw/b/{team.boards[DETAIL_OWNERS['en']]}")
     page.keyboard.press("?")
     dialog = page.get_by_test_id("shortcut-help")
     expect(dialog).to_be_visible()
@@ -503,8 +552,8 @@ def css_color(page: Page, value: str) -> str:
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_scrollbars_are_thin_and_take_the_colours_of_the_theme(browser: Browser, team: Team, theme: str):
-    page = open_page(browser, team, "en", 1280, touch=False, theme=theme)
-    go(page, f"{team.url}/w/{team.workspaces['Olga']}/members")
+    page = open_page(browser, team, "en", 1280, touch=False, theme=theme, owners=DETAIL_OWNERS)
+    go(page, f"{team.url}/w/{team.workspaces[DETAIL_OWNERS['en']]}/members")
     root = page.evaluate(
         "() => { const s = getComputedStyle(document.documentElement);"
         " return [s.scrollbarWidth, s.scrollbarColor, s.scrollbarGutter]; }"
@@ -521,7 +570,7 @@ def test_scrollbars_are_thin_and_take_the_colours_of_the_theme(browser: Browser,
 def test_the_entries_of_the_workspace_switcher_use_the_colours_of_the_menus(browser: Browser, team: Team, theme: str):
     """ "All workspaces" is an entry like the others: the tint of the menus under the pointer, and the line above it
     is the thin line of the theme, not a dark border."""
-    page = open_page(browser, team, "en", 1440, touch=False, theme=theme)
+    page = open_page(browser, team, "en", 1440, touch=False, theme=theme, owners=DETAIL_OWNERS)
     go(page, team.url + "/draw")
     page.get_by_test_id("workspace-switcher").click()
     entry = page.get_by_test_id("workspace-all")
@@ -564,7 +613,7 @@ def test_the_accounts_table_of_the_administration_fits_its_columns(browser: Brow
 
 def test_the_page_head_overlap_check_sees_an_overlap(browser: Browser, team: Team):
     """The check above finds a title that lies under its action."""
-    page = open_page(browser, team, "en", 390)
+    page = open_page(browser, team, "en", 390, owners=DETAIL_OWNERS)
     go(page, team.url + "/draw")
     # the action moved onto the title, as it lay before the head made room for it
     page.locator(".page-head.with-action > :not(.page-head-text)").evaluate(
@@ -573,4 +622,18 @@ def test_the_page_head_overlap_check_sees_an_overlap(browser: Browser, team: Tea
         " el.style.transition = 'none'; el.style.transform = `translateY(${t.top - a.top}px)`; }"
     )
     assert page.evaluate(HEAD_OVERLAPS) != []
+    page.context.close()
+
+
+def test_a_page_the_api_limit_refused_fails_at_once_with_the_reason(browser: Browser, team: Team):
+    """go() reports an answer 429 of the API as such: here the session of the page is refused as at the limit."""
+    page = open_page(browser, team, "en", 390, owners=DETAIL_OWNERS)
+    page.route(
+        "**/api/session",
+        lambda route: route.fulfill(status=429, json={"detail": "Too many requests"}, headers={"Retry-After": "60"}),
+    )
+    started = time.monotonic()
+    with pytest.raises(pytest.fail.Exception, match=r"429 \(Too many attempts\)"):
+        go(page, team.url + "/draw")
+    assert time.monotonic() - started < 10
     page.context.close()
