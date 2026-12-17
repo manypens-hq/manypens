@@ -46,6 +46,20 @@ the application with the new code.
 - The addresses, ports, and variables are in `scripts/dev-env.sh`; the header
   of `scripts/dev.sh` describes how the services are found.
 
+To work on the shell (`web/src/`) with the changes in the browser at once,
+start the development server of Vite in `web/` while the application runs:
+
+```bash
+cd web && npm run dev   # http://localhost:5173
+```
+
+It serves the shell from its source and passes the API, the realtime
+channel, and the bundles of the tools on to the application on
+`MP_DEV_PORT` (8100 by default). The tools themselves come built from the
+application, so a change in `web/draw/` needs `npm run build:test` (or
+`scripts/dev.sh`) and a reload. `tests/e2e/test_dev_server.py` checks that a
+board opens there.
+
 With `MP_TEST_DATABASE=sqlite` in the environment, the application and the
 tests run on SQLite, and no PostgreSQL is started:
 
@@ -63,6 +77,7 @@ MP_TEST_DATABASE=sqlite scripts/dev.sh
 | `src/manypens/cli.py`, `app.py`, `main.py` | The command `manypens` and the application. |
 | `web/src/` | The web interface of the platform (TypeScript, React). |
 | `web/draw/` | The web interface of ManyPens Draw: the board editor. |
+| `web/public/`, `web/src/brand.css` | The brand: logos, icons, the manifest of the web app, and the four brand colors. These files are the only source of the brand and are edited by hand; there is no generator, so when the brand changes, the PNG and ICO icons are exported again from the marks by hand. A test checks that the SVG logos, the SVG favicon, the manifest, and the theme color of `web/index.html` use exactly the brand colors (`web/src/brand.test.ts`). |
 | `schema/` | The JSON Schema of the [board format](data-format.md). |
 | `tests/` | The Python tests; `tests/e2e/` holds the browser tests. |
 | `scripts/` | The development environment, the test runner, and the checks. |

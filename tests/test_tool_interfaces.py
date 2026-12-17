@@ -7,9 +7,11 @@
   or a path of the shell or a former address of the whiteboard as its path, stops the platform
   with a message.
 - GET /api/tools lists the manifest of every tool whose bundle is there, without an account; a tool
-  whose bundle is missing is named in the log and not listed. The bundle is served under
-  /assets/tools/<name>/ and checked again by the browser on every load (Cache-Control: no-cache);
-  nothing else of the package of the tool is reachable there.
+  whose bundle is missing is named in the log and not listed. The list is in the order of the
+  navigation: tools that name a place (`order`) first, lower places first, then the others, each
+  by name; the whiteboard names the first place, so the start page of the shell leads to it. The
+  bundle is served under /assets/tools/<name>/ and checked again by the browser on every load
+  (Cache-Control: no-cache); nothing else of the package of the tool is reachable there.
 """
 
 from __future__ import annotations
@@ -186,6 +188,9 @@ INVALID = {
         f"{VALID}, count_path='/api/gadget/{{workspace}}?all=1'",
         r"cannot be the address of its count",
     ),
+    "order as text": (f"{VALID}, order='1'", r"cannot be the place of its interface"),
+    "order as a fraction": (f"{VALID}, order=1.5", r"cannot be the place of its interface"),
+    "order as a truth value": (f"{VALID}, order=True", r"cannot be the place of its interface"),
 }
 
 
@@ -317,3 +322,35 @@ def test_a_tool_whose_bundle_is_missing_is_named_in_the_log_and_not_offered(tmp_
         "public": [],
         "toolInterface": 1,
     }
+
+
+def test_the_tools_are_offered_in_the_order_of_the_navigation_whatever_their_names(tmp_path):
+    def offered(*tools: Tool) -> list[str]:
+        return [t.name for t, _, _ in interfaces.served(tools)]
+
+    def interface(name: str, order: int | None = None) -> Interface:
+        return Interface(path=f"/{name}", title={"en": name}, entry="web/a.js", order=order)
+
+    def with_bundle(name: str, order: int | None = None) -> Tool:
+        return tool(name, bundle(tmp_path / name, "web/a.js"), interface(name, order))
+
+    draw = tool("draw", draw_tool.tool.files, draw_tool.INTERFACE)
+    assert draw_tool.INTERFACE.order is not None
+    if not (draw.files / "static" / "draw.js").is_file():
+        draw = with_bundle("draw", draw_tool.INTERFACE.order)
+    # A tool whose name comes first, without a place: after the whiteboard
+    assert offered(with_bundle("atlas"), draw) == ["draw", "atlas"]
+    # A tool with a later place, and one without: the place first, then the name
+    assert offered(with_bundle("atlas"), with_bundle("zeta", 20), draw) == ["draw", "zeta", "atlas"]
+    # A lower place comes before the whiteboard; the same place goes by the name
+    assert offered(draw, with_bundle("beta", 1)) == ["beta", "draw"]
+    assert offered(with_bundle("zeta", 5), with_bundle("alpha", 5)) == ["alpha", "zeta"]
+    # Without any place: by name, as the registry loads them
+    assert offered(with_bundle("notes"), with_bundle("atlas")) == ["atlas", "notes"]
+
+
+def test_a_place_in_the_navigation_is_not_part_of_the_manifest(load):
+    (tool_,) = load(f"{VALID}, order=20")
+    assert tool_.interface is not None
+    assert tool_.interface.order == 20
+    assert "order" not in interfaces.manifest(tool_, tool_.interface, "web/gadget.js")

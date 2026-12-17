@@ -6,7 +6,9 @@ one line.
 
 In the browser, the canvas measures the text it draws (the PNG export draws with the canvas, the
 SVG export measures with it); the server measures with the fonts resvg draws with
-(tests/test_arrow_labels.py). For text in Kalam, both give the same area.
+(tests/test_arrow_labels.py). For text in Kalam, both give the same area, to a fraction of a pixel in
+Chromium as in Firefox: the canvas measures with geometric text layout, without the advance of every
+glyph rounded to a whole pixel.
 """
 
 import json
@@ -62,22 +64,22 @@ def export(page: Page, item: str, tmp_path: Path) -> Path:
 
 
 def measured(page: Page, text: str) -> float:
-    """The widest line of a text, as the canvas of the page measures it in the font of the board."""
+    """The widest line of a text, as the canvas of the page measures it in the font of the board,
+    with geometric text layout as the board measures (lineWidths in web/draw/board/renderer.ts)."""
     return page.evaluate(
         """async ([text, size]) => {
         const font = `${size}px Kalam, 'Comic Sans MS', cursive`;
         await document.fonts.load(font, text);
         const ctx = document.createElement("canvas").getContext("2d");
         ctx.font = font;
+        ctx.textRendering = "geometricPrecision";
         return Math.max(...text.split("\\n").map((line) => ctx.measureText(line).width));
     }""",
         [text, FONT_SIZE],
     )
 
 
-def test_the_area_behind_a_label_is_measured_in_the_browser_and_on_the_server(
-    browser, browser_name, fresh_instance, tmp_path
-):
+def test_the_area_behind_a_label_is_measured_in_the_browser_and_on_the_server(browser, fresh_instance, tmp_path):
     els = arrows()
     setup = create_board(fresh_instance, ("Anna",))
     c = setup.client()
@@ -112,11 +114,9 @@ def test_the_area_behind_a_label_is_measured_in_the_browser_and_on_the_server(
         assert h - 2 <= rows.max() - rows.min() + 1 <= h + 0.5, text
         assert w - 2 <= cols.max() - cols.min() + 1 <= w + 0.5, text
         # The server: the same area for text in Kalam (the browser draws emoji with a font of the
-        # system). Firefox measures as the server does; Chromium (headless, on Linux) rounds the
-        # advance of every glyph to a whole pixel, up to half a pixel per character.
+        # system), in every browser to a fraction of a pixel
         server = [float(v) for v in re.findall(RECT, render.element_svg(el, {}))[0]]
         assert server[3] == pytest.approx(h, abs=0.02), text
         if text in KALAM:
-            glyphs = max(len(line) for line in text.split("\n"))
-            assert server[2] == pytest.approx(w, abs=0.2 if browser_name == "firefox" else 0.5 * glyphs), text
+            assert server[2] == pytest.approx(w, abs=0.2), text
     page.context.close()

@@ -1,7 +1,11 @@
 // The modules that stand for the shared modules in the bundle of a tool (vite.tools.mjs): they check the version of
 // the tool interface of the shell and every name the tool takes, instead of handing on undefined.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
-import { shim, usedNames, withUsedNames } from "./vite.tools.mjs";
+import { shim, toolConfig, usedNames, withUsedNames } from "./vite.tools.mjs";
 
 const SHARED = new Set(["react", "yjs", "@manypens/shell"]);
 let count = 0;
@@ -97,4 +101,46 @@ describe("The names a module of a tool takes from the shared modules", () => {
     expect(code).toContain('const missing = ["Doc", "Map"].filter(');
     expect(withUsedNames(shim("yjs", ["Doc"]), new Map())).toContain("const missing = [].filter(");
   });
+});
+
+describe("The bundle of a tool", () => {
+  /** Builds a tool whose entry module is `code` and returns the code of its entry chunk. */
+  async function bundle(code) {
+    const dir = mkdtempSync(join(tmpdir(), "manypens-tool-"));
+    try {
+      const entry = join(dir, "index.js");
+      writeFileSync(entry, code);
+      const config = toolConfig({ name: "gadget", entry, outDir: join(dir, "out") });
+      const result = await build({
+        ...config,
+        configFile: false,
+        logLevel: "silent",
+        build: { ...config.build, write: false, sourcemap: false },
+      });
+      const output = (Array.isArray(result) ? result[0] : result).output;
+      return output.find((file) => file.type === "chunk" && file.isEntry).code;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("reads from the shell only the names the tool takes", async () => {
+    const code = await bundle(
+      [
+        'import { useState } from "react";',
+        'import * as Y from "yjs";',
+        'import { t } from "@manypens/shell";',
+        "export function mount() { return [useState, new Y.Doc(), t]; }",
+      ].join("\n"),
+    );
+    // The names the tool takes are read, and checked when the bundle loads
+    for (const name of ["useState", "Doc", "t"]) expect(code).toMatch(new RegExp(`\\.${name}\\b`));
+    expect(code).toContain('["useState"].filter(');
+    expect(code).toContain('["Doc"].filter(');
+    // Other exports of the same modules are not read: neither named exports nor the default export
+    for (const name of ["useRef", "useEffect", "createElement", "version", "Map", "applyUpdate", "api", "default"])
+      expect(code).not.toMatch(new RegExp(`\\.${name}\\b`));
+    // The version of the tool interface is still checked for every module
+    expect(code.match(/toolInterface!==1/g)).toHaveLength(3);
+  }, 30_000);
 });

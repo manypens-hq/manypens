@@ -126,7 +126,8 @@ export function resolveRoute(session: SessionState, path: string, tools: ToolMan
   if (handle !== null) return { page: "consent", handle };
   if (at) return { page: "tool", tool: at.tool, path: at.sub };
   if (path === "/setup") return { page: "setup-closed" };
-  // The start page is that of the first tool; without a tool, a notice.
+  // The start page is that of the first tool in the order of the navigation (GET /api/tools lists the tools in it);
+  // without a tool, a notice.
   if (path === "/") return tools.length ? { page: "home", redirect: tools[0].path } : { page: "home" };
   return { page: "home", redirect: "/" };
 }

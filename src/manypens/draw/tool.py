@@ -31,6 +31,8 @@ INTERFACE = Interface(
     css=("static/draw.css",),
     public=("/r",),
     icon="pen",
+    # The first tool in the navigation, and so the start page of the shell
+    order=10,
 )
 
 # The page of a board below the path of the whiteboard: <path>/b/<id>, the address the web

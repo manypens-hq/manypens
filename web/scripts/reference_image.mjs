@@ -1,12 +1,19 @@
 // Generates the reference image of the hand-drawn look as an SVG from a board in the manypens-board/v1 format.
 // It maps the style to Rough.js and perfect-freehand the same way the browser rendering and the export do
-// (web/draw/board/shapes.ts). White space is preserved as in the editor.
+// (web/draw/board/shapes.ts). White space is preserved as in the editor. The white area behind the label of an arrow
+// is measured, not estimated: Node.js has no canvas, so the script takes the area from the server
+// (manypens.draw.render.label_background), which measures the text as the browser does.
 //
 //   node web/scripts/reference_image.mjs schema/examples/reference-board.json \
 //       tests/fixtures/reference-image/reference-image.svg
 //   node web/scripts/reference_image.mjs schema/examples/example-board.json \
 //       tests/fixtures/reference-image/example-board.svg
+//
+// The server is asked with `uv run --frozen python` in the repository, or with the Python interpreter in the
+// environment variable PYTHON (one that has the package manypens installed).
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import rough from "roughjs";
 import { getStroke } from "perfect-freehand";
 
@@ -15,6 +22,22 @@ const board = JSON.parse(readFileSync(input, "utf8"));
 const gen = rough.generator();
 const FONT = "Kalam, 'Comic Sans MS', cursive";
 const PAD = 40;
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+// Prints the areas behind the labels given on stdin ([[text, cx, cy, fontSize], ...]) as a JSON list of <rect>.
+const MEASURE = [
+  "import json, sys",
+  "from manypens.draw.render import label_background",
+  "print(json.dumps([label_background(*label) for label in json.load(sys.stdin)]))",
+].join("\n");
+
+/** The white areas behind the labels of arrows ([text, cx, cy, fontSize] each), as the server draws them. */
+function labelBackgrounds(labels) {
+  if (!labels.length) return [];
+  const [command, ...args] = process.env.PYTHON ? [process.env.PYTHON] : ["uv", "run", "--frozen", "python"];
+  const out = execFileSync(command, [...args, "-c", MEASURE], { cwd: ROOT, input: JSON.stringify(labels), encoding: "utf8" });
+  return JSON.parse(out);
+}
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -100,7 +123,14 @@ function arrowhead(kind, tip, from, el) {
   return paths(gen.polygon([p1, tip, p2], { ...roughOptions(el, { fill: false }), fill: el.style.strokeColor, fillStyle: "solid", disableMultiStroke: false }), solid);
 }
 
-function render(el) {
+/** The middle of the label of an arrow on the board: the middle of its middle segment. */
+function arrowLabelCenter(el) {
+  const pts = el.points;
+  const m = Math.floor((pts.length - 1) / 2);
+  return [el.x + (pts[m][0] + pts[m + 1][0]) / 2, el.y + (pts[m][1] + pts[m + 1][1]) / 2];
+}
+
+function render(el, labelBackground) {
   const { x, y, width: w, height: h, style } = el;
   let body = "";
   switch (el.type) {
@@ -151,13 +181,8 @@ function render(el) {
     let cx = x + w / 2;
     let cy = y + h / 2;
     if (el.type === "arrow") {
-      const pts = el.points;
-      const m = Math.floor((pts.length - 1) / 2);
-      cx = x + (pts[m][0] + pts[m + 1][0]) / 2;
-      cy = y + (pts[m][1] + pts[m + 1][1]) / 2;
-      const fs = el.label.fontSize ?? 20;
-      const bw = el.label.text.length * fs * 0.55 + 8;
-      body += `<rect x="${cx - bw / 2}" y="${cy - fs * 0.7}" width="${bw}" height="${fs * 1.4}" fill="#ffffff"/>`;
+      [cx, cy] = arrowLabelCenter(el);
+      body += labelBackground;
     }
     body += textBlock(el.label.text, cx, cy, el.label.fontSize ?? 20, style.strokeColor);
   }
@@ -167,6 +192,16 @@ function render(el) {
 }
 
 const els = [...board.elements].sort((a, b) => a.z - b.z || a.id.localeCompare(b.id));
+// The area behind the label of each arrow, measured by the server at once for the whole board
+const labelled = els.filter((el) => el.type === "arrow" && el.label?.text);
+const backgrounds = new Map(
+  labelBackgrounds(
+    labelled.map((el) => {
+      const [cx, cy] = arrowLabelCenter(el);
+      return [el.label.text, cx, cy, el.label.fontSize ?? 20];
+    }),
+  ).map((rect, i) => [labelled[i].id, rect]),
+);
 const minX = Math.min(...els.map((e) => e.x)) - PAD;
 const minY = Math.min(...els.map((e) => e.y)) - PAD;
 const maxX = Math.max(...els.map((e) => e.x + e.width)) + PAD;
@@ -175,7 +210,7 @@ const W = Math.ceil(maxX - minX);
 const H = Math.ceil(maxY - minY);
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${minX} ${minY} ${W} ${H}">` +
   `<rect x="${minX}" y="${minY}" width="${W}" height="${H}" fill="#ffffff"/>` +
-  els.map((el) => seeded(el.seed, () => render(el))).join("") +
+  els.map((el) => seeded(el.seed, () => render(el, backgrounds.get(el.id)))).join("") +
   "</svg>\n";
 writeFileSync(output, svg);
 console.log(`${output}: ${els.length} elements, ${W}×${H}`);

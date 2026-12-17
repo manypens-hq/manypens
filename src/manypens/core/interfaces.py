@@ -3,7 +3,8 @@
 GET /api/tools lists the manifest of every tool with an interface whose bundle is there (name,
 display name per language, path, entry module, style sheets, pages open without an account, the
 version of the tool interface it is built for, and, if the tool names them, its icon and the address
-of its count), in the order of the tools; it needs no account,
+of its count), in the order of the navigation (`Interface.order`, then the name); the shell leads
+from its start page to the first of them. It needs no account,
 because the pages of a read link load a tool as well. The bundle of a tool (the directory of its
 entry, manypens.core.registry.Interface) is served at /assets/tools/<name>/. Its entry and style
 sheets keep their names from one version to the next, so every answer asks the browser to check for
@@ -20,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Request
 from fastapi.staticfiles import StaticFiles
 
-from .registry import BUNDLES, Interface, Tool
+from .registry import BUNDLES, Interface, Tool, navigation_order
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -50,9 +51,9 @@ class BundleFiles(StaticFiles):
 def served(tools: Sequence[Tool]) -> list[tuple[Tool, Interface, str]]:
     """The tools whose interface is there (an entry, and its files in the package), each with its
     interface and the directory of its bundle. A tool whose bundle is incomplete is named in the
-    log; its pages are not offered."""
+    log; its pages are not offered. In the order of the navigation (`navigation_order`)."""
     found = []
-    for tool in tools:
+    for tool in sorted(tools, key=navigation_order):
         interface = tool.interface
         if interface is None or interface.entry is None or not interface.bundle:
             continue

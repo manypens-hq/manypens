@@ -1,4 +1,4 @@
-/* Brand colors: the variables --mp-ink, --mp-paper, --mp-coral, and --mp-blue come from the brand package.
+/* Brand colors: the variables --mp-ink, --mp-paper, --mp-coral, and --mp-blue come from brand.css.
 
    Interface: paper and ink. Surfaces stay neutral, from a warm gray scale; blue marks only selection and active
    state, coral is reserved for the focus ring. Color comes from the content: the canvas, the drawing next to the
@@ -7,7 +7,7 @@
    Two schemes: light (paper, ink as text) and dark (ink as surface, paper as text). Every color of the interface is
    a variable in :root; the dark scheme sets the same variables again under [data-theme="dark"] (theme.ts,
    public/theme.js). The canvas converts its colors for the dark scheme itself (renderer.ts). */
-@import "../../brand/manypens-brand/tokens.css";
+@import "./brand.css";
 @font-face { font-family: Kalam; src: url("../../assets/fonts/Kalam-Regular.ttf") format("truetype"); font-display: block; }
 /* Schibsted Grotesk: the same family as the wordmark of the brand (OFL-1.1, assets/fonts/OFL-SchibstedGrotesk.txt) */
 @font-face {

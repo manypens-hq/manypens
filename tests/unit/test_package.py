@@ -214,7 +214,7 @@ def test_the_sdist_carries_the_web_sources_and_the_built_interface(packages):
 SDIST_TOP_LEVEL = {
     ".dockerignore", ".editorconfig", ".github", ".gitignore", "CHANGELOG.md", "CLA.md", "CONTRIBUTING.md",
     "Dockerfile", "LICENSE", "PKG-INFO", "README.md", "ROADMAP.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md",
-    "TRADEMARKS.md", "alembic.ini", "assets", "brand", "docker", "docs", "hatch_build.py", "pyproject.toml",
+    "TRADEMARKS.md", "alembic.ini", "assets", "docker", "docs", "hatch_build.py", "pyproject.toml",
     "ruff-baseline.toml", "schema", "scripts", "src", "tests", "uv.lock", "web",
 }
 BUILT = ("src/manypens/static/", "src/manypens/draw/static/")

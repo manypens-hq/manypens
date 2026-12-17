@@ -7,6 +7,15 @@ release may change.
 
 ## Unreleased
 
+### Added
+
+- **The place of a tool in the navigation.** A tool interface may name its
+  place with the optional field `order`: tools with a lower number come
+  first, tools without one after them, and tools of the same place by name.
+  The start page leads to the first tool. ManyPens Draw has the place 10, so
+  it stays the start page whatever other tools are installed. See
+  [docs/extending.md](docs/extending.md).
+
 ### Changed
 
 - **The head of a board on a phone.** Below 720 px the menus File, Edit,
@@ -19,6 +28,18 @@ release may change.
   the view controls, and the participants are 44 px each way, so a finger
   on a tablet takes a bar along at once; the stroke in them keeps its size,
   and with a mouse nothing changes.
+
+### Internal
+
+- The brand files have one source: the logos, icons, and manifest in
+  `web/public` and the colors in `web/src/brand.css`; a test checks that
+  they use the same colors. The former copies under `brand/` are gone.
+- The bundle of a tool reads from the shell only the names it uses.
+- `npm run dev` in `web/` passes requests on to the application on
+  `MP_DEV_PORT`, and a browser test opens a board through it.
+- The reference image takes the area behind the label of an arrow from the
+  server, and Chromium measures that area to a fraction of a pixel, as the
+  server and Firefox do.
 
 ## 0.3.0
 
