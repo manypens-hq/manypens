@@ -128,10 +128,10 @@
 .admin-page { gap: 22px; }
 .admin-page > .card.table-card { width: 100%; }
 /* Name, email, type, workspaces, created, status, and the actions; the email takes what is left */
-.accounts-table th:nth-child(1) { width: 20%; }
-.accounts-table th:nth-child(3) { width: 120px; }
+.accounts-table th:nth-child(1) { width: 16%; }
+.accounts-table th:nth-child(3) { width: 104px; }
 .accounts-table th:nth-child(4) { width: 104px; }
-.accounts-table th:nth-child(5) { width: 112px; }
+.accounts-table th:nth-child(5) { width: 104px; }
 .accounts-table th:nth-child(6) { width: 96px; }
 .accounts-table th:last-child { width: 180px; }
 .row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; }
@@ -170,4 +170,17 @@
   .table-card table.list td button.link-button { margin: 4px 0 0 -6px; }
   .role-select .select, .role-select .select-button { width: 100%; max-width: 200px; }
   .row-actions { justify-content: flex-start; }
+}
+/* The accounts of the administration have seven columns: below the width where the address keeps room next to the
+   others, each account becomes a block as on a phone, instead of squeezing the address to a letter per line */
+@media (min-width: 721px) and (max-width: 1179px) {
+  .table-card table.accounts-table, .table-card table.accounts-table tbody, .table-card table.accounts-table tr,
+  .table-card table.accounts-table td { display: block; width: auto; }
+  .table-card table.accounts-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .table-card table.accounts-table tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .table-card table.accounts-table tbody tr:last-child { border-bottom: none; }
+  .table-card table.accounts-table td { height: auto; padding: 2px 0; border: none; text-align: left; }
+  .table-card table.accounts-table td:last-child { text-align: left; }
+  .table-card table.accounts-table td button.link-button { margin: 4px 0 0 -6px; }
+  .accounts-table .row-actions { justify-content: flex-start; }
 }

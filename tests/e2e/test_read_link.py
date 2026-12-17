@@ -144,3 +144,37 @@ def test_guest_stays_live_when_the_cookie_lost_the_link(browser: Browser, fresh_
     assert any(c["name"] == "mp_read" for c in guest.context.cookies())
     for p in (anna, guest):
         p.context.close()
+
+
+def test_the_read_links_dialog_takes_the_focus_and_closes_with_escape(browser: Browser, fresh_instance):
+    """The dialog opened from the keyboard: the focus moves into it and stays there with Tab, the page behind it is
+    inert, and Escape closes it with the focus back on the button that opened it."""
+    setup = create_board(fresh_instance, ("Anna",))
+    anna = open_board(browser, setup, "Anna")
+    opener = anna.get_by_test_id("board-share")
+    opener.focus()
+    anna.keyboard.press("Enter")
+    dialog = anna.get_by_test_id("share-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_test_id("share-create")).to_be_focused()
+    expect(dialog).to_have_attribute("aria-modal", "true")
+    for _ in range(4):
+        anna.keyboard.press("Tab")
+        assert dialog.evaluate("d => d.contains(document.activeElement)")
+    assert opener.evaluate("b => !!b.closest('[inert]')")
+    anna.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(opener).to_be_focused()
+
+    # On a low phone screen with several links the body of the dialog scrolls; its buttons keep their height
+    opener.click()
+    for count in range(1, 5):
+        dialog.get_by_test_id("share-create").click()
+        expect(dialog.get_by_test_id("share-link")).to_have_count(count)
+    anna.set_viewport_size({"width": 390, "height": 600})
+    body = dialog.locator(".modal-body")
+    assert body.evaluate("b => b.scrollHeight > b.clientHeight")
+    for button in (dialog.get_by_test_id("share-create"), dialog.get_by_test_id("share-revoke").first):
+        assert button.evaluate("b => b.getBoundingClientRect().height") >= 32
+    assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
+    anna.context.close()

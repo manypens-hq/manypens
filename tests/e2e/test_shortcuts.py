@@ -146,9 +146,12 @@ def test_overview_shows_the_shortcut_list(board, language):
     expect(page.get_by_test_id("shortcut-help-close")).to_be_focused()
     shown, area = [], ""
     for row in page.get_by_test_id("shortcut-row").all():
-        cells = [c.inner_text().strip() for c in row.locator("th, td").all()]
-        area = cells[0] or area
-        shown.append((area, cells[1].replace("⌘", texts["keys.ctrl"]).replace("⌥", "Alt"), cells[2]))
+        # the first row of an area starts with its header, which spans all rows of the area
+        header = row.locator("th")
+        if header.count():
+            area = header.inner_text().strip()
+        keys, action = [c.inner_text().strip() for c in row.locator("td").all()]
+        shown.append((area, keys.replace("⌘", texts["keys.ctrl"]).replace("⌥", "Alt"), action))
     assert shown == expected
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
@@ -479,3 +482,40 @@ def test_shortcuts_still_work_after_using_the_opacity_slider(board):
     page.keyboard.press("Escape")
     page.keyboard.press("r")
     expect(page.get_by_test_id("tool-rectangle")).to_have_attribute("aria-pressed", "true")
+
+
+def test_on_a_phone_the_overview_fits_its_dialog_and_its_list_takes_the_focus(board):
+    """At the width of a phone the overview shows each area as a heading above its rows and the keys beside their
+    action, inside the dialog; every row is named by its area, without an empty header. Tab goes between the button
+    "Close" and the list, which then scrolls with the arrow keys. The menus of the head form a group of buttons."""
+    setup, browser = board
+    page = open_board(browser, setup, view=VIEW, viewport={"width": 390, "height": 844})
+    expect(page.locator(".menubar")).to_have_attribute("role", "group")
+    page.keyboard.press("?")
+    dialog = page.get_by_test_id("shortcut-help")
+    expect(dialog).to_be_visible()
+    body = dialog.locator(".dialog-body")
+    assert body.evaluate("b => b.querySelector('table').scrollWidth <= b.clientWidth")
+    assert body.evaluate(
+        "b => [...b.querySelectorAll('td')].every((td) => td.getBoundingClientRect().right"
+        " <= b.getBoundingClientRect().right + 0.5)"
+    )
+    headers = dialog.locator("tbody th")
+    assert headers.count() == len({area for area, _, _ in list_rows()})
+    assert all(text.strip() for text in headers.all_inner_texts())
+    expect(page.get_by_test_id("shortcut-help-close")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(body).to_be_focused()
+
+    # The browser scrolls the focused list itself; Firefox under load may let a first key pass before the list is its
+    # target of scrolling, so the key is pressed again until the list moves
+    def scroll_down() -> int:
+        page.keyboard.press("PageDown")
+        return body.evaluate("b => b.scrollTop")
+
+    eventually(scroll_down, lambda top: top > 0, page=page)
+    page.keyboard.press("Shift+Tab")
+    expect(page.get_by_test_id("shortcut-help-close")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    page.context.close()

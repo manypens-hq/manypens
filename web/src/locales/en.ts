@@ -119,6 +119,7 @@ export const en = {
   "members.roleTitle": "Change the role of {name}?",
   "workspace.noAccess": "Workspace not found or no access.",
   "workspace.toHome": "Go to the start page",
+  "workspace.retry": "Try again",
   "keys.namePlaceholder": "e.g. Planner",
   "keys.kind.key": "key",
   "keys.revokeTitle": "Revoke key {name}?",

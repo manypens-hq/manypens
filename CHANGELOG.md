@@ -7,6 +7,26 @@ release may change.
 
 ## Unreleased
 
+### Fixed
+
+- The list of accounts in the administration is readable on a tablet: where
+  its seven columns left the address a letter per line, each account is now
+  a block of its own, as on a phone.
+- The dialog of the read links of a board takes the focus when it opens,
+  keeps it, closes with Escape or its button at the bottom, and gives the
+  focus back to its button. A dialog whose content is taller than the window
+  scrolls it instead of squeezing its buttons.
+- The overview of the keyboard shortcuts fits a phone, names each row by its
+  area without empty headers, and its list can be scrolled with the keys.
+- When the session or the tools cannot be loaded, the shell shows the reason
+  as a card with a button that loads the page again, instead of a red line
+  on an empty page. A workspace page that cannot be loaded offers to try
+  again, as the pages of Draw do.
+- The message of a page that is not found or cannot be loaded is its
+  heading, and the card of the workspace pages is as narrow as the one of
+  Draw. The menus in the head of a board are a group of buttons for screen
+  readers, not a menu bar.
+
 ### Internal
 
 - The browser tests that share one instance across a module spread their

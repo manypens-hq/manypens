@@ -122,6 +122,7 @@ export const de: Record<TextKey, string> = {
   "members.roleTitle": "Rolle von {name} ändern?",
   "workspace.noAccess": "Arbeitsbereich nicht gefunden oder kein Zugriff.",
   "workspace.toHome": "Zur Startseite",
+  "workspace.retry": "Erneut versuchen",
   "keys.namePlaceholder": "z. B. Planer",
   "keys.kind.key": "Schlüssel",
   "keys.revokeTitle": "Schlüssel {name} widerrufen?",
