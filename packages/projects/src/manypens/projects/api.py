@@ -14,9 +14,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session as DbSession
+
 from manypens.extensions import (
     ACTOR_ACCOUNT,
     Account,
@@ -34,13 +38,17 @@ from manypens.extensions import (
     require_csrf,
     utcnow,
 )
-from pydantic import BaseModel, Field
-from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session as DbSession
 
 from . import access, answering, changes, moving, planning, reports, start_prompt, texts
 from .access import Context
 from .bell import bell_of
+from .bodies import (
+    ASSIGNMENT_BODY_BYTES,
+    MISSION_BODY_BYTES,
+    PROJECT_BODY_BYTES,
+    TASK_BODY_BYTES,
+    json_body,
+)
 from .events import TASK_MOVED
 from .models import (
     BRANCH_MAX,
@@ -388,9 +396,17 @@ class ProjectIn(BaseModel):
     description: str = Field(default="", max_length=PROJECT_DESCRIPTION_MAX * _SLACK)
 
 
+# The body, read by the route itself (see bodies)
+NewProjectBody = Annotated[ProjectIn, Depends(json_body(ProjectIn, PROJECT_BODY_BYTES))]
+
+
 class ProjectChange(BaseModel):
     name: str | None = Field(default=None, max_length=PROJECT_NAME_MAX * _SLACK)
     description: str | None = Field(default=None, max_length=PROJECT_DESCRIPTION_MAX * _SLACK)
+
+
+# The body, read by the route itself (see bodies)
+ProjectEditBody = Annotated[ProjectChange, Depends(json_body(ProjectChange, PROJECT_BODY_BYTES))]
 
 
 class MissionIn(BaseModel):
@@ -398,6 +414,10 @@ class MissionIn(BaseModel):
     goal: str = Field(default="", max_length=MISSION_GOAL_MAX * _SLACK)
     # Tasks of the project that move into the new mission right away.
     taskIds: list[uuid.UUID] = Field(default_factory=list, max_length=ASSIGN_MAX)
+
+
+# The body, read by the route itself (see bodies)
+NewMissionBody = Annotated[MissionIn, Depends(json_body(MissionIn, MISSION_BODY_BYTES))]
 
 
 class MissionChange(BaseModel):
@@ -410,10 +430,18 @@ class MissionChange(BaseModel):
     pr: str | None = Field(default=None, max_length=PR_URL_MAX * _SLACK)
 
 
+# The body, read by the route itself (see bodies)
+MissionEditBody = Annotated[MissionChange, Depends(json_body(MissionChange, MISSION_BODY_BYTES))]
+
+
 class TaskIn(BaseModel):
     title: str = Field(max_length=TITLE_MAX * _SLACK)
     description: str = Field(default="", max_length=TASK_DESCRIPTION_MAX * _SLACK)
     missionId: uuid.UUID | None = None
+
+
+# The body, read by the route itself (see bodies)
+NewTaskBody = Annotated[TaskIn, Depends(json_body(TaskIn, TASK_BODY_BYTES))]
 
 
 class TaskChange(BaseModel):
@@ -429,6 +457,10 @@ class TaskChange(BaseModel):
     pr: str | None = Field(default=None, max_length=PR_URL_MAX * _SLACK)
 
 
+# The body, read by the route itself (see bodies)
+TaskEditBody = Annotated[TaskChange, Depends(json_body(TaskChange, TASK_BODY_BYTES))]
+
+
 class MoveIn(BaseModel):
     """The project of the same workspace a task moves to."""
 
@@ -440,6 +472,10 @@ class AssignmentIn(BaseModel):
 
     taskIds: list[uuid.UUID] = Field(min_length=1, max_length=ASSIGN_MAX)
     missionId: uuid.UUID | None
+
+
+# The body, read by the route itself (see bodies)
+AssignmentBody = Annotated[AssignmentIn, Depends(json_body(AssignmentIn, ASSIGNMENT_BODY_BYTES))]
 
 
 # --- Projects -------------------------------------------------------------------------------------
@@ -483,7 +519,7 @@ def _waiting_for(db: DbSession, role: Role, workspace_id: uuid.UUID) -> dict[uui
 
 @router.post("/workspaces/{workspace_id}", status_code=201, dependencies=CSRF)
 def create_project(
-    workspace_id: uuid.UUID, body: ProjectIn, db: Db, me: CurrentAccount
+    workspace_id: uuid.UUID, body: NewProjectBody, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     check_member(db, me, workspace_id, Action.EDIT_CONTENT)
     project = Project(
@@ -528,7 +564,7 @@ def get_project(project_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
 
 @router.patch("/{project_id:uuid}", dependencies=CSRF)
 def change_project(
-    project_id: uuid.UUID, body: ProjectChange, db: Db, me: CurrentAccount
+    project_id: uuid.UUID, body: ProjectEditBody, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
     name = None if body.name is None else texts.line(body.name, PROJECT_NAME_MAX)
@@ -606,7 +642,9 @@ def list_tasks(
 
 
 @router.post("/{project_id:uuid}/tasks", status_code=201, dependencies=CSRF)
-def create_task(project_id: uuid.UUID, body: TaskIn, db: Db, me: CurrentAccount) -> dict[str, Any]:
+def create_task(
+    project_id: uuid.UUID, body: NewTaskBody, db: Db, me: CurrentAccount
+) -> dict[str, Any]:
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
     title = texts.line(body.title, TITLE_MAX)
     description = texts.block(body.description, TASK_DESCRIPTION_MAX)
@@ -663,7 +701,7 @@ def get_task(task_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, Any]:
 
 @router.patch("/tasks/{task_id}", dependencies=CSRF)
 def change_task(
-    task_id: uuid.UUID, body: TaskChange, request: Request, db: Db, me: CurrentAccount
+    task_id: uuid.UUID, body: TaskEditBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     """Change the title, the description, the mission, the state, the branch, or the pull request
     of a task. Its number stays."""
@@ -739,7 +777,7 @@ def change_task(
 
 @router.post("/{project_id:uuid}/assignment", dependencies=CSRF)
 def assign_tasks(
-    project_id: uuid.UUID, body: AssignmentIn, db: Db, me: CurrentAccount
+    project_id: uuid.UUID, body: AssignmentBody, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     """Move tasks of the project into a mission of the project, or out of their mission (null).
     All of them or none: a task of another project is not found (404)."""
@@ -819,7 +857,7 @@ def _tasks_of_project(db: DbSession, project: Project, ids: Sequence[uuid.UUID])
 
 @router.post("/{project_id:uuid}/missions", status_code=201, dependencies=CSRF)
 def create_mission(
-    project_id: uuid.UUID, body: MissionIn, db: Db, me: CurrentAccount
+    project_id: uuid.UUID, body: NewMissionBody, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     """A new mission of the project, with the tasks of `taskIds` moved into it."""
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
@@ -892,7 +930,7 @@ def get_mission(mission_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
 
 @router.patch("/missions/{mission_id}", dependencies=CSRF)
 def change_mission(
-    mission_id: uuid.UUID, body: MissionChange, request: Request, db: Db, me: CurrentAccount
+    mission_id: uuid.UUID, body: MissionEditBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     """Change the title, the goal, the notes for the worker, the state, the branch, or the pull
     request of a mission. Closing it (done) ends its releases with their runs; opening it again

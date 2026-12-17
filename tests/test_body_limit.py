@@ -50,6 +50,21 @@ from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.draw import images
 from manypens.main import create_app
+from manypens.projects import bodies
+from manypens.projects.models import (
+    ACCESS_LABEL_MAX,
+    ANSWER_TEXT_MAX,
+    BRANCH_MAX,
+    MESSAGE_TEXT_MAX,
+    MISSION_GOAL_MAX,
+    PR_URL_MAX,
+    PROJECT_DESCRIPTION_MAX,
+    PROJECT_NAME_MAX,
+    TASK_DESCRIPTION_MAX,
+    TIMEZONE_MAX,
+    TITLE_MAX,
+    WORKER_NOTES_MAX,
+)
 
 MIB = 1024 * 1024
 ADMIN = "admin@example.test"
@@ -235,8 +250,109 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
         ("POST", f"/api/boards/{board}/images/{image}/copy"): {"sourceBoardId": board},
         ("POST", "/api/read-links/open"): {"token": token},
         ("POST", f"/api/oauth/requests/{handle}/approve"): {"workspaceId": ws, "role": short},
+        # ManyPens Projects (the lengths of the fields in manypens.projects.models)
+        ("POST", f"/api/projects/tasks/{ids['task']}/move"): {"projectId": str(uuid.uuid4())},
+        ("POST", f"/api/projects/{ids['project']}/access"): {
+            "keyId": str(uuid.uuid4()),
+            "role": "manager",
+            "label": escaped(ACCESS_LABEL_MAX),
+        },
+        ("PATCH", f"/api/projects/access/{ids['access']}"): {
+            "mayPlan": True,
+            "mayAnswer": True,
+            "mayClose": True,
+        },
+        ("POST", f"/api/projects/access/{ids['access']}/releases"): {
+            "missionId": str(uuid.uuid4()),
+            "taskId": str(uuid.uuid4()),
+            "ref": escaped(40),
+        },
+        ("PUT", f"/api/projects/workspaces/{ws}/quiet-hours"): {
+            "timezone": escaped(TIMEZONE_MAX),
+            "start": "23:00",
+            "end": "07:00",
+        },
     }
 
+
+def largest_projects_bodies(ids: dict[str, str]) -> dict[tuple[str, str], tuple[int, dict]]:
+    """The routes of ManyPens Projects that read their JSON body themselves (long texts, long
+    lists of tasks), with their limit and their largest legitimate body."""
+    project, task, mission = ids["project"], ids["task"], ids["mission"]
+    tasks = [str(uuid.uuid4()) for _ in range(1000)]
+    name, description = escaped(PROJECT_NAME_MAX), escaped(PROJECT_DESCRIPTION_MAX)
+    title, notes = escaped(TITLE_MAX), escaped(WORKER_NOTES_MAX)
+    branch, pr = escaped(BRANCH_MAX), escaped(PR_URL_MAX)
+    message = {"text": escaped(MESSAGE_TEXT_MAX)}
+    return {
+        ("POST", f"/api/projects/workspaces/{ids['ws']}"): (
+            bodies.PROJECT_BODY_BYTES,
+            {"name": name, "description": description},
+        ),
+        ("PATCH", f"/api/projects/{project}"): (
+            bodies.PROJECT_BODY_BYTES,
+            {"name": name, "description": description},
+        ),
+        ("POST", f"/api/projects/{project}/tasks"): (
+            bodies.TASK_BODY_BYTES,
+            {
+                "title": title,
+                "description": escaped(TASK_DESCRIPTION_MAX),
+                "missionId": str(uuid.uuid4()),
+            },
+        ),
+        ("PATCH", f"/api/projects/tasks/{task}"): (
+            bodies.TASK_BODY_BYTES,
+            {
+                "title": title,
+                "description": escaped(TASK_DESCRIPTION_MAX),
+                "workerNotes": notes,
+                "missionId": str(uuid.uuid4()),
+                "state": "open",
+                "branch": branch,
+                "pr": pr,
+            },
+        ),
+        ("POST", f"/api/projects/{project}/assignment"): (
+            bodies.ASSIGNMENT_BODY_BYTES,
+            {"taskIds": tasks, "missionId": str(uuid.uuid4())},
+        ),
+        ("POST", f"/api/projects/{project}/missions"): (
+            bodies.MISSION_BODY_BYTES,
+            {"title": title, "goal": escaped(MISSION_GOAL_MAX), "taskIds": tasks},
+        ),
+        ("PATCH", f"/api/projects/missions/{mission}"): (
+            bodies.MISSION_BODY_BYTES,
+            {
+                "title": title,
+                "goal": escaped(MISSION_GOAL_MAX),
+                "workerNotes": notes,
+                "state": "open",
+                "branch": branch,
+                "pr": pr,
+            },
+        ),
+        ("POST", f"/api/projects/questions/{ids['question']}/answer"): (
+            bodies.TEXT_BODY_BYTES,
+            {"option": 2, "text": escaped(ANSWER_TEXT_MAX)},
+        ),
+        ("POST", f"/api/projects/missions/{mission}/messages"): (bodies.TEXT_BODY_BYTES, message),
+        ("POST", f"/api/projects/tasks/{task}/messages"): (bodies.TEXT_BODY_BYTES, message),
+    }
+
+
+# The placeholders of the paths in the route table
+PLACEHOLDERS = {
+    "ws": "{workspace_id}",
+    "board": "{board_id}",
+    "account": "{account_id}",
+    "handle": "{handle}",
+    "project": "{project_id:uuid}",
+    "task": "{task_id}",
+    "mission": "{mission_id}",
+    "access": "{access_id}",
+    "question": "{question_id}",
+}
 
 # Routes that read their body themselves, after their checks, with their own limit
 # (bodylimit.allow)
@@ -244,7 +360,11 @@ READ_THEMSELVES = {
     ("POST", "/api/boards/{board_id}/import"),
     ("POST", "/api/workspaces/{workspace_id}/boards/import"),
     ("POST", "/api/boards/{board_id}/images"),
+    *largest_projects_bodies(PLACEHOLDERS),
 }
+
+# Routes with a changing method that take no body
+WITHOUT_BODY = {("POST", "/api/projects/runs/{run_id}/end")}
 
 
 def api_routes(routes: Any) -> list[APIRoute]:
@@ -266,14 +386,9 @@ def has_body(dependant: Any) -> bool:
 
 def test_every_route_with_a_body_is_covered(clean_db: str) -> None:
     app = make(clean_db)
-    ids = {
-        "ws": "{workspace_id}",
-        "board": "{board_id}",
-        "account": "{account_id}",
-        "handle": "{handle}",
-    }
     covered = {
-        (method, path.replace("a" * 64, "{image_id}")) for method, path in largest_bodies(ids)
+        (method, path.replace("a" * 64, "{image_id}"))
+        for method, path in largest_bodies(PLACEHOLDERS)
     }
     with_body = {
         (method, route.path)
@@ -285,13 +400,23 @@ def test_every_route_with_a_body_is_covered(clean_db: str) -> None:
     assert (
         not READ_THEMSELVES & with_body
     )  # these read the body themselves: FastAPI reads nothing for them
+    # Every route of a tool that changes something takes a body that is covered here, or none
+    of_tools = {
+        (method, route.path)
+        for route in api_routes(app.routes)
+        if route.path.startswith("/api/projects/")
+        for method in route.methods & {"POST", "PUT", "PATCH"}
+    }
+    assert of_tools - with_body == {
+        route for route in READ_THEMSELVES | WITHOUT_BODY if route[1].startswith("/api/projects/")
+    }
 
 
 def test_the_largest_legitimate_body_of_every_route_passes(clean_db: str) -> None:
     """Without a session these bodies are refused afterwards (CSRF, session); here it only
     matters that they are read in full: FastAPI parses the body before it runs the checks."""
     app = make(clean_db)
-    ids = {"ws": str(uuid.uuid4()), "board": str(uuid.uuid4()), "account": str(uuid.uuid4())}
+    ids = {name: str(uuid.uuid4()) for name in PLACEHOLDERS if name != "handle"}
     largest = 0
     for (method, path), body in largest_bodies(ids).items():
         content = json.dumps(
@@ -381,6 +506,49 @@ def headers_of(c: TestClient) -> dict[str, str]:
         "X-CSRF-Token": c.get("/api/session").json()["csrfToken"],
         "Origin": "http://testserver",
     }
+
+
+# --- The routes of Projects that read their body themselves --------------------------------------
+
+
+def test_a_projects_route_reads_its_largest_body_and_refuses_one_above_its_limit(
+    board: Board,
+) -> None:
+    """Each of these routes reads its body after the session and the CSRF token, up to its own
+    limit, at least twice its largest legitimate body (a description of 20,000 characters is
+    240 KB). The ids are of nothing, so a body read in full and valid ends in 404."""
+    ids = {name: str(uuid.uuid4()) for name in PLACEHOLDERS}
+    for (method, path), (limit, body) in largest_projects_bodies(ids).items():
+        content = json.dumps(body).encode()
+        assert bodylimit.BODY_BYTES / 2 < len(content) < limit / 2, (method, path, len(content))
+        headers = {"Content-Type": "application/json"}
+        for size, status in [(len(content), 404), (limit, 404), (limit + 1, 413)]:
+            padded = content + b" " * (size - len(content))  # spaces after the JSON: still valid
+            r = board.admin.request(method, path, content=padded, headers=headers)
+            assert r.status_code == status, (method, path, size, r.text[:300])
+        assert r.json() == {"detail": {"code": "body_too_large", "limit": limit}}
+        r = board.admin.request(method, path, content=b"{", headers=headers)
+        assert r.status_code == 422, (method, path, r.text[:300])
+        assert r.json()["detail"]["code"] == "validation_error"
+
+
+@pytest.mark.parametrize("content_length", [True, False], ids=["with Content-Length", "chunked"])
+def test_a_projects_route_reads_nothing_without_a_session(
+    clean_db: str, content_length: bool
+) -> None:
+    app = make(clean_db)
+    ids = {name: str(uuid.uuid4()) for name in PLACEHOLDERS}
+    for (method, path), (limit, _) in largest_projects_bodies(ids).items():
+        answer = call(
+            app,
+            method,
+            path,
+            json_chunks(limit + MIB),
+            {"Content-Type": "application/json"},
+            content_length,
+        )
+        assert answer.status in (401, 403), (method, path, answer.body[:300])
+        assert answer.read == 0, (method, path)
 
 
 @pytest.mark.parametrize("who", ["viewer", "without an account"])

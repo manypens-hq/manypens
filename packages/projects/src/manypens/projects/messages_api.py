@@ -8,9 +8,12 @@ reaches agents."""
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session as DbSession
+
 from manypens.extensions import (
     ACTOR_ACCOUNT,
     Account,
@@ -23,13 +26,12 @@ from manypens.extensions import (
     require_csrf,
     utcnow,
 )
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session as DbSession
 
 from . import messages, reports, texts
 from .access import Context, holds_run_token
 from .api import check_member, lock_workspace
 from .bell import bell_of
+from .bodies import TEXT_BODY_BYTES, json_body
 from .events import MESSAGE_SENT
 from .models import MESSAGE_TEXT_MAX, Mission, Project, Task
 
@@ -44,16 +46,20 @@ class MessageIn(BaseModel):
     text: str = Field(max_length=MESSAGE_TEXT_MAX * _SLACK)
 
 
+# The body, read by the route itself (see bodies)
+MessageBody = Annotated[MessageIn, Depends(json_body(MessageIn, TEXT_BODY_BYTES))]
+
+
 @router.post("/missions/{mission_id}/messages", status_code=201, dependencies=CSRF)
 def message_to_mission(
-    mission_id: uuid.UUID, body: MessageIn, request: Request, db: Db, me: CurrentAccount
+    mission_id: uuid.UUID, body: MessageBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     return _send(db, me, request, db.get(Mission, mission_id), body.text)
 
 
 @router.post("/tasks/{task_id}/messages", status_code=201, dependencies=CSRF)
 def message_to_task(
-    task_id: uuid.UUID, body: MessageIn, request: Request, db: Db, me: CurrentAccount
+    task_id: uuid.UUID, body: MessageBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     return _send(db, me, request, db.get(Task, task_id), body.text)
 

@@ -9,9 +9,12 @@ question (404, as for one that does not exist)."""
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
+
 from manypens.extensions import (
     ACTOR_ACCOUNT,
     Action,
@@ -23,13 +26,12 @@ from manypens.extensions import (
     require_csrf,
     utcnow,
 )
-from pydantic import BaseModel, Field
-from sqlalchemy.exc import IntegrityError
 
 from . import answering, reports, texts
 from .access import Context, context_of
 from .api import check_member, lock_workspace
 from .bell import bell_of
+from .bodies import TEXT_BODY_BYTES, json_body
 from .events import QUESTION_ANSWERED
 from .models import ANSWER_TEXT_MAX, Project, Question
 
@@ -50,9 +52,13 @@ class AnswerIn(BaseModel):
     text: str = Field(default="", max_length=ANSWER_TEXT_MAX * _SLACK)
 
 
+# The body, read by the route itself (see bodies)
+AnswerBody = Annotated[AnswerIn, Depends(json_body(AnswerIn, TEXT_BODY_BYTES))]
+
+
 @router.post("/questions/{question_id}/answer", dependencies=CSRF)
 def answer_question(
-    question_id: uuid.UUID, body: AnswerIn, request: Request, db: Db, me: CurrentAccount
+    question_id: uuid.UUID, body: AnswerBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     question = db.get(Question, question_id)
     if question is None:
