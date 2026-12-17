@@ -419,8 +419,10 @@ jobs:
     # In both sizes: the update of an installation of 0.3, the last version in
     # which the package manypens held all the files, to the suite and its
     # packages of the work tree, with the commands of "From 0.3 to 0.4"
-    # (docs/installation.md): pip as the guide says, uv, and the repair after
-    # pip's --upgrade. scripts/upgrade_test.py installs 0.3.0 from PyPI.
+    # (docs/installation.md): pip as the guide says, uv pip, the repair after
+    # pip's --upgrade, uv tool, and pipx with pip and with uv; and the command
+    # brought back after the suite alone was removed ("Removing a part").
+    # scripts/upgrade_test.py installs 0.3.0 from PyPI, and pipx with uvx.
     name: Update from 0.3
     runs-on: ubuntu-latest
     timeout-minutes: 15

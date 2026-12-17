@@ -1557,7 +1557,7 @@ def test_the_script_reads_the_build_configuration_of_this_repository() -> None:
         for part, marker in hook["built"].items():
             assert marker in parts[f"{config.directory}/{BUILD.PACKAGE}/{part}"].entries
         assert {part.package for part in config.parts} == {config.name}
-    assert (core.entry_points, draw.entry_points, suite.entry_points) == (True, True, False)
+    assert (core.entry_points, draw.entry_points, suite.entry_points) == (True, True, True)
     for config in (core, draw):
         assert config.license_files == ("LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md")
     assert suite.license_files == ("LICENSE",)

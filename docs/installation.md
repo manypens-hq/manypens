@@ -255,6 +255,9 @@ each other's changes live.
 
 ## Updating
 
+An installation of 0.3 or older is updated to 0.4 differently: see
+[From 0.3 to 0.4](#from-03-to-04) first. From 0.4 on:
+
 ```bash
 source ~/manypens-venv/bin/activate
 pip install --upgrade manypens
@@ -287,14 +290,14 @@ back with the newer version first
 ### From 0.3 to 0.4
 
 Since 0.4 the package `manypens` holds no files of its own: it installs
-ManyPens in parts, `manypens-core` (the platform and the command `manypens`)
-and `manypens-draw` (the whiteboard), in its own version. Up to 0.3 the
+ManyPens in parts, `manypens-core` (the platform) and `manypens-draw` (the
+whiteboard), in its own version, and the command `manypens`. Up to 0.3 the
 package `manypens` held all the files itself. An update of such an
 installation with pip's `--upgrade` (the command above, or `pipx upgrade
-manypens`) breaks it: pip installs the new parts first and then removes the
-old `manypens` with every file it had installed, which the new parts have
-just put in the same places. Afterwards the command `manypens` is gone (the
-shell says `command not found`) and `import manypens` ends with
+manypens` in a pipx that installs with pip) breaks it: pip installs the new
+parts first and then removes the old `manypens` with every file it had
+installed, which the new parts have just put in the same places. Afterwards
+every `manypens` command ends with
 `ModuleNotFoundError: No module named 'manypens'`.
 
 So remove the old version first, then install the new one:
@@ -313,11 +316,13 @@ sudo /opt/manypens/venv/bin/pip install manypens
 ```
 
 A new virtual environment works as well; the data directory and
-`manypens.toml` are not part of it and stay as they are. pipx:
-`pipx reinstall manypens`. uv removes the old files before it puts in the new
-ones, so `uv tool upgrade manypens` and an upgrade with `uv pip` need nothing
-more. The same holds for the extra `postgres`: install
-`"manypens[postgres]"` again after the uninstall.
+`manypens.toml` are not part of it and stay as they are. The same holds for
+the extra `postgres`: install `"manypens[postgres]"` again after the
+uninstall.
+
+With pipx, update with `pipx reinstall manypens`, which builds the
+environment anew. uv removes the old files before it puts in the new ones,
+so `uv tool upgrade manypens` and an upgrade with `uv pip` need nothing more.
 
 If an installation was already updated with pip's `--upgrade` and fails like
 this, put the files of the parts back in the
@@ -329,8 +334,27 @@ version="$(python -c 'import importlib.metadata; print(importlib.metadata.versio
 pip install --force-reinstall --no-deps "manypens-core==$version" "manypens-draw==$version"
 ```
 
-Later updates (0.4 to a newer version) work with the command above again: from then on the files belong to the parts, which the
-update replaces in place.
+With pipx, `pipx reinstall manypens` repairs it.
+
+Later updates (0.4 to a newer version) work with the commands above again:
+from then on the files belong to the parts, which the update replaces in
+place. Going back from 0.4 to 0.3 needs a new virtual environment (and the
+database of a [backup](#backups) made before the update): pip would install
+0.3 over the parts and leave them installed.
+
+### Removing a part
+
+The command `manypens` belongs to the package `manypens` and to
+`manypens-core`, so that pipx and `uv tool` find it in the package they
+install. Removing only one of the two from an environment (`pip uninstall
+manypens` while `manypens-core` stays) removes the command as well. It comes
+back with the files of `manypens-core`, in its installed version:
+
+```bash
+source ~/manypens-venv/bin/activate
+version="$(python -c 'import importlib.metadata; print(importlib.metadata.version("manypens-core"))')"
+pip install --force-reinstall --no-deps "manypens-core==$version"
+```
 
 ## Running as a service
 
@@ -389,7 +413,7 @@ signal, well inside the 90 seconds systemd waits by default. See
 
 The image `ghcr.io/manypens-hq/manypens` holds ManyPens with its web
 interface and the driver for PostgreSQL, for linux/amd64 and linux/arm64. It
-is built from the wheel that the workflow of the tag of its version built and
+is built from the wheels that the workflow of the tag of its version built and
 checked. Its tags:
 
 | Tag | Image |

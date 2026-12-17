@@ -232,8 +232,15 @@ def test_the_wheels_carry_the_web_interface_schema_fonts_and_migrations(packages
 def test_the_wheel_of_the_suite_holds_its_metadata_and_requires_the_packages_in_its_version(packages):
     files = wheel_files(packages["manypens"]["wheel"])
     info = f"{top('manypens')}.dist-info"
-    assert set(files) == {f"{info}/{n}" for n in ("METADATA", "WHEEL", "RECORD", "licenses/LICENSE")}
+    assert set(files) == {
+        f"{info}/{n}" for n in ("METADATA", "WHEEL", "RECORD", "entry_points.txt", "licenses/LICENSE")
+    }
     assert files[f"{info}/licenses/LICENSE"] == (ROOT / "LICENSE").read_bytes()
+    # The command of manypens-core, so that pipx and `uv tool` find it in the package they install
+    core_info = f"{top('manypens-core')}.dist-info/entry_points.txt"
+    core_scripts = wheel_files(packages["manypens-core"]["wheel"])[core_info].decode().split("\n\n")[0]
+    assert files[f"{info}/entry_points.txt"].decode().strip() == core_scripts.strip()
+    assert core_scripts.strip() == "[console_scripts]\nmanypens = manypens.cli:main"
     metadata = email.parser.Parser().parsestr(files[f"{info}/METADATA"].decode())
     assert (metadata["Name"], metadata["Version"]) == ("manypens", VERSION)
     assert metadata.get_all("Requires-Dist") == [

@@ -504,8 +504,8 @@ and edge, `scripts/build_version.py` derives a development version from it
 and the history (its header explains the parts) and writes it, and the pins
 between the packages, into every `pyproject.toml` of the packages in the work tree
 of the run, never into a commit. A tag is
-built only if it is the commit checked out and `pyproject.toml` says its
-version (a release candidate may also have its release there). A release
+built only if it is the commit checked out and the `pyproject.toml` files
+say its version (a release candidate may also have its release there). A release
 candidate is built only for the newest line: once its release or a newer one
 is out, its tag is refused, also for a fix of an older line (`v0.1.2rc1` next
 to `v0.2.0`). To see what a build of your commit would be:
@@ -570,8 +570,10 @@ still runs every step of the guide as it is written.
 [From 0.3 to 0.4](installation.md#from-03-to-04): it installs `manypens==0.3.0`
 from the package index into fresh virtual environments and updates them to
 the wheels of the work tree with pip as the guide says, with `uv pip`, and with
-pip's `--upgrade` followed by the repair of the guide. It needs the package
-index and takes about a minute; the job "Update from 0.3" of the workflow CI
+pip's `--upgrade` followed by the repair of the guide, with `uv tool`, and
+with pipx; and it removes the suite alone from an installation and brings
+the command back as the guide says. It needs the package index and takes a
+few minutes; the job "Update from 0.3" of the workflow CI
 runs it in every run:
 
 ```bash

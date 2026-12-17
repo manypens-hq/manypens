@@ -34,6 +34,12 @@ dependencies = [
 [project.optional-dependencies]
 postgres = ["manypens-core[postgres]==0.4.0"]
 
+# The command of manypens-core once more: pipx and `uv tool` install the commands of the package they are given, so the
+# suite names it too. Both write the same file; removing only one of the two packages removes it
+# (docs/installation.md, "Removing a part").
+[project.scripts]
+manypens = "manypens.cli:main"
+
 [project.urls]
 Repository = "https://github.com/manypens-hq/manypens"
 Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/index.md"
@@ -50,7 +56,7 @@ readme = "README.md"
 location = "packages/suite"
 readme = "README.md"
 
-# The wheel holds nothing but its metadata.
+# The wheel holds nothing but its metadata (and the entry point of the command).
 [tool.hatch.build.targets.wheel]
 bypass-selection = true
 

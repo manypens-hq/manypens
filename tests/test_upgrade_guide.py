@@ -38,14 +38,26 @@ def test_the_installation_as_a_service_removes_the_old_version_first() -> None:
 
 
 def test_the_guide_says_what_the_check_runs_and_finds() -> None:
-    """The check runs uv pip without a block of its own and expects the breakage the guide
-    describes after pip's --upgrade."""
+    """The check runs the commands the text names without a block of their own, and expects the
+    breakage the guide describes after pip's --upgrade."""
     text = check.GUIDE.read_text(encoding="utf-8")
-    section = text[text.index(check.SECTION) :].split("\n## ", 1)[0]
+    section = text[text.index(check.SECTION) : text.index(check.REMOVED_SECTION)]
     assert "an upgrade with `uv pip`" in section
-    assert "`command not found`" in section
+    assert "`uv tool upgrade manypens`" in section
+    assert "`pipx reinstall manypens`" in section
+    assert "`pipx upgrade\nmanypens` in a pipx that installs with pip" in section
     assert "`ModuleNotFoundError: No module named 'manypens'`" in section
-    assert set(check.WAYS) == {"pip", "uv", "repair"}
+    assert set(check.WAYS) == {"pip", "uv", "repair", "uv-tool", "pipx", "pipx-uv", "removed"}
+
+
+def test_the_check_finds_the_block_that_brings_the_command_back() -> None:
+    venv = f"source {check.GUIDE_VENV}/bin/activate"
+    block = check.guide_block('version="$(python -c', check.REMOVED_SECTION)
+    assert block.startswith(venv + "\n")
+    assert 'importlib.metadata.version("manypens-core")' in block
+    assert block.endswith('\npip install --force-reinstall --no-deps "manypens-core==$version"\n')
+    # The repair of an update with --upgrade is a block of the section before, not of this one
+    assert check.guide_blocks(check.REMOVED_SECTION) == [block]
 
 
 def test_a_block_the_guide_does_not_have_stops_the_check() -> None:
