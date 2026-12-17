@@ -197,13 +197,14 @@ like the other interfaces under [What is stable](docs/index.md#what-is-stable).
   320 px; the menus of the board head and of the file menu stay inside the
   window also on a tablet held upright; the sidebar scrolls in a low window
   instead of pressing its parts together; the list of accounts in the
-  administration keeps its columns on a wide screen and shows each account
-  as a block of its own below 1180 px, instead of leaving the address a
-  letter per line. On a touch screen every control of the shell and its pages is at
-  least 44 px.
-  The head of a long dialog stays while its body scrolls, scrollbars are
-  thin and follow the theme, and "All workspaces" in the workspace switcher
-  has the colors of the other entries.
+  administration keeps its columns on a wide screen, with its actions inside
+  the card, and shows each account as a block of its own below 1180 px,
+  instead of leaving the address a letter per line. On a touch screen every
+  control of the shell and its pages is at least 44 px.
+  The head of a long dialog stays while its body scrolls, the fields and
+  buttons in the body keep their height, scrollbars are thin and follow the
+  theme, and "All workspaces" in the workspace switcher has the colors of
+  the other entries.
 - **One kind of choice on every page.** The order of the boards, the role
   of a member and of a new key, the filters of the action log, the language
   in the settings, and the workspace and role on the consent page of an app
@@ -221,8 +222,8 @@ like the other interfaces under [What is stable](docs/index.md#what-is-stable).
 
 - **The dialog of the read links of a board** takes the focus when it
   opens, keeps it, closes with Escape or its button at the bottom, and gives
-  the focus back to its button. A dialog whose content is taller than the
-  window scrolls it instead of squeezing its buttons.
+  the focus back to its button; its content scrolls when it is taller than
+  the window.
 - **The overview of the keyboard shortcuts** fits a phone, names each row by
   its area without empty headers, and its list can be scrolled with the keys.
 - **When the session or the tools cannot be loaded**, the shell shows the
