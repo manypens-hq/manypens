@@ -118,8 +118,8 @@ sections:
 | `web` | the unit tests of the web interface (Vitest), the type check, a production build |
 | `e2e` | the browser tests in Chromium and Firefox (Playwright) |
 | `proxy` | browser tests in Chromium through nginx, configured with the example of [Running behind nginx](reverse-proxy.md) |
-| `install` | the installation test: builds the wheels, [unpacks and checks them](#the-check-before-every-upload), installs the packages of `MP_TEST_INSTALL_PACKAGES` (`suite`, the default, `core+draw`, or `core`) into a fresh virtual environment, starts the server from there, and checks it over HTTP and, with Draw, in Chromium; it ends with a failure after 9 minutes in all (`--time-limit` of `scripts/install_test.py`) |
-| `licenses` | the license check (`scripts/check_licenses.py`): every dependency against the list of allowed licenses, and whether [Dependencies](dependencies.md) and the `THIRD_PARTY_NOTICES.md` of [`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and [`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md) are current |
+| `install` | the installation test: builds the wheels, [unpacks and checks them](#the-check-before-every-upload), installs the packages of `MP_TEST_INSTALL_PACKAGES` (`suite`, the default, `core+draw`, `core+projects`, or `core`) into a fresh virtual environment, starts the server from there, and checks it over HTTP and, with Draw, in Chromium; it ends with a failure after 9 minutes in all (`--time-limit` of `scripts/install_test.py`) |
+| `licenses` | the license check (`scripts/check_licenses.py`): every dependency against the list of allowed licenses, and whether [Dependencies](dependencies.md) and the `THIRD_PARTY_NOTICES.md` of [`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md), [`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md), and [`manypens-projects`](../packages/projects/THIRD_PARTY_NOTICES.md) are current |
 | `docs` | the checks of the documentation, see [below](#checking-the-documentation) |
 | `clean` | the hygiene check, see [below](#the-hygiene-check) |
 
@@ -277,8 +277,9 @@ license, declare it with a reason in `scripts/license_exceptions.json`; the
 assessments are in `scripts/binary_packages.toml`.
 
 [Dependencies](dependencies.md) and the `THIRD_PARTY_NOTICES.md` of
-[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and
-[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md) are generated: each
+[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md),
+[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md), and
+[`manypens-projects`](../packages/projects/THIRD_PARTY_NOTICES.md) are generated: each
 package carries the notices of what it bundles and depends on. Do not edit
 them; after a change to the dependencies write them again, on Linux x86-64
 with everything installed (`uv sync --locked --extra postgres`, and `npm ci`

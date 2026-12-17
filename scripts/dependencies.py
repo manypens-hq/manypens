@@ -600,7 +600,7 @@ NOTICES_INTRODUCTION = """\
 # Third-party notices of {package}
 
 {package} is licensed under the GNU Affero General Public License, version 3
-or later (`LICENSE`). It contains and builds on third-party software and fonts
+or later (`LICENSE`). {relation}
 under their own licenses. This file carries their license texts and copyright
 notices. It is generated (`{command}`); the list with versions and the
 reasoning on the licenses is in `docs/dependencies.md` of the repository.
@@ -659,7 +659,13 @@ def render_notices(state: State, name: str) -> str:
     texts = _Texts()
     draw = name == "manypens-draw"
     tool = name != "manypens-core"  # a tool installs manypens-core along
-    lines = [NOTICES_INTRODUCTION.format(package=name, command=COMMAND), ""]
+    # A package that contains nothing of other projects only builds on them
+    relation = (
+        "It builds on third-party software"
+        if name in NO_THIRD_PARTY_CODE
+        else "It contains and builds on third-party software and fonts"
+    )
+    lines = [NOTICES_INTRODUCTION.format(package=name, command=COMMAND, relation=relation), ""]
     lines += [f"## Part 1: contained in the package {name}", ""]
     if name in NO_THIRD_PARTY_CODE:
         lines += [NO_THIRD_PARTY_CODE[name], ""]

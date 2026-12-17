@@ -1,7 +1,7 @@
 # Third-party notices of manypens-projects
 
 manypens-projects is licensed under the GNU Affero General Public License, version 3
-or later (`LICENSE`). It contains and builds on third-party software and fonts
+or later (`LICENSE`). It builds on third-party software
 under their own licenses. This file carries their license texts and copyright
 notices. It is generated (`uv run python scripts/dependencies.py`); the list with versions and the
 reasoning on the licenses is in `docs/dependencies.md` of the repository.

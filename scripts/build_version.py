@@ -6,13 +6,13 @@
     build_version.py [--root DIR] [--write] tag TAG
     build_version.py [--root DIR] promote TAG --published FILE
 
-The workflow Packages (.github/workflows/packages.yml) builds the wheels, the source
-distributions, and the Docker image in four channels. The packages of ManyPens (packages/*/:
-manypens-core, manypens-draw, the suite manypens) share one version: the pyproject.toml of each
-says it, and each pins the others it needs to exactly that version (manypens-core==X.Y.Z), so
-that the packages of one version are only ever installed together. That version stays the source
-of every release; the channels that are not a release get a development version that is derived
-when they are built and never committed:
+The workflow Packages (.github/workflows/packages.yml) builds the wheels, the source distributions,
+and the Docker image in four channels. The packages of ManyPens (packages/*/: manypens-core,
+manypens-draw, manypens-projects, the suite manypens) share one version: the pyproject.toml of each
+says it, and each pins the others it needs to exactly that version (manypens-core==X.Y.Z), so that
+the packages of one version are only ever installed together. That version stays the source of every
+release; the channels that are not a release get a development version that is derived when they are
+built and never committed:
 
     channel  started by                  version                  image tags
     pr       a push to a pull request    X.Y.Z.devN+prP.gHASH     pr-P, pr-P-HASH
@@ -63,7 +63,7 @@ The output is one line per value, for $GITHUB_OUTPUT:
     channel=edge
     version=0.1.1.dev3+g0123456789ab
     docker_tags=edge
-    packages=manypens manypens-core manypens-draw
+    packages=manypens manypens-core manypens-draw manypens-projects
     files=manypens-0.1.1.dev3+g0123456789ab-py3-none-any.whl manypens-0.1.1.dev3+g... (and so on)
 
 packages names the packages of the work tree (sorted), files the wheel and the source
