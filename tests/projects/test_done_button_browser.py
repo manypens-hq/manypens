@@ -70,8 +70,10 @@ def test_the_button_says_what_a_click_does(
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"/projects/t/{scene.tasks['T-3']['id']}")
     toggles(page, language, "")
-    # The state the server keeps, after a reload as well.
-    page.get_by_test_id("done-button").click()
+    # The state the server keeps, after a reload as well: reloaded once the server has answered (a
+    # reload cancels a request still under way, and its change with it).
+    with page.expect_response(lambda r: r.request.method == "PATCH" and "/tasks/" in r.url):
+        page.get_by_test_id("done-button").click()
     page.reload()
     expect(page.get_by_test_id("state")).to_have_attribute("data-state", "done")
 
