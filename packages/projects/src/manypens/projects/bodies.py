@@ -11,6 +11,7 @@ refused with 413 `body_too_large` and the limit, unread.
 
 from __future__ import annotations
 
+import email.message
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -37,10 +38,24 @@ ASSIGNMENT_BODY_BYTES = 128 * KIB
 TEXT_BODY_BYTES = 128 * KIB
 
 
+def is_json(content_type: str) -> bool:
+    """Whether a Content-Type declares JSON: application/json or application/<anything>+json,
+    with or without parameters (the types FastAPI parses as JSON)."""
+    message = email.message.Message()
+    message["content-type"] = content_type
+    subtype = message.get_content_subtype()
+    return (
+        bool(content_type)
+        and message.get_content_maintype() == "application"
+        and (subtype == "json" or subtype.endswith("+json"))
+    )
+
+
 def json_body[Model: BaseModel](model: type[Model], limit: int) -> Callable[..., Awaitable[Model]]:
     """A dependency that gives the body of the request as `model`, read once the account is signed
     in (the CSRF token is a dependency of the route, checked before), at most `limit` bytes. A body
-    that is not valid JSON or does not fit the model is refused with 422, as FastAPI refuses it."""
+    that is not declared as JSON, is not valid JSON, or does not fit the model is refused with 422,
+    as FastAPI refuses it."""
 
     async def read(request: Request, me: CurrentAccount) -> Model:
         allow_body(request, limit)
@@ -49,21 +64,26 @@ def json_body[Model: BaseModel](model: type[Model], limit: int) -> Callable[...,
             raise RequestValidationError(
                 [{"type": "missing", "loc": ("body",), "msg": "Field required", "input": None}]
             )
-        try:
-            data: Any = json.loads(raw)
-        except (ValueError, RecursionError) as exc:
-            # The same error as FastAPI's: the position where the JSON breaks off, if known
-            where = (exc.pos,) if isinstance(exc, json.JSONDecodeError) else ()
-            raise RequestValidationError(
-                [
-                    {
-                        "type": "json_invalid",
-                        "loc": ("body", *where),
-                        "msg": "JSON decode error",
-                        "input": {},
-                    }
-                ]
-            ) from exc
+        if not is_json(request.headers.get("content-type", "")):
+            # Not declared as JSON (or not declared at all): FastAPI validates the bytes
+            # themselves, which no model accepts
+            data: Any = raw
+        else:
+            try:
+                data = json.loads(raw)
+            except (ValueError, RecursionError) as exc:
+                # The same error as FastAPI's: the position where the JSON breaks off, if known
+                where = (exc.pos,) if isinstance(exc, json.JSONDecodeError) else ()
+                raise RequestValidationError(
+                    [
+                        {
+                            "type": "json_invalid",
+                            "loc": ("body", *where),
+                            "msg": "JSON decode error",
+                            "input": {},
+                        }
+                    ]
+                ) from exc
         try:
             return model.model_validate(data)
         except ValidationError as exc:

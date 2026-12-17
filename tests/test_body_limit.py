@@ -530,6 +530,18 @@ def test_a_projects_route_reads_its_largest_body_and_refuses_one_above_its_limit
         r = board.admin.request(method, path, content=b"{", headers=headers)
         assert r.status_code == 422, (method, path, r.text[:300])
         assert r.json()["detail"]["code"] == "validation_error"
+        # A valid body that is not declared as JSON is refused as FastAPI refuses it; a type of
+        # JSON with a suffix or a parameter is JSON
+        for content_type in ("text/plain", "application/x-www-form-urlencoded", None):
+            declared = {"Content-Type": content_type} if content_type else {}
+            r = board.admin.request(method, path, content=content, headers=declared)
+            assert r.status_code == 422, (method, path, content_type, r.text[:300])
+            assert r.json()["detail"] == {"code": "validation_error", "fields": ["body"]}
+        for content_type in ("application/json; charset=utf-8", "application/merge-patch+json"):
+            r = board.admin.request(
+                method, path, content=content, headers={"Content-Type": content_type}
+            )
+            assert r.status_code == 404, (method, path, content_type, r.text[:300])
 
 
 @pytest.mark.parametrize("content_length", [True, False], ids=["with Content-Length", "chunked"])
