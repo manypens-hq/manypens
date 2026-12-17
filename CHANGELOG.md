@@ -5,6 +5,16 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
+## Unreleased
+
+### Internal
+
+- The browser tests that share one instance across a module spread their
+  pages over more accounts, so each account stays well below the limit of
+  300 API requests a minute, also with Chromium and Firefox on the same
+  instance. In the tests of narrow and touch screens a page refused for that
+  limit fails at once with the reason instead of after a timeout.
+
 ## 0.3.0
 
 A new shell with a sidebar and pages of their own for each workspace, the

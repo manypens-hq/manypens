@@ -33,14 +33,41 @@ class Team:
         self.board = setup.board_id
 
 
+class Teams:
+    """The teams on the one instance of the module, each made on first use. Requests to the API are limited per
+    account and minute (300 by default), and the tests of the module open many pages: each browser and each group of
+    tests has a team of its own, so that no account comes near the limit, also when the browsers run the module one
+    after the other on the same instance."""
+
+    def __init__(self, instance: Instance):
+        self.instance = instance
+        self.made: dict[tuple[str, str], Team] = {}
+
+    def get(self, browser_name: str, group: str) -> Team:
+        if (browser_name, group) not in self.made:
+            self.made[browser_name, group] = Team(self.instance)
+        return self.made[browser_name, group]
+
+
 @pytest.fixture(scope="module")
-def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
-    """Anna owns the workspace "Team A" with one board; Ben is an editor there, Carla a viewer."""
+def teams(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Teams]:
     started = _instance(Path(tmp_path_factory.mktemp("select")))
     try:
-        yield Team(next(started))
+        yield Teams(next(started))
     finally:
         started.close()
+
+
+@pytest.fixture
+def team(teams: Teams, browser_name: str) -> Team:
+    """Anna owns the workspace "Team A" with one board; Ben is an editor there, Carla a viewer."""
+    return teams.get(browser_name, "choices")
+
+
+@pytest.fixture
+def pages_team(teams: Teams, browser_name: str) -> Team:
+    """A team like that of `team`, for the tests that go through the pages of the platform."""
+    return teams.get(browser_name, "pages")
 
 
 def signed_in(
@@ -114,7 +141,10 @@ NATIVE_SELECTS = "document.querySelectorAll('select').length"
         ("/settings", None, 1),
     ],
 )
-def test_no_page_uses_the_select_element_of_the_browser(browser: Browser, team: Team, path, dialog, choices) -> None:
+def test_no_page_uses_the_select_element_of_the_browser(
+    browser: Browser, pages_team: Team, path, dialog, choices
+) -> None:
+    team = pages_team
     page = signed_in(browser, team)
     page.goto(team.url + path.format(ws=team.workspace, board=team.board))
     page.locator("main h1, [data-testid=board-head]").first.wait_for()
@@ -126,7 +156,8 @@ def test_no_page_uses_the_select_element_of_the_browser(browser: Browser, team: 
     page.context.close()
 
 
-def test_no_select_element_on_the_pages_of_the_administrator_and_signed_out(browser: Browser, team: Team) -> None:
+def test_no_select_element_on_the_pages_of_the_administrator_and_signed_out(browser: Browser, pages_team: Team) -> None:
+    team = pages_team
     page = signed_in(browser, team, "admin")
     page.goto(team.url + "/admin")
     page.locator("main h1").first.wait_for()
