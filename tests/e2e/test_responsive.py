@@ -29,6 +29,9 @@ pytestmark = [pytest.mark.e2e, pytest.mark.only_browser("chromium")]
 
 WORKSPACE = "Product design and research team workspace"
 LANGUAGES = {"en": "Olga", "de": "Otto"}
+# per language the owner of the board with the long name, an account of its own: requests to the API are limited per
+# account and minute, and the pages of the module are many
+HEAD_OWNERS = {"en": "Hanna", "de": "Hugo"}
 
 
 LONG_BOARD = "Quarterly planning of the product roadmap and the research of the design team"
@@ -49,7 +52,8 @@ class Team:
         self.emails = emails
         self.workspaces = workspaces
         self.boards = boards
-        # per owner a board with a name far longer than the head of a phone, and the token of a read link to it
+        # per owner of HEAD_OWNERS a board with a name far longer than the head of a phone, and the token of a read
+        # link to it
         self.long_boards = long_boards
         self.long_links = long_links
 
@@ -57,12 +61,13 @@ class Team:
 @pytest.fixture(scope="module")
 def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
     """Per language an owner with a workspace with a long name and one board in it, shared by a read link, and a
-    second board with a very long name, shared by a read link as well."""
+    second owner with a board with a very long name, shared by a read link as well."""
     started = _instance(Path(tmp_path_factory.mktemp("responsive")))
     instance = next(started)
     try:
-        emails = api_create_accounts(instance, list(LANGUAGES.values()))
-        api_set_language(instance.url, emails["Otto"], "de")
+        emails = api_create_accounts(instance, [*LANGUAGES.values(), *HEAD_OWNERS.values()])
+        api_set_language(instance.url, emails[LANGUAGES["de"]], "de")
+        api_set_language(instance.url, emails[HEAD_OWNERS["de"]], "de")
         workspaces, boards, long_boards, long_links = {}, {}, {}, {}
         for name, email in emails.items():
             workspaces[name] = api_create_workspace(instance.url, WORKSPACE, email)
@@ -70,6 +75,14 @@ def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
             try:
                 c.post("/api/auth/login", json={"email": email, "password": ADMIN_PASSWORD}).raise_for_status()
                 csrf = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
+                if name in HEAD_OWNERS.values():
+                    long_boards[name] = c.post(
+                        f"/api/workspaces/{workspaces[name]}/boards", json={"name": LONG_BOARD}, headers=csrf
+                    ).json()["id"]
+                    link = c.post(f"/api/boards/{long_boards[name]}/read-links", headers=csrf)
+                    link.raise_for_status()
+                    long_links[name] = link.json()["token"]
+                    continue
                 boards[name] = c.post(
                     f"/api/workspaces/{workspaces[name]}/boards",
                     json={"name": "Quarterly planning of the roadmap"},
@@ -77,12 +90,6 @@ def team(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Team]:
                 ).json()["id"]
                 # a read link: the head of the board then names them on its share button, which makes it wider
                 c.post(f"/api/boards/{boards[name]}/read-links", headers=csrf).raise_for_status()
-                long_boards[name] = c.post(
-                    f"/api/workspaces/{workspaces[name]}/boards", json={"name": LONG_BOARD}, headers=csrf
-                ).json()["id"]
-                link = c.post(f"/api/boards/{long_boards[name]}/read-links", headers=csrf)
-                link.raise_for_status()
-                long_links[name] = link.json()["token"]
             finally:
                 c.close()
         yield Team(instance, emails, workspaces, boards, long_boards, long_links)
@@ -94,14 +101,21 @@ PHONE = {"is_mobile": True, "has_touch": True, "device_scale_factor": 1}
 
 
 def open_page(
-    browser: Browser, team: Team, lang: str, width: int, height: int = 800, touch: bool = True, theme: str = "light"
+    browser: Browser,
+    team: Team,
+    lang: str,
+    width: int,
+    height: int = 800,
+    touch: bool = True,
+    theme: str = "light",
+    owners: dict[str, str] = LANGUAGES,
 ) -> Page:
     options = PHONE if touch else {"device_scale_factor": 1}
     context = browser.new_context(viewport={"width": width, "height": height}, **options)
     # the scheme chosen in the settings of this browser
     context.add_init_script(f"localStorage.setItem('manypens.theme', '{theme}')")
     page = context.new_page()
-    browser_login(page, team.url, team.emails[LANGUAGES[lang]])
+    browser_login(page, team.url, team.emails[owners[lang]])
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     return page
 
@@ -309,8 +323,8 @@ def check_folded_head(page: Page, width: int, groups: list[str]) -> None:
 def test_on_a_phone_the_board_name_stays_readable_and_the_menus_fold_into_one(
     browser: Browser, team: Team, width: int, lang: str
 ):
-    page = open_page(browser, team, lang, width)
-    go(page, f"{team.url}/draw/b/{team.long_boards[LANGUAGES[lang]]}")
+    page = open_page(browser, team, lang, width, owners=HEAD_OWNERS)
+    go(page, f"{team.url}/draw/b/{team.long_boards[HEAD_OWNERS[lang]]}")
     check_folded_head(page, width, menu_names(lang))
     page.context.close()
 
@@ -321,7 +335,7 @@ def test_on_a_phone_a_viewer_finds_the_role_and_the_menus_in_the_folded_head(bro
     and its description, and there are only the menus a viewer has."""
     context = browser.new_context(viewport={"width": width, "height": 800}, **PHONE)
     page = context.new_page()
-    page.goto(f"{team.url}/draw/r#{team.long_links['Olga']}")
+    page.goto(f"{team.url}/draw/r#{team.long_links[HEAD_OWNERS['en']]}")
     page.get_by_test_id("board-head").wait_for()
     page.wait_for_timeout(200)
     role = "Read link · View only"
@@ -339,8 +353,8 @@ def test_on_a_phone_a_viewer_finds_the_role_and_the_menus_in_the_folded_head(bro
 def test_on_a_tablet_the_grips_of_the_bars_take_a_finger(browser: Browser, team: Team, theme: str):
     """With a coarse pointer every grip is a target of at least 44 px each way that is hit at its edges as well; the
     stroke in it keeps its size."""
-    page = open_page(browser, team, "en", 1024, 768, theme=theme)
-    go(page, f"{team.url}/draw/b/{team.boards['Olga']}")
+    page = open_page(browser, team, "en", 1024, 768, theme=theme, owners=HEAD_OWNERS)
+    go(page, f"{team.url}/draw/b/{team.long_boards[HEAD_OWNERS['en']]}")
     for bar in ("toolbar", "viewbar", "participants"):
         grip = page.get_by_test_id(f"{bar}-grip")
         found = grip.bounding_box()
@@ -364,8 +378,8 @@ def test_on_a_tablet_the_grips_of_the_bars_take_a_finger(browser: Browser, team:
 
 
 def test_with_a_mouse_the_grips_keep_their_size(browser: Browser, team: Team):
-    page = open_page(browser, team, "en", 1280, 800, touch=False)
-    go(page, f"{team.url}/draw/b/{team.boards['Olga']}")
+    page = open_page(browser, team, "en", 1280, 800, touch=False, owners=HEAD_OWNERS)
+    go(page, f"{team.url}/draw/b/{team.long_boards[HEAD_OWNERS['en']]}")
     assert page.get_by_test_id("toolbar-grip").bounding_box()["width"] == pytest.approx(12, abs=0.5)
     assert page.get_by_test_id("viewbar-grip").bounding_box()["height"] == pytest.approx(12, abs=0.5)
     assert page.get_by_test_id("participants-grip").bounding_box()["width"] == pytest.approx(12, abs=0.5)
