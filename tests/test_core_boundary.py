@@ -3,9 +3,10 @@ indirectly through the modules that put the application together (manypens.app, 
 
 Three checks, each from another side:
 
-- the sources: a module under src/manypens/core imports from the package manypens only modules of
-  manypens.core, in any form (absolute or relative, at the top or inside a function, through
-  importlib.import_module or __import__ with a string); relative imports do not leave core/;
+- the sources: a module under packages/core/src/manypens/core imports from the package manypens
+  only modules of manypens.core, in any form (absolute or relative, at the top or inside a
+  function, through importlib.import_module or __import__ with a string); relative imports do not
+  leave core/;
 - the running interpreter: importing every module of manypens.core loads no module of manypens
   outside manypens.core (the package manypens itself aside);
 - the database: no table of the platform has a foreign key to a table of the whiteboard, so that
@@ -29,14 +30,17 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Table
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "src" / "manypens"
+# The source directories of the packages; each holds a part of the package manypens
+SOURCES = sorted((ROOT / "packages").glob("*/src"))
+PACKAGE = ROOT / "packages" / "core" / "src" / "manypens"  # the platform: manypens-core
 CORE = PACKAGE / "core"
 CORE_PACKAGE = "manypens.core"
 
 
 def module_name(path: Path) -> str:
-    """The dotted name of a module file below src/."""
-    parts = path.relative_to(PACKAGE.parent).with_suffix("").parts
+    """The dotted name of a module file below the source directory of its package."""
+    source = next(s for s in SOURCES if path.is_relative_to(s))
+    parts = path.relative_to(source).with_suffix("").parts
     return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
@@ -289,9 +293,12 @@ def test_the_table_check_finds_a_foreign_key_from_the_core_to_the_whiteboard():
 
 
 def is_module(name: str) -> bool:
-    """Whether the dotted name is a module or a package of the sources below src/."""
-    path = PACKAGE.parent.joinpath(*name.split("."))
-    return path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()
+    """Whether the dotted name is a module or a package of the sources of the packages."""
+    return any(
+        (path := source.joinpath(*name.split("."))).with_suffix(".py").is_file()
+        or (path / "__init__.py").is_file()
+        for source in SOURCES
+    )
 
 
 def private_uses(source: str, importer: str, is_package: bool = False) -> list[str]:
@@ -331,10 +338,12 @@ def private_uses(source: str, importer: str, is_package: bool = False) -> list[s
 
 
 def package_files() -> list[Path]:
-    return sorted(p for p in PACKAGE.rglob("*.py") if "migrations" not in p.parts)
+    return sorted(
+        p for s in SOURCES for p in (s / "manypens").rglob("*.py") if "migrations" not in p.parts
+    )
 
 
-@pytest.mark.parametrize("path", package_files(), ids=lambda p: p.relative_to(PACKAGE).as_posix())
+@pytest.mark.parametrize("path", package_files(), ids=lambda p: p.relative_to(ROOT).as_posix())
 def test_no_module_uses_a_private_name_of_another_module(path: Path):
     found = private_uses(
         path.read_text(encoding="utf-8"), module_name(path), path.name == "__init__.py"

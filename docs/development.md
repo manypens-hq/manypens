@@ -71,10 +71,12 @@ MP_TEST_DATABASE=sqlite scripts/dev.sh
 
 | Path | Content |
 |---|---|
-| `src/manypens/core/` | ManyPens Core, the platform: accounts, sign-in, workspaces, access keys, the MCP endpoint, the realtime channel, mail, limits, the registry of tools and providers. |
-| `src/manypens/draw/` | ManyPens Draw, the whiteboard, as a tool of the platform: boards, the board format, import and export, the MCP tools, rendering to PNG. |
-| `src/manypens/extensions.py` | The public interface for extensions ([Extending ManyPens](extending.md)). |
-| `src/manypens/cli.py`, `app.py`, `main.py` | The command `manypens` and the application. |
+| `packages/core/` | The package `manypens-core`: its `pyproject.toml`, the build hook, and the sources under `src/manypens/`. |
+| `packages/core/src/manypens/core/` | ManyPens Core, the platform: accounts, sign-in, workspaces, access keys, the MCP endpoint, the realtime channel, mail, limits, the registry of tools and providers. |
+| `packages/core/src/manypens/extensions.py` | The public interface for extensions ([Extending ManyPens](extending.md)). |
+| `packages/core/src/manypens/cli.py`, `app.py`, `main.py` | The command `manypens` and the application. |
+| `packages/draw/` | The package `manypens-draw`, with `src/manypens/draw/`: ManyPens Draw, the whiteboard, as a tool of the platform: boards, the board format, import and export, the MCP tools, rendering to PNG. |
+| `packages/suite/` | The package `manypens`, which holds no files: it installs `manypens-core` and `manypens-draw` in its own version. |
 | `web/src/` | The web interface of the platform (TypeScript, React). |
 | `web/draw/` | The web interface of ManyPens Draw: the board editor. |
 | `web/public/`, `web/src/brand.css` | The brand: logos, icons, the manifest of the web app, and the four brand colors. These files are the only source of the brand and are edited by hand; there is no generator, so when the brand changes, the PNG and ICO icons are exported again from the marks by hand. A test checks that the SVG logos, the SVG favicon, the manifest, and the theme color of `web/index.html` use exactly the brand colors (`web/src/brand.test.ts`). |
@@ -83,8 +85,17 @@ MP_TEST_DATABASE=sqlite scripts/dev.sh
 | `scripts/` | The development environment, the test runner, and the checks. |
 | `docs/` | This documentation. |
 
-The platform does not import the whiteboard: `src/manypens/core/` knows no
-tool by name, and a test keeps it that way (`tests/test_core_boundary.py`).
+The packages share the package `manypens`: `manypens/__init__.py` of
+`manypens-core` extends its path (`pkgutil.extend_path`), so `manypens.draw`
+is found in the directory of `manypens-draw`. The repository is a uv workspace
+of the three packages (`pyproject.toml` at the top, never built itself);
+`uv sync` installs all of them in editable form.
+
+The platform does not import the whiteboard: `packages/core/src/manypens/core/`
+knows no tool by name, and a test keeps it that way
+(`tests/test_core_boundary.py`). Each package declares what its modules
+import, and nothing more; `tests/test_package_dependencies.py` checks the
+imports of each package against its dependencies.
 
 ## Running the tests
 
@@ -105,7 +116,7 @@ sections:
 | `e2e` | the browser tests in Chromium and Firefox (Playwright) |
 | `proxy` | browser tests in Chromium through nginx, configured with the example of [Running behind nginx](reverse-proxy.md) |
 | `install` | the installation test: builds the wheel, [unpacks and checks it](#the-check-before-every-upload), installs it into a fresh virtual environment, starts the server from there, and checks it over HTTP and in Chromium; it ends with a failure after 9 minutes in all (`--time-limit` of `scripts/install_test.py`) |
-| `licenses` | the license check (`scripts/check_licenses.py`): every dependency against the list of allowed licenses, and whether [Dependencies](dependencies.md) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) are current |
+| `licenses` | the license check (`scripts/check_licenses.py`): every dependency against the list of allowed licenses, and whether [Dependencies](dependencies.md) and the `THIRD_PARTY_NOTICES.md` of [`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and [`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md) are current |
 | `docs` | the checks of the documentation, see [below](#checking-the-documentation) |
 | `clean` | the hygiene check, see [below](#the-hygiene-check) |
 
@@ -247,8 +258,9 @@ The header of the script describes the interface, and
 
 ## Dependencies
 
-Python dependencies are declared in `pyproject.toml` and pinned in `uv.lock`
-(`uv lock` after a change); those of the web interface are in
+Python dependencies are declared in the `pyproject.toml` of the package that
+imports them (`packages/core/` or `packages/draw/`) and pinned in `uv.lock`
+for the whole workspace (`uv lock` after a change); those of the web interface are in
 `web/package.json` and `web/package-lock.json`. A new dependency needs a
 license compatible with AGPL-3.0-or-later.
 
@@ -261,8 +273,10 @@ what would be written now. Where the metadata of a package does not settle its
 license, declare it with a reason in `scripts/license_exceptions.json`; the
 assessments are in `scripts/binary_packages.toml`.
 
-[Dependencies](dependencies.md) and
-[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) are generated. Do not edit
+[Dependencies](dependencies.md) and the `THIRD_PARTY_NOTICES.md` of
+[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and
+[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md) are generated: each
+package carries the notices of what it bundles and depends on. Do not edit
 them; after a change to the dependencies write them again, on Linux x86-64
 with everything installed (`uv sync --locked --extra postgres`, and `npm ci`
 in `web/`):
@@ -278,8 +292,8 @@ dependencies in the databases of known vulnerabilities: `uv audit` checks
 every package in `uv.lock` (all dependency groups and the extra `postgres`),
 `npm audit` every package in `web/package-lock.json`, the development
 packages included. Neither installs anything. It runs when a pull request or
-a push to `main` changes `pyproject.toml`, `uv.lock`, `web/package.json`,
-`web/package-lock.json`, or the workflow, every Monday morning (UTC), and by
+a push to `main` changes a `pyproject.toml` (at the top or of a package),
+`uv.lock`, `web/package.json`, `web/package-lock.json`, or the workflow, every Monday morning (UTC), and by
 hand. Every finding fails it, also one for which no fixed version exists yet.
 Before a release, its last run on `main` has to be green; start it by hand if
 the last one is older than the last change to the dependencies.

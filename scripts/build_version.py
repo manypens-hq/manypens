@@ -6,10 +6,13 @@
     build_version.py [--root DIR] [--write] tag TAG
     build_version.py [--root DIR] promote TAG --published FILE
 
-The workflow Packages (.github/workflows/packages.yml) builds the wheel, the source distribution,
-and the Docker image in four channels. The version in pyproject.toml stays the source of every
-release; the channels that are not a release get a development version that is derived when they
-are built and never committed:
+The workflow Packages (.github/workflows/packages.yml) builds the wheels, the source
+distributions, and the Docker image in four channels. The packages of ManyPens (packages/*/:
+manypens-core, manypens-draw, the suite manypens) share one version: the pyproject.toml of each
+says it, and each pins the others it needs to exactly that version (manypens-core==X.Y.Z), so
+that the packages of one version are only ever installed together. That version stays the source
+of every release; the channels that are not a release get a development version that is derived
+when they are built and never committed:
 
     channel  started by                  version                  image tags
     pr       a push to a pull request    X.Y.Z.devN+prP.gHASH     pr-P, pr-P-HASH
@@ -29,6 +32,9 @@ of the first run, even after the release was turned back into a draft, marked as
 or deleted. "latest" goes to the release only if no newer release is published. A tag alone does
 not count: a newer tag whose release is not published (or never will be) does not keep "latest"
 from the release that is published now, and a fix of an older release gets its own tag alone.
+
+"pyproject.toml" below means the files of all packages, which have to agree: a version line that
+differs between them, or a pin to another version than the one of its file, is refused.
 
 For pr and edge, X.Y.Z is the release of pyproject.toml, or the one after it (the last number
 raised by one) once the tag of that release exists: a development version of a release that is
@@ -58,12 +64,14 @@ The output is one line per value, for $GITHUB_OUTPUT:
     version=0.1.1.dev3+g0123456789ab
     docker_tags=edge
 
-Without --write nothing is written. With it the version is put into the one line
-`version = "..."` of the table [project] of pyproject.toml in the work tree, unless it is there
-already; nothing else of the file changes. scripts/check_package.py --build-version VERSION
-accepts exactly that one change when it compares the packages with the commit (with_version below
-is the change both use). On an error nothing is written, and the exit code is 1 (2 for wrong
-usage, and for --write with promote, which builds nothing).
+Without --write nothing is written. With it the version is put into the pyproject.toml of every
+package in the work tree, unless it is there already: into the one line `version = "..."` of the
+table [project], and into every pin to a package of ManyPens (PIN); nothing else of the files
+changes. scripts/check_package.py --build-version VERSION accepts exactly that change when it
+compares the packages with the commit (with_version below is the change both use). uv.lock is not
+written: it keeps the version of the commit, which the build does not read. On an error nothing
+is written, and the exit code is 1 (2 for wrong usage, and for --write with promote, which builds
+nothing).
 
 The script needs the history and the tags of the repository: a shallow clone is refused (in a
 workflow, check out with fetch-depth: 0).
@@ -82,6 +90,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = "pyproject.toml"
+PACKAGES = "packages/*/pyproject.toml"  # the packages of ManyPens, which share the version
 HASH_DIGITS = 12
 _NUMBER = r"(?:0|[1-9]\d*)"
 RELEASE = re.compile(rf"(?P<release>{_NUMBER}\.{_NUMBER}\.{_NUMBER})")
@@ -89,6 +98,9 @@ CANDIDATE = re.compile(rf"{RELEASE.pattern}rc(?P<candidate>{_NUMBER})")
 # The one line of pyproject.toml that holds the version of the project
 VERSION_LINE = re.compile(r'^version = "(?P<version>[^"\n]*)"$', re.MULTILINE)
 TABLE = re.compile(r"^\[[^\n]*\]$", re.MULTILINE)
+# A requirement of exactly one version of a package of ManyPens, as a string of pyproject.toml:
+# "manypens-core==0.4.0", "manypens-core[postgres]==0.4.0"
+PIN = re.compile(r'"(?P<name>manypens(?:-[a-z]+)*(?:\[[a-z,-]+\])?)==(?P<version>[^";\s]*)"')
 # Variables that point Git at another repository than the directory it is asked about
 GIT_VARIABLES = (
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",
@@ -133,10 +145,26 @@ def version_line(text: str) -> re.Match[str]:
 
 
 def with_version(text: str, version: str) -> str:
-    """The text of pyproject.toml with its version line set to `version`, and nothing else
-    changed."""
+    """The text of a pyproject.toml with its version line and its pins to the other packages of
+    ManyPens set to `version`, and nothing else changed. A pin has to name the version of the file
+    before the change."""
     line = version_line(text)
-    return f'{text[: line.start()]}version = "{version}"{text[line.end() :]}'
+    for pin in PIN.finditer(text):
+        if pin["version"] != line["version"]:
+            raise VersionError(
+                f"{PYPROJECT} pins {pin['name']}=={pin['version']}, but its version is "
+                f"{line['version']}: the packages of ManyPens pin each other to their own version"
+            )
+    changed = f'{text[: line.start()]}version = "{version}"{text[line.end() :]}'
+    return PIN.sub(lambda pin: f'"{pin["name"]}=={version}"', changed)
+
+
+def package_files(root: Path) -> list[Path]:
+    """The pyproject.toml of every package of ManyPens in `root`."""
+    files = sorted(root.glob(PACKAGES))
+    if not files:
+        raise VersionError(f"{root} has no package ({PACKAGES})")
+    return files
 
 
 class Repository:
@@ -189,12 +217,23 @@ def releases(tags: Sequence[str]) -> dict[tuple[int, int, int], str]:
 
 
 def project_version(root: Path) -> str:
-    file = root / PYPROJECT
-    try:
-        text = file.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise VersionError(f"{file} cannot be read: {exc}") from exc
-    return version_line(text)["version"]
+    """The version of the packages: the same in every pyproject.toml, and every pin names it."""
+    versions = {}
+    for file in package_files(root):
+        name = file.relative_to(root).as_posix()
+        try:
+            text = file.read_text(encoding="utf-8")
+            version = version_line(text)["version"]
+            with_version(text, version)  # the pins
+        except OSError as exc:
+            raise VersionError(f"{file} cannot be read: {exc}") from exc
+        except VersionError as exc:
+            raise VersionError(f"{name}: {exc}") from exc
+        versions[name] = version
+    if len(set(versions.values())) > 1:
+        described = ", ".join(f"{name} says {version}" for name, version in versions.items())
+        raise VersionError(f"the packages have different versions: {described}")
+    return next(iter(versions.values()))
 
 
 def derive(
@@ -293,15 +332,18 @@ def derive(
     raise VersionError(f"unknown channel {channel!r}")
 
 
-def write(root: Path, version: str) -> bool:
-    """Put `version` into pyproject.toml; False if it is there already."""
-    file = root / PYPROJECT
-    text = file.read_text(encoding="utf-8")
-    changed = with_version(text, version)
-    if changed == text:
-        return False
-    file.write_text(changed, encoding="utf-8")
-    return True
+def write(root: Path, version: str) -> list[str]:
+    """Put `version` into the pyproject.toml of every package; the files that changed. Every file
+    is changed in memory first, so that an error writes none of them."""
+    changes = []
+    for file in package_files(root):
+        text = file.read_text(encoding="utf-8")
+        changed = with_version(text, version)
+        if changed != text:
+            changes.append((file, changed))
+    for file, changed in changes:
+        file.write_text(changed, encoding="utf-8")
+    return [file.relative_to(root).as_posix() for file, _ in changes]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -309,7 +351,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="Derive the version of a build and the tags of its image."
     )
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="the repository")
-    parser.add_argument("--write", action="store_true", help="put the version into pyproject.toml")
+    parser.add_argument(
+        "--write",
+        action="store_true",
+        help="put the version into the pyproject.toml of the packages",
+    )
     channels = parser.add_subparsers(dest="channel", required=True, metavar="CHANNEL")
     channels.add_parser("edge", help="a push to main")
     channels.add_parser("pr", help="a push to a pull request").add_argument("number")
@@ -335,8 +381,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             except OSError as exc:
                 raise VersionError(f"{args.published} cannot be read: {exc}") from exc
         build = derive(Repository(root), args.channel, argument, published)
-        if args.write and write(root, build.version):
-            print(f"build_version: {PYPROJECT} now says {build.version}", file=sys.stderr)
+        if args.write:
+            for name in write(root, build.version):
+                print(f"build_version: {name} now says {build.version}", file=sys.stderr)
     except VersionError as exc:
         print(f"build_version: error: {exc}", file=sys.stderr)
         return 1

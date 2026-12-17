@@ -16,8 +16,8 @@ dist
 htmlcov
 **/node_modules
 # The development build of the web interface: the wheel gets a fresh build
-src/manypens/static
-src/manypens/draw/static
+packages/core/src/manypens/static
+packages/draw/src/manypens/draw/static
 .env
 .env.*
 **/.DS_Store

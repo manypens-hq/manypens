@@ -5,7 +5,9 @@ script for the version of a channel: pr and edge get a development version that 
 the newest release and unique per commit, a tag vX.Y.ZrcN or vX.Y.Z builds exactly that version
 (a release as a candidate image, whose tags X.Y.Z and latest come with promote), and everything
 else is refused without a change to pyproject.toml. Every version is checked with
-`packaging`, the library pip and the package index read versions with.
+`packaging`, the library pip and the package index read versions with. The repository has the
+packages of ManyPens (packages/*/pyproject.toml), which share the version and pin each other to
+it.
 """
 
 from __future__ import annotations
@@ -24,13 +26,31 @@ PYPROJECT = """\
 requires = ["hatchling==1.31.0"]
 
 [project]
-name = "manypens"
+name = "{name}"
 version = "{version}"
 description = "A whiteboard."
+dependencies = [{pins}]
 
 [tool.example]
 target-version = "py312"
 """
+# The packages, with the packages of ManyPens they pin
+PACKAGES = {
+    "core": ("manypens-core", ['"fastapi>=0.1"']),
+    "draw": ("manypens-draw", ['"manypens-core=={version}"', '"pillow>=1.0"']),
+    "suite": (
+        "manypens",
+        ['"manypens-core=={version}"', '"manypens-draw=={version}"'],
+    ),
+}
+EXTRA = '\n[project.optional-dependencies]\npostgres = ["manypens-core[postgres]=={version}"]\n'
+
+
+def pyproject_of(package: str, version: str) -> str:
+    name, pins = PACKAGES[package]
+    text = PYPROJECT.format(name=name, version=version, pins=", ".join(pins))
+    text = text.replace("{version}", version)
+    return text + (EXTRA.format(version=version) if package == "suite" else "")
 
 
 class Repo:
@@ -61,9 +81,10 @@ class Repo:
 
     def commit(self, version: str | None = None, message: str = "change") -> str:
         if version is not None:
-            (self.root / "pyproject.toml").write_text(
-                PYPROJECT.format(version=version), encoding="utf-8"
-            )
+            for package in PACKAGES:
+                file = self.root / "packages" / package / "pyproject.toml"
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(pyproject_of(package, version), encoding="utf-8")
         notes = self.root / "notes.txt"
         notes.write_text(notes.read_text() + "x" if notes.exists() else "x", encoding="utf-8")
         self.git("add", "-A")
@@ -73,8 +94,11 @@ class Repo:
     def tag(self, name: str, annotated: bool = False) -> None:
         self.git("tag", *(["-a", "-m", name] if annotated else []), name)
 
-    def pyproject(self) -> str:
-        return (self.root / "pyproject.toml").read_text(encoding="utf-8")
+    def pyproject(self, package: str = "suite") -> str:
+        return (self.root / "packages" / package / "pyproject.toml").read_text(encoding="utf-8")
+
+    def pyprojects(self) -> dict[str, str]:
+        return {package: self.pyproject(package) for package in PACKAGES}
 
 
 @pytest.fixture
@@ -440,22 +464,59 @@ def test_a_tag_that_is_not_the_commit_checked_out_or_none_at_all_is_refused(repo
 # --- Writing, output, and errors -----------------------------------------------------------------
 
 
-def test_write_changes_the_version_line_of_project_and_nothing_else(
+def test_write_changes_the_version_and_the_pins_of_every_package_and_nothing_else(
     repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     head = repo.commit("0.1.0")
     repo.tag("v0.0.9")
-    before = repo.pyproject()
     code, values, err = run(repo, capsys, "--write", "pr", "5")
     assert code == 0
     assert set(values) == {"channel", "version", "docker_tags"}
     assert values["channel"] == "pr"
     assert values["docker_tags"] == f"pr-5 pr-5-{head[:12]}"
-    assert repo.pyproject() == before.replace(
-        'version = "0.1.0"', f'version = "{values["version"]}"', 1
-    )
+    version = values["version"]
+    assert repo.pyprojects() == {package: pyproject_of(package, version) for package in PACKAGES}
+    assert '"manypens-core[postgres]==' + version + '"' in repo.pyproject("suite")
     assert 'target-version = "py312"' in repo.pyproject()
-    assert f"pyproject.toml now says {values['version']}" in err
+    for package in PACKAGES:
+        assert f"packages/{package}/pyproject.toml now says {version}" in err
+
+
+def test_the_packages_have_to_share_their_version(repo: Repo) -> None:
+    repo.commit("0.1.0")
+    repo.tag("v0.0.9")
+    (repo.root / "packages" / "core" / "pyproject.toml").write_text(
+        pyproject_of("core", "0.1.1"), encoding="utf-8"
+    )
+    message = refused(repo, "edge")
+    assert "the packages have different versions" in message
+    assert "packages/core/pyproject.toml says 0.1.1" in message
+    assert "packages/draw/pyproject.toml says 0.1.0" in message
+
+
+def test_a_pin_to_another_version_is_refused_and_nothing_is_written(
+    repo: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit("0.1.0")
+    repo.tag("v0.0.9")
+    suite = repo.root / "packages" / "suite" / "pyproject.toml"
+    suite.write_text(
+        pyproject_of("suite", "0.1.0").replace("manypens-draw==0.1.0", "manypens-draw==0.0.9"),
+        encoding="utf-8",
+    )
+    before = repo.pyprojects()
+    code, values, err = run(repo, capsys, "--write", "edge")
+    assert (code, values) == (1, {})
+    assert "packages/suite/pyproject.toml: pyproject.toml pins manypens-draw==0.0.9" in err
+    assert repo.pyprojects() == before
+
+
+def test_without_packages_no_version_is_derived(repo: Repo) -> None:
+    repo.commit("0.1.0")
+    repo.tag("v0.0.9")
+    repo.git("rm", "-r", "--quiet", "packages")
+    repo.commit()
+    assert "has no package (packages/*/pyproject.toml)" in refused(repo, "edge")
 
 
 def test_without_write_and_for_a_release_nothing_is_written(
@@ -463,7 +524,7 @@ def test_without_write_and_for_a_release_nothing_is_written(
 ) -> None:
     repo.commit("0.1.0")
     repo.tag("v0.0.9")
-    before = repo.pyproject()
+    before = repo.pyprojects()
     assert run(repo, capsys, "edge")[0] == 0
     repo.tag("v0.1.0")
     code, values, err = run(repo, capsys, "--write", "tag", "v0.1.0")
@@ -472,7 +533,7 @@ def test_without_write_and_for_a_release_nothing_is_written(
     published.write_text("v0.0.9\nv0.1.0\n")
     code, values, err = run(repo, capsys, "promote", "v0.1.0", "--published", str(published))
     assert (code, values["docker_tags"], err) == (0, "0.1.0 latest", "")
-    assert repo.pyproject() == before
+    assert repo.pyprojects() == before
 
 
 @pytest.mark.parametrize(
@@ -486,11 +547,11 @@ def test_an_error_writes_nothing_and_prints_no_version(
     repo.tag("v0.1.0")
     repo.tag("v0.2.0")
     repo.tag("v0.1.0rc1")
-    before = repo.pyproject()
+    before = repo.pyprojects()
     code, values, err = run(repo, capsys, *arguments)
     assert (code, values) == (1, {})
     assert err.startswith("build_version: error: ")
-    assert repo.pyproject() == before
+    assert repo.pyprojects() == before
 
 
 def test_a_shallow_clone_is_refused(repo: Repo, tmp_path: Path) -> None:
@@ -521,9 +582,17 @@ def test_pyproject_without_exactly_one_version_line_in_project_is_refused(text: 
         build_version.with_version(text, "2.0.0")
 
 
-def test_this_repository_has_its_version_line_in_project() -> None:
-    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    line = build_version.version_line(text)
-    assert_valid(line["version"])
-    changed = build_version.with_version(text, "9.9.9.dev1+g0123456789ab")
-    assert changed.replace('version = "9.9.9.dev1+g0123456789ab"', line.group()) == text
+def test_the_packages_of_this_repository_have_their_version_line_in_project_and_pin_it() -> None:
+    files = build_version.package_files(ROOT)
+    assert [file.parent.name for file in files] == ["core", "draw", "suite"]
+    version = build_version.project_version(ROOT)
+    assert_valid(version)
+    pins = 0
+    for file in files:
+        text = file.read_text(encoding="utf-8")
+        line = build_version.version_line(text)
+        assert line["version"] == version
+        changed = build_version.with_version(text, "9.9.9.dev1+g0123456789ab")
+        assert changed.replace("9.9.9.dev1+g0123456789ab", version) == text
+        pins += len(build_version.PIN.findall(text))
+    assert pins == 4  # draw on core; the suite on core, on draw, and on core with its extra

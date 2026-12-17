@@ -259,21 +259,47 @@ def test_a_single_word_is_an_expression_only_if_it_is_an_spdx_identifier() -> No
 LOCK = """\
 version = 1
 
+[manifest]
+members = ["manypens", "manypens-core", "manypens-draw", "manypens-workspace"]
+
 [[package]]
-name = "app"
+name = "manypens-workspace"
 version = "0.1.0"
-source = { editable = "." }
+source = { virtual = "." }
+dependencies = [{ name = "manypens" }]
+
+[package.optional-dependencies]
+postgres = [{ name = "manypens", extra = ["postgres"] }]
+
+[package.dev-dependencies]
+dev = [{ name = "tool" }, { name = "alpha" }]
+
+[[package]]
+name = "manypens"
+version = "0.1.0"
+source = { editable = "packages/suite" }
+dependencies = [{ name = "manypens-core" }, { name = "manypens-draw" }]
+
+[package.optional-dependencies]
+postgres = [{ name = "manypens-core", extra = ["postgres"] }]
+
+[[package]]
+name = "manypens-core"
+version = "0.1.0"
+source = { editable = "packages/core" }
 dependencies = [
     { name = "alpha" },
-    { name = "native" },
     { name = "winonly", marker = "sys_platform == 'win32'" },
 ]
 
 [package.optional-dependencies]
 postgres = [{ name = "driver", extra = ["binary"] }]
 
-[package.dev-dependencies]
-dev = [{ name = "tool" }, { name = "alpha" }]
+[[package]]
+name = "manypens-draw"
+version = "0.1.0"
+source = { editable = "packages/draw" }
+dependencies = [{ name = "manypens-core" }, { name = "native" }]
 
 [[package]]
 name = "alpha"
@@ -326,7 +352,7 @@ wheels = [{ url = "https://example.org/tool-6.0-py3-none-any.whl" }]
 """
 PYPROJECT = """\
 [project]
-name = "app"
+name = "manypens-core"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
@@ -338,7 +364,12 @@ NPM_LOCK: dict[str, Any] = {
     "lockfileVersion": 3,
     "packages": {
         "": {"name": "app-web", "license": "AGPL-3.0-or-later"},
-        "node_modules/draw": {"version": "1.2.3", "license": "MIT"},
+        "node_modules/draw": {
+            "version": "1.2.3",
+            "license": "MIT",
+            "dependencies": {"@scope/shapes": "^0.1.0", "react": "^19.0.0"},
+        },
+        "node_modules/react": {"version": "19.0.0", "license": "MIT"},
         "node_modules/@scope/shapes": {"version": "0.1.0", "license": "ISC"},
         "node_modules/bundler": {"version": "9.0.0", "license": "MIT", "dev": True},
         "node_modules/bundler-win32": {
@@ -348,6 +379,14 @@ NPM_LOCK: dict[str, Any] = {
             "optional": True,
         },
     },
+}
+# The sources of the parts of the web interface: the shell imports the shapes and the shared
+# package react, the tool imports draw, which needs both; react comes from the shell
+WEB_SOURCES = {
+    "web/src/main.ts": 'import { shapes } from "@scope/shapes";\nimport React from "react";\n',
+    "web/src/main.test.ts": 'import { expect } from "bundler";\n',
+    "web/src/shared-modules.ts": 'export const SHARED_PACKAGES = ["react"] as const;\n',
+    "web/draw/index.tsx": 'import { draw } from "draw";\nimport "./local";\n',
 }
 DECLARED = [
     {
@@ -396,7 +435,12 @@ class Repository:
         (root / "docs").mkdir()
         (root / "web").mkdir()
         (root / "uv.lock").write_text(LOCK, encoding="utf-8")
-        (root / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+        for package in ("core", "draw", "suite"):
+            (root / "packages" / package).mkdir(parents=True)
+        (root / dependencies.CLASSIFIERS_FILE).write_text(PYPROJECT, encoding="utf-8")
+        for file, source in WEB_SOURCES.items():
+            (root / file).parent.mkdir(parents=True, exist_ok=True)
+            (root / file).write_text(source, encoding="utf-8")
         self.npm_lock = json.loads(json.dumps(NPM_LOCK))
         self.write_npm_lock()
         for path, entry in NPM_LOCK["packages"].items():
@@ -500,11 +544,59 @@ def test_the_groups_of_the_packages(repo: Repository) -> None:
         ("python", "tool"): "dev",
         ("npm", "draw"): "bundle",
         ("npm", "@scope/shapes"): "bundle",
+        ("npm", "react"): "bundle",
         ("npm", "bundler"): "dev",
         ("npm", "bundler-win32"): "dev",
     }
     conditions = {p.name: p.condition for p in repo.state().packages if p.condition}
     assert conditions == {"winonly": "sys_platform == 'win32'"}
+
+
+def test_every_package_that_is_distributed_is_attributed_to_the_packages_of_manypens_it_is_in(
+    repo: Repository,
+) -> None:
+    """A Python package belongs to the package of ManyPens that installs it, not to one that only
+    gets it through another (manypens-draw gets alpha through manypens-core). A browser package
+    belongs to every bundle that holds it, except that the bundle of a tool takes the shared
+    packages from the shell (react). The suite installs everything and holds nothing itself."""
+    attributed = {(p.ecosystem, p.name): p.packages for p in repo.state().packages}
+    core, draw = ("manypens-core",), ("manypens-draw",)
+    assert attributed == {
+        ("python", "alpha"): core,
+        ("python", "beta"): core,
+        ("python", "winonly"): core,
+        ("python", "driver"): core,
+        ("python", "driver-binary"): core,
+        ("python", "native"): draw,
+        ("python", "tool"): (),
+        ("npm", "@scope/shapes"): ("manypens-core", "manypens-draw"),
+        ("npm", "draw"): draw,
+        ("npm", "react"): core,
+        ("npm", "bundler"): (),
+        ("npm", "bundler-win32"): (),
+    }
+
+
+def test_a_browser_package_that_no_part_of_the_web_interface_bundles(repo: Repository) -> None:
+    """A package of the bundle that no source imports, directly or through another package, is in
+    no bundle: either it is not needed, or a part of the web interface is missing from PARTS."""
+    repo.npm_lock["packages"]["node_modules/curves"] = {"version": "2.0.0", "license": "MIT"}
+    repo.write_npm_lock()
+    repo.install_npm("node_modules/curves", "2.0.0", "MIT")
+    one(repo.problems(), "npm package curves 2.0.0 (bundle)", "no part of the web interface")
+
+
+def test_the_imports_of_a_part_leave_out_tests_relative_modules_and_subpaths(
+    repo: Repository,
+) -> None:
+    (repo.root / "web" / "draw" / "extra.ts").write_text(
+        'import x from "@scope/shapes/sub";\nexport { y } from "draw/z";\n'
+        'const z = await import("react");\n',
+        encoding="utf-8",
+    )
+    assert check_licenses.part_imports(repo.root, "web/draw") == {"@scope/shapes", "draw", "react"}
+    assert check_licenses.part_imports(repo.root, "web/src") == {"@scope/shapes", "react"}
+    assert check_licenses.shared_packages(repo.root) == {"react"}
 
 
 # A license that is not allowed, or none, wherever it comes in
@@ -850,8 +942,12 @@ def test_the_fonts_of_the_repository_are_listed_with_their_license_texts() -> No
         holder = (own or listed).removeprefix("Copyright ").removeprefix("(c) ")
         holder = holder.removeprefix("2014, ").split(". ")[0]
         assert holder.encode("utf-16-be") in names, (file, holder)
+    # The fallback fonts are carried by manypens-draw, which renders PNG images
     assert "Copyright 2022 Google LLC. All Rights Reserved." in (
-        ROOT / "THIRD_PARTY_NOTICES.md"
+        ROOT / dependencies.NOTICES["manypens-draw"]
+    ).read_text(encoding="utf-8")
+    assert "Copyright 2022 Google LLC. All Rights Reserved." not in (
+        ROOT / dependencies.NOTICES["manypens-core"]
     ).read_text(encoding="utf-8")
 
 
@@ -891,9 +987,12 @@ def test_the_ported_code_keeps_its_notice_and_the_documents_carry_it(repo: Repos
     assert notice.endswith("Copyright 2016 the V8 project authors. All rights reserved.")
     assert dependencies.V8_LICENSE.startswith("Copyright 2006-2011, the V8 project authors.")
     # In the documents of this repository, and in those written for another one
-    in_the_wheel = dependencies.PORTED_FILE.removeprefix("src/")
+    in_the_wheel = dependencies.PORTED_IN_WHEEL
+    assert dependencies.PORTED_FILE.endswith(f"/src/{in_the_wheel}")
     for root in (ROOT, repo.root):
-        notices = (root / dependencies.NOTICES).read_text(encoding="utf-8")
+        core = (root / dependencies.NOTICES["manypens-core"]).read_text(encoding="utf-8")
+        assert "V8" not in core
+        notices = (root / dependencies.NOTICES["manypens-draw"]).read_text(encoding="utf-8")
         contained = notices[: notices.index("\n## Part 2: ")]
         assert f"`{in_the_wheel}`" in contained
         assert contained.count(dependencies.fenced(notice)) == 1
@@ -901,7 +1000,8 @@ def test_the_ported_code_keeps_its_notice_and_the_documents_carry_it(repo: Repos
         document = (root / dependencies.LIST).read_text(encoding="utf-8")
         section = document[document.index("\n## Ported code\n") :]
         section = section[: section.index("\n## ", 1)]
-        assert f"`{dependencies.PORTED_FILE}` (`{in_the_wheel}` in the wheel)" in section
+        wheel = f"(`{in_the_wheel}` in the wheel of `manypens-draw`)"
+        assert f"`{dependencies.PORTED_FILE}` {wheel}" in section
         assert "provided that the notice is preserved" in section
 
 
@@ -912,35 +1012,45 @@ def test_the_documents_name_every_package_with_version_and_license(repo: Reposit
     document = (repo.root / dependencies.LIST).read_text(encoding="utf-8")
     for row in (
         "| alpha | 1.0 | MIT |  |",
-        "| beta | 2.0 | Apache-2.0 |  |",
-        "| winonly | 4.0 | BSD-3-Clause (declared) | `sys_platform == 'win32'` |",
-        "| driver-binary | 5.0 | LGPL-3.0-only |  |",
+        "| beta | 2.0 | Apache-2.0 |  | `manypens-core` |",
+        "| winonly | 4.0 | BSD-3-Clause (declared) | `sys_platform == 'win32'` | `manypens-core` |",
+        "| driver-binary | 5.0 | LGPL-3.0-only |  | `manypens-core` |",
         "| tool | 6.0 | Apache-2.0 OR MIT |  |",
-        "| draw | 1.2.3 | MIT |",
-        "| @scope/shapes | 0.1.0 | ISC |",
+        "| draw | 1.2.3 | MIT | `manypens-draw` |",
+        "| @scope/shapes | 0.1.0 | ISC | `manypens-core`, `manypens-draw` |",
+        "| react | 19.0.0 | MIT | `manypens-core` |",
+        "| alpha | 1.0 | MIT |  | `manypens-core` |",
+        "| native | 3.0 | MIT OR Apache-2.0 |  | `manypens-draw` |",
         "| bundler-win32 | 9.0.0 | MPL-2.0 |",
         "| libclient 5 | MIT | shared library |",
     ):
         assert row in document, row
     assert "wheels for CPython 3.12, 3.13; Linux (glibc), Windows" in document  # native, abi3
     assert "wheels for CPython 3.12 (none for 3.13); Linux (glibc)" in document  # driver-binary
-    notices = (repo.root / dependencies.NOTICES).read_text(encoding="utf-8")
-    for text in (
-        "License of alpha",
-        "License of driver",
-        "License of draw",
-        "License of @scope/shapes",
-    ):
-        assert text in notices, text
-    for heading in ("### alpha 1.0", "### winonly 4.0", "### draw 1.2.3", "### driver-binary 5.0"):
-        assert heading in notices, heading
-    assert "Only installed where `sys_platform == 'win32'`." in notices
-    assert "SIL OPEN FONT LICENSE" in notices
-    assert "Indian Type Foundry" in notices
-    # Development packages are not distributed and not installed with the package
-    assert "tool 6.0" not in notices
-    assert "bundler" not in notices
-    assert str(repo.root) not in document + notices
+    core = (repo.root / dependencies.NOTICES["manypens-core"]).read_text(encoding="utf-8")
+    draw = (repo.root / dependencies.NOTICES["manypens-draw"]).read_text(encoding="utf-8")
+    for text in ("License of alpha", "License of driver", "License of @scope/shapes"):
+        assert text in core, text
+    for heading in ("### alpha 1.0", "### winonly 4.0", "### driver-binary 5.0", "### react 19"):
+        assert heading in core, heading
+    for text in ("License of draw", "License of @scope/shapes", "License of native"):
+        assert text in draw, text
+    # Each package names what it contains and installs itself, not what another package brings
+    for heading in ("### draw 1.2.3", "### native 3.0"):
+        assert heading in draw, heading
+        assert heading not in core, heading
+    for heading in ("### alpha 1.0", "### react 19.0.0", "### driver 5.0"):
+        assert heading not in draw, heading
+    assert "## Part 1: contained in the package manypens-core" in core
+    assert "## Part 2: Python packages installed together with manypens-draw" in draw
+    assert "Only installed where `sys_platform == 'win32'`." in core
+    for notices in (core, draw):
+        assert "SIL OPEN FONT LICENSE" in notices
+        assert "Indian Type Foundry" in notices
+        # Development packages are not distributed and not installed with the package
+        assert "tool 6.0" not in notices
+        assert "bundler" not in notices
+        assert str(repo.root) not in document + notices
 
 
 def test_the_documents_say_that_they_describe_the_locked_versions(repo: Repository) -> None:
@@ -957,11 +1067,12 @@ def test_the_documents_say_that_they_describe_the_locked_versions(repo: Reposito
         installed = installed[: installed.index(" | Package |")]
         assert "the versions of `uv.lock`" in installed
         assert "can install newer ones" in installed
-        notices = " ".join((root / dependencies.NOTICES).read_text(encoding="utf-8").split())
-        installed = notices[notices.index(" ## Part 2: ") :]
-        installed = installed[: installed.index(" ### ")]
-        assert "the versions of `uv.lock`" in installed
-        assert "can install newer ones" in installed
+        for file in dependencies.NOTICES.values():
+            notices = " ".join((root / file).read_text(encoding="utf-8").split())
+            installed = notices[notices.index(" ## Part 2: ") :]
+            installed = installed[: installed.index(" ### ")]
+            assert "the versions of `uv.lock`" in installed, file
+            assert "can install newer ones" in installed, file
 
 
 def test_the_same_state_gives_the_same_bytes(repo: Repository) -> None:
@@ -972,6 +1083,11 @@ def test_the_same_state_gives_the_same_bytes(repo: Repository) -> None:
 
 
 Change = Callable[[Repository], None]
+LIST, CORE_NOTICES, DRAW_NOTICES = (
+    dependencies.LIST,
+    dependencies.NOTICES["manypens-core"],
+    dependencies.NOTICES["manypens-draw"],
+)
 
 
 def _new_version(repo: Repository) -> None:
@@ -1003,7 +1119,9 @@ def _new_python_package(repo: Repository) -> None:
 
 
 def _new_browser_package(repo: Repository) -> None:
+    """A new package that the package draw needs, and so the bundle of the tool."""
     repo.npm_lock["packages"]["node_modules/curves"] = {"version": "2.0.0", "license": "MIT"}
+    repo.npm_lock["packages"]["node_modules/draw"]["dependencies"]["curves"] = "^2.0.0"
     repo.write_npm_lock()
     repo.install_npm("node_modules/curves", "2.0.0", "MIT")
 
@@ -1024,11 +1142,11 @@ def _new_license_text(repo: Repository) -> None:
 
 
 def _package_removed_from_the_list(repo: Repository) -> None:
-    repo.replace(dependencies.LIST, "| beta | 2.0 | Apache-2.0 |  |\n", "")
+    repo.replace(dependencies.LIST, "| beta | 2.0 | Apache-2.0 |  | `manypens-core` |\n", "")
 
 
 def _text_removed_from_the_notices(repo: Repository) -> None:
-    repo.replace(dependencies.NOTICES, "License of draw", "")
+    repo.replace(DRAW_NOTICES, "License of draw", "")
 
 
 def _edited_by_hand(repo: Repository) -> None:
@@ -1038,16 +1156,16 @@ def _edited_by_hand(repo: Repository) -> None:
 @pytest.mark.parametrize(
     ("change", "outdated"),
     [
-        (_new_version, [dependencies.LIST, dependencies.NOTICES]),
-        (_new_license, [dependencies.LIST, dependencies.NOTICES]),
-        (_new_python_package, [dependencies.LIST, dependencies.NOTICES]),
-        (_new_browser_package, [dependencies.LIST, dependencies.NOTICES]),
-        (_new_browser_version, [dependencies.LIST]),  # a development package is not in the notices
-        (_new_browser_license, [dependencies.LIST, dependencies.NOTICES]),
-        (_new_license_text, [dependencies.NOTICES]),
-        (_package_removed_from_the_list, [dependencies.LIST]),
-        (_text_removed_from_the_notices, [dependencies.NOTICES]),
-        (_edited_by_hand, [dependencies.LIST]),
+        (_new_version, [LIST, CORE_NOTICES]),  # beta comes with manypens-core
+        (_new_license, [LIST, CORE_NOTICES]),
+        (_new_python_package, [LIST, CORE_NOTICES]),
+        (_new_browser_package, [LIST, DRAW_NOTICES]),  # in the bundle of the tool only
+        (_new_browser_version, [LIST]),  # a development package is not in the notices
+        (_new_browser_license, [LIST, DRAW_NOTICES]),
+        (_new_license_text, [CORE_NOTICES]),
+        (_package_removed_from_the_list, [LIST]),
+        (_text_removed_from_the_notices, [DRAW_NOTICES]),
+        (_edited_by_hand, [LIST]),
     ],
     ids=lambda value: value.__name__.strip("_") if callable(value) else None,
 )
@@ -1085,8 +1203,8 @@ def test_off_linux_x86_64_a_document_that_is_not_current_names_where_it_is_compa
 
 
 def test_a_document_that_is_missing(repo: Repository) -> None:
-    (repo.root / dependencies.NOTICES).unlink()
-    one(repo.problems(), "THIRD_PARTY_NOTICES.md is missing")
+    (repo.root / DRAW_NOTICES).unlink()
+    one(repo.problems(), f"{DRAW_NOTICES} is missing")
 
 
 def test_a_runtime_package_without_a_license_file_cannot_be_in_the_notices(

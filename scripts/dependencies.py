@@ -8,12 +8,14 @@ docs/dependencies.md
     assessment of every package whose wheels carry compiled parts, or that
     the lock file names only as a source distribution.
 
-THIRD_PARTY_NOTICES.md
-    The license texts and copyright notices of everything that is distributed
-    in the ManyPens wheel (the browser packages in the bundled web interface,
-    the fonts, the code that was ported from another project) and of the
-    packages that pip installs with it. The wheel and the source distribution
-    carry this file (license-files in pyproject.toml).
+packages/<name>/THIRD_PARTY_NOTICES.md
+    For every package of ManyPens that carries third-party material
+    (manypens-core, manypens-draw; NOTICES): the license texts and copyright
+    notices of everything that is distributed in its wheel (the browser
+    packages in its part of the web interface, the fonts, the code that was
+    ported from another project) and of the packages that pip installs with
+    it. Its wheel and its source distribution carry the file (license-files in
+    its pyproject.toml).
 
 The data comes from scripts/check_licenses.py (licenses from the metadata of
 the installed packages), scripts/license_exceptions.json (declared licenses),
@@ -40,12 +42,18 @@ import check_licenses
 from check_licenses import BUNDLE, DEV, POSTGRES, RUNTIME, Assessment, Package, State
 
 LIST = "docs/dependencies.md"
-NOTICES = "THIRD_PARTY_NOTICES.md"
+# The notices of each package of ManyPens that carries third-party material. The suite carries none:
+# it holds no files.
+NOTICES = {
+    "manypens-core": "packages/core/THIRD_PARTY_NOTICES.md",
+    "manypens-draw": "packages/draw/THIRD_PARTY_NOTICES.md",
+}
 COMMAND = "uv run python scripts/dependencies.py"
 
 # The fonts under assets/fonts: (file, name and version from the font's name table, copyright
-# notice, license text, use). The wheel carries them as manypens/draw/fonts, the web interface
-# carries the first three again in its bundle.
+# notice, license text, use). The wheel of manypens-draw carries them as manypens/draw/fonts; the
+# shell of the web interface, in the wheel of manypens-core, carries the first three (WEB_FONTS) in
+# its bundle.
 FONTS: tuple[tuple[str, str, str, str, str], ...] = (
     (
         "Kalam-Regular.ttf",
@@ -107,6 +115,7 @@ FONTS: tuple[tuple[str, str, str, str, str], ...] = (
         "font as published)",
     ),
 )
+WEB_FONTS = 3
 OFL_TITLE = "SIL OPEN FONT LICENSE Version 1.1"
 
 # Code of ManyPens that was ported from a project that is no package of a lock file: the sine and
@@ -114,7 +123,9 @@ OFL_TITLE = "SIL OPEN FONT LICENSE Version 1.1"
 # V8_NOTICE is the notice at the top of that file of V8 (src/base/ieee754.cc), V8_LICENSE the
 # license of the V8 project (its file LICENSE.v8), both word for word. The header of PORTED_FILE
 # carries the notice as well; tests/test_check_licenses.py compares the two.
-PORTED_FILE = "src/manypens/draw/rough.py"
+PORTED_FILE = "packages/draw/src/manypens/draw/rough.py"
+CLASSIFIERS_FILE = "packages/core/pyproject.toml"
+PORTED_IN_WHEEL = "manypens/draw/rough.py"  # where the wheel of manypens-draw carries it
 PORTED_FROM = "V8 13.6 (`src/base/ieee754.cc`)"
 V8_NOTICE = """\
 The following is adapted from fdlibm (http://www.netlib.org/fdlibm).
@@ -203,7 +214,10 @@ def fenced(text: str) -> str:
 
 
 def supported_pythons(root: Path) -> list[tuple[int, int]]:
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    """The Python versions the classifiers of manypens-core name: every package of ManyPens
+    supports the versions of the package they all install."""
+    text = (root / CLASSIFIERS_FILE).read_text(encoding="utf-8")
+    project = tomllib.loads(text)["project"]
     found = []
     for classifier in project.get("classifiers", []):
         match = re.fullmatch(r"Programming Language :: Python :: (\d+)\.(\d+)", classifier)
@@ -282,12 +296,16 @@ def _license(package: Package) -> str:
     return f"{package.license}{declared}"
 
 
-def _package_rows(packages: list[Package], condition: bool) -> list[list[str]]:
+def _package_rows(packages: list[Package], condition: bool, by: bool = False) -> list[list[str]]:
+    """A row per package: name, version, license, and if asked the condition it is installed
+    under and the packages of ManyPens that install or bundle it."""
     rows = []
     for package in packages:
         row = [package.name, package.version, _license(package)]
         if condition:
             row.append(f"`{package.condition}`" if package.condition else "")
+        if by:
+            row.append(", ".join(f"`{name}`" for name in package.packages))
         rows.append(row)
     return rows
 
@@ -335,33 +353,38 @@ ManyPens is licensed under `AGPL-3.0-or-later`. This file records which
 third-party software it builds on, under which licenses, and why these
 licenses fit together with the license of ManyPens. It is a record of what was
 checked and of the reasoning, written with care; it is not legal advice. The
-license texts are in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+license texts are in the third-party notices of each package:
+[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and
+[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md).
 
-What is distributed and what is not: the ManyPens package (wheel and source
-distribution) contains the code of ManyPens, the built web interface with the
-browser packages listed below bundled into it, and the fonts. A part of the
-code of ManyPens was ported from another project; see
-[Ported code](#ported-code). The package does not contain the Python packages
-it depends on: `pip` downloads those from the package index when ManyPens is
-installed, each under its own license. They are listed and checked here all
-the same, because an installation runs them together.
+What is distributed and what is not: ManyPens comes as packages (wheel and
+source distribution each): `manypens-core`, the platform, contains its code
+and the shell of the web interface with the browser packages it bundles;
+`manypens-draw`, the whiteboard, contains its code, the bundle of its
+interface with the browser packages in it, and the fonts; the suite
+`manypens` contains no files and installs both. The tables below say which
+package carries or installs what. A part of the code of Draw was ported from
+another project; see [Ported code](#ported-code). No package contains the
+Python packages it depends on: `pip` downloads those from the package index
+when ManyPens is installed, each under its own license. They are listed and
+checked here all the same, because an installation runs them together.
 
 The lists, the licenses, and the assessments below describe the versions in
 the lock files: `uv.lock` for the Python packages, `web/package-lock.json` for
-the browser packages. The web interface in the ManyPens package is built with
-exactly the versions of `web/package-lock.json`. `pip install manypens` does
-not read `uv.lock`: it resolves the requirements in `pyproject.toml` itself and
-can install newer versions of the Python packages than the ones listed here.
-Only the locked versions were checked."""
+the browser packages. The web interface in the packages is built with exactly
+the versions of `web/package-lock.json`. `pip install manypens` does not read
+`uv.lock`: it resolves the requirements of the packages itself and can install
+newer versions of the Python packages than the ones listed here. Only the
+locked versions were checked."""
 
 OTHER_NOTES = """\
 ## Notes on single requirements
 
-- `opentelemetry-api>=1.44,!=1.46.0` in `pyproject.toml`: ManyPens does not use the package
-  itself, FastAPI's telemetry does. With `opentelemetry-api` 1.46.0 every request of a FastAPI
-  before 0.165.2 fails with a `TypeError`; `opentelemetry-api` 1.46.1 and FastAPI 0.165.2 both
-  fix that, so only that one version is left out. The requirement has nothing to do with
-  licenses (Apache-2.0 in every version).
+- `opentelemetry-api>=1.44,!=1.46.0` in `packages/core/pyproject.toml`: ManyPens does not
+  use the package itself, FastAPI's telemetry does. With `opentelemetry-api` 1.46.0 every
+  request of a FastAPI before 0.165.2 fails with a `TypeError`; `opentelemetry-api` 1.46.1
+  and FastAPI 0.165.2 both fix that, so only that one version is left out. The requirement
+  has nothing to do with licenses (Apache-2.0 in every version).
 - `psycopg[binary]` is only installed with the extra `postgres`. SQLite needs no driver package."""
 
 
@@ -405,32 +428,46 @@ def render_list(state: State) -> str:
     lines += [
         "What `pip install manypens` installs, on any platform and Python version, in the "
         "versions of `uv.lock`; pip resolves the requirements itself and can install newer ones. "
-        "A condition says where a package is installed if not everywhere.",
+        "A condition says where a package is installed if not everywhere. The last column names "
+        "the packages of ManyPens that require it themselves; `manypens-draw` installs "
+        "`manypens-core` and with it what that one requires.",
         "",
     ]
-    lines += _table(("Package", "Version", "License", "Only if"), _package_rows(runtime, True))
+    header = ("Package", "Version", "License", "Only if", "Installed by")
+    lines += _table(header, _package_rows(runtime, True, by=True))
     lines.append("")
     lines += [f"## Python packages of the extra `postgres` ({len(postgres)})", ""]
-    lines += ['What `pip install "manypens[postgres]"` installs in addition.', ""]
-    lines += _table(("Package", "Version", "License", "Only if"), _package_rows(postgres, True))
+    lines += [
+        'What `pip install "manypens[postgres]"` (or `"manypens-core[postgres]"`) installs in '
+        "addition.",
+        "",
+    ]
+    lines += _table(header, _package_rows(postgres, True, by=True))
     lines.append("")
 
     lines += [f"## Browser packages in the bundled web interface ({len(bundle)})", ""]
     lines += [
         "The production dependencies of `web/package.json` with everything they need. The build "
-        "bundles them into the web interface, which the wheel carries (`manypens/static`, "
-        "`manypens/draw/static`). The build minifies the bundle and keeps no license comments, "
-        "so the license texts of these packages travel in `THIRD_PARTY_NOTICES.md`, which the "
-        "wheel and the source distribution carry as a license file.",
+        "bundles them into the parts of the web interface: the shell, which the wheel of "
+        "`manypens-core` carries (`manypens/static`), and the bundle of Draw, which the wheel of "
+        "`manypens-draw` carries (`manypens/draw/static`). A part bundles what its sources "
+        "import; the bundle of Draw takes the packages the shell provides (React, Yjs, and their "
+        "protocols) from the shell. The last column names the packages whose part bundles it. "
+        "The build minifies the bundles and keeps no license comments, so the license texts of "
+        "these packages travel in the file `THIRD_PARTY_NOTICES.md` of each package, which its "
+        "wheel and its source distribution carry as a license file.",
         "",
     ]
-    lines += _table(("Package", "Version", "License"), _package_rows(bundle, False))
+    lines += _table(
+        ("Package", "Version", "License", "Bundled in"), _package_rows(bundle, False, by=True)
+    )
     lines.append("")
 
     lines += ["## Fonts", ""]
     lines += [
-        "The fonts are in `assets/fonts`; the wheel carries them, with their license texts, as "
-        "`manypens/draw/fonts`, and the web interface carries the first three again in its bundle. "
+        "The fonts are in `assets/fonts`; the wheel of `manypens-draw` carries them, with their "
+        "license texts, as `manypens/draw/fonts`, and the shell of the web interface, in the "
+        f"wheel of `manypens-core`, carries the first {WEB_FONTS} in its bundle. "
         "All are under the SIL Open Font License 1.1 (`OFL-1.1`). None of the license texts "
         "declares a Reserved Font Name.",
         "",
@@ -446,13 +483,13 @@ def render_list(state: State) -> str:
     lines += [
         "The logo and the icons of ManyPens (`web/public/`, `web/src/brand.css`) are part of the "
         "project, not third-party material. The [trademark notice](../TRADEMARKS.md) says how the "
-        "name, the logo, and the icons may be used; the wheel and the source distribution carry it "
-        "next to the license.",
+        "name, the logo, and the icons may be used; the wheels and the source distributions of "
+        "`manypens-core` and `manypens-draw` carry it next to the license.",
         "",
     ]
     lines += ["## Ported code", ""]
     lines += [
-        f"`{PORTED_FILE}` (`{PORTED_FILE.removeprefix('src/')}` in the wheel) draws the shapes "
+        f"`{PORTED_FILE}` (`{PORTED_IN_WHEEL}` in the wheel of `manypens-draw`) draws the shapes "
         "of a rendered PNG image. It is a port to Python of the browser packages `roughjs` and "
         "`hachure-fill`, which are listed above. One part of it comes from a project that is "
         "not a package of a lock file: its sine and cosine. The server computes them as the "
@@ -471,7 +508,8 @@ def render_list(state: State) -> str:
         "",
         "Both ask for nothing but to keep their notices and, in the second case, not to use the "
         "names, as the permissive licenses above do; neither has a condition that the AGPL "
-        f"forbids to add. Both texts are in [`{NOTICES}`](../{NOTICES}), which the wheel and the "
+        f"forbids to add. Both texts are in the [notices of `manypens-draw`]"
+        f"(../{NOTICES['manypens-draw']}), which its wheel and its "
         "source distribution carry.",
         "",
     ]
@@ -544,18 +582,18 @@ def _identifiers(expression: str | None) -> list[str]:
 
 # --- THIRD_PARTY_NOTICES.md -------------------------------------------------------------------
 
-NOTICES_INTRODUCTION = f"""\
-# Third-party notices
+NOTICES_INTRODUCTION = """\
+# Third-party notices of {package}
 
-ManyPens is licensed under the GNU Affero General Public License, version 3 or
-later (`LICENSE`). It contains and builds on third-party software and fonts
+{package} is licensed under the GNU Affero General Public License, version 3
+or later (`LICENSE`). It contains and builds on third-party software and fonts
 under their own licenses. This file carries their license texts and copyright
-notices. It is generated (`{COMMAND}`); the list with versions and the
+notices. It is generated (`{command}`); the list with versions and the
 reasoning on the licenses is in `docs/dependencies.md` of the repository.
 
-Part 1 covers what the ManyPens package itself contains. Part 2 covers the
-Python packages that `pip` installs together with ManyPens; they are not part
-of the ManyPens package, and each of them carries its license itself."""
+Part 1 covers what the package {package} itself contains. Part 2 covers the
+Python packages that `pip` installs together with it; they are not part of
+{package}, and each of them carries its license itself."""
 
 
 class _Texts:
@@ -602,54 +640,76 @@ def _notice(package: Package, texts: _Texts) -> list[str]:
     return lines
 
 
-def render_notices(state: State) -> str:
+def render_notices(state: State, name: str) -> str:
+    """The third-party notices of the package of ManyPens called `name`."""
     texts = _Texts()
-    lines = [NOTICES_INTRODUCTION, ""]
-    lines += ["## Part 1: contained in the ManyPens package", ""]
+    draw = name == "manypens-draw"
+    lines = [NOTICES_INTRODUCTION.format(package=name, command=COMMAND), ""]
+    lines += [f"## Part 1: contained in the package {name}", ""]
+    where = "`manypens/draw/static`" if draw else "`manypens/static`"
     lines += [
-        "The built web interface (`manypens/static`, `manypens/draw/static`) contains code of "
-        "the browser packages that follow. After them come the fonts and the code that was "
-        "ported from another project.",
+        f"Its part of the built web interface ({where}) contains code of the browser packages "
+        "that follow. After them come the fonts"
+        + (" and the code that was ported from another project." if draw else "."),
         "",
     ]
     for package in _of(state, "npm", BUNDLE):
-        lines += _notice(package, _Texts())  # every text in full
+        if name in package.packages:
+            lines += _notice(package, _Texts())  # every text in full
     lines += ["### Fonts", ""]
+    fonts = FONTS if draw else FONTS[:WEB_FONTS]
     lines += [
-        "The package contains these fonts (`manypens/draw/fonts`, and the first three again in the "
-        "web interface), all under the SIL Open Font License, Version 1.1.",
+        (
+            "The package contains these fonts (`manypens/draw/fonts`), all under the SIL Open "
+            "Font License, Version 1.1."
+            if draw
+            else "The shell of the web interface contains these fonts in its bundle, all under "
+            "the SIL Open Font License, Version 1.1."
+        ),
         "",
     ]
     by_text: dict[str, list[str]] = {}
-    for file, name, notice, text, _ in FONTS:
-        by_text.setdefault(text, []).append(f"- {name} (`{Path(file).name}`): {notice}")
-    for text, fonts in by_text.items():
-        lines += [*fonts, "", fenced(read(state.root / "assets" / "fonts" / text)), ""]
-    lines += ["### Ported code: sine and cosine of V8", ""]
+    for file, title, notice, text, _ in fonts:
+        by_text.setdefault(text, []).append(f"- {title} (`{Path(file).name}`): {notice}")
+    for text, named in by_text.items():
+        lines += [*named, "", fenced(read(state.root / "assets" / "fonts" / text)), ""]
+    if draw:
+        lines += ["### Ported code: sine and cosine of V8", ""]
+        lines += [
+            f"`{PORTED_IN_WHEEL}` computes sine and cosine with a port to Python of "
+            f"code of {PORTED_FROM}, which V8 adapted from fdlibm. The notice at the top of that "
+            "file of V8, which the port carries in its header:",
+            "",
+            fenced(V8_NOTICE),
+            "",
+            "The license of the V8 project (`LICENSE.v8`):",
+            "",
+            fenced(V8_LICENSE),
+            "",
+        ]
+    lines += [f"## Part 2: Python packages installed together with {name}", ""]
+    extra = (
+        f'the ones marked with "extra postgres" only with `pip install "{name}[postgres]"` (or '
+        '`pip install "manypens[postgres]"`)'
+    )
     lines += [
-        f"`{PORTED_FILE.removeprefix('src/')}` computes sine and cosine with a port to Python of "
-        f"code of {PORTED_FROM}, which V8 adapted from fdlibm. The notice at the top of that file "
-        "of V8, which the port carries in its header:",
-        "",
-        fenced(V8_NOTICE),
-        "",
-        "The license of the V8 project (`LICENSE.v8`):",
-        "",
-        fenced(V8_LICENSE),
-        "",
-    ]
-    lines += ["## Part 2: Python packages installed together with ManyPens", ""]
-    lines += [
-        "`pip install manypens` installs these packages from the package index; the ones marked "
-        'with "extra postgres" only with `pip install "manypens[postgres]"`. Wheels with '
-        "compiled parts can bundle further libraries; where a wheel carries their license texts, "
-        "they are part of its license file below, and `docs/dependencies.md` lists them. The "
-        "packages are listed in the versions of `uv.lock`, the versions this file is written "
-        "from; pip resolves the requirements itself and can install newer ones, which carry "
-        "their own license files.",
+        f"`pip install {name}` installs these packages from the package index"
+        + (
+            "; it also installs `manypens-core`, whose notices cover the packages that one "
+            "installs. "
+            if draw
+            else f"; {extra}. "
+        )
+        + "Wheels with compiled parts can bundle further libraries; where a wheel carries their "
+        "license texts, they are part of its license file below, and `docs/dependencies.md` "
+        "lists them. The packages are listed in the versions of `uv.lock`, the versions this "
+        "file is written from; pip resolves the requirements itself and can install newer ones, "
+        "which carry their own license files.",
         "",
     ]
     for package in [*_of(state, "python", RUNTIME), *_of(state, "python", POSTGRES)]:
+        if name not in package.packages:
+            continue
         entry = _notice(package, texts)
         if package.group == POSTGRES:
             entry[2] += " (extra postgres)"
@@ -664,14 +724,17 @@ def notice_problems(state: State) -> list[str]:
     """Packages whose license text has to be in the notices but cannot be read."""
     return [
         f"{package.label}: no license file found in the installed package, so "
-        f"{NOTICES} cannot carry its license text"
+        "THIRD_PARTY_NOTICES.md cannot carry its license text"
         for package in state.packages
         if package.strict and package.installed and not package.license_files
     ]
 
 
 def documents(state: State) -> dict[str, str]:
-    return {LIST: render_list(state), NOTICES: render_notices(state)}
+    return {
+        LIST: render_list(state),
+        **{path: render_notices(state, name) for name, path in NOTICES.items()},
+    }
 
 
 def outdated(state: State) -> list[str]:

@@ -1,6 +1,5 @@
-"""The platform runs without the whiteboard: an installation of the wheel in which the whiteboard is
-really missing (the package manypens/draw and its entry point `tool.draw` removed after the
-installation, as if the platform had been installed on its own).
+"""The platform runs without the whiteboard: an installation of the wheel of manypens-core alone,
+without manypens-draw (and without its dependencies), as a user installs the platform on its own.
 
 There `manypens init`, `migrate`, and `serve` work: the database gets only the tables of the
 platform; health, the setup of the first admin account, sign-in, and a workspace work over the API;
@@ -87,16 +86,17 @@ def clean_env(**extra: str) -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def platform_only(tmp_path_factory) -> Path:
-    """A virtual environment with the wheel installed and the whiteboard removed from it; returns
-    the directory of its commands."""
+    """A virtual environment with the wheel of manypens-core installed and nothing else of
+    ManyPens; returns the directory of its commands."""
     out = tmp_path_factory.mktemp("dist")
     built = run(
-        [uv(), "build", "--wheel", "--python", sys.executable, "--out-dir", str(out), str(ROOT)],
+        [uv(), "build", "--wheel", "--python", sys.executable, "--out-dir", str(out),
+         str(ROOT / "packages" / "core")],
         cwd=ROOT,
         env=clean_env(),
-    )
+    )  # fmt: skip
     assert built.returncode == 0, built.stderr[-3000:]
-    (wheel,) = out.glob("manypens-*.whl")
+    (wheel,) = out.glob("manypens_core-*.whl")
     venv = tmp_path_factory.mktemp("venv") / "venv"
     made = run([sys.executable, "-m", "venv", "--without-pip", str(venv)])
     assert made.returncode == 0, made.stderr
@@ -107,7 +107,7 @@ def platform_only(tmp_path_factory) -> Path:
             "export",
             "--locked",
             "--no-dev",
-            "--no-emit-project",
+            "--no-emit-workspace",
             "--no-hashes",
             "--extra",
             "postgres",
@@ -124,9 +124,6 @@ def platform_only(tmp_path_factory) -> Path:
             uv(),
             "pip",
             "install",
-            # copies, not links into the cache of uv: the files are changed below
-            "--link-mode",
-            "copy",
             "--python",
             str(python),
             "--constraint",
@@ -137,31 +134,12 @@ def platform_only(tmp_path_factory) -> Path:
         env=clean_env(PATH=str(venv / "bin")),
     )
     assert installed.returncode == 0, installed.stderr[-3000:]
-
-    site = Path(
-        run(
-            [str(python), "-c", "import manypens, os; print(os.path.dirname(manypens.__file__))"],
-            cwd=out,
-        ).stdout.strip()
-    )
-    assert site.is_relative_to(venv), site
-    (info,) = site.parent.glob("manypens-*.dist-info")
-    # Nothing of what is changed or removed here shares its file with another place (a hard link
-    # into the cache of uv would change the cached package for every later installation).
-    shared = [
-        p for p in (*site.rglob("*"), *info.rglob("*")) if p.is_file() and p.stat().st_nlink > 1
-    ]
-    assert shared == [], shared[:5]
-    shutil.rmtree(site / "draw")
-    entry_points = info / "entry_points.txt"
-    kept = [
-        line
-        for line in entry_points.read_text().splitlines()
-        if line.strip() not in ("[manypens.extensions]", "tool.draw = manypens.draw.tool:tool")
-    ]
-    assert len(kept) < len(entry_points.read_text().splitlines())
-    entry_points.unlink()  # a new file, never written through to another one
-    entry_points.write_text("\n".join(kept) + "\n")
+    listed = run([uv(), "pip", "list", "--python", str(python)], cwd=out)
+    names = {line.split()[0] for line in listed.stdout.splitlines()[2:]}
+    assert "manypens-core" in names, listed.stdout
+    assert not {n for n in names if n.startswith("manypens") and n != "manypens-core"}, names
+    # Nothing of the whiteboard comes with the platform, not even its dependencies.
+    assert not names & {"pycrdt", "pillow", "resvg-py", "uharfbuzz"}, names
     missing = run([str(python), "-c", "import manypens.draw"], cwd=out)
     assert missing.returncode != 0
     assert "No module named 'manypens.draw'" in missing.stderr
@@ -247,7 +225,7 @@ def test_the_platform_runs_without_the_whiteboard(platform_only, database, tmp_p
                 break
             except httpx.HTTPError:
                 time.sleep(0.1)
-        assert health == {"status": "ok", "database": "ok", "version": "0.3.0"}, log.read_text()[
+        assert health == {"status": "ok", "database": "ok", "version": "0.4.0"}, log.read_text()[
             -3000:
         ]
         key = re.search(r"Setup key[^:]*: (\S+)", log.read_text()).group(1)

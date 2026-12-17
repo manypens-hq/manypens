@@ -39,8 +39,8 @@ name: CI
 # docs/ too) starts no run of this workflow, except for the Markdown files
 # that its own checks read: the example in docs/reverse-proxy.md, the
 # fixtures under tests/, and the two generated documents that the license
-# check compares with what it would write (docs/dependencies.md,
-# THIRD_PARTY_NOTICES.md, which the package also carries). Every change to a
+# check compares with what it would write (docs/dependencies.md, and the
+# THIRD_PARTY_NOTICES.md that each package carries). Every change to a
 # Markdown file starts the small workflow Docs instead, or as well
 # (.github/workflows/docs.yml), which checks the links and runs the tests
 # that compare the documentation with the code (marker "docs", list in
@@ -80,7 +80,7 @@ on:
       - "docs/dependencies.md"
       - "docs/reverse-proxy.md"
       - "tests/**.md"
-      - "THIRD_PARTY_NOTICES.md"
+      - "packages/*/THIRD_PARTY_NOTICES.md"
   pull_request:
     paths:
       - "**"
@@ -92,7 +92,7 @@ on:
       - "docs/dependencies.md"
       - "docs/reverse-proxy.md"
       - "tests/**.md"
-      - "THIRD_PARTY_NOTICES.md"
+      - "packages/*/THIRD_PARTY_NOTICES.md"
   workflow_dispatch:
     inputs:
       macos:

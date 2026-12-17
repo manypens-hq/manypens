@@ -12,24 +12,29 @@ ManyPens is licensed under `AGPL-3.0-or-later`. This file records which
 third-party software it builds on, under which licenses, and why these
 licenses fit together with the license of ManyPens. It is a record of what was
 checked and of the reasoning, written with care; it is not legal advice. The
-license texts are in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+license texts are in the third-party notices of each package:
+[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and
+[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md).
 
-What is distributed and what is not: the ManyPens package (wheel and source
-distribution) contains the code of ManyPens, the built web interface with the
-browser packages listed below bundled into it, and the fonts. A part of the
-code of ManyPens was ported from another project; see
-[Ported code](#ported-code). The package does not contain the Python packages
-it depends on: `pip` downloads those from the package index when ManyPens is
-installed, each under its own license. They are listed and checked here all
-the same, because an installation runs them together.
+What is distributed and what is not: ManyPens comes as packages (wheel and
+source distribution each): `manypens-core`, the platform, contains its code
+and the shell of the web interface with the browser packages it bundles;
+`manypens-draw`, the whiteboard, contains its code, the bundle of its
+interface with the browser packages in it, and the fonts; the suite
+`manypens` contains no files and installs both. The tables below say which
+package carries or installs what. A part of the code of Draw was ported from
+another project; see [Ported code](#ported-code). No package contains the
+Python packages it depends on: `pip` downloads those from the package index
+when ManyPens is installed, each under its own license. They are listed and
+checked here all the same, because an installation runs them together.
 
 The lists, the licenses, and the assessments below describe the versions in
 the lock files: `uv.lock` for the Python packages, `web/package-lock.json` for
-the browser packages. The web interface in the ManyPens package is built with
-exactly the versions of `web/package-lock.json`. `pip install manypens` does
-not read `uv.lock`: it resolves the requirements in `pyproject.toml` itself and
-can install newer versions of the Python packages than the ones listed here.
-Only the locked versions were checked.
+the browser packages. The web interface in the packages is built with exactly
+the versions of `web/package-lock.json`. `pip install manypens` does not read
+`uv.lock`: it resolves the requirements of the packages itself and can install
+newer versions of the Python packages than the ones listed here. Only the
+locked versions were checked.
 
 ## Allowed licenses
 
@@ -64,94 +69,94 @@ For these packages the metadata does not settle the license, or the package is n
 
 ## Python packages installed with ManyPens (49)
 
-What `pip install manypens` installs, on any platform and Python version, in the versions of `uv.lock`; pip resolves the requirements itself and can install newer ones. A condition says where a package is installed if not everywhere.
+What `pip install manypens` installs, on any platform and Python version, in the versions of `uv.lock`; pip resolves the requirements itself and can install newer ones. A condition says where a package is installed if not everywhere. The last column names the packages of ManyPens that require it themselves; `manypens-draw` installs `manypens-core` and with it what that one requires.
 
-| Package | Version | License | Only if |
-|---|---|---|---|
-| alembic | 1.20.1 | MIT |  |
-| annotated-doc | 0.0.7 | MIT |  |
-| annotated-types | 0.8.0 | MIT |  |
-| anyio | 4.16.0 | MIT |  |
-| argon2-cffi | 25.1.0 | MIT |  |
-| argon2-cffi-bindings | 26.2.0 | MIT |  |
-| attrs | 26.1.0 | MIT |  |
-| cffi | 2.1.1 | MIT-0 |  |
-| click | 8.5.1 | BSD-3-Clause |  |
-| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause |  |
-| fastapi | 0.165.0 | MIT |  |
-| h11 | 0.16.0 | MIT |  |
-| httpcore2 | 2.16.2 | BSD-3-Clause | `sys_platform != 'emscripten'` |
-| httptools | 0.9.0 | MIT |  |
-| httpx2 | 2.16.2 | BSD-3-Clause |  |
-| httpx2-jsfetch | 1.0 | BSD-3-Clause (declared) | `sys_platform == 'emscripten'` |
-| idna | 3.20 | BSD-3-Clause |  |
-| jsonschema | 4.26.0 | MIT |  |
-| jsonschema-specifications | 2025.9.1 | MIT |  |
-| mako | 1.4.3 | MIT |  |
-| markupsafe | 3.0.4 | BSD-3-Clause |  |
-| mcp | 2.3.0 | MIT |  |
-| mcp-types | 2.3.0 | MIT |  |
-| opentelemetry-api | 1.45.2 | Apache-2.0 |  |
-| pillow | 13.0.0 | MIT-CMU |  |
-| pycparser | 3.12 | BSD-3-Clause | `implementation_name != 'PyPy'` |
-| pycrdt | 0.14.13 | MIT |  |
-| pydantic | 2.14.4 | MIT |  |
-| pydantic-core | 2.50.5 | MIT |  |
-| pydantic-settings | 2.16.3 | MIT |  |
-| pyjwt | 2.15.1 | MIT |  |
-| python-dotenv | 1.2.4 | BSD-3-Clause |  |
-| python-multipart | 0.0.34 | Apache-2.0 |  |
-| pywin32 | 312 | PSF-2.0 (declared) | `sys_platform == 'win32'` |
-| pyyaml | 6.0.4 | MIT |  |
-| referencing | 0.37.0 | MIT |  |
-| resvg-py | 0.5.0 | MIT (declared) |  |
-| rpds-py | 2026.9.1 | MIT |  |
-| sqlalchemy | 2.1.9 | MIT |  |
-| sse-starlette | 3.7.1 | BSD-3-Clause |  |
-| starlette | 1.10.0 | BSD-3-Clause |  |
-| truststore | 0.10.5 | MIT |  |
-| typing-extensions | 4.16.0 | PSF-2.0 |  |
-| typing-inspection | 0.4.5 | MIT |  |
-| uharfbuzz | 0.57.0 | Apache-2.0 (declared) |  |
-| uvicorn | 0.54.0 | BSD-3-Clause |  |
-| uvloop | 0.23.0 | MIT OR Apache-2.0 (declared) | `platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'` |
-| watchfiles | 1.3.0 | MIT |  |
-| websockets | 17.4 | BSD-3-Clause |  |
+| Package | Version | License | Only if | Installed by |
+|---|---|---|---|---|
+| alembic | 1.20.1 | MIT |  | `manypens-core` |
+| annotated-doc | 0.0.7 | MIT |  | `manypens-core` |
+| annotated-types | 0.8.0 | MIT |  | `manypens-core` |
+| anyio | 4.16.0 | MIT |  | `manypens-core`, `manypens-draw` |
+| argon2-cffi | 25.1.0 | MIT |  | `manypens-core` |
+| argon2-cffi-bindings | 26.2.0 | MIT |  | `manypens-core` |
+| attrs | 26.1.0 | MIT |  | `manypens-core`, `manypens-draw` |
+| cffi | 2.1.1 | MIT-0 |  | `manypens-core` |
+| click | 8.5.1 | BSD-3-Clause |  | `manypens-core` |
+| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause |  | `manypens-core` |
+| fastapi | 0.165.0 | MIT |  | `manypens-core` |
+| h11 | 0.16.0 | MIT |  | `manypens-core` |
+| httpcore2 | 2.16.2 | BSD-3-Clause | `sys_platform != 'emscripten'` | `manypens-core` |
+| httptools | 0.9.0 | MIT |  | `manypens-core` |
+| httpx2 | 2.16.2 | BSD-3-Clause |  | `manypens-core` |
+| httpx2-jsfetch | 1.0 | BSD-3-Clause (declared) | `sys_platform == 'emscripten'` | `manypens-core` |
+| idna | 3.20 | BSD-3-Clause |  | `manypens-core`, `manypens-draw` |
+| jsonschema | 4.26.0 | MIT |  | `manypens-core`, `manypens-draw` |
+| jsonschema-specifications | 2025.9.1 | MIT |  | `manypens-core`, `manypens-draw` |
+| mako | 1.4.3 | MIT |  | `manypens-core` |
+| markupsafe | 3.0.4 | BSD-3-Clause |  | `manypens-core` |
+| mcp | 2.3.0 | MIT |  | `manypens-core` |
+| mcp-types | 2.3.0 | MIT |  | `manypens-core` |
+| opentelemetry-api | 1.45.2 | Apache-2.0 |  | `manypens-core` |
+| pillow | 13.0.0 | MIT-CMU |  | `manypens-draw` |
+| pycparser | 3.12 | BSD-3-Clause | `implementation_name != 'PyPy'` | `manypens-core` |
+| pycrdt | 0.14.13 | MIT |  | `manypens-draw` |
+| pydantic | 2.14.4 | MIT |  | `manypens-core` |
+| pydantic-core | 2.50.5 | MIT |  | `manypens-core` |
+| pydantic-settings | 2.16.3 | MIT |  | `manypens-core` |
+| pyjwt | 2.15.1 | MIT |  | `manypens-core` |
+| python-dotenv | 1.2.4 | BSD-3-Clause |  | `manypens-core` |
+| python-multipart | 0.0.34 | Apache-2.0 |  | `manypens-core` |
+| pywin32 | 312 | PSF-2.0 (declared) | `sys_platform == 'win32'` | `manypens-core` |
+| pyyaml | 6.0.4 | MIT |  | `manypens-core` |
+| referencing | 0.37.0 | MIT |  | `manypens-core`, `manypens-draw` |
+| resvg-py | 0.5.0 | MIT (declared) |  | `manypens-draw` |
+| rpds-py | 2026.9.1 | MIT |  | `manypens-core`, `manypens-draw` |
+| sqlalchemy | 2.1.9 | MIT |  | `manypens-core` |
+| sse-starlette | 3.7.1 | BSD-3-Clause |  | `manypens-core` |
+| starlette | 1.10.0 | BSD-3-Clause |  | `manypens-core` |
+| truststore | 0.10.5 | MIT |  | `manypens-core` |
+| typing-extensions | 4.16.0 | PSF-2.0 |  | `manypens-core`, `manypens-draw` |
+| typing-inspection | 0.4.5 | MIT |  | `manypens-core` |
+| uharfbuzz | 0.57.0 | Apache-2.0 (declared) |  | `manypens-draw` |
+| uvicorn | 0.54.0 | BSD-3-Clause |  | `manypens-core` |
+| uvloop | 0.23.0 | MIT OR Apache-2.0 (declared) | `platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'` | `manypens-core` |
+| watchfiles | 1.3.0 | MIT |  | `manypens-core` |
+| websockets | 17.4 | BSD-3-Clause |  | `manypens-core` |
 
 ## Python packages of the extra `postgres` (3)
 
-What `pip install "manypens[postgres]"` installs in addition.
+What `pip install "manypens[postgres]"` (or `"manypens-core[postgres]"`) installs in addition.
 
-| Package | Version | License | Only if |
-|---|---|---|---|
-| psycopg | 3.3.9 | LGPL-3.0-only |  |
-| psycopg-binary | 3.3.9 | LGPL-3.0-only | `implementation_name != 'pypy'` |
-| tzdata | 2026.6 | Apache-2.0 (declared) | `sys_platform == 'win32'` |
+| Package | Version | License | Only if | Installed by |
+|---|---|---|---|---|
+| psycopg | 3.3.9 | LGPL-3.0-only |  | `manypens-core` |
+| psycopg-binary | 3.3.9 | LGPL-3.0-only | `implementation_name != 'pypy'` | `manypens-core` |
+| tzdata | 2026.6 | Apache-2.0 (declared) | `sys_platform == 'win32'` | `manypens-core` |
 
 ## Browser packages in the bundled web interface (14)
 
-The production dependencies of `web/package.json` with everything they need. The build bundles them into the web interface, which the wheel carries (`manypens/static`, `manypens/draw/static`). The build minifies the bundle and keeps no license comments, so the license texts of these packages travel in `THIRD_PARTY_NOTICES.md`, which the wheel and the source distribution carry as a license file.
+The production dependencies of `web/package.json` with everything they need. The build bundles them into the parts of the web interface: the shell, which the wheel of `manypens-core` carries (`manypens/static`), and the bundle of Draw, which the wheel of `manypens-draw` carries (`manypens/draw/static`). A part bundles what its sources import; the bundle of Draw takes the packages the shell provides (React, Yjs, and their protocols) from the shell. The last column names the packages whose part bundles it. The build minifies the bundles and keeps no license comments, so the license texts of these packages travel in the file `THIRD_PARTY_NOTICES.md` of each package, which its wheel and its source distribution carry as a license file.
 
-| Package | Version | License |
-|---|---|---|
-| hachure-fill | 0.5.2 | MIT |
-| isomorphic.js | 0.2.5 | MIT |
-| lib0 | 0.2.120 | MIT |
-| path-data-parser | 0.1.0 | MIT |
-| perfect-freehand | 1.2.3 | MIT |
-| points-on-curve | 0.2.0 | MIT |
-| points-on-path | 0.2.1 | MIT |
-| react | 19.3.1 | MIT |
-| react-dom | 19.3.1 | MIT |
-| roughjs | 4.6.6 | MIT |
-| scheduler | 0.28.0 | MIT |
-| y-protocols | 1.0.7 | MIT |
-| y-websocket | 3.1.0 | MIT |
-| yjs | 13.6.33 | MIT |
+| Package | Version | License | Bundled in |
+|---|---|---|---|
+| hachure-fill | 0.5.2 | MIT | `manypens-core`, `manypens-draw` |
+| isomorphic.js | 0.2.5 | MIT | `manypens-core` |
+| lib0 | 0.2.120 | MIT | `manypens-core` |
+| path-data-parser | 0.1.0 | MIT | `manypens-core`, `manypens-draw` |
+| perfect-freehand | 1.2.3 | MIT | `manypens-core`, `manypens-draw` |
+| points-on-curve | 0.2.0 | MIT | `manypens-core`, `manypens-draw` |
+| points-on-path | 0.2.1 | MIT | `manypens-core`, `manypens-draw` |
+| react | 19.3.1 | MIT | `manypens-core` |
+| react-dom | 19.3.1 | MIT | `manypens-core` |
+| roughjs | 4.6.6 | MIT | `manypens-core`, `manypens-draw` |
+| scheduler | 0.28.0 | MIT | `manypens-core` |
+| y-protocols | 1.0.7 | MIT | `manypens-core` |
+| y-websocket | 3.1.0 | MIT | `manypens-draw` |
+| yjs | 13.6.33 | MIT | `manypens-core` |
 
 ## Fonts
 
-The fonts are in `assets/fonts`; the wheel carries them, with their license texts, as `manypens/draw/fonts`, and the web interface carries the first three again in its bundle. All are under the SIL Open Font License 1.1 (`OFL-1.1`). None of the license texts declares a Reserved Font Name.
+The fonts are in `assets/fonts`; the wheel of `manypens-draw` carries them, with their license texts, as `manypens/draw/fonts`, and the shell of the web interface, in the wheel of `manypens-core`, carries the first 3 in its bundle. All are under the SIL Open Font License 1.1 (`OFL-1.1`). None of the license texts declares a Reserved Font Name.
 
 | Font | Copyright | File | License text | Use |
 |---|---|---|---|---|
@@ -164,16 +169,16 @@ The fonts are in `assets/fonts`; the wheel carries them, with their license text
 | Noto Sans Math Regular 3.000 | Copyright 2022 The Noto Project Authors; the font file itself says: Copyright 2022 Google LLC. All Rights Reserved. | `assets/fonts/fallback/NotoSansMath-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (mathematical signs) |
 | Noto Color Emoji Regular 2.055 | Copyright 2022 Google Inc. | `assets/fonts/fallback/NotoColorEmoji-Regular.ttf` | `assets/fonts/fallback/OFL.txt` | fallback in rendered PNG images (emoji, in color; COLRv1, without the SVG table of the font as published) |
 
-The logo and the icons of ManyPens (`web/public/`, `web/src/brand.css`) are part of the project, not third-party material. The [trademark notice](../TRADEMARKS.md) says how the name, the logo, and the icons may be used; the wheel and the source distribution carry it next to the license.
+The logo and the icons of ManyPens (`web/public/`, `web/src/brand.css`) are part of the project, not third-party material. The [trademark notice](../TRADEMARKS.md) says how the name, the logo, and the icons may be used; the wheels and the source distributions of `manypens-core` and `manypens-draw` carry it next to the license.
 
 ## Ported code
 
-`src/manypens/draw/rough.py` (`manypens/draw/rough.py` in the wheel) draws the shapes of a rendered PNG image. It is a port to Python of the browser packages `roughjs` and `hachure-fill`, which are listed above. One part of it comes from a project that is not a package of a lock file: its sine and cosine. The server computes them as the JavaScript engine V8 does, so that a shape in a rendered PNG image has the strokes it has in the browser. They are a port to Python of code of V8 13.6 (`src/base/ieee754.cc`), which V8 adapted from fdlibm of Sun Microsystems.
+`packages/draw/src/manypens/draw/rough.py` (`manypens/draw/rough.py` in the wheel of `manypens-draw`) draws the shapes of a rendered PNG image. It is a port to Python of the browser packages `roughjs` and `hachure-fill`, which are listed above. One part of it comes from a project that is not a package of a lock file: its sine and cosine. The server computes them as the JavaScript engine V8 does, so that a shape in a rendered PNG image has the strokes it has in the browser. They are a port to Python of code of V8 13.6 (`src/base/ieee754.cc`), which V8 adapted from fdlibm of Sun Microsystems.
 
 - fdlibm: the notice of Sun Microsystems grants the permission to use, copy, modify, and distribute the software, provided that the notice is preserved. The file carries the notice in its header.
 - The changes of V8: the license of the V8 project (its file `LICENSE.v8`) permits redistribution and use in source and binary forms, with or without modification, provided that the copyright notice, the list of conditions, and the disclaimer are kept, and that the name of Google and the names of the contributors are not used to endorse or promote a product without permission.
 
-Both ask for nothing but to keep their notices and, in the second case, not to use the names, as the permissive licenses above do; neither has a condition that the AGPL forbids to add. Both texts are in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), which the wheel and the source distribution carry.
+Both ask for nothing but to keep their notices and, in the second case, not to use the names, as the permissive licenses above do; neither has a condition that the AGPL forbids to add. Both texts are in the [notices of `manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md), which its wheel and its source distribution carry.
 
 ## Packages with compiled parts
 
@@ -268,7 +273,7 @@ Assessment: Nothing third-party is bundled. Compatible (BSD-3-Clause).
 | libxcb 1.17.0, libXau | X11 AND MIT | shared libraries (Linux, macOS) |
 | Tcl/Tk headers | TCL | compiled against; Tcl/Tk itself is not bundled |
 
-Assessment: Every bundled library is under a permissive license. Looked at more closely: FreeType is offered under the FreeType License (FTL) or GPL-2.0; the FTL is a BSD-style license with a credit clause that the Free Software Foundation lists as compatible with GPL version 3 (not version 2), which is what matters for AGPL-3.0. libjpeg-turbo is under the IJG license and BSD-3-Clause, with parts under zlib; the IJG license asks to state in the documentation that the software is based in part on the work of the Independent JPEG Group, which docs/dependencies.md and THIRD_PARTY_NOTICES.md do by listing it. libtiff, libpng, and the X libraries are under historic permissive licenses (libtiff, libpng-2.0, X11/MIT). libaom is under BSD-2-Clause with the Alliance for Open Media Patent License 1.0, a patent grant that adds no condition on the code. Zstandard is offered under BSD-3-Clause or GPL-2.0; bzip2 is under its own BSD-style license. The SBOM of the wheel also names libimagequant (GPL-3.0-or-later) and FriBiDi (LGPL-2.1-or-later) as optional parts: neither is in the wheels. The modules contain no libimagequant code (checked in the binaries of all three platforms), and FriBiDi is only loaded at run time if the system has it. Both licenses would be compatible with AGPL-3.0 as well. On macOS the same libraries are bundled (zlib-ng in addition as a shared library); on Windows the same set is linked statically, without the X libraries. Compatible.
+Assessment: Every bundled library is under a permissive license. Looked at more closely: FreeType is offered under the FreeType License (FTL) or GPL-2.0; the FTL is a BSD-style license with a credit clause that the Free Software Foundation lists as compatible with GPL version 3 (not version 2), which is what matters for AGPL-3.0. libjpeg-turbo is under the IJG license and BSD-3-Clause, with parts under zlib; the IJG license asks to state in the documentation that the software is based in part on the work of the Independent JPEG Group, which docs/dependencies.md and THIRD_PARTY_NOTICES.md of manypens-draw do by listing it. libtiff, libpng, and the X libraries are under historic permissive licenses (libtiff, libpng-2.0, X11/MIT). libaom is under BSD-2-Clause with the Alliance for Open Media Patent License 1.0, a patent grant that adds no condition on the code. Zstandard is offered under BSD-3-Clause or GPL-2.0; bzip2 is under its own BSD-style license. The SBOM of the wheel also names libimagequant (GPL-3.0-or-later) and FriBiDi (LGPL-2.1-or-later) as optional parts: neither is in the wheels. The modules contain no libimagequant code (checked in the binaries of all three platforms), and FriBiDi is only loaded at run time if the system has it. Both licenses would be compatible with AGPL-3.0 as well. On macOS the same libraries are bundled (zlib-ng in addition as a shared library); on Windows the same set is linked statically, without the X libraries. Compatible.
 
 ### psycopg-binary 3.3.9
 
@@ -604,9 +609,9 @@ Build and test tools (Vite, Vitest, TypeScript, and what they need, including th
 
 ## Notes on single requirements
 
-- `opentelemetry-api>=1.44,!=1.46.0` in `pyproject.toml`: ManyPens does not use the package
-  itself, FastAPI's telemetry does. With `opentelemetry-api` 1.46.0 every request of a FastAPI
-  before 0.165.2 fails with a `TypeError`; `opentelemetry-api` 1.46.1 and FastAPI 0.165.2 both
-  fix that, so only that one version is left out. The requirement has nothing to do with
-  licenses (Apache-2.0 in every version).
+- `opentelemetry-api>=1.44,!=1.46.0` in `packages/core/pyproject.toml`: ManyPens does not
+  use the package itself, FastAPI's telemetry does. With `opentelemetry-api` 1.46.0 every
+  request of a FastAPI before 0.165.2 fails with a `TypeError`; `opentelemetry-api` 1.46.1
+  and FastAPI 0.165.2 both fix that, so only that one version is left out. The requirement
+  has nothing to do with licenses (Apache-2.0 in every version).
 - `psycopg[binary]` is only installed with the extra `postgres`. SQLite needs no driver package.

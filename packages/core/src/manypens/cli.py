@@ -17,13 +17,13 @@ import sqlite3
 import stat
 import sys
 import time
-from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
+from . import __version__
 from .core import images, private, registry, wsframes
 from .core.config import (
     CONFIG_FILE,
@@ -691,7 +691,7 @@ def parser() -> argparse.ArgumentParser:
         prog="manypens", description="ManyPens: a self-hosted collaborative whiteboard for people and agents.",
         epilog="Settings come from the options, then MP_* environment variables, then manypens.toml in the data "
                "directory, then the defaults.")
-    p.add_argument("--version", action="version", version=version("manypens"))
+    p.add_argument("--version", action="version", version=__version__)
     commands = p.add_subparsers(dest="command", metavar="COMMAND")
     data_dir = argparse.ArgumentParser(add_help=False)
     data_dir.add_argument("--data-dir", metavar="PATH",

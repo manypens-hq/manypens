@@ -14,7 +14,7 @@
 #   unit     Python tests without a browser
 #   web      browser unit tests (Vitest), type check, production build (into a
 #            temporary directory; scripts/dev.sh puts the test build into
-#            src/manypens, web/scripts/build.mjs)
+#            packages/*/src/manypens, web/scripts/build.mjs)
 #   e2e      browser tests in Chromium and Firefox (Playwright; MP_TEST_BROWSERS)
 #   proxy    browser tests in Chromium through nginx, configured with the
 #            example of docs/reverse-proxy.md (marker "proxy"); nginx comes
@@ -27,8 +27,8 @@
 #            checks the instance over HTTP and in Chromium
 #   licenses license check of every dependency against the list of allowed
 #            licenses, the assessments of the packages with compiled parts,
-#            and whether docs/dependencies.md and THIRD_PARTY_NOTICES.md are
-#            current (scripts/check_licenses.py)
+#            and whether docs/dependencies.md and the THIRD_PARTY_NOTICES.md
+#            of each package are current (scripts/check_licenses.py)
 #   docs     the documentation: the links of the Markdown files
 #            (scripts/check_docs.py) and the tests that compare the
 #            documentation with the code (marker "docs", list in
@@ -286,8 +286,8 @@ if selected web; then
         if [ ! -d node_modules ]; then npm ci --no-audit --no-fund >/dev/null; fi
         npm test --silent -- --reporter=verbose
         npm run typecheck --silent
-        # The production build, into a directory of its own: src/manypens holds the test build of scripts/dev.sh,
-        # which the browser tests need (tests/unit/test_package.py checks the bundles of both builds).
+        # The production build, into a directory of its own: packages/*/src/manypens hold the test build of
+        # scripts/dev.sh, which the browser tests need (tests/unit/test_package.py checks the bundles of both builds).
         out="$(mktemp -d)"
         npm run build --silent -- --outDir "$out" >/dev/null || { rm -rf "$out"; exit 1; }
         rm -rf "$out"

@@ -111,8 +111,8 @@ that the Free Software Foundation lists as compatible with GPL version 3 (not ve
 what matters for AGPL-3.0. libjpeg-turbo is under the IJG license and BSD-3-Clause, with parts \
 under zlib; the IJG license asks to state in the documentation that the software is based in part \
 on the work of the Independent JPEG Group, which docs/dependencies.md and THIRD_PARTY_NOTICES.md \
-do by listing it. libtiff, libpng, and the X libraries are under historic permissive licenses \
-(libtiff, libpng-2.0, X11/MIT). libaom is under BSD-2-Clause with the Alliance for Open Media \
+of manypens-draw do by listing it. libtiff, libpng, and the X libraries are under historic \
+permissive licenses (libtiff, libpng-2.0, X11/MIT). libaom is under BSD-2-Clause with the Alliance for Open Media \
 Patent License 1.0, a patent grant that adds no condition on the code. Zstandard is offered under \
 BSD-3-Clause or GPL-2.0; bzip2 is under its own BSD-style license. The SBOM of the wheel also \
 names libimagequant (GPL-3.0-or-later) and FriBiDi (LGPL-2.1-or-later) as optional parts: neither \

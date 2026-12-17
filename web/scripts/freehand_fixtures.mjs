@@ -1,4 +1,4 @@
-// Reference output of the real perfect-freehand for the Python port src/manypens/draw/freehand.py
+// Reference output of the real perfect-freehand for the Python port packages/draw/src/manypens/draw/freehand.py
 // (tests/unit/test_freehand_port.py). Calls getStroke the way web/draw/board/shapes.ts does (case "freehand").
 //
 //   node web/scripts/freehand_fixtures.mjs > tests/unit/fixtures/freehand_strokes.json

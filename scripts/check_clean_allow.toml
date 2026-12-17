@@ -37,7 +37,7 @@ pattern = '^(PROVENANCE_MARKS|XMP_MARKS) = '
 reason = "Test data: the byte marks the checker has to find."
 
 [[allow]]
-path = "src/manypens/core/texts_de.py"
+path = "packages/core/src/manypens/core/texts_de.py"
 rules = ["german-chars", "german-words"]
 reason = "The German mail texts; German is a supported language for mails."
 
@@ -124,7 +124,7 @@ pattern = '^pattern = .*(Mit diesem Link|Text Äöü ß|jonschlinkert)'
 reason = "The entries above have to name what they allow."
 
 [[allow]]
-path = "THIRD_PARTY_NOTICES.md"
+path = "packages/*/THIRD_PARTY_NOTICES.md"
 rules = ["german-chars", "german-words"]
 reason = "License texts and copyright notices of third parties, reproduced word for word (scripts/dependencies.py); they contain names of people and organizations."
 

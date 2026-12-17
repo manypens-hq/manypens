@@ -1,5 +1,5 @@
 // Limits of the format manypens-board/v1, derived in one place from schema/manypens-board-v1.json
-// (the server does the same in src/manypens/draw/limits.py). The editor writes only elements within the limits,
+// (the server does the same in packages/draw/src/manypens/draw/limits.py). The editor writes only elements within the limits,
 // so that everything that is drawn is also part of the export.
 import schema from "../../../schema/manypens-board-v1.json";
 import type { BoardElement } from "./model";

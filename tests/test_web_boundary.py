@@ -18,7 +18,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 SHELL, DRAW = WEB / "src", WEB / "draw"
-PACKAGE = ROOT / "src" / "manypens"
+CORE_PACKAGE = ROOT / "packages" / "core" / "src" / "manypens"
+DRAW_PACKAGE = ROOT / "packages" / "draw" / "src" / "manypens"
 SHELL_MODULE = "@manypens/shell"
 # import ... from "x", import "x", export ... from "x", import("x"), and ?raw/?url imports alike
 IMPORT = re.compile(
@@ -141,9 +142,10 @@ def built(path: Path) -> str:
 
 
 def test_the_bundle_of_draw_carries_no_copy_of_the_libraries_of_the_shell():
-    draw = built(PACKAGE / "draw" / "static" / "draw.js")
+    draw = built(DRAW_PACKAGE / "draw" / "static" / "draw.js")
     shell = {
-        p.name: p.read_text(encoding="utf-8") for p in (PACKAGE / "static" / "assets").glob("*.js")
+        p.name: p.read_text(encoding="utf-8")
+        for p in (CORE_PACKAGE / "static" / "assets").glob("*.js")
     }
     assert shell, "the shell is not built"
     for library, signature in SIGNATURES.items():

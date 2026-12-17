@@ -21,9 +21,9 @@ export default defineConfig({
       "/assets/tools": `http://${APPLICATION}`,
     },
   },
-  // Into the Python package, where the server finds it (src/manypens/core/resources.py); ignored by git. The wheel
-  // gets a build of its own without source maps (hatch_build.py, scripts/build.mjs).
-  build: { outDir: "../src/manypens/static", emptyOutDir: true, sourcemap: true },
+  // Into the package manypens-core, where the server finds it (packages/core/src/manypens/core/resources.py); ignored
+  // by git. The wheel gets a build of its own without source maps (packages/core/hatch_build.py, scripts/build.mjs).
+  build: { outDir: "../packages/core/src/manypens/static", emptyOutDir: true, sourcemap: true },
   // Vitest leaves out the content of style sheets unless they are named here; styles.test.ts reads the color
   // variables of the interface and of the brand.
   test: { css: { include: [/\/web\/src\/styles\.css/, /\/web\/src\/brand\.css/] } },

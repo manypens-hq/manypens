@@ -21,7 +21,7 @@ const gen = rough.generator();
 
 // Freehand: fill sections longer than FREEHAND_STEP units with intermediate points before perfect-freehand computes
 // the outline. With few points far apart (agents over MCP) a closed stroke otherwise fell apart into pieces; drawn
-// strokes have dense points anyway. Exactly the same as in src/manypens/draw/freehand.py (densify), so that the server
+// strokes have dense points anyway. Exactly the same as in packages/draw/src/manypens/draw/freehand.py (densify), so that the server
 // PNG stays the same: only basic arithmetic and Math.sqrt.
 export const FREEHAND_STEP = 4;
 // Upper limits: a stroke [[0,0],[1e9,0]], valid by the schema, otherwise gave 2.5·10^8 points; every browser froze
