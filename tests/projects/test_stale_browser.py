@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from playwright.sync_api import Browser, Locator, Request, Route, expect
+from playwright.sync_api import Browser, Locator, Page, Request, Route, expect
 from sqlalchemy import delete
 
 from manypens.core.models import Account, Session
@@ -35,6 +35,13 @@ SHOW = """() => {
 }"""
 
 
+def stand_still(page: Page) -> None:
+    """Stop the clock of the page at START. It is installed a minute earlier: the installed clock
+    runs until it is paused, and a pause can only go forward in time."""
+    page.clock.install(time=START - timedelta(minutes=1))
+    page.clock.pause_at(START)
+
+
 class TaskPage:
     """The page of a task, open in a browser whose clock stands still, with the loads of the task
     the page has asked for."""
@@ -50,8 +57,7 @@ class TaskPage:
         self.page = signed_in(browser, live, self.viewer)
         self.loads: list[str] = []
         self.page.on("request", self._count)
-        self.page.clock.install(time=START)
-        self.page.clock.pause_at(START)
+        stand_still(self.page)
         self.page.goto(f"/projects/t/{self.task['id']}")
         expect(self.title).to_contain_text("Write the start page")
 
@@ -223,8 +229,7 @@ def test_the_notice_speaks_the_language_of_the_person(browser: Browser, live: Li
     project = create_project(workspace.owner, workspace.id)
     task = create_task(workspace.owner, project, "Write the start page")
     page = signed_in(browser, live, workspace.viewer)
-    page.clock.install(time=START)
-    page.clock.pause_at(START)
+    stand_still(page)
     page.goto(f"/projects/t/{task['id']}")
     expect(page.get_by_role("heading", level=1)).to_contain_text("Write the start page")
     page.route(re.compile(rf"/api/projects/tasks/{task['id']}$"), lambda route: route.abort())
