@@ -76,19 +76,22 @@ MP_TEST_DATABASE=sqlite scripts/dev.sh
 | `packages/core/src/manypens/extensions.py` | The public interface for extensions ([Extending ManyPens](extending.md)). |
 | `packages/core/src/manypens/cli.py`, `app.py`, `main.py` | The command `manypens` and the application. |
 | `packages/draw/` | The package `manypens-draw`, with `src/manypens/draw/`: ManyPens Draw, the whiteboard, as a tool of the platform: boards, the board format, import and export, the MCP tools, rendering to PNG. |
-| `packages/suite/` | The package `manypens`, which holds no files: it installs `manypens-core` and `manypens-draw` in its own version. |
+| `packages/projects/` | The package `manypens-projects`, with `src/manypens/projects/`: ManyPens Projects, projects, missions, and tasks for teams of people and agents, as a tool of the platform: its pages, its MCP tools, its migrations ([ManyPens Projects](projects.md)). |
+| `packages/suite/` | The package `manypens`, which holds no files: it installs `manypens-core`, `manypens-draw`, and `manypens-projects` in its own version. |
 | `web/src/` | The web interface of the platform (TypeScript, React). |
 | `web/draw/` | The web interface of ManyPens Draw: the board editor. |
+| `web/projects/` | The web interface of ManyPens Projects. |
 | `web/public/`, `web/src/brand.css` | The brand: logos, icons, the manifest of the web app, and the four brand colors. These files are the only source of the brand and are edited by hand; there is no generator, so when the brand changes, the PNG and ICO icons are exported again from the marks by hand. A test checks that the SVG logos, the SVG favicon, the manifest, and the theme color of `web/index.html` use exactly the brand colors (`web/src/brand.test.ts`). |
 | `schema/` | The JSON Schema of the [board format](data-format.md). |
-| `tests/` | The Python tests; `tests/e2e/` holds the browser tests. |
+| `tests/` | The Python tests; `tests/e2e/` holds the browser tests, `tests/projects/` the tests of ManyPens Projects (Python and browser). |
 | `scripts/` | The development environment, the test runner, and the checks. |
 | `docs/` | This documentation. |
 
 The packages share the package `manypens`: `manypens/__init__.py` of
 `manypens-core` extends its path (`pkgutil.extend_path`), so `manypens.draw`
-is found in the directory of `manypens-draw`. The repository is a uv workspace
-of the three packages (`pyproject.toml` at the top, never built itself);
+is found in the directory of `manypens-draw`, and `manypens.projects` in the
+one of `manypens-projects`. The repository is a uv workspace of the four
+packages (`pyproject.toml` at the top, never built itself);
 `uv sync` installs all of them in editable form.
 
 The platform does not import the whiteboard: `packages/core/src/manypens/core/`
@@ -323,7 +326,7 @@ pulls it in.
 ## Uploading the packages
 
 ManyPens is published as several packages of one version: `manypens-core`,
-`manypens-draw`, and the suite `manypens`, which installs the others in
+`manypens-draw`, `manypens-projects`, and the suite `manypens`, which installs the others in
 exactly its own version (each `pyproject.toml` pins them with `==`). They are
 uploaded together, by hand, by a maintainer, and only as part of
 [a release](#a-release): no workflow uploads to a package index. The files
@@ -466,8 +469,8 @@ Replace X.Y.Z with the version you uploaded, for example 0.4.0.dev1:
 version=X.Y.Z
 python3 -m venv ~/manypens-trial
 source ~/manypens-trial/bin/activate
-pip download --no-deps --index-url https://test.pypi.org/simple/ --dest ~/manypens-trial "manypens==$version" "manypens-core==$version" "manypens-draw==$version"
-pip install ~/manypens-trial/"manypens-$version-py3-none-any.whl" ~/manypens-trial/"manypens_core-$version-py3-none-any.whl" ~/manypens-trial/"manypens_draw-$version-py3-none-any.whl"
+pip download --no-deps --index-url https://test.pypi.org/simple/ --dest ~/manypens-trial "manypens==$version" "manypens-core==$version" "manypens-draw==$version" "manypens-projects==$version"
+pip install ~/manypens-trial/"manypens-$version-py3-none-any.whl" ~/manypens-trial/"manypens_core-$version-py3-none-any.whl" ~/manypens-trial/"manypens_draw-$version-py3-none-any.whl" ~/manypens-trial/"manypens_projects-$version-py3-none-any.whl"
 ```
 
 `--dest` puts the downloaded files into the directory of the trial, not into
@@ -641,7 +644,7 @@ release.
    gh release download "v$version" --repo manypens-hq/manypens --dir "$release"
    (cd "$release" && shasum -a 256 --check --strict SHA256SUMS)
    files=()
-   for package in manypens_core manypens_draw manypens; do
+   for package in manypens_core manypens_draw manypens_projects manypens; do
      files+=("$release/$package-$version-py3-none-any.whl" "$release/$package-$version.tar.gz")
    done
    for file in "${files[@]}"; do
@@ -728,7 +731,7 @@ release.
    mkdir "$own"
    (cd dist && shasum -a 256 -- *.whl *.tar.gz) > "$own/SHA256SUMS"
    files=()
-   for package in manypens_core manypens_draw manypens; do
+   for package in manypens_core manypens_draw manypens_projects manypens; do
      files+=("dist/$package-$version-py3-none-any.whl" "dist/$package-$version.tar.gz")
    done
    gh release upload "v$version" --repo manypens-hq/manypens --clobber "${files[@]}" "$own/SHA256SUMS"

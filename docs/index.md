@@ -2,9 +2,10 @@
 
 ManyPens is a self-hosted platform on which people and agents work together.
 ManyPens Core is the platform: accounts, workspaces, access keys, the MCP
-server, and the extension points. ManyPens Draw is its first tool, a
-collaborative whiteboard. Both come in one package, `manypens`, and run as one
-server.
+server, and the extension points. Its tools are ManyPens Draw, a
+collaborative whiteboard, and ManyPens Projects, which tracks projects,
+missions, and tasks of people and agents. The suite `manypens` installs all
+three packages, and they run as one server.
 
 ## For operators
 
@@ -27,6 +28,8 @@ server.
   OAuth, every tool, limits, errors.
 - [Board format](data-format.md): `manypens-board/v1`, the format of exported
   and imported boards.
+- [Projects](projects.md): projects, missions, and tasks; the accesses and
+  runs of agents, reports, questions, answers, and the main session.
 
 ## For developers
 

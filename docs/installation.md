@@ -290,15 +290,16 @@ back with the newer version first
 ### From 0.3 to 0.4
 
 Since 0.4 the package `manypens` holds no files of its own: it installs
-ManyPens in parts, `manypens-core` (the platform) and `manypens-draw` (the
-whiteboard), in its own version, and the command `manypens`. Up to 0.3 the
+ManyPens in parts, `manypens-core` (the platform), `manypens-draw` (the
+whiteboard), and `manypens-projects` (projects, missions, and tasks), in its
+own version, and the command `manypens`. Up to 0.3 the
 package `manypens` held all the files itself. An update of such an
 installation with pip's `--upgrade` (the command above, or `pipx upgrade
 manypens` in a pipx that installs with pip) breaks it: pip installs the new
 parts first and then removes the old `manypens` with every file it had
-installed, which the new parts have just put in the same places. Afterwards
-every `manypens` command ends with
-`ModuleNotFoundError: No module named 'manypens'`.
+installed, which the new parts have just put in the same places. Only the
+files of Projects, which 0.3 did not have, stay. Afterwards every `manypens`
+command ends with `ModuleNotFoundError: No module named 'manypens.cli'`.
 
 So remove the old version first, then install the new one:
 
@@ -347,7 +348,7 @@ database of a [backup](#backups) made before the update): pip would install
 The command `manypens` belongs to the package `manypens` and to
 `manypens-core`, so that pipx and `uv tool` find it in the package they
 install. Removing only the suite from an environment (`pip uninstall
-manypens` while `manypens-core` and `manypens-draw` stay) removes the command
+manypens` while `manypens-core` and the tools stay) removes the command
 as well. It comes back with the files of `manypens-core`, in its installed
 version:
 

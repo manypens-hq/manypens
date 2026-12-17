@@ -114,8 +114,8 @@ The body of every HTTP request is at most 64 KiB (`manypens.core.bodylimit.BODY_
 before any route runs; a larger one is refused with 413 `body_too_large` and the limit, unread. A
 route that takes a larger body (a file, an import) reads it itself (`await request.body()`,
 `request.stream()`, or `request.form()`) and, after its checks and before it reads, sets its limit
-with `bodylimit.allow(request, limit)`; a body parameter of the route would be read before its
-checks and stays at 64 KiB.
+with `allow_body(request, limit)`; a body parameter of the route would be read before its checks
+and stays at 64 KiB.
 
 MCP tools run in a frame derived from `Tools`. The frame checks the access key of every call and
 its permission, finds the target of the call with `find_target(key, ref)` from the argument named
@@ -299,6 +299,13 @@ time; `account` and `workspace` are `{id, name}`.
 | `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
 | `draw.board.deleted` | 1 | actor, workspace_id, board |
 | `draw.image.uploaded` | 1 | actor, workspace_id, board_id, image |
+| `projects.report.created` | 1 | actor, workspace_id, project, context, run_id, report_id, kind |
+| `projects.question.asked` | 1 | actor, workspace_id, project, context, run_id, question, options |
+| `projects.question.answered` | 1 | actor, workspace_id, project, context, question |
+| `projects.question.escalated` | 1 | actor, workspace_id, project, context, question |
+| `projects.message.sent` | 1 | actor, workspace_id, project, context, message |
+| `projects.plan.changed` | 1 | actor, workspace_id, project, change, context, tasks |
+| `projects.task.moved` | 1 | actor, workspace_id, project, from_project, context |
 
 - `method`: the name of the authentication (`password`, or that of a provider).
   `core.account.signed_in` is reported for a sign-in through the authentication only, not for the
@@ -317,6 +324,11 @@ time; `account` and `workspace` are `{id, name}`.
   with the name it had.
 - `core.member.removed` is reported when an owner removes a member and when a member leaves the
   workspace; `role_before` is the role the member had.
+- Projects: `project`, `context`, `question`, and `message` are `{id, name}` (a context is a
+  mission or a task, named by its readable ID and its title); `kind` of a report is `start`, `progress`,
+  `blocker`, `resume`, or `done`; `options` is the number of answers a question suggests;
+  `change` names what the main session changed in the plan, and `tasks` how many tasks moved.
+  No event holds the text of a report, a question, an answer, or a message.
 
 The admin log keeps `core.account.reset_link_created`, `core.account.disabled`,
 `core.account.enabled`, `core.member.role_changed`, and `core.member.removed`.

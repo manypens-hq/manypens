@@ -1,12 +1,10 @@
 # ManyPens Projects
 
-ManyPens Projects is a tool for [ManyPens](https://github.com/manypens-hq/manypens):
-it tracks projects, missions, and tasks for teams of people and agents. It is a
-Python package that plugs into ManyPens through `manypens.extensions` (entry
-point `tool.projects`); once it is installed next to ManyPens, `manypens serve`
-offers its pages under `/projects`. It is built for ManyPens 0.3.0, the version
-`pyproject.toml` names exactly; another version of ManyPens is adopted on purpose,
-with the tests run against it.
+ManyPens Projects is a tool of ManyPens: it tracks projects, missions, and tasks for teams of
+people and agents. It is the Python package `manypens-projects`, which plugs into ManyPens Core
+through `manypens.extensions` (entry point `tool.projects`, see [Extending ManyPens](extending.md));
+once it is installed, `manypens serve` offers its pages under `/projects`, next to ManyPens Draw.
+The suite `manypens` installs it with the other packages (see [Installing](#installing)).
 
 A workspace holds projects; a project holds missions and tasks. Every mission and
 task has a readable ID per workspace (`M-7`, `T-42`) that stays the same when a
@@ -301,50 +299,31 @@ about the mission itself, or at work while none of its tasks is. The status come
 questions, so cards are not dragged. The board and the backlog share their filters (state, mission,
 and a search in titles and source IDs); on a phone the board shows one column at a time.
 
-## Running in a container
+## Installing
 
-The image of ManyPens (`ghcr.io/manypens-hq/manypens`) holds ManyPens alone. An image of
-its own adds Projects on top of it, built from the image of the version `pyproject.toml`
-names, pinned by its digest, so that the base does not change under the same tag:
+The suite `manypens` brings Projects along, and so does the image of ManyPens
+(`ghcr.io/manypens-hq/manypens`). Next to ManyPens Core alone it is installed on its own, in the
+version of the core:
 
-```dockerfile
-FROM ghcr.io/manypens-hq/manypens:0.3.0@sha256:<digest of that image>
-USER root
-COPY requirements-projects.txt *.whl /tmp/projects/
-RUN pip install --no-cache-dir --no-index --no-deps --require-hashes \
-        -r /tmp/projects/requirements-projects.txt \
-    && pip check \
-    && rm -r /tmp/projects
-USER 10001:10001
+```bash
+pip install "manypens-core==0.4.0" "manypens-projects==0.4.0"
 ```
 
-`docker buildx imagetools inspect ghcr.io/manypens-hq/manypens:0.3.0` prints the digest.
-Next to the Dockerfile lie the wheel of Projects (`uv build --wheel`, after building the web
-interface), the wheel of `tzdata`, and `requirements-projects.txt`, which names both with their
-hashes:
+The next `manypens migrate` (or `manypens init`, which runs at every start of the image) creates
+the tables of Projects; the log names their revision. A database of an earlier installation of
+Projects keeps its data: its chain of migrations has the same revisions (`projects_0001` …) and
+is migrated further from where it stands. See [Installation](installation.md) for updates and
+backups.
 
-```text
-/tmp/projects/manypens_projects-0.0.2-py3-none-any.whl --hash=sha256:<sha256sum of the wheel>
-/tmp/projects/tzdata-2026.6-py2.py3-none-any.whl --hash=sha256:<hash of uv.lock>
-```
-
-- **`--no-deps`** keeps the packages of the image as they are: Projects runs on exactly the
-  ManyPens of the image. `pip check` then fails the build if the image is another version of
-  ManyPens than Projects names, or if a requirement of Projects is missing.
-- **`tzdata`**: Projects requires the Python package with the time zones of the quiet hours;
-  the image of ManyPens does not install it (it has the time zones of the system, which
-  ManyPens does not need as a package). Take the version and the hash of `uv.lock`; `pip
-  download --no-deps --only-binary :all: tzdata==2026.6` fetches the wheel. With `--no-index`
-  the build reads nothing from the network and installs only these two files.
-
-With [the Docker Compose file of ManyPens](https://github.com/manypens-hq/manypens/blob/main/docs/examples/docker-compose.yml),
-a file `docker-compose.override.yml` next to it uses the new image and gives the container the
-time zone of the quiet hours:
+Projects needs the Python package `tzdata` for the time zones of the quiet hours where the system
+has none; `manypens-projects` requires it. In a container, the time zone of the quiet hours comes
+from the setting `MP_PROJECTS_TIMEZONE` in the environment of the container, for example in a file
+`docker-compose.override.yml` next to [the Docker Compose file of
+ManyPens](examples/docker-compose.yml):
 
 ```yaml
 services:
   manypens:
-    image: manypens-projects:0.0.2
     environment:
       MP_PROJECTS_TIMEZONE: ${MP_PROJECTS_TIMEZONE}
 ```
@@ -354,53 +333,7 @@ placeholders of the Compose files; without the entry under `environment` the con
 see it, and the quiet hours of workspaces that have not set their own run in UTC.
 `docker compose exec manypens printenv MP_PROJECTS_TIMEZONE` shows what the container has.
 
-**Switching over.** Make a backup of the data directory first, with the container stopped
-([Backups](https://github.com/manypens-hq/manypens/blob/main/docs/installation.md#backups)):
-the first start of the new image creates the tables of Projects (`manypens init` runs at every
-start and migrates), and an update of Projects migrates them further. Then `docker compose up -d`;
-the log names the revision of the tables of Projects.
-
-**Going back** to the image of ManyPens alone: with the container of the server stopped, the new
-image takes the tables of Projects back first, then the override goes:
-
-```bash
-docker compose stop
-docker compose run --rm -T manypens migrate --chain projects --to base --yes
-rm docker-compose.override.yml
-docker compose up -d      # the image of MANYPENS_TAG in .env again
-```
-
-Without a terminal (`-T`, a script) the command cannot ask, so it needs `--yes`; without it, it
-changes nothing and says so. While the tables hold data, it is refused until `--discard` accepts
-deleting it (see [Going back](#going-back)); the backup from before the switch keeps it instead.
-To go back to an earlier version of Projects, the newer image takes the chain back to the
-revision of that version (`--to projects_0013`, for example) before the older image starts.
-
-## Development
-
-Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), and Node.js 22 or newer.
-
-```bash
-(cd web && npm ci && npm run build)   # the web interface, into src/manypens_projects/static
-uv sync                               # ManyPens and the development tools
-uv run manypens init && uv run manypens serve
-```
-
-Checks, as in the continuous integration:
-
-```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy
-(cd web && npm run typecheck && npm test)
-uv run playwright install chromium             # the browser of the browser tests
-uv run pytest                                  # SQLite
-MP_TEST_DATABASE=postgresql uv run pytest      # PostgreSQL (MP_TEST_POSTGRES_URL)
-python scripts/check_clean.py && python scripts/check_clean.py --git-log
-```
-
-The browser tests use the Chromium of Playwright; `MP_TEST_BROWSER` names another
-Chromium program instead.
-
-### Going back
+## Going back
 
 The tables of Projects are a chain of migrations of their own (`projects_0001` …). `manypens
 migrate --chain projects --to REVISION` takes them back to an earlier revision, or to `base`, and
@@ -412,6 +345,5 @@ answers, the switches of an access, notes for the worker, or the quiet hours of 
 Projects works out again by itself (the interval given to a run, how far the main session read its
 inbox) or takes from other rows (the label of an access, the number of a mission) does not.
 
-## License
-
-Proprietary. All rights reserved.
+Without Projects: take its tables back to `base` first (`manypens migrate --chain projects --to
+base`), then uninstall `manypens-projects`.
