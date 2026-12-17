@@ -1,5 +1,6 @@
-// Checks of the interface texts shared by the tests of the shell (src/i18n.test.ts) and of Draw (draw/i18n.test.ts):
-// where texts are fixed in the code instead of coming from the texts of a language.
+// Checks of the interface texts shared by the tests of the shell (src/i18n.test.ts), of Draw (draw/i18n.test.ts), and
+// of Projects (projects/i18n.test.ts): where texts are fixed in the code instead of coming from the texts of a
+// language.
 
 export const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 

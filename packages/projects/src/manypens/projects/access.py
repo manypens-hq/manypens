@@ -27,9 +27,10 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from manypens.extensions import utcnow
 from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.orm import Session as DbSession
+
+from manypens.extensions import utcnow
 
 from .models import (
     DONE,

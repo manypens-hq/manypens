@@ -14,10 +14,11 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from manypens.extensions import Account, Action, CurrentAccount, Db, error, require_csrf, utcnow
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session as DbSession
+
+from manypens.extensions import Account, Action, CurrentAccount, Db, error, require_csrf, utcnow
 
 from . import access as rules
 from . import answering, pickup, planning, texts

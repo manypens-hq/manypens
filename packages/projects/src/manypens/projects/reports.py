@@ -30,9 +30,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from manypens.extensions import Account, utcnow
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session as DbSession
+
+from manypens.extensions import Account, utcnow
 
 from . import answering, changes, pickup, planning
 from .access import Context

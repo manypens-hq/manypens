@@ -13,7 +13,6 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 
-from manypens.extensions import Base, UTCDateTime, utcnow
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -29,6 +28,8 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
+
+from manypens.extensions import Base, UTCDateTime, utcnow
 
 # The states of a mission and of a task. A person sets them, and the main session with a manager
 # access that may close.

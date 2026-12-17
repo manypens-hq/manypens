@@ -23,9 +23,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from manypens.extensions import Account
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session as DbSession
+
+from manypens.extensions import Account
 
 from . import access as rules
 from . import changes

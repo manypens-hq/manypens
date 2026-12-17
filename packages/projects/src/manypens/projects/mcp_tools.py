@@ -39,13 +39,14 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-from manypens.extensions import ACTOR_KEY, Action, Denied, Role, Tools, actor, ref, utcnow
 from mcp.server.mcpserver import Context as McpContext
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
+
+from manypens.extensions import ACTOR_KEY, Action, Denied, Role, Tools, actor, ref, utcnow
 
 from . import access as rules
 from . import answering, changes, messages, moving, pickup, planning, reports, start_prompt, texts

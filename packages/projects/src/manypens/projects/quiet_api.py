@@ -9,8 +9,9 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from manypens.extensions import Action, CurrentAccount, Db, error, require_csrf, utcnow
 from pydantic import BaseModel, Field
+
+from manypens.extensions import Action, CurrentAccount, Db, error, require_csrf, utcnow
 
 from . import quiet
 from .api import check_member, lock_workspace
