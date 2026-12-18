@@ -71,6 +71,7 @@ see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 - `allow_body(request, limit)` in `manypens.extensions`: a route of a tool that
   reads its body itself sets a larger limit for it than the 64 KiB of every
   other request.
+
 ### Changed
 
 - **ManyPens comes in parts.** The package `manypens` holds no files of its
