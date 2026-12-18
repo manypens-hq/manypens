@@ -10,7 +10,7 @@ clock of a run is moved back in the database where a test needs time to pass."""
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -97,6 +97,24 @@ def rewind(
             run.last_poll_at -= timedelta(seconds=last_poll)
         if last_seen is not None:
             run.last_seen_at -= timedelta(seconds=last_seen)
+        db.commit()
+
+
+def last_poll_at(scene: Scene, run_id: str) -> datetime | None:
+    """The time of the last poll of a run that counted as one."""
+    with scene.client.app.state.sessionmaker() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        assert run is not None
+        at: datetime | None = run.last_poll_at
+        return at
+
+
+def polled_ago(scene: Scene, run_id: str, seconds: float) -> None:
+    """Set the last poll of a run to so many seconds before now."""
+    with scene.client.app.state.sessionmaker() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        assert run is not None
+        run.last_poll_at = utcnow() - timedelta(seconds=seconds)
         db.commit()
 
 
@@ -521,14 +539,18 @@ def test_a_poll_sooner_than_the_shortest_interval_gets_the_interval_only(scene: 
     question = asked(scene.worker, token, "T-3", "Which colors?")
     answer(scene, question, text="Red")
     assert waiting(scene, run_id, token) == [question]
+    last_real = last_poll_at(scene, run_id)
+    assert last_real is not None
     for _ in range(3):
         soon = poll(scene.worker, token)
         assert soon.data == {"next_poll_s": 300, "note": TOO_SOON}
-    # A poll that is too soon does not count as one: 15 seconds after the last real poll the
-    # answers come, however often the run asked in between.
-    rewind(scene, run_id, last_poll=pickup.POLL_FLOOR - 1)
+    # A poll that is too soon does not count as one: it leaves the time of the last real poll as
+    # it was. The clock is then set from now, so that a slow machine does not pass the 15
+    # seconds; the exact limit is checked on claim_poll with fixed times below.
+    assert last_poll_at(scene, run_id) == last_real
+    polled_ago(scene, run_id, pickup.POLL_FLOOR - 5)
     assert "answers" not in (poll(scene.worker, token).data or {})
-    rewind(scene, run_id, last_poll=1)
+    rewind(scene, run_id, last_poll=5)
     found = poll(scene.worker, token).data
     assert found is not None
     assert [a["question_id"] for a in found["answers"]] == [question]
@@ -594,8 +616,8 @@ def test_poll_ack_and_get_need_a_live_run_of_a_worker(scene: Scene) -> None:
             assert (refused.is_error, refused.text) == (True, RUN_ENDED), (tool, wrong)
         refused = scene.manager.call(tool, {"run_token": token, **arguments})
         assert refused.is_error
-        assert refused.text == f"{tool} is a worker tool, and this access key is the manager " + (
-            "access of the project: use the worker connection for it."
+        assert refused.text == f"{tool} is a worker tool, and this agent is the manager " + (
+            "of the project: use the worker agent for it."
         )
     assert scene.owner.post(f"/api/projects/runs/{run_id}/end").status_code == 200
     assert poll(scene.worker, token).text == RUN_ENDED

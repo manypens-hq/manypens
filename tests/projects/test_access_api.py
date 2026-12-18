@@ -1,4 +1,4 @@
-"""The accesses of a project over REST: only owners admit keys, release contexts, and end runs;
+"""The accesses of a project over REST: only owners admit agents, release contexts, and end runs;
 editors and viewers may not, and someone outside the workspace learns nothing."""
 
 from __future__ import annotations
@@ -13,9 +13,22 @@ from projects.support import Workspace, new_workspace
 from projects.test_work_items import create_mission, create_project, create_task
 
 
-def bind(workspace: Workspace, project: str, role: str = "worker", **fields: Any) -> dict[str, Any]:
+def new_agent(workspace: Workspace, handle: str | None = None, **fields: Any) -> dict[str, Any]:
+    """A new agent of the workspace, as an owner creates it on the page of the agents."""
+    handle = handle or f"agent-{uuid.uuid4().hex[:8]}"
     response = workspace.owner.post(
-        f"/api/projects/{project}/access", {"keyId": str(uuid.uuid4()), "role": role, **fields}
+        f"/api/workspaces/{workspace.id}/agents",
+        {"handle": handle, "name": fields.pop("name", handle.title()), "role": "editor", **fields},
+    )
+    assert response.status_code == 201, response.text
+    found: dict[str, Any] = response.json()
+    return found
+
+
+def bind(workspace: Workspace, project: str, role: str = "worker") -> dict[str, Any]:
+    """Admit a new agent of the workspace to the project with the role."""
+    response = workspace.owner.post(
+        f"/api/projects/{project}/access", {"agentId": new_agent(workspace)["id"], "role": role}
     )
     assert response.status_code == 201, response.text
     found: dict[str, Any] = response.json()
@@ -29,10 +42,10 @@ def test_only_owners_handle_accesses(workspace: Workspace, role: str) -> None:
     access = bind(workspace, project)
     person = workspace.member(role)
     status = 404 if role == "outsider" else 403
-    key = str(uuid.uuid4())
+    agent = new_agent(workspace)["id"]
     for method, path, body in (
         ("GET", f"/api/projects/{project}/access", None),
-        ("POST", f"/api/projects/{project}/access", {"keyId": key, "role": "worker"}),
+        ("POST", f"/api/projects/{project}/access", {"agentId": agent, "role": "worker"}),
         ("POST", f"/api/projects/access/{access['id']}/releases", {"taskId": task["id"]}),
         ("DELETE", f"/api/projects/access/{access['id']}", None),
     ):
@@ -54,42 +67,65 @@ def test_changes_need_the_csrf_token(workspace: Workspace) -> None:
     response = workspace.owner.request(
         "POST",
         f"/api/projects/{project}/access",
-        {"keyId": str(uuid.uuid4()), "role": "worker"},
+        {"agentId": str(uuid.uuid4()), "role": "worker"},
         csrf=False,
     )
     assert response.status_code == 403
 
 
-def test_a_key_has_one_active_access_per_project(workspace: Workspace) -> None:
+def test_an_agent_has_one_active_access_per_project(workspace: Workspace) -> None:
     project = create_project(workspace.owner, workspace.id)
     other = create_project(workspace.owner, workspace.id, "Shop")
-    key = str(uuid.uuid4())
+    agent = new_agent(workspace, "ada", name="Ada")
     path = f"/api/projects/{project}/access"
-    first = workspace.owner.post(path, {"keyId": key, "role": "worker", "label": " Connector "})
+    first = workspace.owner.post(path, {"agentId": agent["id"], "role": "worker"})
     assert first.status_code == 201
-    assert first.json()["label"] == "Connector"
-    again = workspace.owner.post(path, {"keyId": key, "role": "manager"})
+    # The access names its agent and keeps its name as the label of the history; it has no key.
+    body = first.json()
+    assert (body["label"], body["keyId"]) == ("Ada", None)
+    assert body["agent"] == {
+        "id": agent["id"],
+        "handle": "ada",
+        "name": "Ada",
+        "color": agent["color"],
+        "role": "editor",
+        "disabled": False,
+    }
+    again = workspace.owner.post(path, {"agentId": agent["id"], "role": "manager"})
     assert again.status_code == 409
     assert again.json()["detail"]["code"] == "access_exists"
     # In another project, and after the first one was revoked, it may.
-    body = {"keyId": key, "role": "worker"}
-    assert workspace.owner.post(f"/api/projects/{other}/access", body).status_code == 201
+    worker = {"agentId": agent["id"], "role": "worker"}
+    assert workspace.owner.post(f"/api/projects/{other}/access", worker).status_code == 201
     workspace.owner.delete(f"/api/projects/access/{first.json()['id']}")
-    assert workspace.owner.post(path, body).status_code == 201
+    assert workspace.owner.post(path, worker).status_code == 201
     listed = workspace.owner.get(path).json()["accesses"]
-    assert [(a["keyId"], a["active"]) for a in listed] == [(key, True), (key, False)]
+    assert [(a["agent"]["handle"], a["active"]) for a in listed] == [("ada", True), ("ada", False)]
 
 
-def test_roles_and_labels_are_checked(workspace: Workspace) -> None:
+def test_roles_and_agents_are_checked(workspace: Workspace, app: TestClient) -> None:
     project = create_project(workspace.owner, workspace.id)
     path = f"/api/projects/{project}/access"
-    key = str(uuid.uuid4())
-    assert workspace.owner.post(path, {"keyId": key, "role": "owner"}).status_code == 422
-    assert workspace.owner.post(path, {"keyId": "mp_x", "role": "worker"}).status_code == 422
-    long = workspace.owner.post(path, {"keyId": key, "role": "worker", "label": "x" * 101})
-    assert long.status_code == 422
-    control = workspace.owner.post(path, {"keyId": key, "role": "worker", "label": "a\nb"})
-    assert control.status_code == 422
+    agent = new_agent(workspace)["id"]
+    assert workspace.owner.post(path, {"agentId": agent, "role": "owner"}).status_code == 422
+    assert workspace.owner.post(path, {"agentId": "ada", "role": "worker"}).status_code == 422
+
+    def refused(agent_id: str) -> str:
+        response = workspace.owner.post(path, {"agentId": agent_id, "role": "worker"})
+        assert response.status_code == 422, response.text
+        code: str = response.json()["detail"]["code"]
+        return code
+
+    # An agent there is not, one of another workspace, and a disabled one are not admitted.
+    assert refused(str(uuid.uuid4())) == "agent_unknown"
+    elsewhere = new_workspace(app, "Elsewhere")
+    assert refused(new_agent(elsewhere)["id"]) == "agent_unknown"
+    disabled = new_agent(workspace)["id"]
+    changed = workspace.owner.patch(
+        f"/api/workspaces/{workspace.id}/agents/{disabled}", {"disabled": True}
+    )
+    assert changed.status_code == 200, changed.text
+    assert refused(disabled) == "agent_disabled"
 
 
 def test_what_may_be_released(workspace: Workspace) -> None:

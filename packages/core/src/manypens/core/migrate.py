@@ -14,7 +14,7 @@ a section per chain (`alembic -n core ...`, `alembic -n draw ...`) that leads to
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from alembic import command
@@ -105,6 +105,18 @@ def alembic_config(settings: Settings | None = None, chain: Chain | None = None)
     return config
 
 
+# A migration that changes data in a way the operator should know about (something ended, merged, or left out) says so
+# in a line of text that it appends to the list in the attributes of the configuration under this name:
+# `op.get_context().config.attributes.setdefault("notes", []).append("...")`. `manypens migrate` prints the lines
+# under the line of the chain.
+NOTES = "notes"
+
+
+def notes_of(config: Config) -> list[str]:
+    """The lines the migrations that ran with `config` said about the data (NOTES)."""
+    return [str(line) for line in config.attributes.get(NOTES, [])]
+
+
 def current_revision(settings: Settings, chain: Chain | None = None) -> str | None:
     """The revision of a chain (the platform without `chain`) in the database; None if it has none yet."""
     chain = chain or core_chain()
@@ -145,8 +157,12 @@ class Step:
     before: str | None  # revision before, None for tables that did not exist yet
     after: str | None
     applied: int  # number of migrations that ran
+    notes: list[str] = field(default_factory=list)  # what the migrations said about the data (NOTES)
 
     def summary(self) -> str:
+        return "\n".join([self._done(), *(f"  {note}" for note in self.notes)])
+
+    def _done(self) -> str:
         count = f"{self.applied} migration{'s' if self.applied != 1 else ''}"
         if self.chain == CORE:
             if not self.applied:
@@ -198,8 +214,9 @@ def failed(settings: Settings, chain: Chain, revision: str | None, exc: Exceptio
 def _upgrade(settings: Settings, chain: Chain) -> Step:
     # A database that cannot be reached fails here already (OperationalError, manypens.cli says so).
     before = check_known(settings, chain)
+    config = alembic_config(settings, chain)
     try:
-        command.upgrade(alembic_config(settings, chain), "head")
+        command.upgrade(config, "head")
     except ConfigError:
         raise
     except Exception as exc:
@@ -208,7 +225,7 @@ def _upgrade(settings: Settings, chain: Chain) -> Step:
     after = current_revision(settings, chain)
     script = ScriptDirectory.from_config(alembic_config(chain=chain))
     applied = 0 if before == after else len(list(script.iterate_revisions(after, before)))
-    return Step(chain=chain.name, before=before, after=after, applied=applied)
+    return Step(chain=chain.name, before=before, after=after, applied=applied, notes=notes_of(config))
 
 
 def check_all(settings: Settings, found: list[Chain]) -> None:
@@ -441,9 +458,9 @@ def plan(settings: Settings, target: str, chain_name: str | None = None) -> Plan
     return Plan(chain, current, goal, up=[], down=down)
 
 
-def go(settings: Settings, chosen: Plan) -> None:
-    """Applies a plan (see `plan`): upgrades or downgrades its chain to the target. Raises ConfigError if a migration
-    fails."""
+def go(settings: Settings, chosen: Plan) -> list[str]:
+    """Applies a plan (see `plan`): upgrades or downgrades its chain to the target, and returns what the migrations
+    said about the data (NOTES). Raises ConfigError if a migration fails."""
     config = alembic_config(settings, chosen.chain)
     try:
         if chosen.down:
@@ -455,3 +472,4 @@ def go(settings: Settings, chosen: Plan) -> None:
     except Exception as exc:
         log.debug("The migrations of the chain %s failed", chosen.chain.name, exc_info=True)
         raise ConfigError(failed(settings, chosen.chain, chosen.current, exc, alone=True)) from None
+    return notes_of(config)

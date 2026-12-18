@@ -210,7 +210,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     assert "manypens: The database was migrated from a new database to revision core_0004" in log
     assert "manypens: The tables of the tool draw were created at revision draw_0002" in log
     assert "manypens: The tables of the tool notes were created at revision notes_0001" in log
-    assert "manypens: The tables of the tool projects were created at revision projects_0014" in log
+    assert "manypens: The tables of the tool projects were created at revision projects_0015" in log
     assert (
         log.index("tool draw were created")
         < log.index("tool notes were created")
@@ -220,7 +220,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     assert found["alembic_version"] == ["core_0004"]
     assert found["draw_alembic_version"] == ["draw_0002"]
     assert found["notes_alembic_version"] == ["notes_0001"]
-    assert found["projects_alembic_version"] == ["projects_0014"]
+    assert found["projects_alembic_version"] == ["projects_0015"]
     assert {"notes_notes", "draw_boards", "projects_projects", "accounts"} <= set(found)
     check = python(CHECK, server)
     assert check.returncode == 0, check.stderr[-3000:]

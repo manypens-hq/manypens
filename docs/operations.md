@@ -317,6 +317,18 @@ What a board file does not hold: members and roles, access keys, read links,
 and the action log. Those belong to the workspace and the installation, not
 to the board.
 
+## Updating Projects to agents
+
+With ManyPens Projects installed, the update to 0.4.0 moves the accesses of Projects from access
+keys to agents (the migration `projects_0015`, see [Projects](projects.md#accesses-move-to-agents-projects_0015)).
+Before it, take a backup and look at the labels of the accesses on the page Access of each
+project: each label and role becomes an agent, whose handle is made of the label and stays (its
+name can be changed afterwards). `manypens migrate`, or the start of the new version, lists under
+the line of `projects` how many agents it created and took over, and each access that ended
+because its agent had an older one in the project. Then every client of Projects calls
+`agent_start` with its agent before its first Projects call, including the main session with the
+key of its manager access.
+
 ## Going back to an earlier version
 
 A newer version of ManyPens migrates the database when it starts, and an
@@ -348,7 +360,8 @@ chain; `--yes` goes on without asking, for scripts. Nothing changes when:
   as the OAuth connections when `core_0002` is undone, or the mark of the
   reset links an administrator created when `core_0003` is undone, or the
   agents when `core_0004` is undone (the entries of the action log stay, as
-  entries of their keys). The list
+  entries of their keys), or the accesses of Projects made for agents that no
+  key could take over when `projects_0015` is undone. The list
   names them. `--discard` goes back all the same and deletes them; it does
   not replace the confirmation (`--yes --discard` in a script).
 - a migration to undo does not say what its downgrade deletes (an extension

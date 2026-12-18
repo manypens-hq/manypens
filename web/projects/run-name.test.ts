@@ -79,7 +79,7 @@ describe("plan text", () => {
     expect(planText("en", entry("released", { worker }))).toBe(`${by} released T-4 to Workers`);
     expect(planText("en", entry("withdrawn", { worker }))).toBe(`${by} withdrew the release of T-4 to Workers`);
     expect(planText("en", entry("released", { worker: { id: "w", label: "" } }))).toBe(
-      `${by} released T-4 to the worker access`,
+      `${by} released T-4 to the worker agent`,
     );
     expect(planText("de", entry("released", { worker }))).toContain("Main-Session (Planner)");
   });

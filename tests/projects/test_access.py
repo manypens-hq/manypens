@@ -19,9 +19,9 @@ from sqlalchemy import select
 
 from manypens.core.models import AgentAction
 from manypens.projects import access as rules
-from manypens.projects.mcp_tools import NO_ACCESS, RUN_ENDED
+from manypens.projects.mcp_tools import NEEDS_AGENT, NO_ACCESS, RUN_ENDED
 from manypens.projects.models import DONE, Release, Run, Task
-from projects.agents import Agent, Result, access_key, connection
+from projects.agents import Agent, Result, access_key, act_as, connection, grant, start_as
 from projects.support import LiveClient, Person, Workspace, new_workspace
 from projects.test_work_items import create_mission, create_project, create_task
 
@@ -68,7 +68,12 @@ class Scene:
 
 
 def bind(owner: Person, project: str, agent: Agent, role: str) -> str:
-    response = owner.post(f"/api/projects/{project}/access", {"keyId": agent.key_id, "role": role})
+    """Admit the agent the client acts as (a new one named like its key, if it acts as none yet)
+    to the project with the role; the ID of the access."""
+    act_as(owner, agent)
+    response = owner.post(
+        f"/api/projects/{project}/access", {"agentId": agent.agent_id, "role": role}
+    )
     assert response.status_code == 201, response.text
     access_id: str = response.json()["id"]
     return access_id
@@ -276,10 +281,10 @@ def test_worker_and_manager_tools_refuse_the_other_access(scene: Scene) -> None:
         scene.manager.call("projects_context", {"context": "T-1", "run_token": token}),
     ):
         assert call.is_error
-        assert "use the worker connection" in call.text
+        assert "use the worker agent" in call.text
     refused = scene.worker.call("projects_overview")
     assert refused.is_error
-    assert "use the manager connection" in refused.text
+    assert "use the manager agent" in refused.text
 
     overview = scene.manager.call("projects_overview")
     assert not overview.is_error, overview.text
@@ -349,32 +354,128 @@ def test_other_projects_and_workspaces_are_not_found(scene: Scene) -> None:
     assert read(stranger, "T-2", token).text == RUN_ENDED
     assert read(scene.worker, "T-2", stranger_token).text == RUN_ENDED
 
-    # An owner of the other workspace who binds the connection of the first one to a project
-    # there admits it to nothing: a key only acts in its own workspace.
-    bind(other.owner, elsewhere, scene.worker, "worker")
+    # An owner of the other workspace cannot admit an agent of the first one to a project there:
+    # an agent only acts in its own workspace.
+    for agent in (
+        scene.worker,
+        act_as(scene.owner, access_key(scene.owner, scene.workspace.id, "Loose key")),
+    ):
+        refused = other.owner.post(
+            f"/api/projects/{elsewhere}/access", {"agentId": agent.agent_id, "role": "worker"}
+        )
+        assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "agent_unknown")
     result = scene.worker.call("projects_start", {"context": "T-2"})
     assert result.is_error
     assert result.text == "T-2 not found"
-    # A key with no access in its own workspace stays without access, however many owners of
-    # other workspaces bind it.
-    loose = access_key(scene.owner, scene.workspace.id, "Loose key")
-    bind(other.owner, elsewhere, loose, "worker")
-    assert loose.call("projects_start", {"context": "T-1"}).text == NO_ACCESS
 
 
 def test_a_key_without_access_is_refused(scene: Scene) -> None:
+    # A key that acts as no agent is told to start as one; an agent without an access is refused.
     loose = access_key(scene.owner, scene.workspace.id, "Loose key")
-    for tool, args in (
+    calls: tuple[tuple[str, dict[str, Any]], ...] = (
         ("projects_start", {"context": "T-1"}),
         ("projects_context", {"context": "T-1", "run_token": "x"}),
         ("projects_overview", {}),
-    ):
+    )
+    for tool, args in calls:
+        result = loose.call(tool, args)
+        assert result.is_error
+        assert result.text == NEEDS_AGENT
+    act_as(scene.owner, loose)
+    for tool, args in calls:
         result = loose.call(tool, args)
         assert result.is_error
         assert result.text == NO_ACCESS
     access = bind(scene.owner, scene.project, loose, "worker")
     scene.release("T-1", access=access)
     start(loose, "T-1")
+
+
+def test_a_session_works_as_the_agent_its_start_prompt_names(scene: Scene) -> None:
+    # The owner makes the agent Ada, lets a key act as it, and admits it to the project as worker.
+    key = access_key(scene.owner, scene.workspace.id, "Laptop")
+    made = scene.owner.post(
+        f"/api/workspaces/{scene.workspace.id}/agents",
+        {"handle": "ada", "name": "Ada", "role": "editor"},
+    )
+    assert made.status_code == 201, made.text
+    ada = made.json()["id"]
+    grant(scene.owner, key, ada)
+    admitted = scene.owner.post(
+        f"/api/projects/{scene.project}/access", {"agentId": ada, "role": "worker"}
+    )
+    assert admitted.status_code == 201, admitted.text
+    access = admitted.json()
+    assert (access["label"], access["agent"]["handle"], access["keyId"]) == ("Ada", "ada", None)
+    scene.release("T-3", access=access["id"])
+    # The start prompt for the access names its agent before the context.
+    prompt = scene.owner.get(
+        f"/api/projects/tasks/{scene.tasks['T-3']['id']}/start-prompt?access={access['id']}"
+    )
+    assert prompt.status_code == 200, prompt.text
+    text = prompt.json()["prompt"]
+    assert text.index("`agent_start` with the agent `ada`") < text.index("`projects_start`")
+    # Without agent_start the key (which may act as an agent now) is told to start as one; then it
+    # works as Ada.
+    refused = key.call("projects_start", {"context": "T-3"})
+    assert refused.is_error
+    assert "agent_start" in refused.text
+    started = key.call("agent_start", {"agent": "ada"})
+    assert not started.is_error, started.text
+    assert started.data is not None
+    key.agent_token = started.data["agent_token"]
+    run_id, token = start(key, "T-3")
+    # The main session, an agent too, may answer and listens.
+    act_as(scene.owner, scene.manager)
+    allowed = scene.owner.patch(f"/api/projects/access/{scene.manager_access}", {"mayAnswer": True})
+    assert allowed.status_code == 200, allowed.text
+    assert not scene.manager.call("projects_inbox", {}).is_error
+    report = key.call(
+        "projects_report", {"run_token": token, "about": "T-3", "kind": "start", "text": "Go."}
+    )
+    assert not report.is_error, report.text
+    asked = key.call(
+        "projects_ask",
+        {"run_token": token, "about": "T-3", "question": "Blue?", "options": ["Yes", "No"]},
+    )
+    assert not asked.is_error, asked.text
+    assert asked.data is not None
+    question = asked.data["question_id"]
+    with scene.client.app.state.sessionmaker() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        assert run is not None
+        assert (run.access_label, str(run.key_id)) == ("Ada", key.key_id)
+    # The main session answers; the worker picks the answer up with its next poll.
+    answered = scene.manager.call("projects_answer", {"question": question, "option": 0})
+    assert not answered.is_error, answered.text
+    polled = key.call("projects_poll", {"run_token": token})
+    assert not polled.is_error, polled.text
+    assert polled.data is not None
+    assert [(a["question_id"], a["option_text"]) for a in polled.data["answers"]] == [
+        (question, "Yes")
+    ]
+
+
+def test_a_run_token_works_for_the_agent_of_its_run_only(scene: Scene) -> None:
+    # One key acts as two worker agents of the project: the token of a run as one of them does not
+    # work while the key acts as the other.
+    _, token = start(scene.worker, "T-1")
+    first = scene.worker.handle
+    second = act_as(
+        scene.owner, access_key(scene.owner, scene.workspace.id, "Other"), "Second worker"
+    )
+    bind(scene.owner, scene.project, second, "worker")
+    assert second.agent_id is not None
+    assert second.handle is not None
+    grant(scene.owner, scene.worker, second.agent_id)
+    start_as(scene.worker, second.agent_id, second.handle)
+    result = read(scene.worker, "T-1", token)
+    assert (result.is_error, result.text) == (True, RUN_ENDED)
+    assert first is not None
+    again = scene.worker.call("agent_start", {"agent": first})
+    assert again.data is not None, again.text
+    scene.worker.agent_token = again.data["agent_token"]
+    assert reached(scene.worker, "T-1", token)
 
 
 # --- Revoking -------------------------------------------------------------------------------------

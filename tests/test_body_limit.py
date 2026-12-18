@@ -52,7 +52,6 @@ from manypens.draw import images
 from manypens.main import create_app
 from manypens.projects import bodies
 from manypens.projects.models import (
-    ACCESS_LABEL_MAX,
     ANSWER_TEXT_MAX,
     BRANCH_MAX,
     MESSAGE_TEXT_MAX,
@@ -279,9 +278,8 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
         # ManyPens Projects (the lengths of the fields in manypens.projects.models)
         ("POST", f"/api/projects/tasks/{ids['task']}/move"): {"projectId": str(uuid.uuid4())},
         ("POST", f"/api/projects/{ids['project']}/access"): {
-            "keyId": str(uuid.uuid4()),
+            "agentId": str(uuid.uuid4()),
             "role": "manager",
-            "label": escaped(ACCESS_LABEL_MAX),
         },
         ("PATCH", f"/api/projects/access/{ids['access']}"): {
             "mayPlan": True,

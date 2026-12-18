@@ -28,9 +28,9 @@ from projects.test_links import patch_mission, patch_task
 from projects.test_reports import answer, asked, reported
 from projects.test_work_items import create_mission, create_project, create_task
 
-HEAD = "projects_0014"
+HEAD = "projects_0015"
 CHAIN = "projects"
-REVISIONS = [f"projects_{n:04d}" for n in range(1, 15)]
+REVISIONS = [f"projects_{n:04d}" for n in range(1, 16)]
 
 
 @contextmanager
@@ -80,7 +80,7 @@ def test_the_command_goes_back_one_step_and_to_base_and_up_again(settings: Setti
     tables = projects_tables(settings)
     back = manypens(settings, "migrate", "--chain", CHAIN, "--to", "projects_0013", "--yes")
     assert back.returncode == 0, back.stderr
-    assert "went back from revision projects_0014 to revision projects_0013" in back.stdout
+    assert "went back from revision projects_0015 to revision projects_0013" in back.stdout
     assert tables - projects_tables(settings) == {"projects_workspace_settings"}
 
     down = manypens(settings, "migrate", "--chain", CHAIN, "--to", "base", "--yes")
@@ -227,6 +227,7 @@ def test_the_way_back_names_what_each_migration_deletes(
     plan = migrate.plan(settings, migrate.BASE, CHAIN)
     assert plan.unchecked == []
     assert dict(plan.losses) == {
+        "projects_0015": ["the agents of 2 accesses of projects"],
         "projects_0014": ["1 setting of quiet hours"],
         "projects_0013": [
             "1 change to the plan",
@@ -271,7 +272,10 @@ def test_the_way_back_names_what_each_migration_deletes(
     }
     # One step back names only what that step deletes.
     step = migrate.plan(settings, "projects_0013", CHAIN)
-    assert step.losses == [("projects_0014", ["1 setting of quiet hours"])]
+    assert step.losses == [
+        ("projects_0015", ["the agents of 2 accesses of projects"]),
+        ("projects_0014", ["1 setting of quiet hours"]),
+    ]
 
     # The command refuses to lose it unless told so, and then goes back over it.
     refused = manypens(settings, "migrate", "--chain", CHAIN, "--to", "projects_0012", "--yes")

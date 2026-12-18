@@ -96,7 +96,7 @@ def test_people_answer_in_the_dashboard(browser: Browser, live: LiveClient) -> N
     # answers stand at their questions, not as entries of their own.
     expect(history.locator('[data-type="answer"]')).to_have_count(0)
     expect(page.get_by_test_id("plan-change")).to_have_text(
-        ["owner released T-1 to the worker access", "owner released M-1 to the worker access"]
+        ["owner released T-1 to Coding agent", "owner released M-1 to Coding agent"]
     )
     reports = history.locator('[data-type="report"]')
     expect(reports).to_have_count(3)

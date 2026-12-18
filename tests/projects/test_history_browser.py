@@ -33,11 +33,9 @@ def test_every_member_reads_who_released_the_task(
     browser: Browser, live: LiveClient, scene: Scene, role: str
 ) -> None:
     page = task_page(browser, live, scene, role)
-    expect(page.get_by_test_id("plan-change")).to_have_text(
-        ["owner released T-1 to the worker access"]
-    )
+    expect(page.get_by_test_id("plan-change")).to_have_text(["owner released T-1 to Coding agent"])
     page.goto(f"/projects/m/{scene.mission['id']}")
     page.get_by_test_id("tab-history").click()
     expect(page.get_by_test_id("plan-change")).to_have_text(
-        ["owner released T-1 to the worker access", "owner released M-1 to the worker access"]
+        ["owner released T-1 to Coding agent", "owner released M-1 to Coding agent"]
     )

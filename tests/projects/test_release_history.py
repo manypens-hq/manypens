@@ -189,7 +189,7 @@ def test_a_release_of_the_main_session_shows_once(scene: Scene) -> None:
     assert found[0]["by"] == {"kind": "main_session", "label": "Main session"}
     with scene.client.app.state.sessionmaker() as db:
         assert db.scalar(select(func.count()).select_from(PlanChange)) == 1
-    # The page Access names the worker access of the release with its label, as for people.
+    # The page Agents names the worker access of the release with its label, as for people.
     listed = scene.owner.get(f"/api/projects/{scene.project}/access").json()["releases"]
     [made] = [r for r in listed if r["context"]["ref"] == "T-2"]
     assert (made["accessId"], made["accessLabel"]) == (scene.worker_access, LABEL)

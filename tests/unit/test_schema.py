@@ -112,7 +112,7 @@ def test_alembic_check_finds_no_difference_after_upgrade(engine, chain):
 
 
 def test_every_chain_has_its_own_start_migration_and_version_table(engine):
-    assert versions(engine) == {"core": ["core_0004"], "draw": ["draw_0002"], "projects": ["projects_0014"]}
+    assert versions(engine) == {"core": ["core_0004"], "draw": ["draw_0002"], "projects": ["projects_0015"]}
 
 
 def test_downgrade_removes_every_table_and_upgrade_restores_them(engine):

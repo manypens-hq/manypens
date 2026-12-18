@@ -54,7 +54,7 @@ def test_a_task_prompt_carries_its_title_description_and_notes(scene: Scene) -> 
     english = dashboard_prompt(scene, "en", "T-3")
     assert english == "\n\n".join(
         [
-            general_part("en", "T-3"),
+            general_part("en", "T-3", scene.worker.handle),
             "**Assignment \u2013 T-3: Choose the colors**",
             "Pick **two** colors.",
             "**Notes for the worker**\nBranch feat/colors.\nNo new fonts.",
@@ -63,7 +63,7 @@ def test_a_task_prompt_carries_its_title_description_and_notes(scene: Scene) -> 
     german = dashboard_prompt(scene, "de", "T-3")
     assert german == "\n\n".join(
         [
-            general_part("de", "T-3"),
+            general_part("de", "T-3", scene.worker.handle),
             locale_text("de", "prompt.assignment").format(ref="T-3", title="Choose the colors"),
             "Pick **two** colors.",
             locale_text("de", "prompt.notes") + "\nBranch feat/colors.\nNo new fonts.",
@@ -78,7 +78,10 @@ def test_a_task_prompt_carries_its_title_description_and_notes(scene: Scene) -> 
 
 def test_without_description_and_notes_only_the_title_follows(scene: Scene) -> None:
     assert dashboard_prompt(scene, "en", "T-3") == "\n\n".join(
-        [general_part("en", "T-3"), "**Assignment \u2013 T-3: Choose the colors**"]
+        [
+            general_part("en", "T-3", scene.worker.handle),
+            "**Assignment \u2013 T-3: Choose the colors**",
+        ]
     )
 
 
@@ -86,7 +89,7 @@ def test_a_mission_prompt_lists_its_open_tasks(scene: Scene) -> None:
     assert change(scene, "M-1", goal="Live by *Friday*.").status_code == 200
     assert dashboard_prompt(scene, "en", "M-1") == "\n\n".join(
         [
-            general_part("en", "M-1"),
+            general_part("en", "M-1", scene.worker.handle),
             "**Assignment \u2013 M-1: Launch**",
             "Live by *Friday*.",
             "Open tasks of the mission:\n- T-1 Write the start page\n- T-2 Write the price page",
@@ -119,7 +122,7 @@ def test_a_long_description_is_shortened_with_a_pointer_to_the_context(scene: Sc
     assert change(scene, "T-3", description=words).status_code == 200
     prompt = dashboard_prompt(scene, "en", "T-3")
     head, assignment = prompt.split("**Assignment \u2013 T-3: Choose the colors**\n\n")
-    assert head == general_part("en", "T-3") + "\n\n"
+    assert head == general_part("en", "T-3", scene.worker.handle) + "\n\n"
     shown, pointer = assignment.rsplit("\n", 1)
     assert pointer == "\u2026 (shortened; read the whole text with `projects_context`)"
     # Cut at a space within the limit, so no word is cut in half.
@@ -231,7 +234,7 @@ def test_every_member_reads_the_prompt_and_reading_releases_nothing(scene: Scene
             f"/api/projects/tasks/{item_id(scene, 'T-2')}/start-prompt?language=de"
         )
         assert response.status_code == 200, response.text
-        assert response.json()["prompt"].startswith(general_part("de", "T-2"))
+        assert response.json()["prompt"].startswith(general_part("de", "T-2", scene.worker.handle))
     assert len(scene.overview()["releases"]) == released
     outsider = scene.workspace.outsider.get(
         f"/api/projects/missions/{item_id(scene, 'M-1')}/start-prompt"

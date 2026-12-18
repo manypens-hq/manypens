@@ -16,18 +16,22 @@ delete a project. The REST API is under `/api/projects`.
 ## Agents: access, releases, and runs
 
 Agents use Projects through the MCP server of ManyPens (`/mcp`), with an access key or an OAuth
-connection of the workspace; the platform checks the key on every call. In Projects, three things
-decide what a key reaches:
+connection of the workspace; the platform checks the key on every call. Projects works with the
+agents of the workspace (see [MCP](mcp.md#agents)): a session first calls `agent_start` with the
+handle of its agent and then gives the `agent_token` it returns in every call. A call without an
+agent is refused by every Projects tool. In Projects, three things decide what an agent reaches:
 
-- **Access.** An owner admits a key to a project with a role ("Access" on the page of the
-  project): `worker` for the connection that the coding sessions share, `manager` for a key of its
-  own that the main session uses. The keys and connections themselves are created and revoked on
-  the page of the workspace in ManyPens (`/w/<id>/keys`), which the page Access links to. A key
-  without an access is refused by every Projects tool; a worker tool refuses a manager access and
-  the other way round. Revoking the key in the workspace, or the access in Projects, stops it at
-  the next call.
+- **Access.** An owner admits an agent to a project with a role ("Agents" on the page of the
+  project): `worker` for the agent of the coding sessions, `manager` for the agent of the main
+  session. An agent has one active access per project. Which keys and connections may act as an
+  agent is set on the page of the keys of the workspace (`/w/<id>/keys`), which the page Agents
+  links to; the card of an access names them and warns when none may, or when the agent is
+  disabled. An agent without an access is refused by every Projects tool; a worker tool refuses a
+  manager access and the other way round. Revoking the key in the workspace, taking the agent from
+  the key, disabling the agent, or revoking the access in Projects stops it at the next call. A
+  call works with the lower of the roles of the key and the agent.
 - **Release.** A worker access enters only the missions and tasks released to it. Copying the
-  start prompt of a mission or a task releases it to the chosen worker access, and the page Access
+  start prompt of a mission or a task releases it to the chosen worker access, and the page Agents
   releases one by its ID (`T-12`, `M-3`); it lists the releases, offers those without a run for
   seven days for cleaning up, and revokes them. A release ends by itself when its task is done
   (for a mission: when all of its tasks are done, also when its last open task moves out).
@@ -37,10 +41,13 @@ decide what a key reaches:
   tasks in it. Contexts out of reach are "not found", like contexts that do not exist. Owners see
   every run and may end it.
 
-All sessions with the same connection are one key for the platform, so a session that starts a
-run in another released context gets that run; every run shows on the page Access and on the page
-of its context. The start prompt names the context only and holds no key: the session signs in
-with its connection, and the token comes from `projects_start`.
+All sessions of one agent share its access, so a session that starts a run in another released
+context gets that run; every run shows on the page Agents and on the page of its context. A
+`run_token` works only with the key it was started with and only while that key acts as the
+agent of the run. The start prompt names the agent of the chosen worker access and the context,
+and holds no key: the session signs in with its connection, calls `agent_start` with that agent,
+and gets the token from `projects_start`. The history names the agent of a report, a question,
+or a change of the main session; a new access keeps the name of its agent as its label.
 
 MCP tools: `projects_start`, `projects_context`, `projects_focus`, `projects_report`,
 `projects_ask`, `projects_poll`, `projects_ack`, and `projects_get` (worker); `projects_overview`,
@@ -176,8 +183,8 @@ which run picked it up when.
 
 ## The main session plans
 
-On the page Access the owner switches on "May plan" for a manager access (it is off for a new one).
-With it, and with a key of the editor role, the main session plans the project:
+On the page Agents the owner switches on "May plan" for a manager access (it is off for a new one).
+With it, and with the editor role, the main session plans the project:
 `projects_create_mission` and `projects_create_task` create a mission (`M-<n>`) or an open task
 (`T-<n>`, in a mission or in none), `projects_update_mission` and `projects_update_task` change the
 title or the description of one (also of a task that is done; its state, mission, and number stay),
@@ -195,14 +202,14 @@ Planning deletes nothing, sets no state, releases nothing to a manager access, a
 context that is done; nothing outside the project of its manager access is found.
 Worker accesses and their runs never plan. Every change is in the action log and, with the main
 session as its author, in the history of the missions and tasks it touched; the pages of a mission
-and a task say who created it, and the page Access says who released a context and who withdrew the
+and a task say who created it, and the page Agents says who released a context and who withdrew the
 release. A release a person made is in the history as well, with that person as its author (an
 account deleted since is named by no one); who revoked a release by hand is not stored.
 
 ## The main session closes
 
-On the page Access the owner switches on "May close" for a manager access (it is off for a new one,
-and apart from "May plan" and "May answer"). With it, and with a key of the editor role, the main
+On the page Agents the owner switches on "May close" for a manager access (it is off for a new one,
+and apart from "May plan" and "May answer"). With it, and with the editor role, the main
 session closes a mission or a task with `projects_set_state` (`context`, `state` done) and opens it
 again (`state` open), as people do in the dashboard. Closing a task ends its releases with the runs
 in it, and those of its mission once every task there is done; closing a mission ends its releases
@@ -223,8 +230,8 @@ close, and the other way round, and each refusal names the switch it lacks.
 
 ## The main session answers
 
-On the page Access the owner switches on "May answer" for a manager access (it is off for a new
-one). With it, and with a key of the editor role, the main session answers the questions of runs
+On the page Agents the owner switches on "May answer" for a manager access (it is off for a new
+one). With it, and with the editor role, the main session answers the questions of runs
 first. It listens with `projects_inbox`: the open questions with their deadline, the new entries,
 and `next_poll_s` (2 minutes while a question waits for it, 5 minutes while questions for people
 are open, 10 otherwise); every call of a manager tool counts as the main session being active.
@@ -333,6 +340,34 @@ placeholders of the Compose files; without the entry under `environment` the con
 see it, and the quiet hours of workspaces that have not set their own run in UTC.
 `docker compose exec manypens printenv MP_PROJECTS_TIMEZONE` shows what the container has.
 
+## Accesses move to agents (projects_0015)
+
+The migration `projects_0015` gives every active access an agent of the workspace; before it, an
+access belonged to an access key and had a free label. It needs the agents of the platform
+(`core_0004`), and `manypens migrate` runs it after them:
+
+1. Each label and role of a workspace becomes one agent (labels are compared without case and
+   extra spaces): its name is the label, its handle is made of the label (umlauts written out,
+   `-2`, `-3` … when the handle is taken), its role is `editor`, its instructions are empty. An
+   access without a label gets an agent per key and role, with the handle `agent-<n>`, named like
+   the key ("Agent <n>" when the key is gone). An agent that a
+   person made before with that handle, or with the label as its name, takes the group instead
+   of a new one; a disabled agent never does.
+2. The same label as worker and as manager makes two agents (the manager one gets `-manager` in
+   its handle).
+3. Every key of an access of the group may act as its agent from then on (`agent_keys`); a key
+   that is gone is left out. The switches of a manager access stay as they were.
+4. When one agent has several active accesses to one project, the oldest stays with its switches
+   (may plan, may answer, may close). The others end with their open runs and their switches;
+   their active releases end, and the oldest access gets a release for each context it lacked.
+5. An access that ended before keeps its label and gets no agent.
+
+`manypens migrate` names the agents it created and took over and every access that ended, under
+the line of the chain. After it, a key works with Projects only as an agent: a client calls
+`agent_start` with the handle of its agent (the page Agents of the project and `agent_list` name
+it) and gives `agent_token` in every call. The handle of an agent comes from the label of its
+accesses and stays; its name can be changed afterwards on the pages of the agents.
+
 ## Going back
 
 The tables of Projects are a chain of migrations of their own (`projects_0001` …). `manypens
@@ -344,6 +379,10 @@ counts is what the earlier schema cannot keep, such as projects, runs and what t
 answers, the switches of an access, notes for the worker, or the quiet hours of a workspace; what
 Projects works out again by itself (the interval given to a run, how far the main session read its
 inbox) or takes from other rows (the label of an access, the number of a mission) does not.
+Going back below `projects_0015` gives each access the key it had, and an access made for an agent
+the oldest key that may act as the agent; one with no such key, or whose key has another active
+access to the project, ends with its releases and runs, which the list names. The agents stay
+with the platform.
 
 Without Projects: take its tables back to `base` first (`manypens migrate --chain projects --to
 base`), then uninstall `manypens-projects`.

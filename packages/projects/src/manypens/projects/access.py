@@ -1,11 +1,13 @@
-"""Who may enter which context of a project with an access key, and the runs of agents in them.
+"""Which agent may enter which context of a project, and the runs of agents in them.
 
 Three levels decide about every call of an MCP tool of Projects:
 
-1. The access key (or OAuth connection) of the call, which the platform checks before the tool
-   runs: valid, of the workspace, with a role that allows the action.
-2. An access (`Access`) that admits the key to one project with the role `worker` or `manager`. A
-   key without one is refused; a worker tool refuses a manager access and the other way round.
+1. The access key (or OAuth connection) of the call and the agent it acts as, which the platform
+   checks before the tool runs: valid, of the workspace, with a role that allows the action (the
+   lower of the roles of the key and the agent). Projects refuses a call that acts as no agent.
+2. An access (`Access`) that admits the agent to one project with the role `worker` or `manager`.
+   An agent without one is refused; a worker tool refuses a manager access and the other way
+   round.
 3. A run (`Run`) for a worker: `projects_start` opens one in a context released to the access
    (`Release`) and gives its token once. Every further worker call names the token and reaches only
    the context of its run: a task run its task, a mission run its mission and the tasks in it.
@@ -33,6 +35,7 @@ from sqlalchemy.orm import Session as DbSession
 from manypens.extensions import utcnow
 
 from .models import (
+    ACCESS_LABEL_MAX,
     DONE,
     WORKER,
     Access,
@@ -172,13 +175,14 @@ def context_done(db: DbSession, context: Context) -> bool:
 # --- Accesses -------------------------------------------------------------------------------------
 
 
-def accesses_of_key(db: DbSession, workspace_id: uuid.UUID, key_id: uuid.UUID) -> list[Access]:
-    """The active accesses of a key in its workspace (a key of another workspace has none here)."""
+def accesses_of_agent(db: DbSession, workspace_id: uuid.UUID, agent_id: uuid.UUID) -> list[Access]:
+    """The active accesses of an agent in its workspace (an agent of another workspace has none
+    here)."""
     return list(
         db.scalars(
             select(Access).where(
                 Access.workspace_id == workspace_id,
-                Access.key_id == key_id,
+                Access.agent_id == agent_id,
                 Access.revoked_at.is_(None),
             )
         )
@@ -186,13 +190,13 @@ def accesses_of_key(db: DbSession, workspace_id: uuid.UUID, key_id: uuid.UUID) -
 
 
 def access_for(
-    db: DbSession, workspace_id: uuid.UUID, key_id: uuid.UUID, project_id: uuid.UUID
+    db: DbSession, workspace_id: uuid.UUID, agent_id: uuid.UUID, project_id: uuid.UUID
 ) -> Access | None:
-    """The active access of a key to a project of its workspace."""
+    """The active access of an agent to a project of its workspace."""
     return db.scalar(
         select(Access).where(
             Access.workspace_id == workspace_id,
-            Access.key_id == key_id,
+            Access.agent_id == agent_id,
             Access.project_id == project_id,
             Access.revoked_at.is_(None),
         )
@@ -339,15 +343,19 @@ def end_done_missions(
 # --- Runs -----------------------------------------------------------------------------------------
 
 
-def start_run(db: DbSession, access: Access, context: Context) -> tuple[Run, str]:
-    """A new run of a worker access in a context; the run and its token (which is not stored)."""
+def start_run(
+    db: DbSession, access: Access, context: Context, key_id: uuid.UUID, label: str
+) -> tuple[Run, str]:
+    """A new run of a worker access in a context, started with the key `key_id` acting as the agent
+    of the access; the run and its token (which is not stored). The run keeps `label`, the name the
+    agent has now, as the label of its history."""
     token = new_token()
     now = utcnow()
     run = Run(
         workspace_id=access.workspace_id,
         access_id=access.id,
-        access_label=access.label,
-        key_id=access.key_id,
+        access_label=label[:ACCESS_LABEL_MAX],
+        key_id=key_id,
         mission_id=context.mission_id,
         task_id=context.task_id,
         token_hash=token_hash(token),
@@ -360,11 +368,16 @@ def start_run(db: DbSession, access: Access, context: Context) -> tuple[Run, str
 
 
 def run_for_token(
-    db: DbSession, workspace_id: uuid.UUID, key_id: uuid.UUID, token: object, ended: bool = False
+    db: DbSession,
+    workspace_id: uuid.UUID,
+    key_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    token: object,
+    ended: bool = False,
 ) -> Run | None:
-    """The run of the token, if it belongs to this key and has not ended (with `ended`, also if it
-    has); None otherwise (also for a token of another key, so that a token is of no use with any
-    other key)."""
+    """The run of the token, if the key started it as the agent of its access and it has not ended
+    (with `ended`, also if it has); None otherwise (also for a token of another key, or of another
+    agent of the same key, so that a token is of no use to anyone else)."""
     if not isinstance(token, str) or not token or len(token) > TOKEN_MAX:
         return None
     digest = token_hash(token)
@@ -372,6 +385,11 @@ def run_for_token(
     if run is None or not hmac.compare_digest(run.token_hash, digest):
         return None
     if run.workspace_id != workspace_id or run.key_id != key_id:
+        return None
+    # A run of a deleted access is found by its key alone: it is never used again (live_access),
+    # and the caller ends it.
+    access = None if run.access_id is None else db.get(Access, run.access_id)
+    if access is not None and access.agent_id != agent_id:
         return None
     if run.ended_at is not None and not ended:
         return None

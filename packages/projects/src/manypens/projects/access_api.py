@@ -1,11 +1,11 @@
-"""The accesses of a project over REST, under /api/projects: which access keys (and OAuth
-connections) are admitted to the project and with which role, which contexts are released to its
-worker accesses, and the runs in them. Only owners of the workspace see and change them; members
-read the runs of a mission or a task on its page.
+"""The accesses of a project over REST, under /api/projects: which agents of the workspace are
+admitted to the project and with which role, which contexts are released to its worker accesses,
+and the runs in them. Only owners of the workspace see and change them; members read the runs of a
+mission or a task on its page.
 
-A key is named by its ID only (the keys of the workspace are read by the web interface from the
-platform). An access of a key of another workspace, or of no key at all, admits nothing: the MCP
-tools only look at the accesses of the workspace of the key of a call."""
+An access names its agent; the agents themselves, and the keys and connections that may act as
+them, are managed by the platform (/api/workspaces/<id>/agents). The MCP tools only look at the
+accesses of the agent a call acts as."""
 
 from __future__ import annotations
 
@@ -18,10 +18,19 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session as DbSession
 
-from manypens.extensions import Account, Action, CurrentAccount, Db, error, require_csrf, utcnow
+from manypens.extensions import (
+    Account,
+    Action,
+    Agent,
+    CurrentAccount,
+    Db,
+    error,
+    require_csrf,
+    utcnow,
+)
 
 from . import access as rules
-from . import answering, pickup, planning, texts
+from . import answering, pickup, planning
 from .access import Context
 from .api import check_member, find_project, locked_project
 from .bell import bell_of
@@ -64,10 +73,28 @@ def context_link(context: Context | None) -> dict[str, Any] | None:
     }
 
 
-def access_json(access: Access) -> dict[str, Any]:
+def agent_json(agent: Agent | None) -> dict[str, Any] | None:
+    """The agent of an access as the page shows it; None for an access ended before agents."""
+    if agent is None:
+        return None
+    return {
+        "id": str(agent.id),
+        "handle": agent.handle,
+        "name": agent.name,
+        "color": agent.color,
+        "role": agent.role,
+        "disabled": agent.disabled_at is not None,
+    }
+
+
+def access_json(db: DbSession, access: Access) -> dict[str, Any]:
+    """An access with its agent."""
+    agent = None if access.agent_id is None else db.get(Agent, access.agent_id)
     return {
         "id": str(access.id),
-        "keyId": str(access.key_id),
+        "agent": agent_json(agent),
+        # The key an access was made for before agents; None for an access of an agent.
+        "keyId": _id(access.key_id),
         "role": access.role,
         "label": access.label,
         # Only a manager access plans, answers, and closes, and only once the owner lets it.
@@ -134,6 +161,9 @@ def run_json(
         "id": str(run.id),
         "accessId": _id(run.access_id),
         "accessLabel": run.access_label,
+        # The key or connection the run works with: once it is revoked or expired, the platform
+        # refuses its next call.
+        "keyId": str(run.key_id),
         "context": context_link(context),
         "startedAt": run.started_at.isoformat(),
         "lastSeenAt": run.last_seen_at.isoformat(),
@@ -160,9 +190,8 @@ def runs_of_context(db: DbSession, context: Context) -> list[dict[str, Any]]:
 
 
 class AccessIn(BaseModel):
-    keyId: uuid.UUID
+    agentId: uuid.UUID
     role: Literal["worker", "manager"]
-    label: str = Field(default="", max_length=ACCESS_LABEL_MAX * 4)
 
 
 class AccessChange(BaseModel):
@@ -242,7 +271,7 @@ def list_access(project_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
     return {
         "project": {"id": str(project.id), "name": project.name},
         "workspaceId": str(project.workspace_id),
-        "accesses": [access_json(a) for a in accesses],
+        "accesses": [access_json(db, a) for a in accesses],
         "releases": [release_json(db, r, now) for r in releases],
         "runs": [run_json(db, r, done) for r in runs],
     }
@@ -252,24 +281,29 @@ def list_access(project_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
 def create_access(
     project_id: uuid.UUID, body: AccessIn, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
-    """Admit an access key or an OAuth connection of the workspace to the project with a role."""
+    """Admit an agent of the workspace to the project with a role. The access keeps the name of the
+    agent as its label, which the history shows."""
     project, _ = find_project(db, me, project_id, Action.MANAGE)
-    label = texts.line(body.label, ACCESS_LABEL_MAX) if body.label.strip() else ""
     project = locked_project(db, project)
-    if rules.access_for(db, project.workspace_id, body.keyId, project.id) is not None:
+    agent = db.get(Agent, body.agentId)
+    if agent is None or agent.workspace_id != project.workspace_id:
+        raise error(422, "agent_unknown")
+    if agent.disabled_at is not None:
+        raise error(422, "agent_disabled")
+    if rules.access_for(db, project.workspace_id, agent.id, project.id) is not None:
         raise error(409, "access_exists")
     access = Access(
         workspace_id=project.workspace_id,
         project_id=project.id,
-        key_id=body.keyId,
+        agent_id=agent.id,
         role=body.role,
-        label=label,
+        label=agent.name[:ACCESS_LABEL_MAX],
         created_by=me.id,
     )
     db.add(access)
     db.commit()
     db.refresh(access)
-    return access_json(access)
+    return access_json(db, access)
 
 
 @router.delete("/access/{access_id}", dependencies=CSRF)
@@ -284,7 +318,7 @@ def revoke_access(access_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str,
     # Questions with the main session go to people now if it was the last access that answers.
     answering.manager_left(db, found.project_id, utcnow())
     db.commit()
-    return access_json(found)
+    return access_json(db, found)
 
 
 @router.patch("/access/{access_id}", dependencies=CSRF)
@@ -321,7 +355,7 @@ def change_access(
             )
             answering.manager_left(db, found.project_id, utcnow())
     db.commit()
-    return access_json(found)
+    return access_json(db, found)
 
 
 @router.post("/access/{access_id}/releases", dependencies=CSRF)

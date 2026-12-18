@@ -35,7 +35,7 @@ def test_people_see_which_run_picked_up_an_answer(browser: Browser, live: LiveCl
     page.reload()
     pickup = listed.get_by_test_id("pickup")
     expect(pickup).to_have_count(1)
-    expect(pickup).to_contain_text(f"picked up by run {run_id[:8]} at")
+    expect(pickup).to_contain_text(f"picked up by run Coding agent {run_id[:8]} at")
     expect(page.get_by_test_id("context-status")).to_contain_text("Answer given · picked up")
     expect(page.get_by_test_id("context-status")).to_contain_text("work on not reported")
 
@@ -47,7 +47,7 @@ def test_people_see_which_run_picked_up_an_answer(browser: Browser, live: LiveCl
         db.commit()
     page.reload()
     expect(listed.get_by_test_id("pickup")).to_contain_text(
-        german("status.pickedUpBy").split("{run}")[0] + run_id[:8]
+        german("status.pickedUpBy").split("{run}")[0] + "Coding agent " + run_id[:8]
     )
     expect(page.get_by_test_id("context-status")).to_contain_text(
         german("status.pickedUp").split("{time}")[1]

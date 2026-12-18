@@ -29,7 +29,7 @@ from manypens.projects.mcp_tools import (
     USE_MANAGER,
 )
 from manypens.projects.models import Access, Mission, PlanChange, Task
-from projects.agents import access_key
+from projects.agents import access_key, act_as
 from projects.support import LiveClient, new_workspace
 from projects.test_access import Scene, bind, make_scene, read, start
 from projects.test_answers import called
@@ -141,7 +141,7 @@ def test_a_viewer_key_cannot_close(scene: Scene) -> None:
     assert overview["closing"] == {
         "allowed": False,
         "tools": list(CLOSE_TOOLS),
-        "note": "Closing needs an access key with the editor role; this key has the viewer role.",
+        "note": "Closing needs the editor role; this call works with the viewer role.",
     }
     # The editor key next to it closes.
     let_close(scene)
@@ -159,7 +159,11 @@ def test_the_tool_checks_the_role_of_the_key_itself(scene: Scene) -> None:
         assert access is not None
         access.may_close = True
         frame = ProjectsTools.__new__(ProjectsTools)
-        key = {"id": uuid.UUID(scene.manager.key_id), "name": "Main session"}
+        key = {
+            "id": uuid.UUID(scene.manager.key_id),
+            "name": "Main session",
+            "agent": {"id": access.agent_id, "name": "Main session"},
+        }
         with pytest.raises(Denied) as denied:
             frame._closer({**key, "role": Role.VIEWER}, TOOL, access)
         assert denied.value.message == CLOSE_EDITOR.format(tool=TOOL)
@@ -201,7 +205,7 @@ def test_worker_accesses_and_their_runs_never_close(scene: Scene) -> None:
 
 
 def test_a_key_without_access_cannot_close(scene: Scene) -> None:
-    loose = access_key(scene.owner, scene.workspace.id, "Loose key")
+    loose = act_as(scene.owner, access_key(scene.owner, scene.workspace.id, "Loose key"))
     assert refused(scene, "T-3", "done", loose) == NO_ACCESS
 
 
@@ -445,7 +449,11 @@ def test_events_name_the_changes(scene: Scene, monkeypatch: pytest.MonkeyPatch) 
         ("mission_reopened", "M-1 Launch"),
         ("task_reopened", "T-1 Write the start page"),
     ]
-    assert found[0]["actor"] == {"kind": "key", "id": scene.manager.key_id, "name": "Main session"}
+    assert found[0]["actor"] == {
+        "kind": "agent",
+        "id": scene.manager.agent_id,
+        "name": "Main session",
+    }
 
 
 def test_the_overview_the_instructions_and_the_tool_name_the_switch(scene: Scene) -> None:
@@ -460,7 +468,7 @@ def test_the_overview_the_instructions_and_the_tool_name_the_switch(scene: Scene
         "allowed": False,
         "tools": [TOOL],
         "note": 'This manager access may not close: the owner switches on "may close" for it on '
-        "the page Access of the project.",
+        "the page Agents of the project.",
     }
     let_close(scene)
     assert called(scene.manager, "projects_overview", {})["closing"]["allowed"] is True

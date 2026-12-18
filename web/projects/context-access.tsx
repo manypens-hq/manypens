@@ -1,12 +1,12 @@
 // The notes for the worker of a mission or a task and its runs, for every member, and the start prompt of the context,
 // for owners: copying it releases the context to the chosen worker access of the project and puts the start prompt, as
 // the server puts it together with the assignment of the context, on the clipboard (or shows it to be copied by hand).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Avatar, Select, api, formatDate } from "@manypens/shell";
 import { ageText } from "./age";
 import { FormDialog } from "./dialogs";
 import { text } from "./texts";
-import { canEdit, type Access, type AccessDetail, type Role, type Run, type WorkspaceKey } from "./types";
+import { agentName, canEdit, type AccessDetail, type Role, type Run } from "./types";
 import { ErrorLine, useAction, useLoaded, type App } from "./ui";
 
 /** Runs in a list of their own (the access page, the runs that went silent in a project), each with its state. */
@@ -155,25 +155,6 @@ export function StartPrompt(props: {
   const lang = app.language;
   const loaded = useLoaded(props.projectId, () => api<AccessDetail>("GET", `/api/projects/${props.projectId}/access`));
   const workers = (loaded.data?.accesses ?? []).filter((a) => a.active && a.role === "worker");
-  // An access without a label of its own is named after its key or connection, as on the page Access.
-  // The names are read once, not kept fresh with the page: they hardly change, and without them the first characters
-  // of the ID of the key name the access.
-  const workspaceId = loaded.data?.workspaceId ?? "";
-  const [keyNames, setKeyNames] = useState<Map<string, string>>(new Map());
-  useEffect(() => {
-    if (!workspaceId) return;
-    let current = true;
-    api<{ keys: WorkspaceKey[] }>("GET", `/api/workspaces/${workspaceId}/keys`).then(
-      (found) => {
-        if (current) setKeyNames(new Map(found.keys.map((k) => [k.id, k.name])));
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [workspaceId]);
-  const accessName = (a: Access) => a.label || keyNames.get(a.keyId) || a.keyId.slice(0, 8);
   const [chosen, setChosen] = useState("");
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState<{ prompt: string; note: string } | null>(null);
@@ -184,12 +165,12 @@ export function StartPrompt(props: {
     if (!access) return;
     setBusy(true);
     await act(async () => {
-      // The text the main session gets with projects_start_prompt, put together by the server; read before the release,
-      // so that a prompt the server refuses releases nothing.
+      // The text the main session gets with projects_start_prompt, put together by the server for the agent of the
+      // chosen access; read before the release, so that a prompt the server refuses releases nothing.
       const kind = context.kind === "task" ? "tasks" : "missions";
       const { prompt } = await api<{ prompt: string }>(
         "GET",
-        `/api/projects/${kind}/${context.id}/start-prompt?language=${lang === "de" ? "de" : "en"}`,
+        `/api/projects/${kind}/${context.id}/start-prompt?language=${lang === "de" ? "de" : "en"}&access=${access.id}`,
       );
       const body = context.kind === "task" ? { taskId: context.id } : { missionId: context.id };
       await api("POST", `/api/projects/access/${access.id}/releases`, body);
@@ -200,7 +181,7 @@ export function StartPrompt(props: {
       } catch {
         // No clipboard here (an address without https, or no permission): the text is shown to be copied by hand.
       }
-      const label = accessName(access);
+      const label = agentName(access);
       setShown({ prompt, note: text(lang, copied ? "prompt.copied" : "prompt.copyByHand", { label }) });
       await props.onChange();
     });
@@ -226,7 +207,7 @@ export function StartPrompt(props: {
             onChange={setChosen}
             options={workers.map((a) => ({
               value: a.id,
-              label: text(lang, "prompt.worker", { label: accessName(a) }),
+              label: text(lang, "prompt.worker", { label: agentName(a) }),
             }))}
             testId="prompt-access"
           />

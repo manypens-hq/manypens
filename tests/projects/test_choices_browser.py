@@ -204,13 +204,18 @@ def test_a_choice_in_a_dialog_closes_only_its_list_with_escape(
 def test_the_role_of_a_new_access_is_chosen_in_its_dialog(
     browser: Browser, live: LiveClient, scene: Scene
 ) -> None:
-    third = connection(live, scene.owner, scene.workspace.id, "editor")
+    made = scene.owner.post(
+        f"/api/workspaces/{scene.workspace.id}/agents",
+        {"handle": "third", "name": "Third", "role": "editor"},
+    )
+    assert made.status_code == 201, made.text
+    third = made.json()["id"]
     page = open_page(browser, live, scene, f"/projects/p/{scene.project}/access", width=390)
     page.get_by_test_id("bind-open").click()
-    key = page.get_by_test_id("bind-key")
-    key.click()
-    inside_the_window(page, key)
-    listbox(key).locator(f'[role=option][data-value="{third.key_id}"]').click()
+    agent = page.get_by_test_id("bind-agent")
+    agent.click()
+    inside_the_window(page, agent)
+    listbox(agent).locator(f'[role=option][data-value="{third}"]').click()
     role = page.get_by_test_id("bind-role")
     expect_value(role, "worker")
     choose(role, label="Manager")
@@ -218,7 +223,7 @@ def test_the_role_of_a_new_access_is_chosen_in_its_dialog(
     page.get_by_test_id("bind-form-submit").click()
     expect(page.get_by_test_id("bind-form")).to_have_count(0)
     accesses = scene.owner.get(f"/api/projects/{scene.project}/access").json()["accesses"]
-    assert [a["role"] for a in accesses if a["keyId"] == third.key_id] == ["manager"]
+    assert [a["role"] for a in accesses if a["agent"] and a["agent"]["id"] == third] == ["manager"]
 
 
 def test_a_task_moves_to_the_project_chosen_in_the_dialog_on_a_phone(
@@ -261,7 +266,7 @@ def test_the_access_of_a_start_prompt_is_chosen_in_the_list(
     second_access = bind(scene.owner, scene.project, second, "worker")
     page = open_page(browser, live, scene, f"/projects/t/{scene.tasks['T-2']['id']}")
     select = page.get_by_test_id("prompt-access")
-    expect(select).to_have_accessible_name("Worker access")
+    expect(select).to_have_accessible_name("Worker agent")
     choose(select, second_access)
     page.get_by_test_id("copy-prompt").click()
     expect(page.get_by_test_id("prompt-text")).to_be_visible()

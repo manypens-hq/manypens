@@ -27,7 +27,7 @@ from manypens.projects.mcp_tools import (
     TOO_SOON,
 )
 from manypens.projects.models import Answer, Message, Pickup, Question, Report, RunTask
-from projects.agents import Agent, Result, access_key
+from projects.agents import Agent, Result, access_key, act_as
 from projects.support import LiveClient, Person, new_workspace
 from projects.test_access import Scene, bind, make_scene, read, start
 from projects.test_pickup import ack, acked, get, go_quiet, polled, waiting
@@ -623,7 +623,7 @@ def test_the_main_session_works_not_as_a_worker_nor_answers_unless_let(
     ):
         refused = scene.manager.call(tool, arguments)
         assert refused.is_error, tool
-        assert "use the worker connection" in refused.text, tool
+        assert "use the worker agent" in refused.text, tool
     # A message answers nothing.
     sent(scene, "T-2", "Answer: Euro")
     assert task_page(scene, "T-2")["questions"][0]["open"] is True
@@ -639,7 +639,7 @@ def test_a_worker_cannot_send_or_read_the_project(scene: Scene, runs: Runs) -> N
     ):
         refused = scene.worker.call(tool, arguments)
         assert refused.is_error, tool
-        assert "use the manager connection" in refused.text, tool
+        assert "use the manager agent" in refused.text, tool
     # projects_get without a run_token is the call of the main session.
     refused = scene.worker.call("projects_get", {"id": "Q-1"})
     assert refused.text == RUN_ENDED
@@ -671,7 +671,7 @@ def test_other_projects_and_workspaces_are_out_of_reach(scene: Scene, runs: Runs
     assert manager.call("projects_read", {"context": "T-2"}).text == "T-2 not found"
     assert manager.call("projects_send", {"context": "M-1", "text": "x"}).text == "M-1 not found"
     # A key without any access is refused before anything is looked up.
-    loose = access_key(scene.owner, scene.workspace.id, "Loose")
+    loose = act_as(scene.owner, access_key(scene.owner, scene.workspace.id, "Loose"))
     for tool, arguments in (
         ("projects_send", {"context": "T-2", "text": "x"}),
         ("projects_read", {"context": "T-2"}),
@@ -790,7 +790,7 @@ def test_events_name_messages_without_their_text(
     dashboard_message(scene.owner, "mission", scene.mission["id"], "Other plan")
     found = [e.data for e in seen if e.name == "projects.message.sent"]
     assert [e["message"]["name"] for e in found] == [message, "N-2"]
-    assert found[0]["actor"]["kind"] == "key"
+    assert found[0]["actor"]["kind"] == "agent"
     assert found[0]["context"]["name"] == "T-2 Write the price page"
     assert found[1]["actor"]["id"] == str(scene.owner.id)
     for data in found:

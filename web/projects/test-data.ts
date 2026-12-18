@@ -96,6 +96,7 @@ export function run(n: number, context: About | null, extra: Partial<Run> = {}):
     id: `r${n}`,
     accessId: "a",
     accessLabel: `worker ${n}`,
+    keyId: "k",
     context,
     startedAt: "2026-01-01T00:00:00Z",
     lastSeenAt: "2026-01-01T00:00:00Z",

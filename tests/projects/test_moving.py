@@ -24,7 +24,7 @@ from manypens.projects.mcp_tools import (
     USE_MANAGER,
 )
 from manypens.projects.models import ContextChange, PlanChange, Release, Run, RunTask, Task
-from projects.agents import access_key
+from projects.agents import access_key, act_as
 from projects.support import LiveClient, new_workspace
 from projects.test_access import Scene, bind, make_scene, start
 from projects.test_answers import called
@@ -351,7 +351,7 @@ def test_a_worker_or_a_key_without_access_moves_nothing(scene: Scene) -> None:
     let_plan(scene, access=manager_of_shop(scene))
     worker = move_call(scene, "T-3", scene.other_project, scene.worker)
     assert worker.text == USE_MANAGER.format(tool="projects_move_task")
-    loose = access_key(scene.owner, scene.workspace.id, "Loose key")
+    loose = act_as(scene.owner, access_key(scene.owner, scene.workspace.id, "Loose key"))
     assert move_call(scene, "T-3", scene.other_project, loose).text == NO_ACCESS
     assert project_of(scene, "T-3") == scene.project
 
@@ -428,10 +428,11 @@ def test_the_move_is_stored_once_per_move(scene: Scene) -> None:
 
 
 def test_deleting_the_project_a_task_left_keeps_the_changes_of_the_task(scene: Scene) -> None:
-    writers = access_key(scene.owner, scene.workspace.id, "Writers")
+    writers = act_as(
+        scene.owner, access_key(scene.owner, scene.workspace.id, "Writers"), "Copy writers"
+    )
     response = scene.owner.post(
-        f"/api/projects/{scene.project}/access",
-        {"keyId": writers.key_id, "role": "worker", "label": "Copy writers"},
+        f"/api/projects/{scene.project}/access", {"agentId": writers.agent_id, "role": "worker"}
     )
     assert response.status_code == 201, response.text
     scene.release("T-3", response.json()["id"])
@@ -468,7 +469,7 @@ def test_deleting_the_project_a_task_left_keeps_the_changes_of_the_task(scene: S
     after = task_page(scene, "T-3")["history"]
     assert [(e["type"], e.get("change")) for e in after] == kinds
     assert [e["worker"] for e in after[:2]] == [
-        {"id": None, "label": ""},
+        {"id": None, "label": "Coding agent"},
         {"id": None, "label": "Copy writers"},
     ]
     assert {e["by"]["kind"] for e in after[:2]} == {"person"}
@@ -559,7 +560,7 @@ def test_reports_and_questions_of_runs_of_a_deleted_project_stay_with_a_moved_ta
     ]
     # The run of the deleted access stays in the list of the task, ended, with the label it had.
     assert [(r["id"], r["accessId"], r["accessLabel"], r["active"]) for r in t3["runs"]] == [
-        (run_id, None, "", False)
+        (run_id, None, "Coding agent", False)
     ]
     t1 = task_page(scene, "T-1")
     [question] = [q for q in t1["questions"] if q["ref"] == ref]
@@ -606,7 +607,7 @@ def test_pickups_and_plan_entries_of_a_moved_task_stay_when_its_project_is_delet
     deleted(scene, scene.project)
 
     [kept] = [e for e in task_page(scene, "T-3")["history"] if e["type"] == "message"]
-    assert [(p["runId"], p["label"]) for p in kept["pickups"]] == [(run_id, "")]
+    assert [(p["runId"], p["label"]) for p in kept["pickups"]] == [(run_id, "Coding agent")]
     removed = [e for e in task_page(scene, "T-1")["history"] if e["type"] == "plan"]
     assert [(e["change"], e["fromMission"]) for e in removed] == [
         ("released", None),

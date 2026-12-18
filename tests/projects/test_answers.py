@@ -33,7 +33,7 @@ from manypens.projects.mcp_tools import (
     USE_MANAGER,
 )
 from manypens.projects.models import MANAGER_WAIT, Access, Answer, Message, Question, Report
-from projects.agents import Agent, access_key
+from projects.agents import Agent, access_key, act_as
 from projects.support import LiveClient
 from projects.test_access import Scene, bind, make_scene, start
 from projects.test_pickup import acked, polled, waiting
@@ -412,7 +412,12 @@ def test_the_tools_check_the_role_of_the_key_themselves(scene: Scene) -> None:
         assert access is not None
         access.may_answer = True
         tools = ProjectsTools(scene.client.app)
-        key = {"role": Role.VIEWER, "name": "Reader", "id": access.key_id}
+        key = {
+            "role": Role.VIEWER,
+            "name": "Reader",
+            "id": access.key_id,
+            "agent": {"id": access.agent_id, "name": "Reader"},
+        }
         with pytest.raises(Denied) as refused:
             tools._answerer(key, "projects_answer", access)
         assert refused.value.message == ANSWER_EDITOR.format(tool="projects_answer")
@@ -448,7 +453,7 @@ def test_worker_runs_never_answer(scene: Scene) -> None:
 
 def test_a_key_without_access_learns_nothing(live: LiveClient, scene: Scene) -> None:
     ref, _ = _asked_with_manager(scene)
-    stranger = access_key(scene.owner, scene.workspace.id, "Stranger")
+    stranger = act_as(scene.owner, access_key(scene.owner, scene.workspace.id, "Stranger"))
     for tool, arguments in (
         ("projects_inbox", {}),
         ("projects_answer", {"question": ref, "option": 0}),
@@ -540,8 +545,8 @@ def test_answers_and_escalations_are_in_the_action_log_and_send_events(
     assert [e.name for e in found] == ["projects.question.answered", "projects.question.escalated"]
     for event in found:
         assert event.data["actor"] == {
-            "kind": "key",
-            "id": scene.manager.key_id,
+            "kind": "agent",
+            "id": scene.manager.agent_id,
             "name": "Main session",
         }
         assert event.data["context"]["name"].startswith("T-1 ")

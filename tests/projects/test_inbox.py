@@ -101,6 +101,7 @@ def test_a_restarted_main_session_goes_on_where_it_left_off(scene: Scene) -> Non
     reported(scene.worker, token, "T-1", "progress", "While it was away")
     # A new client of the same key (each call of Agent is a session of its own) without a cursor.
     again = Agent(scene.manager.url.removesuffix("/mcp"), scene.manager.key, scene.manager.key_id)
+    again.agent_token = scene.manager.agent_token
     assert texts(inbox(again)) == ["While it was away"]
 
 

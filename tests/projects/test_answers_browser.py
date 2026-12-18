@@ -1,5 +1,5 @@
 """An owner lets the manager access of the main session answer with the switch "May answer" on the
-page Access. A question of a run then waits for the main session in a section of its own, where a
+page Agents. A question of a run then waits for the main session in a section of its own, where a
 person may answer it too; one the main session hands on moves up to "Needs input" with the reason it
 gave, and every answer names who gave it: a person, or the main session."""
 

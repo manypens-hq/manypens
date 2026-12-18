@@ -180,7 +180,7 @@ def test_the_overview_shows_runs_that_reported_done_and_stopped_polling(scene: S
     assert silent[run_id]["silentAfterDone"] is True
     # A run that did not report done is not silent after done, however long it was not seen.
     assert silent[other_id]["silentAfterDone"] is False
-    # The project page lists it, and so do the runs of the page Access and of its task.
+    # The project page lists it, and so do the runs of the page Agents and of its task.
     [listed] = project_page(scene)["silentRuns"]
     assert (listed["id"], listed["context"]["ref"], listed["silentAfterDone"]) == (
         run_id,
