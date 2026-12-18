@@ -52,7 +52,6 @@ from manypens.draw import images
 from manypens.main import create_app
 from manypens.projects import bodies
 from manypens.projects.models import (
-    ACCESS_LABEL_MAX,
     ANSWER_TEXT_MAX,
     BRANCH_MAX,
     MESSAGE_TEXT_MAX,
