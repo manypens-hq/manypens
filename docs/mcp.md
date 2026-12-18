@@ -527,10 +527,11 @@ height, size}`; show the image with an element
 
 ## The tools of Projects
 
-ManyPens Projects adds its own tools, each starting with `projects_`. They are
-not divided by the role of the key but by the access a key has in a project:
-a worker access works in the missions and tasks released to it, a manager
-access (the main session of a project) plans, releases, answers, and closes.
+ManyPens Projects adds its own tools, each starting with `projects_`. They work
+only as an agent (`agent_start` first, then `agent_token` in every call), and
+are divided by the access the agent has in a project: a worker agent works in
+the missions and tasks released to it, a manager agent (the main session of a
+project) plans, releases, answers, and closes.
 [Projects](projects.md) describes the accesses, runs, reports, questions, and
 answers; the description each tool gives the agent over MCP is the reference
 for its arguments.

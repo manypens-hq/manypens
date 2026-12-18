@@ -91,3 +91,24 @@ def test_offline_the_migrations_are_written_for_the_database_of_the_settings_pas
         assert not (tmp_path / "configured.sqlite3").exists()
     finally:
         get_settings.cache_clear()
+
+
+def test_what_migrations_say_about_the_data_stands_indented_under_their_chain():
+    """A migration appends lines to the notes of its configuration (NOTES); the summary of the chain
+    names them under its own line, and a chain without notes keeps one line."""
+    from alembic.config import Config
+
+    from manypens.core.migrate import NOTES, Step, notes_of
+
+    config = Config()
+    assert notes_of(config) == []
+    config.attributes[NOTES] = ["Projects: 2 agents created."]
+    step = Step("projects", "projects_0014", "projects_0015", 1, notes_of(config))
+    assert step.summary().splitlines() == [
+        "The tables of the tool projects were migrated from revision projects_0014 to revision projects_0015 "
+        "(1 migration).",
+        "  Projects: 2 agents created.",
+    ]
+    assert Step("projects", "projects_0015", "projects_0015", 0).summary() == (
+        "The tables of the tool projects are up to date (revision projects_0015)."
+    )

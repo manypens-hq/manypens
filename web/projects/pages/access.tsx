@@ -1,8 +1,8 @@
-// The access of agents to a project (owners only): which keys and connections of the workspace are admitted to the
-// project and with which role, the contexts released to its worker accesses, and the runs in them, which an owner may
-// end. Each access is a card with its switches and the warnings about its key; admitting a key, releasing a context
-// and every question before revoking or ending open as dialogs. The keys and connections themselves are created and
-// revoked on the page of the workspace in the shell (/w/<id>/keys), which this page links to.
+// The agents in a project (owners only): which agents of the workspace are admitted to the project and with which
+// role, the contexts released to its worker agents, and the runs in them, which an owner may end. Each access is a card
+// with its agent, its switches, and the warnings about the agent; admitting an agent, releasing a context and every
+// question before revoking or ending open as dialogs. The agents are made on the pages of the workspace in the shell,
+// and which keys and connections act as them is set on the page of the keys (/w/<id>/keys), which this page links to.
 import { useEffect, useId, useState } from "react";
 import { Avatar, ConfirmDialog, Select, api, formatDate, useTitle } from "@manypens/shell";
 import "../work.css";
@@ -13,7 +13,7 @@ import { ProjectHead } from "../project-head";
 import { creatorName } from "../run-name";
 import { paths } from "../routes";
 import { text } from "../texts";
-import type { Access, AccessDetail, AccessRole, Release, Run, WorkspaceKey } from "../types";
+import { agentName, type Access, type AccessDetail, type AccessRole, type Release, type Run, type WorkspaceAgent, type WorkspaceKey } from "../types";
 import { ErrorLine, Link, PageState, useAction, useLoaded, type App } from "../ui";
 
 /** What a dialog of the page is open for. */
@@ -34,6 +34,9 @@ export function AccessPage(props: { app: App; id: string }) {
   const keys = useLoaded(workspaceId, () =>
     workspaceId ? api<{ keys: WorkspaceKey[] }>("GET", `/api/workspaces/${workspaceId}/keys`) : Promise.resolve(null),
   );
+  const agents = useLoaded(workspaceId, () =>
+    workspaceId ? api<{ agents: WorkspaceAgent[] }>("GET", `/api/workspaces/${workspaceId}/agents`) : Promise.resolve(null),
+  );
   useTitle(detail ? `${text(lang, "access.title")} · ${detail.project.name}` : null);
   const { setWorkspace } = app;
   useEffect(() => {
@@ -43,19 +46,26 @@ export function AccessPage(props: { app: App; id: string }) {
   const [open, setOpen] = useState<Open | null>(null);
   if (!detail) return <PageState app={app} loaded={loaded} noAccess="access.noAccess" />;
   const keyList = keys.data?.keys ?? [];
-  const byId = new Map(keyList.map((k) => [k.id, k]));
+  const agentList = agents.data?.agents ?? [];
+  const agentsById = new Map(agentList.map((g) => [g.id, g]));
+  /** The active keys and connections that may act as an agent; undefined while the keys or agents load. */
+  const keysOf = (agentId: string): WorkspaceKey[] | undefined => {
+    const agent = agentsById.get(agentId);
+    if (!keys.data || !agents.data) return undefined;
+    // A key with "every agent" acts as the agents people made, not as those agents made.
+    const byAll = agent?.createdBy.kind === "account";
+    return keyList.filter((k) => k.status === "active" && (k.agents.includes(agentId) || (k.agentsAll && byAll)));
+  };
   const stale = detail.releases.filter((r) => r.active && r.stale);
   const workers = detail.accesses.filter((a) => a.active && a.role === "worker");
   // A run whose key or connection was revoked or expired is refused with its next call: the platform checks the key
   // of every call. Projects learns of it only from the list of keys, so the page shows such a run as ended.
-  const gone = new Set(
-    keys.data ? detail.accesses.filter((a) => byId.get(a.keyId)?.status !== "active").map((a) => a.id) : [],
-  );
+  const keysById = new Map(keyList.map((k) => [k.id, k]));
   const runs: Run[] = detail.runs.map((r) =>
-    r.active && r.accessId !== null && gone.has(r.accessId) ? { ...r, active: false } : r,
+    r.active && keys.data && keysById.get(r.keyId)?.status !== "active" ? { ...r, active: false } : r,
   );
   const reload = async () => {
-    await Promise.all([loaded.reload(), keys.reload()]);
+    await Promise.all([loaded.reload(), keys.reload(), agents.reload()]);
   };
   /** A change from a dialog: it fails with the text of the tool, and the page loads again once it is done. */
   const changing = (run: () => Promise<unknown>) =>
@@ -69,7 +79,6 @@ export function AccessPage(props: { app: App; id: string }) {
       await reload();
     });
   const close = () => setOpen(null);
-  const accessName = (a: Access) => a.label || byId.get(a.keyId)?.name || a.keyId;
 
   return (
     <section className="page projects-page projects-access" data-testid="access">
@@ -104,7 +113,7 @@ export function AccessPage(props: { app: App; id: string }) {
                 key={a.id}
                 app={app}
                 access={a}
-                found={keys.data ? (byId.get(a.keyId) ?? null) : undefined}
+                keys={a.agent ? keysOf(a.agent.id) : []}
                 onRevoke={() => setOpen({ kind: "revoke-access", access: a })}
                 onChange={(body) => patch(a, body)}
               />
@@ -169,7 +178,8 @@ export function AccessPage(props: { app: App; id: string }) {
       {open?.kind === "bind" && (
         <BindDialog
           app={app}
-          keys={keyList.filter((k) => k.status === "active" && !detail.accesses.some((a) => a.active && a.keyId === k.id))}
+          agents={agentList.filter((g) => !detail.accesses.some((a) => a.active && a.agent?.id === g.id))}
+          keysOf={keysOf}
           onBind={async (body) => {
             await changing(() => api("POST", `/api/projects/${id}/access`, body))();
             close();
@@ -181,7 +191,7 @@ export function AccessPage(props: { app: App; id: string }) {
         <ReleaseDialog
           app={app}
           workers={workers}
-          name={accessName}
+          name={agentName}
           onRelease={async (accessId, ref) => {
             await changing(() => api("POST", `/api/projects/access/${accessId}/releases`, { ref }))();
             close();
@@ -191,7 +201,7 @@ export function AccessPage(props: { app: App; id: string }) {
       )}
       {open?.kind === "revoke-access" && (
         <ConfirmDialog
-          title={text(lang, "access.revokeTitle", { label: accessName(open.access) })}
+          title={text(lang, "access.revokeTitle", { label: agentName(open.access) })}
           message={text(lang, "access.revokeConfirm")}
           confirmLabel={text(lang, "access.revoke")}
           danger
@@ -275,38 +285,38 @@ function Switch(props: {
   );
 }
 
-/** An access as a card with the key it admits; `found` is undefined while the keys load, null for a key no longer
- * there. "active … ago" is recorded only while the access may answer, so it shows only then. */
+/** An access as a card with its agent; `keys` are the keys and connections that may act as the agent (undefined
+ * while they load). "active … ago" is recorded only while the access may answer, so it shows only then. */
 function AccessCard(props: {
   app: App;
   access: Access;
-  found: WorkspaceKey | null | undefined;
+  keys: WorkspaceKey[] | undefined;
   onRevoke: () => void;
   onChange: (body: Partial<Pick<Access, "mayPlan" | "mayAnswer" | "mayClose">>) => void;
 }) {
-  const { app, access, found } = props;
+  const { app, access, keys } = props;
   const lang = app.language;
   const manager = access.role === "manager";
-  const name = access.label || found?.name || access.keyId;
+  const agent = access.agent;
+  const name = agentName(access);
   const sub = [
-    found && found.name !== name ? found.name : null,
-    // A connection has no key of its own to recognize it by; a key has its prefix
-    found ? (found.kind === "oauth" ? text(lang, "access.kindOauth") : `${text(lang, "access.kindKey")} ${found.prefix}`) : null,
+    agent ? `@${agent.handle}` : null,
+    keys?.length ? text(lang, "access.actingKeys", { names: keys.map((k) => k.name).join(", ") }) : null,
   ].filter(Boolean);
   const warnings: { text: string; testId?: string }[] = [];
-  if (access.active) {
-    if (found === null) warnings.push({ text: text(lang, "access.keyUnknown") });
-    else if (found && found.status !== "active")
-      warnings.push({ text: text(lang, "access.keyGone", { status: found.status }), testId: "key-gone" });
-    else if (found && found.role === "viewer")
+  if (access.active && agent) {
+    if (agent.disabled) warnings.push({ text: text(lang, "access.agentDisabled", { name }), testId: "agent-disabled" });
+    else if (keys && !keys.length) warnings.push({ text: text(lang, "access.noKey", { name }), testId: "no-key" });
+    if (agent.role === "viewer")
       warnings.push({
-        text: text(lang, manager ? "access.viewerManager" : "access.viewerKey", { name: found.name }),
-        testId: "viewer-key",
+        text: text(lang, manager ? "access.viewerManager" : "access.viewerAgent", { name }),
+        testId: "viewer-agent",
       });
   }
   return (
     <li className={access.active ? "projects-access-card" : "projects-access-card revoked"} data-testid="access-row" data-access={access.id}>
       <div className="projects-access-card-head">
+        <span className="projects-agent-mark" style={agent ? { background: agent.color } : undefined} aria-hidden="true" />
         <Avatar name={name} kind="agent" size="md" />
         <span className="who-text">
           <span className="who-name">{name}</span>
@@ -457,56 +467,52 @@ function RunRow(props: { app: App; run: Run; onEnd: () => void }) {
   );
 }
 
-/** Admits a key or connection of the workspace to the project as its worker or its manager. */
+/** Admits an agent of the workspace to the project as its worker or its manager. */
 function BindDialog(props: {
   app: App;
-  keys: WorkspaceKey[];
-  onBind: (body: { keyId: string; role: AccessRole; label: string }) => Promise<void>;
+  agents: WorkspaceAgent[];
+  keysOf: (agentId: string) => WorkspaceKey[] | undefined;
+  onBind: (body: { agentId: string; role: AccessRole }) => Promise<void>;
   onClose: () => void;
 }) {
-  const { app, keys } = props;
+  const { app } = props;
   const lang = app.language;
-  const [keyId, setKeyId] = useState("");
+  const choosable = props.agents.filter((g) => g.disabledAt === null);
+  const [agentId, setAgentId] = useState("");
   const [role, setRole] = useState<AccessRole>("worker");
-  const [label, setLabel] = useState("");
-  const key = keys.find((k) => k.id === keyId);
-  function choose(id: string) {
-    setKeyId(id);
-    const found = keys.find((k) => k.id === id);
-    // The connection of the coding sessions works as the worker; a key of its own is the manager of the main session.
-    if (found) {
-      setRole(found.kind === "oauth" ? "worker" : "manager");
-      setLabel(found.name);
-    }
-  }
+  const agent = choosable.find((g) => g.id === agentId);
+  const keys = agent ? props.keysOf(agent.id) : undefined;
   return (
     <FormDialog
       app={app}
       title={text(lang, "access.bind")}
       submit={text(lang, "access.bindSubmit")}
-      ready={!!key && !(role === "worker" && key.role === "viewer")}
+      ready={!!agent && !(role === "worker" && agent.role === "viewer")}
       onSubmit={async () => {
-        if (key) await props.onBind({ keyId: key.id, role, label });
+        if (agent) await props.onBind({ agentId: agent.id, role });
       }}
       onClose={props.onClose}
       testId="bind-form"
     >
-      <div className="field">
-        <label htmlFor="bind-key">{text(lang, "access.key")}</label>
-        <Select
-          id="bind-key"
-          value={keyId}
-          onChange={choose}
-          options={[
-            { value: "", label: text(lang, "access.chooseKey") },
-            ...keys.map((k) => ({
-              value: k.id,
-              label: `${k.name} (${text(lang, k.kind === "oauth" ? "access.kindOauth" : "access.kindKey")}, ${k.role})`,
-            })),
-          ]}
-          testId="bind-key"
-        />
-      </div>
+      {choosable.length ? (
+        <div className="field">
+          <label htmlFor="bind-agent">{text(lang, "access.agent")}</label>
+          <Select
+            id="bind-agent"
+            value={agentId}
+            onChange={setAgentId}
+            options={[
+              { value: "", label: text(lang, "access.chooseAgent") },
+              ...choosable.map((g) => ({ value: g.id, label: `${g.name} (@${g.handle}, ${g.role})` })),
+            ]}
+            testId="bind-agent"
+          />
+        </div>
+      ) : (
+        <p className="muted" data-testid="no-agent">
+          {text(lang, "access.noAgent")}
+        </p>
+      )}
       <div className="field">
         <label htmlFor="bind-role">{text(lang, "access.role")}</label>
         <Select<AccessRole>
@@ -520,13 +526,14 @@ function BindDialog(props: {
           testId="bind-role"
         />
       </div>
-      <div className="field">
-        <label htmlFor="bind-label">{text(lang, "access.label")}</label>
-        <input id="bind-label" value={label} onChange={(e) => setLabel(e.target.value)} data-testid="bind-label" />
-      </div>
-      {key && key.role === "viewer" && (
+      {agent && agent.role === "viewer" && (
         <p className="projects-access-warning" role="note">
-          {text(lang, role === "worker" ? "access.viewerKey" : "access.viewerManager", { name: key.name })}
+          {text(lang, role === "worker" ? "access.viewerAgent" : "access.viewerManager", { name: agent.name })}
+        </p>
+      )}
+      {agent && keys && !keys.length && (
+        <p className="projects-access-warning" role="note" data-testid="bind-no-key">
+          {text(lang, "access.noKey", { name: agent.name })}
         </p>
       )}
     </FormDialog>

@@ -1,11 +1,13 @@
 """Agents for the tests of the MCP tools: an MCP client of the official SDK that calls the tools of
-a running server with an access key or the access token of an OAuth connection, and the keys and
-connections of a workspace, made as the platform makes them."""
+a running server with an access key or the access token of an OAuth connection, the keys and
+connections of a workspace, made as the platform makes them, and the agents of the workspace the
+keys act as (`act_as`): once a client acts as an agent, every call gives its agent_token."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
@@ -41,10 +43,18 @@ class Result:
 class Agent:
     """An agent with a key (or the access token of a connection) on the MCP server of `url`."""
 
-    def __init__(self, url: str, key: str, key_id: str = "") -> None:
+    def __init__(
+        self, url: str, key: str, key_id: str = "", name: str = "", workspace_id: str = ""
+    ) -> None:
         self.url = url.rstrip("/") + "/mcp"
         self.key = key
         self.key_id = key_id
+        self.name = name
+        self.workspace_id = workspace_id
+        # The agent the client acts as (act_as): its ID, handle, and token; None before.
+        self.agent_id: str | None = None
+        self.handle: str | None = None
+        self.agent_token: str | None = None
 
     async def _session(self, fn: Callable[[Client], Awaitable[Any]]) -> Any:
         headers = {"Authorization": f"Bearer {self.key}"}
@@ -55,8 +65,14 @@ class Agent:
             return await fn(client)
 
     def call(self, tool: str, args: dict[str, Any] | None = None) -> Result:
+        """A call of the tool; as the agent of the client, if it acts as one (unless the arguments
+        name an agent_token of their own)."""
+        given = dict(args or {})
+        if self.agent_token is not None and "agent_token" not in given:
+            given["agent_token"] = self.agent_token
+
         async def fn(client: Client) -> Any:
-            return await client.call_tool(tool, args or {})
+            return await client.call_tool(tool, given)
 
         result = _run_sync(lambda: self._session(fn))
         text = "\n".join(
@@ -114,7 +130,7 @@ def access_key(owner: Person, workspace_id: uuid.UUID, name: str, role: str = "e
     body = response.json()
     client = owner.client
     assert isinstance(client, LiveClient)
-    return Agent(client.url, body["key"], body["id"])
+    return Agent(client.url, body["key"], body["id"], name, str(workspace_id))
 
 
 def connection(client: LiveClient, person: Person, workspace_id: uuid.UUID, role: str) -> Agent:
@@ -154,4 +170,67 @@ def connection(client: LiveClient, person: Person, workspace_id: uuid.UUID, role
             )
         )
         db.commit()
-        return Agent(client.url, token, str(key.id))
+        return Agent(client.url, token, str(key.id), "Coding agent", str(workspace_id))
+
+
+def handle_of(name: str) -> str:
+    """A handle made of a name, as the agents of the tests get them."""
+    found = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return found if found[:1].isalpha() else f"agent-{found}".rstrip("-")
+
+
+def act_as(
+    owner: Person,
+    agent: Agent,
+    name: str | None = None,
+    role: str = "editor",
+    handle: str | None = None,
+) -> Agent:
+    """Let the key of `agent` act as a new agent of its workspace (named like the key unless `name`
+    is given), as an owner does on the pages of the agents and the keys, and start a session as it:
+    from then on the client gives its agent_token with every call. A client that acts as an agent
+    already stays as it is."""
+    if agent.agent_id is not None:
+        return agent
+    workspace = agent.workspace_id
+    name = name or agent.name or "Agent"
+    wanted = handle or handle_of(name)
+    created = owner.post(
+        f"/api/workspaces/{workspace}/agents", {"handle": wanted, "name": name, "role": role}
+    )
+    number = 1
+    while created.status_code == 409 and handle is None:
+        number += 1
+        wanted = f"{handle_of(name)[:28]}-{number}"
+        created = owner.post(
+            f"/api/workspaces/{workspace}/agents", {"handle": wanted, "name": name, "role": role}
+        )
+    assert created.status_code == 201, created.text
+    found = created.json()
+    grant(owner, agent, found["id"])
+    return start_as(agent, found["id"], found["handle"])
+
+
+def grant(owner: Person, agent: Agent, agent_id: str) -> None:
+    """Let the key of `agent` act as the agent `agent_id` too, as an owner does on the page of the
+    keys."""
+    path = f"/api/workspaces/{agent.workspace_id}/keys/{agent.key_id}/agents"
+    grants = owner.get(path)
+    assert grants.status_code == 200, grants.text
+    current = grants.json()
+    granted = owner.put(
+        path, {"all": current["all"], "agents": sorted({*current["agents"], agent_id})}
+    )
+    assert granted.status_code == 200, granted.text
+
+
+def start_as(agent: Agent, agent_id: str, handle: str) -> Agent:
+    """Start a session of the key of `agent` as the agent (agent_start); its calls give the token
+    from then on."""
+    agent.agent_token = None
+    started = agent.call("agent_start", {"agent": handle})
+    assert not started.is_error, started.text
+    assert started.data is not None
+    agent.agent_id, agent.handle = agent_id, handle
+    agent.agent_token = started.data["agent_token"]
+    return agent

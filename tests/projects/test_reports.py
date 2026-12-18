@@ -18,7 +18,7 @@ from manypens.core.models import AgentAction
 from manypens.projects import access as rules
 from manypens.projects.mcp_tools import ANSWER_SWITCH, NO_ACCESS, RUN_ENDED
 from manypens.projects.models import DONE, Question, Report, Run, RunTask, Task
-from projects.agents import Agent, Result, access_key
+from projects.agents import Agent, Result, access_key, act_as
 from projects.support import LiveClient, Person
 from projects.test_access import Scene, bind, make_scene, reached, read, start
 from projects.test_work_items import create_mission
@@ -207,9 +207,9 @@ def test_reports_and_questions_need_a_live_run(scene: Scene) -> None:
         assert call.is_error
         assert call.text == RUN_ENDED
     # The manager access and a key without access are refused before anything else.
-    assert "use the worker connection" in report(scene.manager, token, "T-1", "start").text
-    assert "use the worker connection" in ask(scene.manager, token, "T-1", "Which?").text
-    loose = access_key(scene.owner, scene.workspace.id, "Loose key")
+    assert "use the worker agent" in report(scene.manager, token, "T-1", "start").text
+    assert "use the worker agent" in ask(scene.manager, token, "T-1", "Which?").text
+    loose = act_as(scene.owner, access_key(scene.owner, scene.workspace.id, "Loose key"))
     assert report(loose, token, "T-1", "start").text == NO_ACCESS
     # An ended run, a revoked release.
     reported(scene.worker, token, "T-1", "start")
@@ -391,7 +391,7 @@ def test_no_run_answers_and_no_main_session_the_owner_did_not_let(scene: Scene) 
     ref = asked(scene.worker, token, "T-1", "Which headline?", OPTIONS)
     refused = scene.worker.call("projects_answer", {"question": ref, "option": 0})
     assert refused.is_error
-    assert "use the manager connection" in refused.text
+    assert "use the manager agent" in refused.text
     # The manager access may not answer unless the owner lets it.
     refused = scene.manager.call("projects_answer", {"question": ref, "option": 0})
     assert refused.text == ANSWER_SWITCH.format(tool="projects_answer")
@@ -786,7 +786,11 @@ def test_viewers_and_outsiders_change_nothing_on_any_route(scene: Scene) -> None
         ("POST", f"/api/projects/tasks/{task}/move", {"projectId": scene.other_project}),
         ("POST", f"/api/projects/{project}/missions", {"title": "New mission"}),
         ("PATCH", f"/api/projects/missions/{mission}", {"goal": "Another goal."}),
-        ("POST", f"/api/projects/{project}/access", {"keyId": str(uuid.uuid4()), "role": "worker"}),
+        (
+            "POST",
+            f"/api/projects/{project}/access",
+            {"agentId": str(uuid.uuid4()), "role": "worker"},
+        ),
         ("PATCH", f"/api/projects/access/{access}", {"mayPlan": True}),
         ("DELETE", f"/api/projects/access/{access}", None),
         ("POST", f"/api/projects/access/{access}/releases", {"taskId": scene.tasks["T-4"]["id"]}),

@@ -61,6 +61,7 @@ from .models import (
     SOURCE_DONE,
     TASK_DESCRIPTION_MAX,
     TITLE_MAX,
+    WORKER,
     WORKER_NOTES_MAX,
     Access,
     Counter,
@@ -974,10 +975,28 @@ def change_mission(
 # --- Start prompts --------------------------------------------------------------------------------
 
 
-def _start_prompt(db: DbSession, context: Context, language: str) -> dict[str, Any]:
+def _start_prompt(
+    db: DbSession, context: Context, language: str, access_id: uuid.UUID | None
+) -> dict[str, Any]:
+    """The start prompt for the worker access `access_id` of the project of the context, or for its
+    only worker access when none is named (with several, the prompt names no agent)."""
     if not start_prompt.available():
         raise error(503, "prompt_unavailable")
-    prompt = start_prompt.start_prompt(db, context, language)
+    workers = db.scalars(
+        select(Access).where(
+            Access.project_id == context.project_id,
+            Access.role == WORKER,
+            Access.revoked_at.is_(None),
+        )
+    ).all()
+    if access_id is not None:
+        chosen = [w for w in workers if w.id == access_id]
+        if not chosen:
+            raise error(404, "not_found")
+        worker: Access | None = chosen[0]
+    else:
+        worker = workers[0] if len(workers) == 1 else None
+    prompt = start_prompt.start_prompt(db, context, language, worker)
     if start_prompt.holds_secret(db, prompt):
         raise error(422, "prompt_holds_secret")
     return {"context": context.ref, "language": language, "prompt": prompt}
@@ -985,18 +1004,27 @@ def _start_prompt(db: DbSession, context: Context, language: str) -> dict[str, A
 
 @router.get("/missions/{mission_id}/start-prompt")
 def mission_start_prompt(
-    mission_id: uuid.UUID, db: Db, me: CurrentAccount, language: Literal["en", "de"] = "en"
+    mission_id: uuid.UUID,
+    db: Db,
+    me: CurrentAccount,
+    language: Literal["en", "de"] = "en",
+    access: uuid.UUID | None = None,
 ) -> dict[str, Any]:
-    """The start prompt of a coding session in the mission, as the main session gets it with
-    projects_start_prompt; the button of the dashboard copies it. Reading it releases nothing."""
+    """The start prompt of a coding session in the mission for the worker access `access` (an ID),
+    as the main session gets it with projects_start_prompt; the button of the dashboard copies it.
+    Reading it releases nothing."""
     mission, _ = _mission(db, me, mission_id, Action.VIEW)
-    return _start_prompt(db, Context(mission), language)
+    return _start_prompt(db, Context(mission), language, access)
 
 
 @router.get("/tasks/{task_id}/start-prompt")
 def task_start_prompt(
-    task_id: uuid.UUID, db: Db, me: CurrentAccount, language: Literal["en", "de"] = "en"
+    task_id: uuid.UUID,
+    db: Db,
+    me: CurrentAccount,
+    language: Literal["en", "de"] = "en",
+    access: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """The start prompt of a coding session in the task (see mission_start_prompt)."""
     task, _ = _task(db, me, task_id, Action.VIEW)
-    return _start_prompt(db, Context(task), language)
+    return _start_prompt(db, Context(task), language, access)

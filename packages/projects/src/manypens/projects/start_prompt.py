@@ -6,8 +6,10 @@ mission, and the notes for the worker).
 The texts live in the locales of the web interface; its build writes them next to the bundle
 (static/start-prompt.json, see web/vite.projects.config.mjs), and the server puts the prompt
 together for the dashboard and for the main session alike, so the two cannot differ. The prompt
-holds no key and no token: the agent signs in with the connection of its session, and projects_start
-hands it the token of its run. A text of a context that holds one is refused (`holds_secret`)."""
+names the agent of the worker access the context is released to, which the session starts as
+(agent_start) before projects_start. It holds no key and no token: the agent signs in with the
+connection of its session, agent_start gives the token of the agent, and projects_start hands it
+the token of its run. A text of a context that holds one is refused (`holds_secret`)."""
 
 from __future__ import annotations
 
@@ -19,9 +21,11 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
+from manypens.extensions import Agent
+
 from . import access as rules
 from .access import Context
-from .models import OPEN, Task
+from .models import OPEN, Access, Task
 
 LANGUAGES = ("en", "de")
 TEXTS = Path(__file__).parent / "static" / "start-prompt.json"
@@ -87,18 +91,31 @@ def shorten(language: str, text: str) -> str:
     return cut.rstrip() + "\n" + _text(language, "prompt.shortened")
 
 
-def general_part(language: str, ref: str) -> str:
+def general_part(language: str, ref: str, agent: str | None) -> str:
     """What the agent has to do with Projects in the context `ref` (T-<n> or M-<n>), in
-    `language`, with the ID in backticks."""
-    return _text(language, "prompt.text", ref=f"`{ref}`")
+    `language`, with the ID in backticks: start as the agent with the handle `agent` first (without
+    one, as the worker agent of the project)."""
+    named = f"`{agent}`" if agent else _text(language, "prompt.someAgent")
+    return _text(language, "prompt.text", ref=f"`{ref}`", agent=named)
 
 
-def start_prompt(db: DbSession, context: Context, language: str) -> str:
-    """The whole start prompt for `context` in `language`: the general part, then the assignment.
-    A mission lists its open tasks in the order of their numbers."""
+def agent_of(db: DbSession, access: Access | None) -> str | None:
+    """The handle of the agent of a worker access, which the prompt names."""
+    if access is None or access.agent_id is None:
+        return None
+    agent = db.get(Agent, access.agent_id)
+    return None if agent is None else agent.handle
+
+
+def start_prompt(
+    db: DbSession, context: Context, language: str, worker: Access | None = None
+) -> str:
+    """The whole start prompt for `context` in `language`, for the worker access `worker`: the
+    general part, then the assignment. A mission lists its open tasks in the order of their
+    numbers."""
     item = context.item
     parts = [
-        general_part(language, context.ref),
+        general_part(language, context.ref, agent_of(db, worker)),
         _text(language, "prompt.assignment", ref=context.ref, title=item.title),
     ]
     described = item.description if isinstance(item, Task) else item.goal

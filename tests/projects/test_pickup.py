@@ -594,8 +594,8 @@ def test_poll_ack_and_get_need_a_live_run_of_a_worker(scene: Scene) -> None:
             assert (refused.is_error, refused.text) == (True, RUN_ENDED), (tool, wrong)
         refused = scene.manager.call(tool, {"run_token": token, **arguments})
         assert refused.is_error
-        assert refused.text == f"{tool} is a worker tool, and this access key is the manager " + (
-            "access of the project: use the worker connection for it."
+        assert refused.text == f"{tool} is a worker tool, and this agent is the manager " + (
+            "of the project: use the worker agent for it."
         )
     assert scene.owner.post(f"/api/projects/runs/{run_id}/end").status_code == 200
     assert poll(scene.worker, token).text == RUN_ENDED

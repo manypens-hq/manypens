@@ -69,7 +69,7 @@ def shop_token(scene: Scene) -> str:
     """A run in T-4 of Shop, released to a worker access of that project."""
     response = scene.owner.post(
         f"/api/projects/{scene.other_project}/access",
-        {"keyId": scene.worker.key_id, "role": "worker"},
+        {"agentId": scene.worker.agent_id, "role": "worker"},
     )
     assert response.status_code == 201, response.text
     access = response.json()["id"]

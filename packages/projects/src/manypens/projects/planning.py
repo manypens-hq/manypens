@@ -285,7 +285,7 @@ def withdraw(
     db: DbSession, planner: Planner, context: Context, worker: Access, now: datetime
 ) -> Release | None:
     """End the active release of a context to a worker access with the runs of the access in it,
-    as people do on the page Access. None if there is no such release."""
+    as people do on the page Agents. None if there is no such release."""
     found = rules.release_for(db, worker, context)
     if found is None:
         return None

@@ -339,17 +339,21 @@ INBOX_MARK_MAX = 100
 
 
 class Access(Base):
-    """An access key of the workspace (or an OAuth connection, which is a key as well) admitted to a
-    project with a role. A key has at most one active access per project, so one connection can be
-    the worker access of several projects. The key is named by its ID only: the tables of the keys
-    are not open to tools, and the platform checks the key itself on every call."""
+    """An agent of the workspace admitted to a project with a role: worker or manager. An agent has
+    at most one active access per project, so one agent can be the worker of several projects. The
+    keys and connections that may act as the agent reach the project through it; the platform
+    checks the key and the agent on every call.
+
+    An access ended (revoked) before agents existed has no agent: it stays in the history with its
+    label. `key_id` names the key such an access was made for, and only that: the key of a call
+    does not decide which access it has."""
 
     __tablename__ = "projects_access"
     __table_args__ = (
         CheckConstraint(f"role IN {ACCESS_ROLES}", name="projects_access_role"),
         Index(
             "ix_projects_access_active",
-            "key_id",
+            "agent_id",
             "project_id",
             unique=True,
             sqlite_where=_ACTIVE,
@@ -362,7 +366,10 @@ class Access(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects_projects.id", ondelete="CASCADE"), index=True
     )
-    key_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    key_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
     role: Mapped[str] = mapped_column(String(10))
     label: Mapped[str] = mapped_column(String(ACCESS_LABEL_MAX), default="")
     # Whether a manager access may plan: create missions and tasks, move tasks between missions,

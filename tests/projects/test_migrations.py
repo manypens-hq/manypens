@@ -21,7 +21,7 @@ from manypens.core.migrate import Chain, alembic_config, chains, upgrade
 VERSION_TABLE = "projects_alembic_version"
 # A time as raw SQL inserts take it on both databases.
 STAMP = "2026-01-01 00:00:00"
-HEAD = "projects_0014"
+HEAD = "projects_0015"
 TABLES = {
     VERSION_TABLE,
     "projects_counters",
@@ -74,6 +74,7 @@ def test_the_chain_has_its_own_version_table_and_start_revision() -> None:
     assert script.get_current_head() == HEAD
     assert [r.revision for r in script.walk_revisions()] == [
         HEAD,
+        "projects_0014",
         "projects_0013",
         "projects_0012",
         "projects_0011",

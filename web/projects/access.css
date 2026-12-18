@@ -13,6 +13,8 @@
 .projects-access-card-head .who-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .projects-access-card-head .who-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .projects-access-card-head .who-detail { font-size: 12.5px; color: var(--text-3); overflow-wrap: anywhere; }
+/* The color of the agent, as its pages show it, as a thin bar before its avatar. */
+.projects-agent-mark { flex: none; width: 4px; height: 36px; border-radius: 2px; background: var(--line); }
 .projects-access-card .projects-chip { flex: none; padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 500; }
 .projects-access-hint, .projects-access-warning { margin: 0; padding-top: 12px; border-top: 1px solid var(--line);
   font-size: 13px; line-height: 1.5; color: var(--text-2); }

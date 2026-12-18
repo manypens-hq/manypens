@@ -92,6 +92,21 @@ def manypens(
     )
 
 
+PROJECTS_NEED_AGENTS = (
+    "manypens migrate: The migration projects_0015 of the tool projects needs the revision "
+    "core_0004 of the platform: take the chain projects back to projects_0014 first (manypens "
+    "migrate --chain projects --to projects_0014). Nothing changed.\n"
+)
+
+
+def projects_before_agents(url: str, tmp_path: Path) -> None:
+    """Take the tables of Projects back to projects_0014: from projects_0015 on they need the
+    agents of the platform (core_0004), which holds the platform at that revision."""
+    done = manypens(url, tmp_path, "--chain", "projects", "--to", "projects_0014", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert versions(url)["projects_alembic_version"] == ["projects_0014"]
+
+
 def versions(url: str) -> dict[str, list[str]]:
     """The revision of every chain, and the tables."""
     engine = make_engine(url)
@@ -203,6 +218,10 @@ def test_the_whiteboard_goes_back_and_forward_again_and_keeps_its_boards(databas
 
 def test_going_back_over_data_the_earlier_revision_cannot_keep_is_refused(database, tmp_path):
     add(database, admin_link, oauth_client, oauth_connection)
+    held = manypens(database, tmp_path, "--to", "core_0001", "--yes", "--discard")
+    assert held.returncode == 2
+    assert held.stderr == PROJECTS_NEED_AGENTS
+    projects_before_agents(database, tmp_path)
     before = versions(database)
     for extra in ([], ["--yes"]):
         refused = manypens(database, tmp_path, "--to", "core_0001", *extra)
@@ -227,6 +246,7 @@ def test_going_back_over_data_the_earlier_revision_cannot_keep_is_refused(databa
 
 def test_discard_alone_still_asks(database, tmp_path):
     add(database, admin_link)
+    projects_before_agents(database, tmp_path)
     proc = manypens(database, tmp_path, "--to", "core_0002", "--discard")
     assert proc.returncode == 2
     assert proc.stderr == f"manypens migrate: {CONFIRM} Nothing changed.\n"
@@ -331,7 +351,7 @@ def test_every_account_and_board_is_named_before_the_start_revisions_go(database
             "core_0002, core_0003, core_0004; draw: draw_0001, draw_0002; projects: "
             "projects_0001, projects_0002, projects_0003, projects_0004, projects_0005, "
             "projects_0006, projects_0007, projects_0008, projects_0009, projects_0010, "
-            "projects_0011, projects_0012, projects_0013, projects_0014)",
+            "projects_0011, projects_0012, projects_0013, projects_0014, projects_0015)",
         ),
         (
             ["--to", "core_0001", "--chain", "draw"],
@@ -577,6 +597,7 @@ def test_the_agents_go_back_only_with_discard_and_their_entries_stay_with_the_ke
     database, tmp_path
 ):
     key_id = agent_at_work(database)
+    projects_before_agents(database, tmp_path)
     refused = manypens(database, tmp_path, "--to", "core_0003", "--yes")
     assert refused.returncode == 2, refused.stdout + refused.stderr
     assert refused.stdout.splitlines()[1:3] == [
@@ -619,6 +640,7 @@ def test_a_migration_of_a_tool_holds_the_platform_at_the_revision_it_needs(datab
     env = {"PYTHONPATH": str(site)}
     assert manypens(database, tmp_path, **env).returncode == 0
     assert versions(database)["notes_alembic_version"] == ["notes_0001"]
+    projects_before_agents(database, tmp_path)
     below = manypens(database, tmp_path, "--to", "core_0003", "--yes", "--discard", **env)
     assert below.returncode == 2
     assert below.stderr == (

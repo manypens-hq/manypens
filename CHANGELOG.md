@@ -32,8 +32,30 @@ release may change.
 - The migration `core_0004` adds the tables of the agents; going back
   (`manypens migrate --to core_0003`) deletes them and keeps the entries of
   the action log as entries of their keys.
+- `manypens migrate` prints what a migration says about the data, indented
+  under the line of its chain: a migration appends such lines to
+  `config.attributes[migrate.NOTES]`. `manypens.extensions` exports `Agent`
+  and `ACTOR_AGENT`.
+- The migration `projects_0015` gives the accesses of Projects an agent:
+  one agent per label and role of a workspace (or an agent made before with
+  that handle or name), every key of those accesses may act as it, and of
+  several active accesses of one agent to a project the oldest stays.
+  `manypens migrate` names the agents and every access that ended. Going
+  back gives each access a key again. [Projects](docs/projects.md#accesses-move-to-agents-projects_0015)
+  describes each rule.
 
 ### Changed
+
+- **Projects works with agents.** An owner admits agents of the workspace to
+  a project, not keys (the page Access is now Agents, which names the keys
+  that act as each agent and warns when none may); an agent has one active
+  access per project. Every Projects tool needs an agent: a session calls
+  `agent_start` before `projects_start` and gives `agent_token` in every
+  call. The start prompt names the agent of the chosen worker access, and a
+  `run_token` works only while its key acts as the agent of its run.
+  Releases and runs stay with their access; the history names agents. The
+  REST API admits an access with `{agentId, role}`; an access has `agent`,
+  and `keyId` only when it was made for a key.
 
 - **Version 2 of the tool interface.** Tools are built for
   `TOOL_INTERFACE = 2` (also `export const toolInterface = 2` of a web

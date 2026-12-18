@@ -256,10 +256,24 @@ export function canEdit(role: Role): boolean {
 export type AccessRole = "worker" | "manager";
 export type ContextLink = { kind: "mission" | "task"; id: string; ref: string; title: string };
 
+/** The agent of an access, as the page of the agents in the project shows it. */
+export type AccessAgent = {
+  id: string;
+  handle: string;
+  name: string;
+  color: string;
+  role: "editor" | "viewer";
+  disabled: boolean;
+};
+
 export type Access = {
   id: string;
-  keyId: string;
+  /** The agent admitted with this access; null for an access that ended before accesses belonged to agents. */
+  agent: AccessAgent | null;
+  /** The key an access was made for before agents; null for an access of an agent. */
+  keyId: string | null;
   role: AccessRole;
+  /** The name of the agent when it was admitted, kept for the history. */
   label: string;
   /** A manager access the owner lets plan (create missions and tasks, move tasks, release contexts). */
   mayPlan: boolean;
@@ -272,6 +286,22 @@ export type Access = {
   createdAt: string;
   revokedAt: string | null;
   active: boolean;
+};
+
+/** The name of an access: the name of its agent, or the label it kept. */
+export function agentName(access: Access): string {
+  return access.agent?.name || access.label;
+}
+
+/** An agent of the workspace, as GET /api/workspaces/<id>/agents lists it. */
+export type WorkspaceAgent = {
+  id: string;
+  handle: string;
+  name: string;
+  color: string;
+  role: "editor" | "viewer";
+  disabledAt: string | null;
+  createdBy: { kind: string; id: string | null };
 };
 
 export type Release = {
@@ -297,6 +327,8 @@ export type Run = {
   /** Null once the access is deleted (with its project); its label stays. */
   accessId: string | null;
   accessLabel: string;
+  /** The key or connection the run works with. */
+  keyId: string;
   context: ContextLink | null;
   startedAt: string;
   lastSeenAt: string;
@@ -325,4 +357,8 @@ export type WorkspaceKey = {
   prefix: string;
   status: "active" | "expired" | "revoked";
   kind: "key" | "oauth";
+  /** Whether the key may act as every agent a person created. */
+  agentsAll: boolean;
+  /** The agents the key may act as by name. */
+  agents: string[];
 };

@@ -1,5 +1,5 @@
 """An owner lets the manager access of the main session close with the switch "May close" on the
-page Access; the main session then closes and opens tasks and missions, and their pages name it as
+page Agents; the main session then closes and opens tasks and missions, and their pages name it as
 the one who set the state, in their history as well. Switched off again, it closes no more."""
 
 from __future__ import annotations

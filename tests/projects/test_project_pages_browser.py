@@ -57,7 +57,7 @@ def test_every_view_has_an_address_and_the_tabs_lead_to_them(
 ) -> None:
     base = f"{live.url}/projects/p/{scene.project}"
     page = open_page(browser, live, scene, "owner", f"/projects/p/{scene.project}")
-    assert view_names(page) == ["Overview", "Board", "Backlog", "Access"]
+    assert view_names(page) == ["Overview", "Board", "Backlog", "Agents"]
     expect(page.get_by_test_id("inbox")).to_be_visible()
     views = page.get_by_test_id("project-views")
     for name, suffix, shown in (
@@ -69,7 +69,7 @@ def test_every_view_has_an_address_and_the_tabs_lead_to_them(
         expect(page).to_have_url(base + suffix)
         expect(page.get_by_test_id(shown)).to_be_visible()
         expect(views.get_by_role("link", name=name)).to_have_attribute("aria-current", "page")
-    views.get_by_role("link", name="Access").click()
+    views.get_by_role("link", name="Agents").click()
     expect(page).to_have_url(base + "/access")
     # A view reloaded at its address shows the same view.
     page.goto(f"/projects/p/{scene.project}/backlog")

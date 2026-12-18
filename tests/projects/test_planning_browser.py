@@ -1,5 +1,5 @@
 """An owner lets the manager access of the main session plan with the switch "May plan" on the
-page Access; the main session then plans, and the dashboard shows it as the author of what it
+page Agents; the main session then plans, and the dashboard shows it as the author of what it
 created, moved, and released, and the start prompt it gets is the one the dashboard copies.
 Switched off again, the main session plans no more."""
 
@@ -62,7 +62,7 @@ def test_an_owner_lets_the_main_session_plan(browser: Browser, live: LiveClient)
         [
             "main session (Main session) created M-2",
             "main session (Main session) created T-5 in M-2",
-            "main session (Main session) released M-2 to the worker access",
+            "main session (Main session) released M-2 to Coding agent",
         ]
     )
 

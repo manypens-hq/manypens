@@ -33,7 +33,7 @@ from manypens.projects.mcp_tools import (
     USE_MANAGER,
 )
 from manypens.projects.models import Access, Message, Mission, PlanChange, Release, Task
-from projects.agents import Agent, Result, access_key, connection
+from projects.agents import Agent, Result, access_key, act_as, connection
 from projects.support import LiveClient, new_workspace
 from projects.test_access import Scene, bind, make_scene, read, start
 from projects.test_work_items import create_project, create_task
@@ -171,7 +171,11 @@ def test_the_main_session_plans_a_mission_that_a_worker_run_starts_in(scene: Sce
     released = planned(scene.manager, "projects_release", {"context": "M-2"})
     assert released["context"] == "M-2"
     assert released["created"] is True
-    assert released["access"] == {"id": scene.worker_access, "label": ""}
+    assert released["access"] == {
+        "id": scene.worker_access,
+        "label": "Coding agent",
+        "agent": scene.worker.handle,
+    }
     again = planned(scene.manager, "projects_release", {"context": "M-2"})
     assert (again["created"], again["release_id"]) == (False, released["release_id"])
     _, token = start(scene.worker, "M-2")
@@ -208,10 +212,14 @@ def locale_text(language: str, key: str) -> str:
     raise AssertionError((language, key))
 
 
-def general_part(language: str, ref: str) -> str:
+def general_part(language: str, ref: str, agent: str | None) -> str:
     """The general part of the start prompt, from its locale: the ID in backticks in place of
-    {ref}."""
-    return locale_text(language, "prompt.text").replace("{ref}", f"`{ref}`")
+    {ref}, and the handle of the agent in backticks in place of {agent} (without one, the text
+    that names the worker agent of the project)."""
+    named = f"`{agent}`" if agent else locale_text(language, "prompt.someAgent")
+    return (
+        locale_text(language, "prompt.text").replace("{ref}", f"`{ref}`").replace("{agent}", named)
+    )
 
 
 def dashboard_prompt(scene: Scene, language: str, ref: str) -> str:
@@ -309,13 +317,17 @@ def test_the_start_prompt_is_the_one_of_the_dashboard_and_releases_the_context(
     assert given["prompt"] == dashboard_prompt(scene, "en", "M-2")
     assert given["prompt"] == "\n\n".join(
         [
-            general_part("en", "M-2"),
+            general_part("en", "M-2", scene.worker.handle),
             "**Assignment \u2013 M-2: Shop**",
             "Open tasks of the mission:\n- T-5 Price",
         ]
     )
     assert (given["context"], given["created"], given["language"]) == ("M-2", True, "en")
-    assert given["access"] == {"id": scene.worker_access, "label": ""}
+    assert given["access"] == {
+        "id": scene.worker_access,
+        "label": "Coding agent",
+        "agent": scene.worker.handle,
+    }
     # A worker session started with it opens a run in the context.
     run_id, token = start(scene.worker, "M-2")
     assert not read(scene.worker, "M-2", token).is_error
@@ -379,7 +391,7 @@ def test_every_change_names_the_main_session_as_its_author(scene: Scene) -> None
     assert moved[0]["mission"]["ref"] == "M-2"
     assert moved[0]["fromMission"]["ref"] == "M-1"
     released = [e for e in shop["history"] if e["type"] == "plan" and e["change"] == "released"]
-    assert released[0]["worker"] == {"id": scene.worker_access, "label": ""}
+    assert released[0]["worker"] == {"id": scene.worker_access, "label": "Coding agent"}
     # The mission the task left shows the move too, and so does the task itself.
     # Launch also keeps the releases of T-1 and of itself by the owner.
     launch = mission_page(scene, scene.mission["id"])
@@ -428,10 +440,12 @@ def test_every_change_names_the_main_session_as_its_author(scene: Scene) -> None
 
 
 def test_the_label_of_the_manager_access_names_the_main_session(scene: Scene) -> None:
-    planner = access_key(scene.owner, scene.workspace.id, "Planner key")
+    planner = act_as(
+        scene.owner, access_key(scene.owner, scene.workspace.id, "Planner key"), "Planner"
+    )
     response = scene.owner.post(
         f"/api/projects/{scene.other_project}/access",
-        {"keyId": planner.key_id, "role": "manager", "label": "Planner"},
+        {"agentId": planner.agent_id, "role": "manager"},
     )
     assert response.status_code == 201, response.text
     access = response.json()["id"]
@@ -527,7 +541,7 @@ def test_a_viewer_key_cannot_plan(scene: Scene) -> None:
     overview = planned(viewer, "projects_overview", {})
     assert overview["planning"]["allowed"] is False
     assert overview["planning"]["note"] == (
-        "Planning needs an access key with the editor role; this key has the viewer role."
+        "Planning needs the editor role; this call works with the viewer role."
     )
     # The editor key next to it plans.
     let_plan(scene)
@@ -560,7 +574,7 @@ def test_worker_accesses_and_their_runs_never_plan(scene: Scene) -> None:
 
 
 def test_a_key_without_access_cannot_plan(scene: Scene) -> None:
-    loose = access_key(scene.owner, scene.workspace.id, "Loose key")
+    loose = act_as(scene.owner, access_key(scene.owner, scene.workspace.id, "Loose key"))
     for tool, arguments in CALLS:
         refused = loose.call(tool, arguments)
         assert refused.is_error, tool
@@ -822,9 +836,11 @@ def test_the_overview_and_the_instructions_name_the_planning_tools(scene: Scene)
     assert overview["planning"]["tools"] == list(PLAN_TOOLS)
     assert overview["planning"]["note"] == (
         'This manager access may not plan: the owner switches on "may plan" for it on the page '
-        "Access of the project."
+        "Agents of the project."
     )
-    assert overview["workerAccesses"] == [{"id": scene.worker_access, "label": ""}]
+    assert overview["workerAccesses"] == [
+        {"id": scene.worker_access, "label": "Coding agent", "agent": scene.worker.handle}
+    ]
 
 
 def test_events_name_the_changes(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -848,7 +864,11 @@ def test_events_name_the_changes(scene: Scene, monkeypatch: pytest.MonkeyPatch) 
         ("mission_changed", "M-2 Store", 0),
         ("task_changed", "T-3 Choose the colors", 0),
     ]
-    assert found[0]["actor"] == {"kind": "key", "id": scene.manager.key_id, "name": "Main session"}
+    assert found[0]["actor"] == {
+        "kind": "agent",
+        "id": scene.manager.agent_id,
+        "name": "Main session",
+    }
 
 
 # --- The switch in the dashboard ------------------------------------------------------------------
@@ -935,7 +955,11 @@ def test_the_tools_check_the_role_of_the_key_themselves(scene: Scene) -> None:
         assert access is not None
         access.may_plan = True
         frame = ProjectsTools.__new__(ProjectsTools)
-        key = {"id": uuid.UUID(scene.manager.key_id), "name": "Main session"}
+        key = {
+            "id": uuid.UUID(scene.manager.key_id),
+            "name": "Main session",
+            "agent": {"id": access.agent_id, "name": "Main session"},
+        }
         with pytest.raises(Denied) as refused:
             frame._planner({**key, "role": Role.VIEWER}, "projects_assign", access)
         assert refused.value.message == PLAN_EDITOR.format(tool="projects_assign")

@@ -79,6 +79,11 @@ platform is below it (`manypens migrate` migrates the platform first anyway), an
 cannot go back below it while the revision is applied: the message names the chain to take back
 first and to which revision.
 
+A revision that changes data in a way an operator should know of can say so: each line it
+appends to `op.get_context().config.attributes[migrate.NOTES]` (`from manypens.core import
+migrate`; create the list if it is missing) is printed by `manypens migrate`, indented under the
+line of its chain.
+
 ```python
 def downgrade_loses(connection):
     count = connection.execute(sa.text("SELECT COUNT(*) FROM notes_notes")).scalar_one()
@@ -135,7 +140,9 @@ may_manage_agents}`); `role` is then the lower of the roles of the key and the a
 `key_role` the role of the key itself. The platform adds the optional argument `agent_token` to
 the schema of every MCP tool and takes it out of the call before the tool runs; an MCP tool that
 declares an argument of that name is refused. A tool that shows agents to people (a participant
-in a realtime channel) names the agent, not the key, when `agent` is set.
+in a realtime channel) names the agent, not the key, when `agent` is set. `manypens.extensions`
+exports the model `Agent` (the table `agents`, for reading) and `ACTOR_AGENT`, the kind of an
+actor that is an agent, for tools that keep their own history.
 A call to a name that no tool has registered is recorded with the tool `core` and the result
 `not_found`. What the owners of a workspace see of the log is described in [MCP](mcp.md).
 

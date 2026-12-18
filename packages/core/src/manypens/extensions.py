@@ -18,7 +18,8 @@ For the routes of a tool: the session of the database (`Db`), the signed-in acco
 code (`error`), a larger limit for the body of a route that reads it itself (`allow_body`), and the
 permissions in a workspace (`check_workspace`, `Action`, `Role`, `NotFound`, `Forbidden`). For its
 models: `Base`, `UTCDateTime`, `utcnow`, and the tables of the platform it may refer to (`Account`,
-`Workspace`).
+`Workspace`, `Agent`). The actor of an event is an account, an access key, an agent, or the platform
+(`ACTOR_ACCOUNT`, `ACTOR_KEY`, `ACTOR_AGENT`, `ACTOR_SYSTEM`).
 """
 
 from __future__ import annotations
@@ -35,10 +36,12 @@ from .core.images import ImageStore
 from .core.mcp_server import Denied, Tools
 from .core.models import (
     ACTOR_ACCOUNT,
+    ACTOR_AGENT,
     ACTOR_KEY,
     ACTOR_KINDS,
     ACTOR_SYSTEM,
     Account,
+    Agent,
     UTCDateTime,
     Workspace,
     utcnow,
@@ -102,6 +105,7 @@ def quota(
 
 __all__ = [
     "ACTOR_ACCOUNT",
+    "ACTOR_AGENT",
     "ACTOR_KEY",
     "ACTOR_KINDS",
     "ACTOR_SYSTEM",
@@ -109,6 +113,7 @@ __all__ = [
     "TOOL_INTERFACE",
     "Account",
     "Action",
+    "Agent",
     "AuthProvider",
     "Base",
     "Content",

@@ -41,7 +41,9 @@ def test_people_write_messages_and_see_who_picked_them_up(
     assert message["text"] == "Use the colors of the logo."
     acked(scene, token, "N-1")
     page.reload()
-    expect(listed.get_by_test_id("pickup")).to_contain_text(f"picked up by run {run_id[:8]} at")
+    expect(listed.get_by_test_id("pickup")).to_contain_text(
+        f"picked up by run Coding agent {run_id[:8]} at"
+    )
 
     # A text with the token of a run is refused, and the reason is shown.
     form.get_by_test_id("message-text-field").fill(f"Your token: {token}")
@@ -68,6 +70,6 @@ def test_people_write_messages_and_see_who_picked_them_up(
     page.reload()
     expect(page.get_by_test_id("message-send")).to_have_text(german("messages.send"))
     expect(listed.get_by_test_id("pickup")).to_contain_text(
-        german("status.pickedUpBy").split("{run}")[0] + run_id[:8]
+        german("status.pickedUpBy").split("{run}")[0] + "Coding agent " + run_id[:8]
     )
     assert token not in page.content()

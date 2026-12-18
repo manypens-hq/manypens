@@ -176,6 +176,12 @@ def test_on_a_phone_the_fields_of_the_access_dialogs_take_a_finger(
     browser: Browser, live: LiveClient
 ) -> None:
     scene = make_scene(live)
+    # An agent not yet in the project, so that the dialog to admit one lists it.
+    made = scene.owner.post(
+        f"/api/workspaces/{scene.workspace.id}/agents",
+        {"handle": "reviewer", "name": "Reviewer", "role": "editor"},
+    )
+    assert made.status_code == 201, made.text
     page = signed_in(browser, live, scene.owner)
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(f"/projects/p/{scene.project}/access")
@@ -193,13 +199,13 @@ def test_on_a_phone_the_fields_of_the_access_dialogs_take_a_finger(
         expect(page.get_by_test_id(dialog)).to_have_count(0)
 
 
-def test_a_worker_access_without_a_label_is_named_once_in_the_start_prompt(
+def test_the_worker_agent_is_named_by_its_name_in_the_start_prompt(
     browser: Browser, live: LiveClient
 ) -> None:
     scene = make_scene(live)
     page = signed_in(browser, live, scene.owner)
     page.goto(f"/projects/t/{scene.tasks['T-3']['id']}")
-    # Named after its connection, as on the page Access and in the dialog of a release.
+    # Named after its agent, as on the page Agents and in the dialog of a release.
     expect_options(page.get_by_test_id("prompt-access"), ["Coding agent (worker)"])
     page.get_by_test_id("copy-prompt").click()
     expect(page.get_by_test_id("prompt-note")).to_contain_text("released to Coding agent.")

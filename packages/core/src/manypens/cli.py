@@ -346,10 +346,12 @@ def migrate_to(settings: Settings, args: argparse.Namespace) -> int:
             print("Nothing changed.")
             return 1
     try:
-        migrate.go(settings, chosen)
+        notes = migrate.go(settings, chosen)
     except OperationalError as exc:
         raise ConfigError(unreachable(settings, exc)) from None
     print(chosen.summary())
+    for note in notes:
+        print(f"  {note}")
     return 0
 
 
