@@ -298,7 +298,7 @@ manypens` in a pipx that installs with pip) breaks it: pip installs the new
 parts first and then removes the old `manypens` with every file it had
 installed, which the new parts have just put in the same places. Afterwards
 every `manypens` command ends with
-`ModuleNotFoundError: No module named 'manypens'`.
+`ModuleNotFoundError: No module named 'manypens'` (or `'manypens.cli'`).
 
 So remove the old version first, then install the new one:
 

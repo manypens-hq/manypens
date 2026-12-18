@@ -47,6 +47,7 @@ def test_the_guide_says_what_the_check_runs_and_finds() -> None:
     assert "`pipx reinstall manypens`" in section
     assert "`pipx upgrade\nmanypens` in a pipx that installs with pip" in section
     assert "`ModuleNotFoundError: No module named 'manypens'`" in section
+    assert "(or `'manypens.cli'`)" in section
     assert set(check.WAYS) == {"pip", "uv", "repair", "uv-tool", "pipx", "pipx-uv", "removed"}
 
 

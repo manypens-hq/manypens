@@ -75,7 +75,9 @@ PASSED_ON = {
     "PIP_INDEX_URL", "PIP_CERT", "UV_CACHE_DIR", "XDG_CACHE_HOME",
 }  # fmt: skip
 TIMEOUT = 600
-MISSING_MODULE = "No module named 'manypens'"
+# What the broken installation reports: the package itself, or, when files the old version did not
+# have keep its folder, the module of the command
+MISSING_MODULE = re.compile(r"No module named 'manypens(\.cli)?'")
 
 
 class Failure(Exception):
@@ -214,7 +216,7 @@ class Way:
         """What the guide says of an update of 0.3 with pip's --upgrade: the command is there, and
         fails for want of the package manypens."""
         broken = run([self.command, "--version"], self.env, self.root, "manypens", check=False)
-        if broken.returncode == 0 or MISSING_MODULE not in broken.stderr:
+        if broken.returncode == 0 or not MISSING_MODULE.search(broken.stderr):
             raise Failure(
                 f"{after} no longer breaks the installation as the guide says (manypens "
                 f"--version ended with {broken.returncode}: {broken.stdout}{broken.stderr}): "
