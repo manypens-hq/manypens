@@ -559,14 +559,13 @@ def _straight_hachure_lines(polygons: list, gap: float, step: float) -> list:
                 active.append({"s": y, "edge": edge})
         active = [ae for ae in active if not ae["edge"]["ymax"] <= y]
         active.sort(key=cmp_to_key(_cmp_active))
-        if step != 1 or iteration % gap == 0:
-            if len(active) > 1:
-                for i in range(0, len(active), 2):
-                    if i + 1 >= len(active):
-                        break
-                    ce = active[i]["edge"]
-                    ne = active[i + 1]["edge"]
-                    lines.append([[_js_round(ce["x"]), y], [_js_round(ne["x"]), y]])
+        if (step != 1 or iteration % gap == 0) and len(active) > 1:
+            for i in range(0, len(active), 2):
+                if i + 1 >= len(active):
+                    break
+                ce = active[i]["edge"]
+                ne = active[i + 1]["edge"]
+                lines.append([[_js_round(ce["x"]), y], [_js_round(ne["x"]), y]])
         y += step
         for ae in active:
             ae["edge"]["x"] = ae["edge"]["x"] + (step * ae["edge"]["islope"])

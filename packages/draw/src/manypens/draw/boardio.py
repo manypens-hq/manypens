@@ -257,12 +257,12 @@ def schema_error(error: jsonschema.ValidationError) -> HTTPException:
     if error.validator == "required":
         kind = "missing_field"
         field = error.message.split("'")[1] if "'" in error.message else ""
-        parts = parts + [field] if field else parts
+        parts = [*parts, field] if field else parts
     elif error.validator in ("additionalProperties", "unevaluatedProperties"):
         kind = "unknown_field"
         extra = re.findall(r"'([^']*)'", error.message)
         field = extra[0] if extra else ""
-        parts = parts + [field] if field else parts
+        parts = [*parts, field] if field else parts
     elif parts == ["format"]:
         kind = "format_version"
     elif error.validator == "type":

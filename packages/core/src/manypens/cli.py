@@ -493,12 +493,11 @@ def _server(config):
             # between two steps of whatever runs there, also in the middle of a log line being written to stderr.
             # A write of its own would re-enter that stream, which raises RuntimeError ("reentrant call"); raised
             # out of the handler, it ended the process with a traceback.
-            try:
+            # Without an event loop (any more) to write it, the line is left out and the stop goes on as it is.
+            with contextlib.suppress(RuntimeError):
                 asyncio.get_running_loop().call_soon_threadsafe(
                     log.info, "Stop signal %s again: the server is stopping already and ends within %d s of the first "
                     "one", signal.Signals(sig).name, SHUTDOWN_GRACE_S)
-            except RuntimeError:
-                pass  # no event loop runs (any more) to write it: the line is left out, the stop goes on as it is
 
         @contextlib.contextmanager
         def capture_signals(self):
@@ -676,10 +675,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     server = _server(config)
     _noted.clear()
     # As uvicorn.run: Ctrl+C ends with 0, and a server that did not start with 3
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         server.run()
-    except KeyboardInterrupt:
-        pass
     if not server.started or server.failed:
         sys.exit(STARTUP_FAILURE)
     # After SIGTERM uvicorn ends the process itself, with the signal (unless it runs as PID 1 in a container, where
