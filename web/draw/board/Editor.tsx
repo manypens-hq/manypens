@@ -614,7 +614,9 @@ export function Editor(props: {
   // The pen on the canvas: while it is down, and a moment after it is lifted, a lone finger is the resting hand
   const penDownRef = useRef(false);
   const penLiftedAtRef = useRef<number | null>(null);
-  const marqueeRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  // The selection box while it is drawn: its start on the board, which follows the view when it is scrolled or zoomed
+  // during the drag, and the pointer on the screen, which stays where it is
+  const marqueeRef = useRef<{ bx: number; by: number; sx: number; sy: number } | null>(null);
   const spaceRef = useRef(false);
   const frameRef = useRef(0);
   const sizeRef = useRef(size);
@@ -754,10 +756,12 @@ export function Editor(props: {
     }
     const mq = marqueeRef.current;
     if (mq) {
+      const [ox, oy] = toScreen(v, mq.bx, mq.by);
+      const [x, y, w, h] = [Math.min(ox, mq.sx), Math.min(oy, mq.sy), Math.abs(mq.sx - ox), Math.abs(mq.sy - oy)];
       ctx.fillStyle = night ? "rgba(106, 169, 242, 0.12)" : "rgba(49, 134, 233, 0.08)";
       ctx.strokeStyle = frame;
-      ctx.fillRect(mq.x, mq.y, mq.w, mq.h);
-      ctx.strokeRect(mq.x, mq.y, mq.w, mq.h);
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }, [renderer, selected, editing, canEdit, night, gridColor]);
@@ -1647,7 +1651,7 @@ export function Editor(props: {
         return;
       }
       case "marquee":
-        marqueeRef.current = { x: Math.min(sx, g.sx), y: Math.min(sy, g.sy), w: Math.abs(sx - g.sx), h: Math.abs(sy - g.sy) };
+        marqueeRef.current = { bx: g.bx, by: g.by, sx, sy };
         schedule();
         return;
       case "freehand": {
@@ -1733,7 +1737,9 @@ export function Editor(props: {
       }
       case "marquee": {
         marqueeRef.current = null;
-        if (Math.hypot(sx - g.sx, sy - g.sy) >= dragDistance(pressKindRef.current)) {
+        // The distance from the start as it lies on the screen now: the view may have moved during the drag
+        const [ox, oy] = toScreen(viewRef.current, g.bx, g.by);
+        if (Math.hypot(sx - ox, sy - oy) >= dragDistance(pressKindRef.current)) {
           const box = { minX: Math.min(bx, g.bx), minY: Math.min(by, g.by), maxX: Math.max(bx, g.bx), maxY: Math.max(by, g.by) };
           const inside = insideBox(elsRef.current, box).map((el) => el.id);
           // Groups only if they lie completely inside the box

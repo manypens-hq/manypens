@@ -9,6 +9,7 @@ import { errorMessage, t, tCount, type TextKey } from "./i18n";
 import { importedBoardId, importFile } from "./importfile";
 import { LoadError, useLoadAttempts } from "./loaderror";
 import { BoardList, type BoardAction } from "./boardgrid";
+import { copyName } from "./boardlist";
 import {
   BOARD_SORTS,
   boardCount,
@@ -179,8 +180,8 @@ export function HomePage(props: { nav: Nav }) {
 function NoAccess(props: { testId: string; text: string; nav: Nav }) {
   return (
     <section className="card state-card">
-      <h1 className="state-text" role="alert" data-testid={props.testId}>
-        {props.text}
+      <h1 className="state-text" data-testid={props.testId}>
+        <span role="alert">{props.text}</span>
       </h1>
       <button type="button" className="secondary" onClick={() => props.nav("/")}>
         {t("state.toHome")}
@@ -209,7 +210,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   const [error, setError] = useState("");
   const [view, setView] = useState<BoardView>(storedView);
   const [sort, setSort] = useState<BoardSort>(storedSort);
-  // The dialog that is open: creating a board, or renaming or deleting one
+  // The dialog that is open: creating a board, or renaming, copying or deleting one
   const [dialog, setDialog] = useState<{ kind: "create" } | { kind: BoardAction; board: BoardItem } | null>(null);
   // After a delete the menu that opened the dialog is gone with its board: the heading of the page takes the focus,
   // once the dialog has closed and the page is no longer inert
@@ -389,6 +390,22 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
           onClose={() => setDialog(null)}
           onSubmit={async (name) => {
             await api("PATCH", `/api/boards/${dialog.board.id}`, { name });
+            setDialog(null);
+            await reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "copy" && (
+        <NameDialog
+          title={t("boards.copyTitle")}
+          label={t("boards.newName")}
+          submit={t("boards.copySubmit")}
+          fieldId="copy-board-name"
+          initial={copyName(dialog.board.name)}
+          testId="copy-board"
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            await api("POST", `/api/boards/${dialog.board.id}/copy`, { name });
             setDialog(null);
             await reload();
           }}

@@ -264,7 +264,9 @@ def test_the_platform_runs_without_the_whiteboard(platform_only, database, tmp_p
             "members",
         ]  # no boards without the whiteboard
         listed = signed.get("/api/admin/workspaces").json()["workspaces"]
-        assert list(listed[0]) == ["id", "name", "createdAt", "members"]
+        # No count of boards, and no tool whose items are counted
+        assert list(listed[0]) == ["id", "name", "createdAt", "counts", "members"]
+        assert listed[0]["counts"] == []
         created = signed.post(
             f"/api/workspaces/{ws_id}/keys",
             json={"name": "Bot", "role": "editor", "expiresInDays": 1},

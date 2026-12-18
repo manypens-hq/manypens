@@ -272,6 +272,7 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
         },
         ("POST", f"/api/workspaces/{ws}/boards"): {"name": name},
         ("PATCH", f"/api/boards/{board}"): {"name": name},
+        ("POST", f"/api/boards/{board}/copy"): {"name": name},
         ("POST", f"/api/boards/{board}/images/{image}/copy"): {"sourceBoardId": board},
         ("POST", "/api/read-links/open"): {"token": token},
         ("POST", f"/api/oauth/requests/{handle}/approve"): {"workspaceId": ws, "role": short},

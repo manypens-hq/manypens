@@ -471,6 +471,13 @@ ul.plain li:hover .row-chevron { transform: translateX(2px); color: var(--text-2
 .field.inline label { font-size: 13px; }
 td .field.inline { margin: 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* The link past the sidebar (App.tsx): out of sight until it has the focus, then at the top left above everything */
+.skip-link { position: fixed; z-index: 60; left: 12px; top: 12px; padding: 8px 14px; border-radius: var(--r-control);
+  background: var(--surface); color: var(--text); font-weight: 500; box-shadow: var(--shadow-card);
+  transform: translateY(calc(-100% - 24px)); }
+.skip-link:focus { transform: none; }
+/* The content takes the focus from the link above only as a target: it is no control and shows no ring */
+main:focus { outline: none; }
 
 /* Tables */
 table.list { width: 100%; border-collapse: collapse; background: transparent; border: none; font-size: 14px;
@@ -543,16 +550,6 @@ table.list td.status[data-status="off"]::before, table.list td.status[data-statu
 .segment input:checked + span { background: var(--chip); color: var(--text); box-shadow: var(--shadow-chip); }
 .segment input:focus-visible + span { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
 
-/* File selection as a button; the input stays reachable by keyboard (focus visible on the border) */
-.file-button { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: var(--r-control);
-  border: 1px dashed var(--line-strong); background: transparent; color: var(--text-2); font-size: 14px; font-weight: 500; cursor: pointer;
-  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease); }
-.file-button:hover { background: var(--surface-2); border-color: var(--line-hover); color: var(--text); }
-.file-button:focus-within { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
-[data-testid="create-board"] { display: flex; flex-direction: column; }
-[data-testid="create-board"] > button[type="submit"] { align-self: flex-start; }
-[data-testid="create-board"] .form-after { order: 10; margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
-
 /* ── Login, setup: form next to a drawing ──────────────────────────────────────────────────────── */
 main.auth { padding: 0; align-items: stretch; }
 .auth-layout { flex: 1; display: grid; grid-template-columns: 560px minmax(0, 1fr); min-height: 100vh; }
@@ -585,7 +582,7 @@ main.auth { padding: 0; align-items: stretch; }
   background-repeat: space; }
 .auth-scene-art { position: relative; width: 100%; height: 100%; max-height: 760px; padding: 6%; }
 
-/* ── Board and canvas ──────────────────────────────────────────────────────────────────────────── */
+/* ── Full-size pages ───────────────────────────────────────────────────────────────────────────── */
 main.full { padding: 0; align-items: stretch; }
 /* Hint on icon buttons (tooltip.ts): dark on a light interface, light on a dark one, with a key cap */
 .tip { position: fixed; z-index: 40; left: 0; top: 0; display: none; align-items: center; gap: 8px; max-width: 280px; padding: 5px 8px;

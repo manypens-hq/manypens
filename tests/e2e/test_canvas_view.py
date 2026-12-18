@@ -1,7 +1,20 @@
 """Unlimited canvas: zoom from 10 % to 400 %, moving the view without an edge."""
 
+import numpy as np
 import pytest
-from editor_helpers import by_type, canvas_box, create_board, drag, open_board, to_screen, tool, view, wait_synced
+from editor_helpers import (
+    by_type,
+    canvas_box,
+    canvas_pixels,
+    create_board,
+    drag,
+    eventually,
+    open_board,
+    to_screen,
+    tool,
+    view,
+    wait_synced,
+)
 from playwright.sync_api import Browser, expect
 
 pytestmark = pytest.mark.e2e
@@ -72,10 +85,19 @@ def test_pan_without_limit_and_draw_far_away(browser: Browser, fresh_instance):
         drag(page, (c[0] - 400, c[1]), (c[0] + 400, c[1]), steps=4)
     v = view(page, setup.board_id)
     assert v["x"] < start["x"] - 100_000
-    for dx, dy in ((-1, 0), (0, 1), (0, -1)):  # in every direction without a stop (26 × 400 px = 104,000 each)
+    for dx, dy in (
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+    ):  # in every direction without a stop (26 × 400 px = 104,000 each)
         before = view(page, setup.board_id)
         for _ in range(26 if dy else 39):
-            drag(page, (c[0] - 200 * dx, c[1] - 200 * dy), (c[0] + 200 * dx, c[1] + 200 * dy), steps=2)
+            drag(
+                page,
+                (c[0] - 200 * dx, c[1] - 200 * dy),
+                (c[0] + 200 * dx, c[1] + 200 * dy),
+                steps=2,
+            )
         after = view(page, setup.board_id)
         moved = (before["x"] - after["x"]) / dx if dx else (before["y"] - after["y"]) / dy
         assert moved > 100_000
@@ -209,3 +231,44 @@ def test_fit_to_content_keeps_elements_clear_of_toolbars(browser: Browser, fresh
         assert box["y"] <= r["y"] and r["y"] + r["height"] <= box["y"] + box["height"], e["id"]
         for bar in bars:
             assert not _overlaps(r, bar), f"{e['id']} lies under a bar"
+
+
+def _selection_box_top(page) -> tuple[int, bool]:
+    """The highest row of the canvas with the frame of the selection box (the blue of the selection), and whether the
+    frame reaches the top edge of the canvas, as it does when its upper part lies above the visible area."""
+    px = canvas_pixels(page)
+    blue = (abs(px[:, :, 0] - 0x31) < 12) & (abs(px[:, :, 1] - 0x86) < 12) & (abs(px[:, :, 2] - 0xE9) < 12)
+    rows = np.flatnonzero(blue.any(axis=1))
+    assert rows.size, "no selection box on the canvas"
+    return int(rows[0]), bool(blue[0].any())
+
+
+def test_the_selection_box_keeps_its_start_on_the_board_while_the_view_scrolls(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_board(browser, setup)
+    box = canvas_box(page)
+    # A rectangle near the top of the view; the selection box starts above and to the left of it
+    tool(page, "rectangle")
+    drag(page, (box["x"] + 200, box["y"] + 120), (box["x"] + 320, box["y"] + 180))
+    rect = by_type(setup.elements(), "rectangle")[0]
+    page.keyboard.press("Escape")
+    tool(page, "select")
+    page.mouse.click(box["x"] + 700, box["y"] + 500)
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", "")
+
+    page.mouse.move(box["x"] + 150, box["y"] + 80)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 500, box["y"] + 400, steps=8)
+    top = lambda: _selection_box_top(page)  # noqa: E731
+    eventually(top, lambda t: abs(t[0] - 80) <= 2, page=page)
+
+    # The wheel moves the view down by 40 pixels: the start of the box moves up with the board
+    page.mouse.wheel(0, 40)
+    eventually(top, lambda t: abs(t[0] - 40) <= 2, page=page)
+
+    # Further down, the start lies above the visible area: the box reaches the top edge instead of starting below it
+    page.mouse.wheel(0, 200)
+    eventually(top, lambda t: t == (0, True), page=page)
+    page.mouse.up()
+    # The selection is that of the whole box: the rectangle, scrolled out of view above, is in it
+    expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", rect["id"])

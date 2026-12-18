@@ -4,7 +4,8 @@ draw.board.created.
 With a quota policy that sets a limit (the stand-in `quota.tight` of tests/providers/standin with
 STANDIN_BOARDS), every place that creates a board stops at it, in the same form as the other
 quotas and with the message of the policy: the web interface (POST .../boards), the import as a new
-board (POST .../boards/import), and the MCP tools draw_create_board and draw_copy_board. The check
+board (POST .../boards/import), the copy of a board (POST /api/boards/{id}/copy), and the MCP tools
+draw_create_board and draw_copy_board. The check
 is made under the lock of the workspace, in the transaction that creates the board, so boards
 created at the same time cannot pass the limit together. Without a limit (the built-in policy)
 nothing changes.
@@ -197,6 +198,25 @@ def test_an_import_as_a_new_board_stops_at_the_limit(site: Site) -> None:
     assert all("copied_from" not in e for e in created)
 
 
+def test_the_web_interface_copies_a_board_up_to_the_limit_and_names_the_original(
+    site: Site,
+) -> None:
+    ws = site.workspace()
+    original = site.create(ws, "Original").json()["id"]
+    copy = site.admin.post(f"/api/boards/{original}/copy", json={"name": "Copy"})
+    assert copy.status_code == 201, copy.text
+    copy_id = copy.json()["id"]
+    refused = site.admin.post(f"/api/boards/{original}/copy", json={"name": "Copy 2"})
+    assert (refused.status_code, refused.json()) == (409, {"detail": REFUSED})
+    assert site.boards(ws) == {original: "Original", copy_id: "Copy"}
+    created = {e["board"]["id"]: e for e in site.created(ws, 2)}
+    assert set(created) == {original, copy_id}
+    assert "copied_from" not in created[original]
+    assert created[copy_id]["copied_from"] == original
+    # The policy was asked for the workspace and the account that copies
+    assert set(site.asked(ws)) == {(boards.UNLIMITED_BOARDS, site.admin_id)}
+
+
 # --- MCP ---------------------------------------------------------------------------------------
 
 
@@ -284,7 +304,7 @@ def test_a_second_creation_waits_for_the_first_and_then_counts_its_board(site: S
         engine.dispose()
 
 
-PLACES = ["web interface", "import", "draw_create_board", "draw_copy_board"]
+PLACES = ["web interface", "import", "copy", "draw_create_board", "draw_copy_board"]
 
 
 def create_at(site: Site, place: str, ws: str, original: str, agent: Agent) -> tuple[bool, Any]:
@@ -294,6 +314,9 @@ def create_at(site: Site, place: str, ws: str, original: str, agent: Agent) -> t
         return r.status_code == 201, r.json()
     if place == "import":
         r = site.admin.post(f"/api/workspaces/{ws}/boards/import", json=SMALL)
+        return r.status_code == 201, r.json()
+    if place == "copy":
+        r = site.admin.post(f"/api/boards/{original}/copy", json={"name": "Waiting"})
         return r.status_code == 201, r.json()
     args = {"name": "Waiting"} if place == "draw_create_board" else {"board_id": original}
     result = agent.call(place, {"name": "Waiting", **args})

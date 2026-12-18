@@ -35,8 +35,15 @@ export function tCount(key: DrawTextKey, count: number, params: Record<string, s
  * text of the code, those of Draw from here, every other one from the shell. */
 export function errorText(code: string | undefined, detail: Record<string, unknown> = {}): string {
   const key = `error.${code}`;
-  return policyMessage(detail) ?? (own(key) ? t(key) : shellErrorText(code, detail));
+  if (policyMessage(detail)) return policyMessage(detail)!;
+  if (!own(key)) return shellErrorText(code, detail);
+  // A copy above a size limit names the limit in bytes, like an import of the board would
+  const limit = typeof detail.limit === "number" && COPY_BYTE_CODES.includes(code ?? "") ? bytes(detail.limit) : "";
+  return t(key, { limit });
 }
+
+// Errors of copying a board whose limit is a number of bytes
+const COPY_BYTE_CODES = ["copy_too_large", "copy_document_too_large"];
 
 /** Message for a failed request: errorText for an error answer of the API (with its details), the general one for
  * anything else. */

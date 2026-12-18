@@ -110,7 +110,11 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
         "administrator can help with others."
     )
     expect(member_row(anna, emails["Dora"])).to_have_count(0)
-    form.get_by_role("button", name="Cancel").click()
+    # The click sent the form with the button, which waited meanwhile: the focus is back on it, in the dialog, and
+    # Escape closes the dialog
+    expect(form.locator("button[type=submit]")).to_be_focused()
+    anna.keyboard.press("Escape")
+    expect(form).to_have_count(0)
     for name, role in (("Ben", "editor"), ("Carla", "viewer")):
         anna.get_by_test_id("add-member-open").click()
         form.locator("#member-email").fill(emails[name])
@@ -196,15 +200,15 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(ben.get_by_test_id("member-remove")).to_have_count(0)
     expect(role_of(ben, "Carla")).to_have_count(0)
     ben.goto(ws_url)
-    # As an editor Ben may rename both boards, but delete none
+    # As an editor Ben may rename and copy both boards, but delete none
     expect(ben.get_by_test_id("board-menu")).to_have_count(2)
     ben.get_by_test_id("board-menu").first.click()
-    expect(ben.get_by_role("menuitem")).to_have_text(["Rename"])
+    expect(ben.get_by_role("menuitem")).to_have_text(["Rename", "Copy"])
     ben.keyboard.press("Escape")
     anna.goto(ws_url)
     workflow = boards(anna).filter(has_text="Workflow")
     workflow.get_by_test_id("board-menu").click()
-    expect(anna.get_by_role("menuitem")).to_have_text(["Rename", "Delete"])
+    expect(anna.get_by_role("menuitem")).to_have_text(["Rename", "Copy", "Delete"])
     workflow.get_by_test_id("board-menu-delete").click()
     confirm = anna.get_by_test_id("delete-board")
     expect(confirm.get_by_role("heading")).to_have_text("Delete board")

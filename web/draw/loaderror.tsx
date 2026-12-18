@@ -33,13 +33,19 @@ export function LoadError(props: {
   useEffect(() => {
     if (props.retried) retryButton.current?.focus();
   }, [props.retried]);
-  // As a card of its own the message is the only content of the page, and so its heading
-  const Message = props.inline ? "p" : "h1";
+  // As a card of its own the message is the only content of the page, and so its heading; a heading keeps its role,
+  // so the text in it is announced
   const content = (
     <>
-      <Message className="error state-text" role="alert" data-testid="load-error">
-        {props.text}
-      </Message>
+      {props.inline ? (
+        <p className="error state-text" role="alert" data-testid="load-error">
+          {props.text}
+        </p>
+      ) : (
+        <h1 className="error state-text" data-testid="load-error">
+          <span role="alert">{props.text}</span>
+        </h1>
+      )}
       <div className="load-error-actions">
         <button type="button" ref={retryButton} onClick={props.onRetry} data-testid="load-retry">
           {t("state.retry")}

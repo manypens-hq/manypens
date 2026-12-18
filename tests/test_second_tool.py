@@ -276,11 +276,20 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
         "boardCount",
         "noteCount",
         "projectCount",
+        "counts",
         "members",
     ]
     counts = ("boardCount", "noteCount", "projectCount")
     assert tuple(listed["Team"][c] for c in counts) == (1, 1, 0)
     assert tuple(listed["Other"][c] for c in counts) == (0, 1, 0)
+    # The same per tool, with its name and display name, in the order of the tools
+    per_tool = [(c["tool"], c["title"]["en"], c["count"]) for c in listed["Team"]["counts"]]
+    assert [(tool, count) for tool, _, count in per_tool] == [
+        ("draw", 1),
+        ("notes", 1),
+        ("projects", 0),
+    ]
+    assert per_tool[0][1] == "Draw"
 
     # The permissions of the platform, as for the boards.
     ben = account(admin, server.url, "Ben")
