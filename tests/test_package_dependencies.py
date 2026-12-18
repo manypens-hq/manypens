@@ -32,7 +32,11 @@ from packaging.requirements import Requirement
 ROOT = Path(__file__).resolve().parents[1]
 
 # The packages with modules, and the part of the package manypens that is theirs
-OWNED = {"manypens-core": "manypens", "manypens-draw": "manypens.draw"}
+OWNED = {
+    "manypens-core": "manypens",
+    "manypens-draw": "manypens.draw",
+    "manypens-projects": "manypens.projects",
+}
 
 # Declared, but not imported by the modules of the package: why the package needs it
 INDIRECT = {
@@ -41,6 +45,9 @@ INDIRECT = {
         "opentelemetry-api": "FastAPI's telemetry needs it (see the comment in pyproject.toml)",
     },
     "manypens-draw": {},
+    "manypens-projects": {
+        "tzdata": "zoneinfo reads the zones of the quiet hours from it where the system has none",
+    },
 }
 
 
@@ -192,9 +199,10 @@ def test_the_packages_with_modules_are_those_of_the_repository() -> None:
     assert set(INDIRECT) == set(OWNED)
 
 
-def test_manypens_draw_depends_on_the_platform_in_its_own_version() -> None:
-    version = project("manypens-draw")["version"]
-    assert f"manypens-core=={version}" in project("manypens-draw")["dependencies"]
+@pytest.mark.parametrize("package", ["manypens-draw", "manypens-projects"])
+def test_a_tool_depends_on_the_platform_in_its_own_version(package: str) -> None:
+    version = project(package)["version"]
+    assert f"manypens-core=={version}" in project(package)["dependencies"]
 
 
 def test_the_platform_imports_none_of_the_dependencies_of_the_whiteboard() -> None:

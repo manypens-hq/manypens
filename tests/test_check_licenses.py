@@ -435,7 +435,7 @@ class Repository:
         (root / "docs").mkdir()
         (root / "web").mkdir()
         (root / "uv.lock").write_text(LOCK, encoding="utf-8")
-        for package in ("core", "draw", "suite"):
+        for package in ("core", "draw", "projects", "suite"):
             (root / "packages" / package).mkdir(parents=True)
         (root / dependencies.CLASSIFIERS_FILE).write_text(PYPROJECT, encoding="utf-8")
         for file, source in WEB_SOURCES.items():
@@ -1070,7 +1070,9 @@ def test_the_documents_say_that_they_describe_the_locked_versions(repo: Reposito
         for file in dependencies.NOTICES.values():
             notices = " ".join((root / file).read_text(encoding="utf-8").split())
             installed = notices[notices.index(" ## Part 2: ") :]
-            installed = installed[: installed.index(" ### ")]
+            # up to the first package; a package that installs none of its own has none
+            first = installed.find(" ### ")
+            installed = installed[:first] if first >= 0 else installed
             assert "the versions of `uv.lock`" in installed, file
             assert "can install newer ones" in installed, file
 

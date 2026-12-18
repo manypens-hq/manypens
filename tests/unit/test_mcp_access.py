@@ -25,6 +25,14 @@ EXAMPLE = json.loads((ROOT / "schema" / "examples" / "example-board.json").read_
 TOOLS = {"draw_get_guide", "draw_list_boards", "draw_read_board", "draw_create_elements", "draw_update_elements",
          "draw_delete_elements", "draw_render_png", "draw_create_board", "draw_rename_board", "draw_copy_board",
          "draw_upload_image"}
+# Projects, the other tool of the repository, adds its own MCP tools for every key of the workspace
+PROJECTS_TOOLS = {
+    "projects_ack", "projects_answer", "projects_ask", "projects_assign", "projects_context",
+    "projects_create_mission", "projects_create_task", "projects_escalate", "projects_focus", "projects_get",
+    "projects_inbox", "projects_move_task", "projects_overview", "projects_poll", "projects_read", "projects_release",
+    "projects_report", "projects_send", "projects_set_state", "projects_start", "projects_start_prompt",
+    "projects_update_mission", "projects_update_task", "projects_withdraw",
+}
 
 
 def csrf(c: httpx.Client) -> dict:
@@ -57,7 +65,7 @@ def rect(label: str = "New") -> dict:
 def test_editor_key_lists_all_tools(team, mode):
     instance, anna, ws, board = team
     key = new_key(anna, ws, "Build agent", "editor")["key"]
-    assert set(Agent(instance.url, key, mode).tools()) == TOOLS
+    assert set(Agent(instance.url, key, mode).tools()) == TOOLS | PROJECTS_TOOLS
 
 
 def raw_post(instance, key: str | None) -> httpx.Response:

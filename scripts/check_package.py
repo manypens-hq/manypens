@@ -11,7 +11,7 @@ directory and what was unpacked is checked: a package is uploaded as it is, so
 what counts is what is in it, not what the build was meant to put there.
 
 Every package of the repository (packages/<name>/, with its pyproject.toml:
-manypens-core, manypens-draw, the suite manypens) is built from its own
+manypens-core, manypens-draw, manypens-projects, the suite manypens) is built from its own
 directory and checked against its own build configuration; a package is
 recognized by its name. A package that is not one of the repository is a
 finding.
@@ -64,8 +64,10 @@ The checks
    to one package) holds only what the build writes, in the wheel and in the
    source distribution of its package:
 
-   - the files with fixed names (index.html; draw.js and draw.css) and the
-     manifest the build writes (MANIFEST, build.manifest of Vite);
+   - the files with fixed names (index.html; draw.js and draw.css;
+     projects.js, projects.css, and start-prompt.json, the texts of the start
+     prompt of Projects in every language) and the manifest the build writes
+     (MANIFEST, build.manifest of Vite);
    - in assets/ and chunks/ only files with a hashed name, of a kind the build
      writes (ASSET_SUFFIXES; no source maps), each listed in the manifest and
      named, by its whole name, by a file of the bundle that is reached from
@@ -110,11 +112,12 @@ The checks
      their hashes.
 
    The scripts and style sheets the build of the web interface generates
-   (draw.js, draw.css, and those with hashed names, see point 2) are checked
-   in both with the rules that are not about the language: they bundle the
-   German translation and the code of other projects in minified form, where
-   the rules for German text and German path names report translations and
-   chance matches. The HTML page (index.html) bundles neither and is checked
+   (draw.js, draw.css, and those with hashed names, see point 2), and the
+   files it writes from the texts of the interface (start-prompt.json), are
+   checked in both with the rules that are not about the language: they
+   bundle the German translation and the code of other projects in minified
+   form, where the rules for German text and German path names report
+   translations and chance matches. The HTML page (index.html) bundles neither and is checked
    with all rules. Everything else applies to them too: embedded provenance
    data, files that are not valid UTF-8, and every additional rule. Every
    other file in the directories of the built interface is checked with all
@@ -203,18 +206,27 @@ WHEEL_ONLY_PACKAGE = {
 class Part:
     """A part of the built web interface (web/scripts/build.mjs and the Vite configurations): the
     package of ManyPens that carries it, its directory in the repository, the files with fixed
-    names the build writes, and the directory whose files the build copies as they are (publicDir
-    of Vite), if it has one."""
+    names the build writes, the directory whose files the build copies as they are (publicDir
+    of Vite), if it has one, and those of the files with fixed names that the build writes from the
+    texts of the interface in every language."""
 
     package: str
     directory: str
     entries: tuple[str, ...]
     public: str | None
+    texts: tuple[str, ...] = ()
 
 
 PARTS = (
     Part("manypens-core", "packages/core/src/manypens/static", ("index.html",), "web/public"),
     Part("manypens-draw", "packages/draw/src/manypens/draw/static", ("draw.js", "draw.css"), None),
+    Part(
+        "manypens-projects",
+        "packages/projects/src/manypens/projects/static",
+        ("projects.js", "projects.css", "start-prompt.json"),
+        None,
+        texts=("start-prompt.json",),
+    ),
 )
 # The packages of ManyPens, each in its directory with its pyproject.toml
 PACKAGES = "packages/*/pyproject.toml"
@@ -849,6 +861,7 @@ def check_built(package: Package, config: Config, tree: Tree | None) -> int:
             unread += sorted(named)
         # The scripts and style sheets the build generated; the HTML page is checked as a whole
         package.generated |= {prefix + rel for rel in reached if rel.endswith(GENERATED_SUFFIXES)}
+        package.generated |= {prefix + rel for rel in part.texts if rel in files}
         for rel, member in sorted(files.items()):
             if rel in part.entries or rel == MANIFEST:
                 continue

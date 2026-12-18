@@ -13,15 +13,18 @@ third-party software it builds on, under which licenses, and why these
 licenses fit together with the license of ManyPens. It is a record of what was
 checked and of the reasoning, written with care; it is not legal advice. The
 license texts are in the third-party notices of each package:
-[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md) and
-[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md).
+[`manypens-core`](../packages/core/THIRD_PARTY_NOTICES.md),
+[`manypens-draw`](../packages/draw/THIRD_PARTY_NOTICES.md), and
+[`manypens-projects`](../packages/projects/THIRD_PARTY_NOTICES.md).
 
 What is distributed and what is not: ManyPens comes as packages (wheel and
 source distribution each): `manypens-core`, the platform, contains its code
 and the shell of the web interface with the browser packages it bundles;
 `manypens-draw`, the whiteboard, contains its code, the bundle of its
-interface with the browser packages in it, and the fonts; the suite
-`manypens` contains no files and installs both. The tables below say which
+interface with the browser packages in it, and the fonts;
+`manypens-projects`, the tool for projects, missions, and tasks, contains its
+code and the bundle of its interface, which bundles no browser packages; the
+suite `manypens` contains no files and installs all three. The tables below say which
 package carries or installs what. A part of the code of Draw was ported from
 another project; see [Ported code](#ported-code). No package contains the
 Python packages it depends on: `pip` downloads those from the package index
@@ -63,11 +66,10 @@ For these packages the metadata does not settle the license, or the package is n
 | pywin32 | PSF-2.0 | Only installed on Windows (by the MCP SDK), so its metadata cannot be read where the check runs. The metadata of the wheel of version 312 names the Python Software Foundation License (License: PSF and the classifier); the license files in the wheel are permissive as well (BSD-3-Clause style, PSF, MIT, Scintilla), see scripts/binary_packages.toml. |
 | resvg-py | MIT | The metadata of the package names no license. The license file in the wheel of version 0.5.0 is the MIT license (Copyright 2024 baseplate-admin), and so is the license of the project's repository. |
 | text-unidecode | GPL-2.0-or-later | The classifiers name the Artistic License and the GPL without saying which applies. The license file of version 1.3 offers a choice: GPL version 2 or later, or the Artistic License. The GPL is the choice taken here. A dependency of the browser test plugin (python-slugify), used for development only. |
-| tzdata | Apache-2.0 | Only installed on Windows (by psycopg), so its metadata cannot be read where the check runs. The metadata of the wheel of version 2026.6 says License: Apache-2.0, and the wheel carries the text of that license; the time zone data itself is in the public domain. |
 | uharfbuzz | Apache-2.0 | The metadata names the license in words (License: Apache License 2.0), not as an SPDX expression. The license file in the wheel of version 0.57.0 is the Apache License 2.0, and so is the license of the project's repository. The HarfBuzz library compiled into it is under its own MIT-style license (scripts/binary_packages.toml). |
 | uvloop | MIT OR Apache-2.0 | The metadata has two license classifiers (MIT and Apache) and does not say whether both apply or one can be chosen. The project states a dual license, MIT or Apache-2.0 at the user's choice, and the wheel carries both texts (LICENSE-MIT, LICENSE-APACHE). |
 
-## Python packages installed with ManyPens (49)
+## Python packages installed with ManyPens (50)
 
 What `pip install manypens` installs, on any platform and Python version, in the versions of `uv.lock`; pip resolves the requirements itself and can install newer ones. A condition says where a package is installed if not everywhere. The last column names the packages of ManyPens that require it themselves; `manypens-draw` installs `manypens-core` and with it what that one requires.
 
@@ -117,13 +119,14 @@ What `pip install manypens` installs, on any platform and Python version, in the
 | truststore | 0.10.5 | MIT |  | `manypens-core` |
 | typing-extensions | 4.16.0 | PSF-2.0 |  | `manypens-core`, `manypens-draw` |
 | typing-inspection | 0.4.5 | MIT |  | `manypens-core` |
+| tzdata | 2026.6 | Apache-2.0 |  | `manypens-core`, `manypens-projects` |
 | uharfbuzz | 0.57.0 | Apache-2.0 (declared) |  | `manypens-draw` |
 | uvicorn | 0.54.0 | BSD-3-Clause |  | `manypens-core` |
 | uvloop | 0.23.0 | MIT OR Apache-2.0 (declared) | `platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'` | `manypens-core` |
 | watchfiles | 1.3.0 | MIT |  | `manypens-core` |
 | websockets | 17.4 | BSD-3-Clause |  | `manypens-core` |
 
-## Python packages of the extra `postgres` (3)
+## Python packages of the extra `postgres` (2)
 
 What `pip install "manypens[postgres]"` (or `"manypens-core[postgres]"`) installs in addition.
 
@@ -131,7 +134,6 @@ What `pip install "manypens[postgres]"` (or `"manypens-core[postgres]"`) install
 |---|---|---|---|---|
 | psycopg | 3.3.9 | LGPL-3.0-only |  | `manypens-core` |
 | psycopg-binary | 3.3.9 | LGPL-3.0-only | `implementation_name != 'pypy'` | `manypens-core` |
-| tzdata | 2026.6 | Apache-2.0 (declared) | `sys_platform == 'win32'` | `manypens-core` |
 
 ## Browser packages in the bundled web interface (14)
 

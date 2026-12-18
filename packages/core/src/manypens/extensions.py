@@ -15,9 +15,10 @@ their kind: `auth.<name>` (`AuthProvider`, signs people in with `sign_in`), `ima
 
 For the routes of a tool: the session of the database (`Db`), the signed-in account
 (`require_account`, `CurrentAccount`), the check of the CSRF token (`require_csrf`), errors with a
-code (`error`), and the permissions in a workspace (`check_workspace`, `Action`, `Role`,
-`NotFound`, `Forbidden`). For its models: `Base`, `UTCDateTime`, `utcnow`, and the tables of the
-platform it may refer to (`Account`, `Workspace`).
+code (`error`), a larger limit for the body of a route that reads it itself (`allow_body`), and the
+permissions in a workspace (`check_workspace`, `Action`, `Role`, `NotFound`, `Forbidden`). For its
+models: `Base`, `UTCDateTime`, `utcnow`, and the tables of the platform it may refer to (`Account`,
+`Workspace`).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends
 
+from .core import bodylimit
 from .core.auth import CurrentSession, Db, error, require_account, require_csrf
 from .core.db import Base
 from .core.events import Emitter, Event, EventSink, EventType, actor, ref
@@ -56,10 +58,17 @@ from .core.registry import (
 from .core.signin import AuthProvider, sign_in
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    from fastapi import FastAPI, Request
 
 # The signed-in account of a request (401 without a session), for the parameters of a route.
 CurrentAccount = Annotated[Account, Depends(require_account)]
+
+
+def allow_body(request: Request, limit: int) -> None:
+    """For a route that reads its body itself (`await request.body()`), after its checks and before
+    it reads: its body may have up to `limit` bytes instead of the 64 KiB of every other request. A
+    larger body is refused with 413 `body_too_large` and the limit, unread."""
+    bodylimit.allow(request, limit)
 
 
 def emitter(app: FastAPI, tool: str) -> Emitter:
@@ -127,6 +136,7 @@ __all__ = [
     "UTCDateTime",
     "Workspace",
     "actor",
+    "allow_body",
     "check_workspace",
     "emitter",
     "error",

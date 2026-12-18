@@ -8,8 +8,9 @@ Usage:
     --python VERSION      Python of the fresh virtual environment (default
                           3.12); uv finds it, or installs it if it is missing
     --packages VARIANT    what is installed (VARIANTS): "suite" (default, the
-                          package manypens, which brings manypens-core and
-                          manypens-draw along), "core+draw", or "core" (the
+                          package manypens, which brings manypens-core,
+                          manypens-draw, and manypens-projects along),
+                          "core+draw", "core+projects", or "core" (the
                           platform alone, without any tool)
     --wheels DIR          a directory with the wheels of the packages (others
                           in it are left alone); without it, the wheels are
@@ -102,8 +103,12 @@ from playwright.sync_api import Page, expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 # The packages each variant installs (by the file of its wheel), and the tools it then offers
 VARIANTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "suite": (("manypens", "manypens-core", "manypens-draw"), ("draw",)),
+    "suite": (
+        ("manypens", "manypens-core", "manypens-draw", "manypens-projects"),
+        ("draw", "projects"),
+    ),
     "core+draw": (("manypens-core", "manypens-draw"), ("draw",)),
+    "core+projects": (("manypens-core", "manypens-projects"), ("projects",)),
     "core": (("manypens-core",), ()),
 }
 SETUP_KEY = re.compile(r"Setup key \(one-time, for the first admin account\): (\S+)")
@@ -455,6 +460,8 @@ def check_http(url: str, version: str, expected_tools: Sequence[str]) -> None:
             say(f"    /api/tools: the interface of {tool['name']} ({tool['entry']}) loads")
         if not tools:
             say("    /api/tools: no tool, as expected")
+        if "projects" in expected_tools:
+            check_start_prompt_texts(client)
         health = client.get("/api/health")
         expected = {"status": "ok", "database": "ok", "version": version}
         if health.status_code != 200 or health.json() != expected:
@@ -463,6 +470,19 @@ def check_http(url: str, version: str, expected_tools: Sequence[str]) -> None:
                 f"expected {expected}"
             )
         say(f"    /api/health: {health.text}")
+
+
+def check_start_prompt_texts(client: httpx.Client) -> None:
+    """The texts the server of Projects puts its start prompts together from are served next to
+    its bundle, in every language of the interface."""
+    response = client.get("/assets/tools/projects/start-prompt.json")
+    texts = response.json() if response.status_code == 200 else {}
+    if sorted(texts) != ["de", "en"] or not all(texts.values()):
+        raise Failure(
+            f"GET /assets/tools/projects/start-prompt.json answered {response.status_code}, "
+            "expected the texts of the start prompt in English and German"
+        )
+    say("    /assets/tools/projects/start-prompt.json: the texts of the start prompt (en, de)")
 
 
 def check_browser(url: str, key: str) -> tuple[str, str]:
@@ -674,19 +694,37 @@ def check_api(url: str, workspace_id: str, board_id: str) -> None:
     say(f"    draw_render_png: {check_png(png)} ({text})")
 
 
-def check_database_without_draw(database: Path) -> None:
+# The tools of the repository; each one keeps its tables under its name (draw_*, projects_*), the
+# version of its migrations in <name>_alembic_version
+KNOWN_TOOLS = ("draw", "projects")
+
+
+def check_tool_tables(database: Path, tools: Sequence[str]) -> None:
+    """The database has the tables of the platform and those of every tool of the variant, with the
+    version of its migrations, and none of the other tools."""
     with sqlite3.connect(database) as conn:
-        tables = [
+        tables = {
             row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-        ]
+        }
+        versions = {
+            tool: conn.execute(f"SELECT version_num FROM {tool}_alembic_version").fetchall()
+            for tool in tools
+            if f"{tool}_alembic_version" in tables
+        }
     conn.close()
-    found = sorted(t for t in tables if t.startswith("draw_"))
-    if found or "accounts" not in tables:
+    problems = [] if "accounts" in tables else ["no tables of the platform"]
+    for tool in KNOWN_TOOLS:
+        found = sorted(t for t in tables if t.startswith(f"{tool}_"))
+        if tool not in tools and found:
+            problems.append(f"tables of {tool}, which is not installed: {found}")
+        elif tool in tools and not [r for r in versions.get(tool, []) if r[0].startswith(tool)]:
+            problems.append(f"no version of the migrations of {tool}")
+    if problems:
         raise Failure(
-            f"the database {database} has the tables {sorted(tables)}: expected those of the "
-            "platform and none of Draw"
+            f"the database {database} has the tables {sorted(tables)}: " + "; ".join(problems)
         )
-    say(f"    {database.name}: the tables of the platform, none of Draw")
+    said = ", ".join(f"{tool} at {versions[tool][0][0]}" for tool in tools) or "no tool"
+    say(f"    {database.name}: the tables of the platform and of its tools ({said})")
 
 
 def check_database(database: Path) -> None:
@@ -868,8 +906,7 @@ def install_test(python_version: str, variant: str, wheels_dir: Path | None, tmp
             say(f"    exit code {code}, {SHUTDOWN!r}, no errors or leaked resources in the log")
             if "draw" in tools:
                 check_database(data_dir / "manypens.sqlite3")
-            else:
-                check_database_without_draw(data_dir / "manypens.sqlite3")
+            check_tool_tables(data_dir / "manypens.sqlite3", tools)
     except (Failure, TimeLimitReached):
         if server is not None and server.poll() is None:
             say(f"    (log of manypens serve)\n{tail(read(log))}")

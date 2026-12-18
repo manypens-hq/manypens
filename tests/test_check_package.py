@@ -1535,20 +1535,23 @@ def test_the_same_package_twice_and_a_broken_build_configuration_are_wrong_usage
 
 def test_the_script_reads_the_build_configuration_of_this_repository() -> None:
     configs = check_package.Config.read_all(ROOT)
-    assert sorted(configs) == ["manypens", "manypens-core", "manypens-draw"]
+    assert sorted(configs) == ["manypens", "manypens-core", "manypens-draw", "manypens-projects"]
     core, draw, suite = configs["manypens-core"], configs["manypens-draw"], configs["manypens"]
-    assert (core.directory, draw.directory, suite.directory) == (
+    projects = configs["manypens-projects"]
+    assert (core.directory, draw.directory, projects.directory, suite.directory) == (
         "packages/core",
         "packages/draw",
+        "packages/projects",
         "packages/suite",
     )
     assert core.packages == ("packages/core/src/manypens",)
     assert draw.packages == ("packages/draw/src/manypens",)
+    assert projects.packages == ("packages/projects/src/manypens",)
     assert suite.packages == ()
     # The built web interface: the parts the build hook of each package adds
     parts = {part.directory: part for part in check_package.PARTS}
-    assert set(parts) == {*core.built, *draw.built}
-    for config in (core, draw):
+    assert set(parts) == {*core.built, *draw.built, *projects.built}
+    for config in (core, draw, projects):
         pyproject = tomllib.loads((ROOT / config.directory / "pyproject.toml").read_text("utf-8"))
         hook = pyproject["tool"]["hatch"]["build"]["hooks"]["custom"]
         assert {f"{config.directory}/{BUILD.PACKAGE}/{part}" for part in hook["built"]} == set(
@@ -1557,12 +1560,18 @@ def test_the_script_reads_the_build_configuration_of_this_repository() -> None:
         for part, marker in hook["built"].items():
             assert marker in parts[f"{config.directory}/{BUILD.PACKAGE}/{part}"].entries
         assert {part.package for part in config.parts} == {config.name}
-    assert (core.entry_points, draw.entry_points, suite.entry_points) == (True, True, True)
-    for config in (core, draw):
+    assert (core.entry_points, draw.entry_points, projects.entry_points, suite.entry_points) == (
+        True,
+        True,
+        True,
+        True,
+    )
+    for config in (core, draw, projects):
         assert config.license_files == ("LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md")
     assert suite.license_files == ("LICENSE",)
     assert suite.readme == "README.md"
-    assert (core.readme, draw.readme) == (None, None)  # in the directory of the package
+    # in the directory of the package
+    assert (core.readme, draw.readme, projects.readme) == (None, None, None)
     assert core.in_wheel("packages/core/src/manypens/cli.py") == "manypens/cli.py"
     assert core.in_wheel("packages/core/src/manypens/static/index.html") is None
     assert core.in_wheel("packages/draw/src/manypens/draw/tool.py") is None
@@ -1609,6 +1618,10 @@ def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations()
     build = (web / "scripts" / "build.mjs").read_text(encoding="utf-8")
     assert 'core: { config: "vite.config.mjs", place: "static" },' in build
     assert 'draw: { config: "vite.draw.config.mjs", place: join("draw", "static") },' in build
+    assert (
+        'projects: { config: "vite.projects.config.mjs", place: join("projects", "static") },'
+        in build
+    )
     assert 'join(web, "..", "packages", name, "src", "manypens")' in build
     # Every part writes its manifest (Vite's default place, .vite/manifest.json in the output
     # directory), and the build runs with web/ as its root, the base of the sources it names
@@ -1625,7 +1638,8 @@ def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations()
     assert "configFile: join(web, config),\n    root: web,\n" in build
     by_directory = {part.directory: part for part in check_package.PARTS}
     shell, tool = "packages/core/src/manypens/static", "packages/draw/src/manypens/draw/static"
-    assert set(by_directory) == {shell, tool}
+    projects = "packages/projects/src/manypens/projects/static"
+    assert set(by_directory) == {shell, tool, projects}
     assert (by_directory[shell].package, by_directory[tool].package) == (
         "manypens-core",
         "manypens-draw",
@@ -1634,6 +1648,10 @@ def test_the_parts_of_the_built_interface_are_those_of_the_vite_configurations()
     assert by_directory[shell].entries == ("index.html",)
     assert by_directory[tool].public is None
     assert by_directory[tool].entries == ("draw.js", "draw.css")
+    assert by_directory[projects].package == "manypens-projects"
+    assert by_directory[projects].entries == ("projects.js", "projects.css", "start-prompt.json")
+    # The texts of the start prompt are written by the build, in every language of the interface
+    assert by_directory[projects].texts == ("start-prompt.json",)
     public = [path for path in (web / "public").rglob("*") if path.is_file()]
     assert len(public) >= 10
     for path in public:

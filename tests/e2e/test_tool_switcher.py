@@ -1,10 +1,10 @@
-"""The tools in the sidebar of the shell: with a second tool (the notes of the tests, tests/tools/notes,
-whose bundle is one ES module without a build) both tools are reachable from the navigation, in the
-order of the tools and in the language of the account, with the keyboard and a visible focus like
-the other links; the bundle of the notes loads through the registry and runs on the React of the
-shell; switching between the tools keeps the page (no reload) and hands the workspace over, the
-link of a tool leading to the workspace in it. With the whiteboard alone the sidebar lists it as
-the only tool.
+"""The tools in the sidebar of the shell: with a further tool (the notes of the tests, tests/tools/notes,
+whose bundle is one ES module without a build) next to Draw and Projects, all tools are reachable from
+the navigation, in the order of the tools and in the language of the account, with the keyboard and a
+visible focus like the other links; the bundle of the notes loads through the registry and runs on the
+React of the shell; switching between the tools keeps the page (no reload) and hands the workspace
+over, the link of a tool leading to the workspace in it. With the tools of the installation alone the
+sidebar lists Draw and Projects.
 """
 
 import re
@@ -35,7 +35,7 @@ SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
 
 @pytest.fixture
 def with_notes(tmp_path) -> Iterator[Instance]:
-    """`manypens serve` with the whiteboard and the notes, on SQLite in its data directory."""
+    """`manypens serve` with the whiteboard, Projects, and the notes, on SQLite in its data directory."""
     site = distribution(tmp_path / "site", "manypens-notes", {"tool.notes": "notes.tool:tool"}, [NOTES])
     data = tmp_path / "data"
     env = {
@@ -89,12 +89,13 @@ def tab_to(page: Page, testid: str) -> dict:
     raise AssertionError(f"{testid} is not reached with the keyboard")
 
 
-def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
+def test_the_switcher_reaches_every_tool(browser: Browser, with_notes):
     page = browser.new_context().new_page()
     browser_setup_admin(page, with_notes)
     switcher = page.get_by_test_id("tool-switcher")
-    expect(switcher.get_by_role("link")).to_have_text(["Draw", "Notes"])
+    expect(switcher.get_by_role("link")).to_have_text(["Draw", "Projects", "Notes"])
     expect(page.get_by_test_id("tool-draw")).to_have_attribute("href", "/draw")
+    expect(page.get_by_test_id("tool-projects")).to_have_attribute("href", "/projects")
     expect(page.get_by_test_id("tool-notes")).to_have_attribute("href", "/notes")
     expect(page.get_by_role("group", name="Pens")).to_be_visible()
 
@@ -112,6 +113,7 @@ def test_the_switcher_reaches_both_tools(browser: Browser, with_notes):
     # The links of the tools lead into the workspace
     expect(page.get_by_test_id("tool-notes")).to_have_attribute("href", f"/notes/w/{workspace}")
     expect(page.get_by_test_id("tool-draw")).to_have_attribute("href", f"/draw/w/{workspace}")
+    expect(page.get_by_test_id("tool-projects")).to_have_attribute("href", f"/projects/w/{workspace}")
 
     # To the notes: the same page (no reload), only the bundle of the notes is loaded, on the React of the shell
     page.evaluate("window.__shell = 'kept'")
@@ -169,7 +171,9 @@ def test_the_switcher_follows_the_language_of_the_account(browser: Browser, with
     api_set_language(with_notes.url, "admin@example.test", "de")
     page.goto(f"{with_notes.url}/notes")
     german = interface_texts("de")
-    expect(page.get_by_role("group", name=german["nav.tools"]).get_by_role("link")).to_have_text(["Draw", "Notizen"])
+    expect(page.get_by_role("group", name=german["nav.tools"]).get_by_role("link")).to_have_text(
+        ["Draw", "Projects", "Notizen"]
+    )
     expect(page.get_by_test_id("notes-language")).to_have_text("de")
     page.get_by_test_id("tool-draw").click()
     expect(page.get_by_role("heading", name=german["ws.listTitle"], level=1)).to_be_visible()  # Draw in German
@@ -187,11 +191,11 @@ def test_the_pages_of_a_tool_are_open_only_with_an_account(browser: Browser, wit
     page.context.close()
 
 
-def test_with_the_whiteboard_alone_the_sidebar_lists_it(browser: Browser, fresh_instance):
+def test_with_the_tools_of_the_installation_alone_the_sidebar_lists_them(browser: Browser, fresh_instance):
     page = browser.new_context().new_page()
     browser_setup_admin(page, fresh_instance)
     expect(page.get_by_test_id("nav-settings")).to_be_visible()
-    expect(page.get_by_test_id("tool-switcher").get_by_role("link")).to_have_text(["Draw"])
+    expect(page.get_by_test_id("tool-switcher").get_by_role("link")).to_have_text(["Draw", "Projects"])
     page.get_by_test_id("tool-draw").click()
     expect(page).to_have_url(f"{fresh_instance.url}/draw")
     expect(page.get_by_test_id("home")).to_be_visible()

@@ -1,0 +1,402 @@
+/* The pages of ManyPens Projects, inside the page frame of the shell (.page), with its cards, rows, and lists. */
+.projects-page > .page-head h1 { margin: 8px 0; }
+.projects-page > .page-head p { margin: 0; }
+.projects-page > .card, .projects-page > .split { margin-bottom: 24px; }
+/* A table wider than its card scrolls inside it. The scrolling box reaches to the edges of the card, so that it cuts
+   nothing at the edges of the table, such as the check boxes of the first column and their focus ring. */
+.projects-scroll { overflow-x: auto; max-width: none; margin: 0 -20px; padding: 0 20px; }
+/* Long words without spaces break after "_", "." and "/" (BreakableText), and anywhere if they must */
+.projects-breakable, .projects-clamp { overflow-wrap: anywhere; }
+.projects-clamp { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.projects-clamp-2 { -webkit-line-clamp: 2; line-clamp: 2; }
+.projects-clamp-3 { -webkit-line-clamp: 3; line-clamp: 3; }
+
+/* Readable IDs (T-12, M-3) and source IDs: fixed width, so that a column of them lines up. */
+.projects-ref { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+.projects-count { margin-left: auto; font-size: 13px; white-space: nowrap; }
+
+.projects-form { display: flex; flex-direction: column; gap: 6px; }
+.projects-form textarea { font: inherit; resize: vertical; }
+.projects-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* Suggested answers are sentences: they wrap inside the button and the button inside the card. */
+.projects-options button { white-space: normal; height: auto; min-height: 36px; max-width: 100%; padding-top: 6px; padding-bottom: 6px; text-align: left; }
+
+
+/* A row of fields with their labels above them (the forms of the access page and of the start prompt). */
+.projects-selection { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; padding: 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.projects-selection label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+.projects-backlog td { vertical-align: middle; }
+.projects-done label { display: inline-flex; align-items: center; gap: 6px; }
+/* The state of a task or a mission and the button that changes it, side by side, wrapping on a narrow screen. */
+.projects-state-action { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.projects-facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+.projects-facts dt { color: var(--text-3); }
+.projects-facts dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+.projects-markdown pre { overflow-x: auto; padding: 12px; border-radius: 6px; background: var(--surface-2); }
+.projects-markdown code { font-family: var(--mono); font-size: 13px; }
+
+/* Text areas look like the fields of the shell (.field input), also in the dialogs of the pages. */
+.projects-page textarea, .projects-dialog textarea, .projects-selection input, .projects-selection-bar input {
+  font: inherit; font-size: 15px; color: var(--text); background-color: var(--field);
+  border: 1px solid var(--line-strong); border-radius: var(--r-control); padding: 8px 12px;
+}
+.projects-selection input, .projects-selection-bar input { height: 34px; }
+.projects-page textarea:focus, .projects-dialog textarea:focus, .projects-selection input:focus {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); outline: none;
+}
+.projects-page textarea:focus-visible, .projects-dialog textarea:focus-visible, .projects-selection input:focus-visible {
+  outline: 3px solid var(--mp-coral); outline-offset: 2px;
+}
+.projects-form .field { margin-bottom: 8px; }
+
+/* A short mark next to a value: an unclear source status, work under way. */
+.projects-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 8px; font-size: 12px; opacity: 0.8; }
+.projects-import-part { margin-top: 24px; }
+.projects-import-part h3 { margin: 0 0 8px; }
+
+/* The accesses, releases, and runs of a project: one line per item, its values side by side. */
+.projects-runs { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.projects-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.projects-bind { margin-top: 16px; }
+/* A run that reported done and stopped polling: messages to it wait unread, so it stands out. */
+/* Text in the color of what needs a person: the ink of that tone, which keeps its contrast on light and dark cards */
+.projects-silent { color: var(--needs-ink); }
+.projects-silent-runs { margin-top: 16px; }
+/* A mission whose tasks are all done asks to be closed. */
+.projects-ready { font-weight: 600; }
+.projects-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.projects-prompt { white-space: pre-wrap; padding: 12px; border-radius: 6px; background: var(--surface-2); font-size: 13px; }
+
+/* The status of a context: a needed input stands out, a quiet run is grey (.muted). */
+.projects-status { font-size: 13px; }
+.projects-status-needs_input .projects-status-label { font-weight: 600; color: var(--needs-ink); }
+.projects-status-answered .projects-status-label,
+.projects-status-with_manager .projects-status-label { font-weight: 600; }
+
+/* Questions and their answers, and the form to answer one. */
+.projects-questions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.projects-question { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.projects-question-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.projects-question-text { white-space: pre-wrap; margin: 8px 0; }
+.projects-answer { padding-left: 12px; border-left: 3px solid var(--line-strong); }
+.projects-answer p { margin: 4px 0; }
+.projects-answer-form { display: flex; flex-direction: column; gap: 6px; }
+.projects-options { margin: 4px 0; }
+
+/* The history of a context: reports, questions, and answers in fixed-width type, one per line. */
+.projects-history { list-style: none; margin: 0; padding: 12px; border-radius: 6px; background: var(--surface-2);
+  font-family: var(--mono); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.projects-history li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.projects-mark { font-weight: 600; }
+.projects-kind { margin-right: 8px; }
+
+/* A branch or a link to a pull request: long values wrap anywhere, so that they stay inside a narrow screen. */
+.projects-link-value { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+code.projects-link-value { font-family: var(--mono); font-size: 13px; }
+.projects-facts dd { min-width: 0; }
+.projects-facts .projects-links-form { grid-column: 1 / -1; display: block; }
+
+/* ── The pages of a project ─────────────────────────────────────────────────────────────────────── */
+.projects-project { gap: 18px; }
+/* The one way back above the title of a deeper page */
+.projects-back { margin: 0; align-self: flex-start; font-size: 13.5px; }
+.projects-head h1 { overflow-wrap: anywhere; }
+.projects-back a { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); text-decoration: none; }
+.projects-back a:hover { color: var(--text); }
+.projects-back .icon { opacity: 0.7; }
+/* The title keeps at least 16rem beside the actions, else the actions wrap below it (it is never squeezed to a few
+   letters a line) */
+.projects-page .page-head.with-action > .page-head-text { flex: 1 1 16rem; min-width: 0; }
+/* The actions of a view at the right of the title: white buttons, the "···" menu first. Where the title leaves them no
+   room they take a row of their own below it, at the right edge and as wide as their content. */
+.projects-head-actions { flex: none; max-width: 100%; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end;
+  align-items: center; gap: 10px; }
+.projects-head-actions button { height: 36px; border-radius: 9px; font-size: 13.5px; }
+.projects-head-actions .action-menu-button.icon-only { width: 36px; height: 36px; background: var(--surface); color: var(--text);
+  border-color: var(--line-strong); }
+.projects-head-actions .action-menu-button.icon-only:hover:not(:disabled),
+.projects-head-actions .action-menu-button.icon-only[aria-expanded="true"] { background: var(--surface-2); border-color: var(--line-hover); }
+/* The tabs of the views and, on the board and the backlog, the filters next to them */
+.projects-views { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.projects-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; }
+.projects-search { position: relative; display: inline-flex; align-items: center; gap: 8px; width: 200px; height: 34px; padding: 0 10px;
+  background: var(--field); border: 1px solid var(--line-strong); border-radius: 9px; color: var(--text-3); }
+.projects-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.projects-search .icon { flex: none; opacity: 0.65; }
+.projects-search input { flex: 1; min-width: 0; height: 32px; padding: 0; border: none; background: transparent; font: inherit; font-size: 13px;
+  color: var(--text); outline: none; }
+.projects-search input::placeholder { color: var(--text-3); }
+.projects-filters .filter-select .select-button { min-width: 60px; }
+.projects-search:has(input:focus-visible) { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+
+/* A link that looks like a white button (Open), or like the black one (the next step) */
+a.projects-button-link { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border-radius: 9px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 13.5px; font-weight: 500;
+  text-decoration: none; white-space: nowrap; }
+a.projects-button-link:hover { background: var(--surface-2); border-color: var(--line-hover); color: var(--text); }
+a.projects-button-link.primary { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-fg); box-shadow: var(--btn-shadow); }
+a.projects-button-link.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); color: var(--btn-fg); }
+/* A button that reads as an underlined phrase (Answer it yourself, Show closed missions) */
+button.projects-text-button { height: auto; padding: 0; border: none; background: none; box-shadow: none; color: var(--text-2);
+  font-size: 13px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; }
+button.projects-text-button:hover:not(:disabled) { background: none; color: var(--text); }
+button.projects-text-button.projects-quiet { text-decoration: none; color: var(--text-2); }
+button.projects-text-button.projects-quiet:hover:not(:disabled) { text-decoration: underline; }
+
+/* The dot of a status: what waits for a person in coral, what runs in green (grey once quiet), an answer not taken
+   up yet as a blue ring, a question with the main session in blue, done reported in ink, not started as a ring */
+.projects-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
+.projects-dot[data-dot="needs_input"] { background: var(--mp-coral); }
+.projects-dot[data-dot="running"] { background: var(--ok); }
+.projects-dot[data-dot="quiet"] { background: #8a847a; }
+.projects-dot[data-dot="with_manager"] { background: var(--mp-blue); }
+.projects-dot[data-dot="answered"] { width: 8px; height: 8px; background: transparent; border: 2px solid var(--mp-blue); }
+.projects-dot[data-dot="not_started"] { width: 8px; height: 8px; background: transparent; border: 1.5px solid #8a847a; }
+:root[data-theme="dark"] .projects-dot[data-dot="quiet"] { background: var(--text-3); }
+:root[data-theme="dark"] .projects-dot[data-dot="not_started"] { border-color: var(--text-3); }
+.projects-status-line { display: inline-flex; align-items: flex-start; gap: 7px; min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+/* The dot stays beside the first line when the words wrap */
+.projects-status-line > .projects-dot { margin-top: calc((1.45em - 7px) / 2); }
+.projects-status-line .projects-status { font-size: inherit; }
+
+/* ── Overview: what waits for people on the left, what runs on the right ──────────────────────────── */
+.projects-overview { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.projects-overview-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.projects-overview-main > section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.projects-overview > .projects-silent-runs { grid-column: 1 / -1; max-width: none; }
+.projects-section-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.projects-section-title h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.projects-section-count { font-size: 13px; color: var(--text-2); }
+.projects-overview-main > section > p.muted { margin: 0; font-size: 14px; }
+/* Rows on a card: a dot, the name with a line below it, and the actions at the right */
+.card.projects-rows { max-width: none; margin: 0; padding: 4px 18px; border-radius: 16px; list-style: none; }
+ul.projects-rows { list-style: none; margin: 0; padding: 0; }
+.projects-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.projects-row:last-child { border-bottom: none; }
+.projects-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.projects-row-text > a { font-size: 14px; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.projects-row-text > a .projects-ref { font-size: 12px; color: var(--text-3); }
+.projects-row-detail { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.projects-row-detail .projects-status { font-size: inherit; }
+/* A run that went silent after done: in the ink of what needs a person, not the grey of the other details */
+.projects-row-detail.projects-silent { color: var(--needs-ink); }
+.projects-row-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.projects-row-actions button { height: 32px; border-radius: 9px; font-size: 13.5px; }
+.projects-row-actions .error { flex-basis: 100%; margin: 0; }
+/* The right column: only what runs without people */
+.card.projects-progress { max-width: none; padding: 16px 18px; border-radius: 16px; }
+.projects-progress h2 { margin: 0; padding-bottom: 10px; font-size: 15px; font-weight: 600; }
+.projects-progress .projects-row { align-items: flex-start; gap: 10px; border-bottom: none; border-top: 1px solid var(--line); }
+.projects-progress .projects-row > .projects-dot { margin-top: 6px; }
+.projects-progress > p.muted { margin: 0; font-size: 14px; }
+.projects-progress-row .projects-questions { margin-top: 8px; }
+/* The missions as cards, four in a row */
+/* As many cards in a row as fit at 240 px or more, sharing the width of the column; never wider than the column */
+.projects-mission-cards { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.projects-mission-card { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-card); transition: border-color var(--fast) var(--ease); }
+.projects-mission-card:hover { border-color: var(--line-hover); }
+.projects-mission-card:has(a:focus-visible) { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+.projects-mission-card > a { min-height: 40px; font-size: 15px; font-weight: 600; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
+.projects-mission-card > a:hover { color: var(--text); }
+.projects-mission-card > a:focus-visible { outline: none; }
+/* The whole card leads to the mission */
+.projects-mission-card > a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.projects-mission-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.projects-mission-head .projects-ref { margin-right: auto; font-size: 12.5px; color: var(--text-3); }
+.projects-mission-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.projects-mission-progress { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-2); }
+.projects-ring { flex: none; }
+.projects-ring circle { fill: none; stroke-width: 3.5; }
+.projects-ring-track { stroke: var(--surface-3); }
+.projects-ring-done { stroke: var(--text); }
+
+/* ── Board: the tasks in columns by their status ─────────────────────────────────────────────────── */
+.projects-board-view { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.projects-mission-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.projects-mission-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 54px; padding: 10px 10px 10px 14px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; }
+.projects-mission-line .projects-ref { font-size: 12.5px; }
+.projects-mission-line-title { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.projects-mission-line-detail { color: var(--text-2); }
+.projects-mission-line-detail .projects-status { font-size: inherit; }
+.projects-mission-line > a.projects-button-link { margin-left: auto; }
+.projects-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.projects-board[data-columns="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.projects-board-column { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 16px; background: var(--well); }
+.projects-board-column h3 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 6px 2px; font-size: 13.5px; font-weight: 600; }
+.projects-column-count { font-family: var(--mono); font-size: 11.5px; font-weight: 400; color: var(--text-2); padding: 1px 6px; border-radius: 6px;
+  background: var(--chip); }
+.projects-board-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.projects-board-card { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px;
+  background: var(--surface); box-shadow: 0 1px 2px rgba(27, 26, 24, 0.05); overflow-wrap: anywhere; }
+.projects-board-card:has(.projects-board-title:focus-visible) { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+.projects-board-card p { margin: 0; }
+.projects-board-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 19px; }
+.projects-board-head > .projects-ref { font-size: 12px; color: var(--text-3); }
+.projects-board-head .projects-source { margin-left: auto; font-size: 11.5px; }
+a.projects-chip { position: relative; z-index: 1; display: inline-flex; padding: 1px 7px; border-radius: 6px; background: var(--bg); color: var(--text-2);
+  line-height: 1.5; text-decoration: none; }
+a.projects-chip .projects-ref { font-size: 11.5px; }
+.projects-board-title { font-size: 14px; font-weight: 600; line-height: 1.3; text-decoration: none; }
+.projects-board-title:hover { color: var(--text); }
+.projects-board-title:focus-visible { outline: none; }
+/* The whole card leads to the task; the mission, the branch, and the pull request stay links of their own */
+.projects-board-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.projects-board-card .projects-status-line .projects-status-label { font-weight: 400; color: inherit; }
+/* Branch and pull request share one line; a long branch name is cut, its full name is its title */
+.projects-board-links { position: relative; z-index: 1; display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
+.projects-board-links code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.projects-board-links a { flex: none; }
+.projects-tag { align-self: flex-start; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line-strong); font-size: 11.5px; color: var(--text-2); }
+.projects-board-empty { margin: 0; padding: 2px 6px; font-size: 13px; color: var(--text-3); }
+.projects-board-column > .projects-text-button { padding: 2px 6px; font-size: 13px; text-decoration: none; }
+/* The row of columns to choose from shows only on a phone */
+.projects-column-picker { display: none; }
+
+/* ── Backlog ───────────────────────────────────────────────────────────────────────────────────────── */
+.projects-backlog-view { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* What the selected tasks become: a bar in ink above the table, only while tasks are selected */
+.projects-selection-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 12px;
+  background: var(--btn-bg); color: var(--btn-fg); font-size: 13.5px; }
+.projects-selection-count { font-weight: 600; }
+.projects-selection-target { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+/* As wide as most names of missions from the start, so that a choice does not push the buttons beside it aside */
+.projects-selection-bar .select-button { min-width: 200px; height: 34px; border-radius: 9px; font-size: 13px; font-weight: 500;
+  max-width: 280px; }
+.projects-selection-bar button { height: 34px; border-radius: 9px; font-size: 13.5px; }
+.projects-selection-bar button.secondary { border-color: var(--surface); }
+.projects-selection-bar button.projects-on-ink { background: transparent; color: var(--btn-fg); box-shadow: none;
+  border-color: color-mix(in srgb, var(--btn-fg) 35%, transparent); }
+.projects-selection-bar button.projects-on-ink:hover:not(:disabled) { background: color-mix(in srgb, var(--btn-fg) 12%, transparent);
+  border-color: var(--btn-fg); }
+.table-card table.projects-backlog { min-width: 860px; }
+.table-card table.projects-backlog td { height: 40px; padding-top: 6px; padding-bottom: 6px; }
+.projects-backlog th.projects-check-column { width: 32px; }
+.projects-backlog th.projects-id-column { width: 64px; }
+.projects-backlog th.projects-source-column { width: 86px; }
+.projects-backlog th.projects-title-column { width: 24%; }
+/* The mission: room for its number or for "No mission" on one line */
+.projects-backlog th.projects-mission-column { width: 104px; }
+.projects-backlog th.projects-state-column { width: 80px; }
+.projects-backlog td.projects-ref { font-size: 12.5px; }
+.projects-backlog td.projects-source { color: var(--text-2); }
+.projects-backlog .projects-title-cell a { font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.projects-backlog .projects-status-line { font-size: 13.5px; color: var(--text); }
+.projects-backlog .projects-status-line .projects-status-label { font-weight: 400; color: inherit; }
+.projects-backlog td[data-testid="task-mission"] a { font-family: var(--mono); font-size: 12.5px; text-decoration: none; }
+.projects-backlog td[data-testid="task-mission"] a:hover { text-decoration: underline; }
+.projects-backlog th.projects-status-column { width: 21%; }
+.projects-backlog .projects-area { color: var(--text-2); }
+/* Area and severity: wide enough for the words of most areas; a longer one takes at most two lines, in full as tooltip */
+.projects-backlog th.projects-area-column { width: 140px; }
+.projects-backlog tbody tr[data-selected] { background: var(--accent-wash); }
+.projects-backlog input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-ink); }
+.projects-check { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+
+/* ── The projects of a workspace ──────────────────────────────────────────────────────────────────── */
+.table-card table.projects-list td { height: 72px; }
+.projects-list th:nth-child(1) { width: 43%; }
+.projects-list th:nth-child(2) { width: 31%; }
+.projects-list-name { position: relative; }
+.projects-list-name a { display: block; font-size: 15px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.projects-list-name a:hover { color: var(--text); }
+.projects-list-description { display: block; margin-top: 2px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.projects-progress-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.projects-progress-cell .projects-count { margin-left: 0; color: var(--text-2); }
+.projects-bar { flex: none; }
+.projects-bar-track { fill: var(--well); }
+.projects-bar-done { fill: var(--text); }
+.projects-waiting { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; }
+/* The workspaces of the person as cards, each with its tile, its name, and the own role; the whole card leads to it */
+.projects-workspace-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.projects-workspace-card { position: relative; display: flex; align-items: center; gap: 16px; padding: 18px; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-card); transition: border-color var(--fast) var(--ease); }
+.projects-workspace-card:hover { border-color: var(--line-hover); }
+.projects-workspace-card:has(a:focus-visible) { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+.projects-workspace-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.projects-workspace-card-text a { font-size: 16px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.projects-workspace-card-text a:focus-visible { outline: none; }
+.projects-workspace-card-text a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.projects-workspace-card:hover .row-chevron { transform: translateX(2px); color: var(--text-2); }
+
+/* ── Narrower windows ─────────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .projects-workspace-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .projects-board[data-columns="5"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 960px) {
+  /* The right column of the overview goes below the left */
+  .projects-overview { grid-template-columns: minmax(0, 1fr); }
+}
+/* A touch screen of any width: the shell makes every field of a page at least 44 pixels high, so the search box takes
+   that height as well, and its field fills the box instead of growing out of it */
+@media (pointer: coarse) {
+  .projects-search { height: 44px; }
+  .projects-page .projects-search input[type="search"] { height: 42px; min-height: 0; }
+}
+/* A phone, or a touch screen of any width (a tablet held either way): every target at least 44 pixels high for a
+   finger */
+@media (max-width: 720px), (pointer: coarse) {
+  .projects-page .view-tabs a { min-height: 44px; }
+  .projects-head-actions button, .projects-row-actions button, a.projects-button-link, .projects-selection-bar button,
+  .projects-selection-bar .select-button, .projects-selection-bar input { min-height: 44px; }
+  .projects-backlog input[type="checkbox"] { width: 22px; height: 22px; }
+  /* A row as high as the area of a finger around its check box, so that the next row does not cover a part of it */
+  .projects-backlog-view .table-card table.projects-backlog td { height: 48px; }
+  /* The area of a finger, grown to the right and up and down: the left edge of the table would cut it */
+  .projects-check { width: 44px; height: 44px; margin: -10px -22px -10px 0; justify-content: flex-start; }
+  button.projects-text-button { min-height: 44px; }
+  .projects-back a, .projects-page .page-action, .projects-question button { min-height: 44px; }
+  .projects-head-actions .action-menu-button.icon-only { width: 44px; height: 44px; }
+  /* The mission of a card is a small chip; it takes a finger's area around it */
+  a.projects-chip::before { content: ""; position: absolute; inset: -17px -6px -8px; }
+}
+/* A phone: one column of the board at a time */
+@media (max-width: 720px) {
+  /* A menu among the actions opens from their right edge towards the page, so it stays inside the window wherever its
+     button lies in their row */
+  /* The card of a table has less padding here; the scrolling box still reaches its edges */
+  .projects-scroll { margin: 0 -16px; padding: 0 16px; }
+  .projects-head-actions { position: relative; }
+  .projects-head-actions .action-menu { position: static; }
+  .projects-head-actions .action-menu-list { left: auto; right: 0; }
+  .projects-page .view-tabs { align-self: stretch; overflow-x: auto; }
+  .projects-page .view-tabs a { flex: 1 0 auto; justify-content: center; min-height: 44px; }
+  .projects-filters { width: 100%; }
+  .projects-search { width: 100%; height: 44px; }
+  .projects-search input { height: 42px; }
+  /* Each select takes its share of the row and shrinks with it; its longest option no longer sets its width */
+  .projects-filters .filter-select { flex: 1 1 150px; min-width: 0; height: auto; min-height: 44px; }
+  .projects-filters .filter-select .select { flex: 1; width: 0; min-width: 0; }
+  .projects-filters .filter-select .select-button { width: 100%; min-width: 0; max-width: none; height: 44px; }
+  .projects-workspace-cards { grid-template-columns: minmax(0, 1fr); }
+  .projects-row { flex-wrap: wrap; }
+  .projects-row-actions { width: 100%; padding-left: 19px; }
+  .projects-column-picker { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 4px; }
+  .projects-column-picker button { flex: none; min-height: 44px; border-radius: 12px; gap: 8px; }
+  .projects-column-picker button[aria-pressed="true"] { border: 2px solid var(--text); }
+  .projects-board, .projects-board[data-columns="5"] { grid-template-columns: minmax(0, 1fr); }
+  .projects-board-column:not([data-picked]) { display: none; }
+  .projects-board-column { background: transparent; padding: 0; }
+  .projects-board-column h3 { display: none; }
+  .projects-selection-target { margin-left: 0; width: 100%; }
+  .projects-selection-target .select { flex: 1; }
+  .projects-selection-target .select-button { width: 100%; max-width: none; }
+  .projects-list-name a::after { content: ""; position: absolute; inset: 0; }
+  .table-card table.projects-list td { height: auto; }
+  /* The backlog stays a table that scrolls sideways in its card, with its heads, instead of the blocks of other tables;
+     its box (.projects-scroll) scrolls, not the table, which would clip the focus ring of its check boxes in Firefox */
+  .projects-backlog-view .table-card table.projects-backlog { display: table; width: 100%; overflow: visible; }
+  .projects-backlog-view .table-card table.projects-backlog thead { display: table-header-group; position: static; width: auto; height: auto;
+    overflow: visible; clip: auto; }
+  .projects-backlog-view .table-card table.projects-backlog tbody { display: table-row-group; }
+  .projects-backlog-view .table-card table.projects-backlog tr { display: table-row; padding: 0; border-bottom: none; }
+  .projects-backlog-view .table-card table.projects-backlog td { display: table-cell; height: 48px; padding: 6px 12px 6px 0;
+    border-bottom: 1px solid var(--line); }
+  .projects-backlog-view .table-card table.projects-backlog tbody tr:last-child td { border-bottom: none; }
+}

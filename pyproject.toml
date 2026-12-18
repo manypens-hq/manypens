@@ -27,6 +27,7 @@ members = ["packages/*"]
 manypens = { workspace = true }
 manypens-core = { workspace = true }
 manypens-draw = { workspace = true }
+manypens-projects = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -51,7 +52,7 @@ dev = [
 line-length = 100
 target-version = "py312"
 # Where the first-party modules are (for the order of imports): the packages manypens, and the top of the repository
-src = [".", "packages/core/src", "packages/draw/src"]
+src = [".", "packages/core/src", "packages/draw/src", "packages/projects/src"]
 extend-exclude = [
     "scripts/load_test.py",
     "packages/*/src",
@@ -74,10 +75,27 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PT", "RUF"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# The carried-over code is not type checked yet.
-files = ["scripts", "tests/test_check_clean.py"]
+# The carried-over code is not type checked yet; Projects and its tests were written strictly typed.
+files = [
+    "scripts",
+    "tests/test_check_clean.py",
+    "packages/projects/src/manypens/projects",
+    "tests/projects",
+]
 exclude = ['^scripts/load_test\.py$']
-mypy_path = ["scripts"]
+# scripts for the tests of the scripts, tests for the helper modules the tests of Projects import,
+# and the sources of the packages, so that a file is named by its module (manypens.projects, and
+# projects for the tests of Projects)
+mypy_path = ["scripts", "tests", "packages/core/src", "packages/draw/src", "packages/projects/src"]
+explicit_package_bases = true
+# Settings of ManyPens are pydantic models: the plugin knows their defaults.
+plugins = ["pydantic.mypy"]
+
+# The modules Projects builds on are not type checked yet: mypy reads their types where they have
+# them, but reports nothing in them.
+[[tool.mypy.overrides]]
+module = ["manypens", "manypens.app", "manypens.core.*", "manypens.draw.*", "conftest", "leftovers"]
+follow_imports = "silent"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

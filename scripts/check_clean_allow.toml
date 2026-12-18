@@ -52,6 +52,11 @@ rules = ["german-chars", "german-words"]
 reason = "The German texts of Draw; German is a supported language of the interface."
 
 [[allow]]
+path = "web/projects/locales/de.ts"
+rules = ["german-chars", "german-words"]
+reason = "The German texts of Projects; German is a supported language of the interface."
+
+[[allow]]
 path = "web/src/locales/en.ts"
 rules = ["german-words"]
 pattern = '^  "lang\.de": '

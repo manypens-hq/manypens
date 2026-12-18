@@ -14,7 +14,8 @@ name: CI
 #                                tests only in Chromium on SQLite, the
 #                                installation test with Python 3.12 (each
 #                                variant of packages: the platform alone
-#                                "core", "core+draw", and the suite).
+#                                "core", "core+draw", "core+projects", and
+#                                the suite).
 #   manual run (workflow_dispatch)
 #                                the full matrix. The Python tests run with
 #                                the oldest and the newest Python, 3.12 and
@@ -246,14 +247,15 @@ jobs:
   e2e:
     # The number after the slash is the number of groups (BROWSER_GROUPS in
     # tests/conftest.py, checked by tests/test_ci_workflow.py).
-    name: Browser tests (${{ github.event_name == 'workflow_dispatch' && 'Chromium and Firefox' || 'Chromium' }}, ${{ matrix.database }}, ${{ matrix.group }}/3)
+    name: Browser tests (${{ github.event_name == 'workflow_dispatch' && 'Chromium and Firefox' || 'Chromium' }}, ${{ matrix.database }}, ${{ matrix.group }}/5)
     runs-on: ubuntu-latest
     # The groups are balanced to about 4 minutes of tests each in Chromium, and
     # about 9 minutes in Chromium and Firefox (the full run); with the set-up,
     # which installs the browsers, the longest of these jobs takes about
     # 11 minutes in Chromium and Firefox as measured on GitHub, and about
-    # 5.5 minutes in Chromium alone. Three groups keep a slim run well under
-    # ten minutes without a fourth set-up per run.
+    # 5.5 minutes in Chromium alone. Groups 4 and 5 hold the browser tests of
+    # Projects (about 5.5 minutes each in Chromium and Firefox), so that they
+    # add no time to the first three.
     # A limit is raised when a job takes more than 75 % of it.
     timeout-minutes: 20
     strategy:
@@ -261,7 +263,7 @@ jobs:
       matrix:
         database: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["postgresql", "sqlite"]' || '["sqlite"]') }}
         # The groups of BROWSER_GROUPS, the same in both sizes
-        group: [1, 2, 3]
+        group: [1, 2, 3, 4, 5]
     env:
       MP_TEST_DATABASE: ${{ matrix.database }}
       MP_TEST_GROUP: ${{ matrix.group }}
@@ -378,9 +380,10 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.12", "3.13", "3.14", "3.15"]' || '["3.12"]') }}
-        # What is installed: the platform alone, the platform with Draw, and
-        # the suite manypens (scripts/install_test.py, VARIANTS)
-        packages: ["core", "core+draw", "suite"]
+        # What is installed: the platform alone, the platform with Draw, the
+        # platform with Projects, and the suite manypens
+        # (scripts/install_test.py, VARIANTS)
+        packages: ["core", "core+draw", "core+projects", "suite"]
         # The newer Pythons with the suite only
         exclude:
           - {packages: "core", python-version: "3.13"}
@@ -389,6 +392,9 @@ jobs:
           - {packages: "core+draw", python-version: "3.13"}
           - {packages: "core+draw", python-version: "3.14"}
           - {packages: "core+draw", python-version: "3.15"}
+          - {packages: "core+projects", python-version: "3.13"}
+          - {packages: "core+projects", python-version: "3.14"}
+          - {packages: "core+projects", python-version: "3.15"}
     env:
       # Python of the virtual environment the wheels are installed into; the
       # development environment that runs the test stays on 3.12.

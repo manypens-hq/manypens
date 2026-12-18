@@ -1,0 +1,12 @@
+/* The notice that a page shows a stale answer: one quiet line at the foot of the window, above the page, so that it
+   needs no place in the layout of any page. */
+.projects-stale { position: fixed; z-index: 20; left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px);
+  padding: 6px 6px 6px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface);
+  box-shadow: var(--shadow-card); color: var(--text-2); font-size: 13px; }
+.projects-stale span { min-width: 0; }
+.projects-stale button { flex: none; }
+@media (max-width: 719px) {
+  .projects-stale { bottom: 12px; }
+  .projects-stale button { min-height: 44px; }
+}

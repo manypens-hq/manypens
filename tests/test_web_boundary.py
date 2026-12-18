@@ -1,11 +1,14 @@
-"""The boundary between the shell and Draw in the web interface, as tests/test_core_boundary.py
-draws it for the server.
+"""The boundary between the shell and the tools in the web interface, as
+tests/test_core_boundary.py draws it for the server.
 
-- The shell (web/src) imports nothing of Draw (web/draw), in any form of import.
-- Draw takes the shell only through the module "@manypens/shell" (web/src/sdk.ts), which the shell
-  provides at runtime, never by a path into web/src; its tests may use the shell directly.
-- The built bundle of Draw carries no copy of the libraries the shell provides (React, ReactDOM,
-  Yjs, y-protocols, lib0): it reads each of them from the shell, and the shell carries each once.
+- The shell (web/src) imports nothing of Draw (web/draw) or Projects (web/projects), in any form of
+  import.
+- Each tool takes the shell only through the module "@manypens/shell" (web/src/sdk.ts), which the
+  shell provides at runtime, never by a path into web/src; the tests of Draw may use the shell
+  directly. The tools import nothing of each other.
+- The built bundles of the tools carry no copy of the libraries the shell provides (React,
+  ReactDOM, Yjs, y-protocols, lib0): they read each of them from the shell, and the shell carries
+  each once.
 """
 
 from __future__ import annotations
@@ -17,9 +20,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-SHELL, DRAW = WEB / "src", WEB / "draw"
+SHELL, DRAW, PROJECTS = WEB / "src", WEB / "draw", WEB / "projects"
 CORE_PACKAGE = ROOT / "packages" / "core" / "src" / "manypens"
 DRAW_PACKAGE = ROOT / "packages" / "draw" / "src" / "manypens"
+PROJECTS_PACKAGE = ROOT / "packages" / "projects" / "src" / "manypens"
 SHELL_MODULE = "@manypens/shell"
 # import ... from "x", import "x", export ... from "x", import("x"), and ?raw/?url imports alike
 IMPORT = re.compile(
@@ -85,6 +89,18 @@ def into_draw(path: Path, spec: str) -> bool:
     )
 
 
+def into_draw_itself(path: Path, spec: str) -> bool:
+    """An import that reaches Draw, from another tool (which takes the shell through its module)."""
+    target = resolved(path, spec)
+    return (target is not None and target.is_relative_to(DRAW)) or spec.startswith("draw/")
+
+
+def into_projects(path: Path, spec: str) -> bool:
+    """An import that reaches Projects."""
+    target = resolved(path, spec)
+    return (target is not None and target.is_relative_to(PROJECTS)) or spec.startswith("projects/")
+
+
 def into_shell(path: Path, spec: str) -> bool:
     """An import of Draw that reaches the shell other than through its module."""
     target = resolved(path, spec)
@@ -116,6 +132,23 @@ def test_draw_takes_the_shell_only_through_its_module():
     assert len(using) > 5  # the check sees the imports of the module
 
 
+def test_the_shell_imports_nothing_of_projects():
+    assert crossings(sources(SHELL, tests=True), into_projects) == []
+
+
+def test_projects_takes_the_shell_only_through_its_module_also_in_its_tests():
+    found = sources(PROJECTS, tests=True)
+    assert len(found) > 10
+    assert crossings(found, into_shell) == []
+    using = [path for path, source in found.items() if SHELL_MODULE in imports(source)]
+    assert len(using) > 5
+
+
+def test_draw_and_projects_import_nothing_of_each_other():
+    assert crossings(sources(DRAW, tests=True), into_projects) == []
+    assert crossings(sources(PROJECTS, tests=True), into_draw_itself) == []
+
+
 @pytest.mark.parametrize(
     ("where", "source", "crosses", "found"),
     [
@@ -130,6 +163,12 @@ def test_draw_takes_the_shell_only_through_its_module():
         (DRAW / "x.ts", 'import { api } from "@manypens/shell";', into_shell, False),
         (DRAW / "board" / "x.ts", 'import { t } from "../i18n";', into_shell, False),
         (DRAW / "board" / "x.ts", 'import s from "../../../schema/x.json";', into_shell, False),
+        (SHELL / "x.ts", 'import { Board } from "../projects/board";', into_projects, True),
+        (DRAW / "x.ts", 'import { t } from "../projects/i18n";', into_projects, True),
+        (PROJECTS / "x.ts", 'import { api } from "../src/api";', into_shell, True),
+        (PROJECTS / "x.ts", 'import { api } from "@manypens/shell";', into_shell, False),
+        (PROJECTS / "x.ts", 'import { t } from "../draw/i18n";', into_draw_itself, True),
+        (PROJECTS / "x.ts", 'import { api } from "@manypens/shell";', into_draw_itself, False),
     ],
 )
 def test_the_checks_find_an_import_across_the_boundary(where, source, crosses, found):
@@ -164,3 +203,13 @@ def test_the_bundle_of_draw_carries_no_copy_of_the_libraries_of_the_shell():
         "lib0",
         "@manypens",
     }
+
+
+def test_the_bundle_of_projects_carries_no_copy_of_the_libraries_of_the_shell():
+    projects = built(PROJECTS_PACKAGE / "projects" / "static" / "projects.js")
+    for library, signature in SIGNATURES.items():
+        assert signature not in projects, library
+    provided = set(re.findall(r"ManyPens\?\.modules(?:\.([\w$]+)|\[`([^`]+)`\])", projects))
+    names = {a or b for a, b in provided}
+    assert {"react", "react-dom/client", SHELL_MODULE} <= names, names
+    assert {name.split("/")[0] for name in names} <= {"react", "react-dom", "@manypens"}

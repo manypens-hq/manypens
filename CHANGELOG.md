@@ -7,16 +7,32 @@ release may change.
 
 ## Unreleased
 
+### Added
+
+- **ManyPens Projects**, a tool for projects, missions, and tasks of people
+  and agents, in the new package `manypens-projects` (AGPL-3.0-or-later). The
+  suite `manypens` and the Docker image install it; next to
+  `manypens-core` alone it is installed on its own. Coding agents start runs
+  in the missions and tasks released to them, report, and ask over MCP (the
+  tools `projects_*`); people answer in the dashboard under `/projects`, and
+  a main session plans and answers with a manager access. A database of an
+  earlier installation of Projects is migrated further from its revision.
+  See [Projects](docs/projects.md).
+- `allow_body(request, limit)` in `manypens.extensions`: a route of a tool that
+  reads its body itself sets a larger limit for it than the 64 KiB of every
+  other request.
+
 ### Changed
 
 - **ManyPens comes in parts.** The package `manypens` holds no files of its
   own any more: it installs `manypens-core` (the platform and the extra
-  `postgres`) and `manypens-draw` (the whiteboard), both in its own version,
-  and the command `manypens`, which `manypens-core` brings as well.
+  `postgres`), `manypens-draw` (the whiteboard), and `manypens-projects`
+  (Projects), all in its own version, and the command `manypens`, which
+  `manypens-core` brings as well.
   `pip install manypens`, `pipx install manypens`, and
   `uv tool install manypens` install the same as before. Each package
   carries its own license files and third-party notices. The Docker image
-  installs the wheels of all three.
+  installs the wheels of all four.
 - **Updating from 0.3 needs one more step with pip.** An installation of 0.3
   updated with `pip install --upgrade manypens` loses its files; remove the
   old version first (`pip uninstall --yes manypens`) or use a new virtual
@@ -25,11 +41,20 @@ release may change.
   [From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands, and
   the repair of an installation already updated.
 
+### Fixed
+
+- Projects: a long task description (up to 20,000 characters) could be
+  refused with 413 `body_too_large` when many of its characters take several
+  bytes in JSON (outside ASCII, or escaped): the routes with long texts read
+  their body under the limit of 64 KiB of every request. They now read it
+  themselves, after the session and the CSRF token are checked, with a limit
+  of their own that holds the longest texts their fields allow.
+
 ### Internal
 
 - The repository is a uv workspace with the packages under `packages/`
-  (`core`, `draw`, and the suite). Each package builds with its own build
-  hook, and the build of the web client takes the part of the package
+  (`core`, `draw`, `projects`, and the suite). Each package builds with its
+  own build hook, and the build of the web client takes the part of the package
   (`build.mjs --part`). `scripts/build_version.py` writes the version and the
   exact pins between the packages into every `pyproject.toml`; the workflow
   Packages builds the wheels and the source distributions of all packages
@@ -39,11 +64,11 @@ release may change.
   distribution (`scripts/check_package.py`), the licenses and the generated
   notices, and a test that each package declares what its code imports.
 - The installation test installs the platform alone, the platform with Draw,
-  and the suite; a new test in every run of CI updates an installation of
+  the platform with Projects, and the suite; a new test in every run of CI updates an installation of
   0.3.0 the ways the guide describes, with pip, uv, `uv tool`, and pipx
   (`scripts/upgrade_test.py`), and the
-  check of the image checks the version of every package and that Draw is
-  loaded.
+  check of the image checks the version of every package and that Draw and
+  Projects are loaded.
 
 ## 0.3.0 - 2026-12-17
 

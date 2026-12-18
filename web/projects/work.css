@@ -1,0 +1,191 @@
+/* A mission and a task: the head with the way back, the open questions pinned on top, the thread with its tabs, and
+   the details, the start prompt, and the runs on the right. Also the questions of the overview of a project. */
+
+.projects-context { display: flex; flex-direction: column; gap: 18px; }
+.projects-context-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.projects-context-title { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.projects-context-title h1 { margin: 0; font-size: 32px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2;
+  overflow-wrap: anywhere; }
+.projects-context-title h1 .projects-ref { font-size: 26px; font-weight: 400; color: var(--text-3); }
+/* Where the title leaves the actions no room they take a row of their own below it, at the right edge */
+.projects-context-actions { max-width: 100%; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end;
+  align-items: center; gap: 8px; }
+.projects-context-actions button { border-radius: 9px; font-size: 13.5px; }
+.projects-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--text-3); }
+.projects-chips p { margin: 0; }
+
+/* The status of a context as a chip; what waits for a person in the coral wash, never a filled red badge */
+.projects-chips .projects-status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 7px;
+  background: var(--surface); border: 1px solid var(--line-strong); font-size: 12.5px; color: var(--text); }
+.projects-chips .projects-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.projects-chips .projects-status .muted { color: inherit; }
+.projects-chips .projects-status-needs_input { background: var(--needs-wash); border-color: transparent; color: var(--needs-ink); }
+.projects-chips .projects-status-needs_input::before { background: var(--mp-coral); }
+.projects-chips .projects-status-needs_input .projects-status-label { color: inherit; font-weight: 500; }
+.projects-chips .projects-status-running::before { background: var(--ok); }
+.projects-chips .projects-status-running.muted::before { background: var(--text-3); }
+.projects-chips .projects-status-reported_done::before { background: var(--text); }
+.projects-chips .projects-status-answered::before { background: var(--accent); }
+.projects-chips .projects-status-with_manager::before { background: var(--accent); }
+.projects-chips .projects-status-not_started::before { background: transparent; box-shadow: inset 0 0 0 1px var(--text-3); }
+.projects-state-chip { padding: 3px 9px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line-strong);
+  font-size: 12.5px; color: var(--text); }
+.projects-ready-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; padding: 12px 16px;
+  border-radius: var(--r-panel); background: var(--surface); border: 1px solid var(--line-strong); font-weight: 500; }
+
+/* The page in two columns: the work on the left, details, start prompt, and runs on the right */
+.projects-context-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.projects-context-main, .projects-context-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.projects-panel { border-radius: 16px; background: var(--surface); border: 1px solid var(--line); padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.projects-panel > h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.projects-panel > p { margin: 0; }
+.projects-panel-lead { font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.projects-panel .select, .projects-panel .select-button, .projects-panel .projects-wide { width: 100%; }
+.projects-panel .projects-facts { gap: 10px 16px; font-size: 13px; align-items: baseline; }
+.projects-panel .projects-facts dd { gap: 6px 12px; min-width: 0; }
+.projects-panel .projects-facts dd > div { min-width: 0; max-width: 100%; }
+.projects-panel .projects-facts button { height: auto; min-height: 32px; max-width: 100%; white-space: normal; font-size: 13px; }
+.projects-panel .projects-facts .select, .projects-panel .projects-facts .select-button { width: auto; max-width: 100%; }
+.projects-panel .projects-facts .select-button { height: 30px; font-size: 13px; }
+.projects-panel .projects-prompt { margin: 0; max-height: 320px; overflow: auto; }
+
+/* The card of the thread: its tabs, the open view, and the form for a message at the bottom */
+.projects-work { border-radius: 16px; background: var(--surface); border: 1px solid var(--line); display: flex;
+  flex-direction: column; min-width: 0; }
+.projects-tabs { display: flex; gap: 20px; padding: 0 20px; border-bottom: 1px solid var(--line); overflow-x: auto;
+  scrollbar-width: none; }
+.projects-tabs [role="tab"] { flex: none; height: 46px; min-width: 44px; padding: 0; border: none; border-radius: 0; background: transparent;
+  color: var(--text-2); font-size: 13.5px; font-weight: 400; box-shadow: none; }
+.projects-tabs [role="tab"]:hover:not(:disabled) { background: transparent; color: var(--text); border-color: transparent; }
+.projects-tabs [role="tab"]:active:not(:disabled) { transform: none; }
+.projects-tabs [role="tab"][aria-selected="true"] { color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--text); }
+.projects-tabs [role="tab"]:focus-visible { outline-offset: -3px; }
+.projects-tabpanel { padding: 18px 20px; min-width: 0; }
+.projects-tabpanel:focus-visible { outline-offset: -3px; }
+.projects-tabpanel > p.muted:first-child { margin-top: 0; }
+.projects-work-foot { padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+
+/* Questions: open ones stand out with a coral line; suggestions are chosen, then sent */
+.projects-questions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.projects-question { padding: 16px 18px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+.projects-pinned .projects-question.open { border: 1.5px solid var(--mp-coral); }
+.projects-question > p { margin: 0; }
+.projects-question-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--text-3); }
+.projects-question-head .projects-ref { font-size: 12.5px; color: var(--text); }
+.projects-question-head strong { color: var(--text); font-weight: 600; }
+.projects-question-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; margin: 0; }
+.projects-note { font-size: 13px; }
+.projects-push { margin-left: auto; }
+.projects-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.projects-option-list { list-style: none; padding: 0; }
+.projects-option-list li { padding: 7px 12px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 13.5px; }
+button.projects-option { height: auto; min-height: 34px; max-width: 100%; padding: 7px 12px; border: none; border-radius: 9px;
+  background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 13.5px; font-weight: 500;
+  white-space: normal; text-align: left; }
+button.projects-option:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
+button.projects-option[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text); }
+button.projects-link { height: auto; padding: 2px 0; border: none; background: transparent; color: var(--text-2); box-shadow: none;
+  font-size: 13px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+button.projects-link:hover:not(:disabled) { background: transparent; color: var(--text); border-color: transparent; }
+button.projects-link:active:not(:disabled) { transform: none; }
+.projects-answer-form { display: flex; flex-direction: column; gap: 11px; }
+.projects-answer-row { display: flex; align-items: flex-start; gap: 8px; }
+.projects-answer-row textarea { flex: 1; min-width: 0; min-height: 36px; padding: 6px 12px; border-radius: 9px; font-size: 13.5px;
+  line-height: 1.6; resize: vertical; }
+.projects-answer-row button { flex: none; border-radius: 9px; font-size: 13.5px; }
+.projects-answer { padding-left: 12px; border-left: 3px solid var(--line-strong); }
+.projects-answer p { margin: 4px 0; }
+.projects-pickups { list-style: none; margin: 0; padding: 0; }
+.projects-message-form { display: flex; flex-direction: column; gap: 8px; }
+.projects-message-form label { font-size: 12.5px; color: var(--text-2); }
+
+/* The thread: who, what, when, and what was said */
+.projects-thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 15px; }
+.projects-entry { display: flex; gap: 12px; min-width: 0; border-radius: 12px; }
+.projects-entry:target, .projects-entry.shown { box-shadow: 0 0 0 6px var(--accent-wash); background: var(--accent-wash); }
+.projects-entry:focus { outline: none; }
+.projects-entry-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.projects-entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
+.projects-entry-who { font-weight: 600; overflow-wrap: anywhere; }
+.projects-entry-time { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.projects-entry-text { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.projects-bubble { padding: 10px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.projects-history-text { white-space: pre-wrap; }
+.projects-thread-answer { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-strong); white-space: pre-wrap; }
+.projects-thread-answer strong { font-weight: 600; }
+.projects-entry-foot { margin: 0; font-size: 12.5px; color: var(--text-3); }
+
+/* A short label: the kind of an entry, what it is about */
+.projects-chip { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 6px; background: var(--well);
+  color: var(--text-2); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.projects-chip a { color: inherit; }
+.projects-chip.projects-mark { font-family: var(--mono); font-weight: 400; }
+/* Green text on its own wash, darkened in light mode so that small text keeps a contrast of 4.5:1 */
+:root { --projects-success-ink: color-mix(in srgb, var(--success) 85%, black); }
+.projects-tone-ok { background: color-mix(in srgb, var(--success) 13%, transparent); color: var(--projects-success-ink); }
+:root[data-theme="dark"] .projects-tone-ok { color: var(--ok); }
+.projects-tone-needs { background: var(--needs-wash); color: var(--needs-ink); }
+
+/* The runs of a context, compact on the right */
+.projects-run-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.projects-run-item { display: flex; align-items: center; gap: 10px; font-size: 13px; min-width: 0; }
+.projects-run-item .who-text { flex: 1; }
+.projects-run-state { padding: 1px 7px; border-radius: 6px; font-size: 11.5px; background: var(--well); color: var(--text-2); white-space: nowrap; }
+.projects-run-state.active { background: color-mix(in srgb, var(--success) 13%, transparent); color: var(--projects-success-ink); }
+:root[data-theme="dark"] .projects-run-state.active { color: var(--ok); }
+.projects-run-state.silent { background: var(--needs-wash); color: var(--needs-ink); }
+
+/* The tasks of a mission: state, status, and the step that comes next */
+.projects-task-rows { list-style: none; margin: -18px -20px; padding: 0; }
+.projects-task-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 220px) auto; align-items: center;
+  gap: 8px 12px; min-height: 50px; padding: 6px 20px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.projects-task-row .projects-ref { font-size: 12.5px; color: var(--text-3); }
+.projects-task-row a { color: var(--text); text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
+.projects-task-row a:hover { text-decoration: underline; }
+.projects-task-row .projects-status { font-size: 13px; color: var(--text-2); }
+.projects-task-row .projects-status .muted { display: none; }
+.projects-row-state { min-width: 0; }
+.projects-done-line { display: inline-flex; align-items: baseline; gap: 6px; color: var(--text-2); }
+.projects-done-line svg { flex: none; align-self: center; }
+.projects-task-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.projects-task-actions button { height: 32px; padding: 0 12px; border-radius: 9px; font-size: 13.5px; }
+
+.projects-dialog-form textarea { width: 100%; box-sizing: border-box; }
+.projects-dialog-form .field { margin-bottom: 0; }
+@media (max-width: 719px) {
+  /* Touch: the fields and buttons of a dialog at least 44 px high */
+  .projects-dialog-form .field input, .projects-dialog-form .field .select-button { min-height: 44px; }
+  .modal:has(.projects-dialog-form) .modal-actions button { min-height: 44px; }
+}
+
+@media (max-width: 1099px) {
+  .projects-context-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 719px) {
+  .projects-context-title h1 { font-size: 26px; }
+  .projects-context-title h1 .projects-ref { font-size: 21px; }
+  .projects-tabs { gap: 16px; padding: 0 16px; }
+  .projects-tabpanel { padding: 16px; }
+  .projects-work-foot { padding: 12px 16px 16px; }
+  .projects-question { padding: 14px; }
+  .projects-answer-row { flex-direction: column; align-items: stretch; }
+  .projects-task-rows { margin: -16px; }
+  .projects-task-row { grid-template-columns: 44px minmax(0, 1fr); padding: 10px 16px; }
+  .projects-task-row .projects-row-state, .projects-task-actions { grid-column: 2; justify-content: flex-start; }
+  /* A menu among the actions of the head opens from their right edge, inside the window */
+  .projects-context-actions { position: relative; }
+  .projects-context-actions .action-menu { position: static; }
+  .projects-context-actions .action-menu-list { left: auto; right: 0; }
+}
+/* A phone, or a touch screen of any width (a tablet held either way): every target at least 44 px high */
+@media (max-width: 719px), (pointer: coarse) {
+  .projects-context button, .projects-questions button, .projects-context .select-button,
+  .projects-answer-row textarea, .projects-message-form textarea, .projects-tabs [role="tab"],
+  .projects-task-actions button, .projects-task-actions .action-menu-button { min-height: 44px; }
+  .projects-context .action-menu-button { min-width: 44px; }
+  .projects-context .projects-options button, .projects-panel .projects-facts button,
+  .projects-panel .projects-facts .select-button { min-height: 44px; }
+  button.projects-link { min-height: 44px; }
+}

@@ -1,0 +1,122 @@
+"""An owner lets the manager access of the main session answer with the switch "May answer" on the
+page Access. A question of a run then waits for the main session in a section of its own, where a
+person may answer it too; one the main session hands on moves up to "Needs input" with the reason it
+gave, and every answer names who gave it: a person, or the main session."""
+
+from __future__ import annotations
+
+import pytest
+from playwright.sync_api import Browser, expect
+
+from manypens.core.models import Account
+from projects.support import LiveClient
+from projects.test_access import make_scene, start
+from projects.test_access_browser import signed_in
+from projects.test_reports import OPTIONS, asked
+from projects.test_reports_browser import german
+
+pytestmark = pytest.mark.e2e
+
+
+def test_questions_go_to_the_main_session_and_on_to_people(
+    browser: Browser, live: LiveClient
+) -> None:
+    scene = make_scene(live)
+    # Without the switch the main session may look, but not answer.
+    quiet = scene.manager.call("projects_inbox", {}).data
+    assert quiet is not None
+    assert quiet["answering"]["allowed"] is False
+
+    page = signed_in(browser, live, scene.owner)
+    page.goto(f"/projects/p/{scene.project}/access")
+    manager = page.locator(f'[data-testid="access-row"][data-access="{scene.manager_access}"]')
+    worker = page.locator(f'[data-testid="access-row"][data-access="{scene.worker_access}"]')
+    # The switch is there for the manager access only, and off.
+    expect(worker.get_by_test_id("may-answer")).to_have_count(0)
+    switch = manager.get_by_test_id("may-answer")
+    expect(switch).not_to_be_checked()
+    expect(manager).to_contain_text("May answer")
+    switch.click()
+    expect(switch).to_be_checked()
+    page.reload()
+    expect(manager.get_by_test_id("may-answer")).to_be_checked()
+
+    # The main session listens; from then on questions go to it first.
+    assert scene.manager.call("projects_inbox", {}).data is not None
+    page.reload()
+    expect(manager.get_by_test_id("answer-seen")).to_be_visible()
+    _, token = start(scene.worker, "T-1")
+    handed_on = asked(scene.worker, token, "T-1", "Which budget?", OPTIONS)
+    answered = asked(scene.worker, token, "T-1", "Which headline?", OPTIONS)
+
+    page.goto(f"/projects/p/{scene.project}")
+    # The task runs without people: it is on the right, with its questions at the main session.
+    running = page.locator('[data-testid="progress-item"][data-ref="T-1"]')
+    expect(running).to_have_attribute("data-status", "with_manager")
+    expect(running.get_by_test_id("progress-question")).to_have_count(2)
+    expect(running.get_by_test_id("progress-question").first).to_contain_text(
+        "is with the main session until"
+    )
+    expect(page.get_by_test_id("inbox").get_by_test_id("question")).to_have_count(0)
+    # People may answer them too.
+    running.get_by_test_id("answer-yourself").click()
+    waiting = running.get_by_test_id("with-manager-questions").get_by_test_id("question")
+    expect(waiting).to_have_count(2)
+    expect(waiting.first.get_by_test_id("question-with-manager")).to_contain_text(
+        "with the main session until"
+    )
+
+    note = "A budget is for people to decide."
+    escalated = scene.manager.call("projects_escalate", {"question": handed_on, "reason": note})
+    assert escalated.data is not None, escalated.text
+    given = scene.manager.call("projects_answer", {"question": answered, "option": 1})
+    assert given.data is not None, given.text
+
+    page.reload()
+    expect(page.get_by_test_id("progress-item")).to_have_count(0)
+    needed = page.get_by_test_id("inbox").get_by_test_id("question")
+    expect(needed).to_have_count(1)
+    expect(needed.get_by_test_id("question-escalation")).to_have_text(
+        f"handed on by main session (Main session): {note}"
+    )
+    expect(needed).to_have_attribute("data-ref", handed_on)
+    # A person answers what the main session handed on.
+    needed.get_by_test_id("answer-text").fill("Keep it under the last one.")
+    needed.get_by_test_id("answer-send").click()
+    expect(page.get_by_test_id("inbox").get_by_test_id("question")).to_have_count(0)
+
+    # The thread of the task shows each answer at its question with who gave it, and the hand-over
+    # with its reason.
+    page.goto(f"/projects/t/{scene.tasks['T-1']['id']}")
+    expect(page.get_by_test_id("context-questions")).to_have_count(0)
+    questions = page.get_by_test_id("history").locator('[data-type="question"]')
+    for ref, by in {handed_on: "owner, ", answered: "main session (Main session), "}.items():
+        question = questions.filter(has_text=f"question {ref}")
+        expect(question.get_by_test_id("answer")).to_contain_text(by)
+    expect(page.get_by_test_id("history").locator('[data-type="answer"]')).to_have_count(0)
+    escalation = page.get_by_test_id("history-entry").filter(has=page.get_by_test_id("escalation"))
+    expect(escalation).to_have_count(1)
+    expect(escalation).to_contain_text(f"question {handed_on}")
+    expect(escalation.get_by_test_id("escalation")).to_have_text(
+        f"handed on by main session (Main session): {note}"
+    )
+
+    # In German, as the owner may read it.
+    with live.app.state.sessionmaker() as db:
+        account = db.get(Account, scene.owner.id)
+        assert account is not None
+        account.language = "de"
+        db.commit()
+    _, token = start(scene.worker, "T-3")
+    asked(scene.worker, token, "T-3", "Which colors?", OPTIONS)
+    page.goto(f"/projects/p/{scene.project}")
+    running = page.locator('[data-testid="progress-item"][data-ref="T-3"]')
+    expect(running.get_by_test_id("progress-question")).to_contain_text(
+        german("overview.withManagerUntil").split("{time}")[0].replace("{ref} ", "")
+    )
+    expect(running.get_by_test_id("answer-yourself")).to_have_text(
+        german("overview.answerYourself")
+    )
+    page.goto(f"/projects/p/{scene.project}/access")
+    expect(manager).to_contain_text(german("access.mayAnswer"))
+    assert scene.manager.key not in page.content()

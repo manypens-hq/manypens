@@ -3,8 +3,8 @@
 //   node scripts/build.mjs [--part NAME]... [--outDir DIR] [--emptyOutDir] [--sourcemap false] [--mode test]
 //
 // Every part belongs to a package of its own: the shell ("core") to manypens-core, the bundle of Draw ("draw") to
-// manypens-draw. Without --part every part is built; the build of a package (hatch_build.py of the package) builds
-// its part alone.
+// manypens-draw, the bundle of Projects ("projects") to manypens-projects. Without --part every part is built; the
+// build of a package (hatch_build.py of the package) builds its part alone.
 //
 // The mode is the one of Vite (import.meta.env.MODE), "production" by default. The mode "test" builds the test build
 // (npm run build:test, scripts/dev.sh): the same interface with the interfaces on window that the browser tests and
@@ -13,8 +13,9 @@
 //
 // Without --outDir every part goes into the package manypens of its package in this checkout (packages/<package>/src/
 // manypens, ignored by git), where the server finds it: the shell to packages/core/src/manypens/static, Draw to
-// packages/draw/src/manypens/draw/static. DIR stands for the package manypens instead: the shell goes to DIR/static,
-// Draw to DIR/draw/static. The build of a wheel (hatch_build.py) passes a directory of its own and no source maps.
+// packages/draw/src/manypens/draw/static, Projects to packages/projects/src/manypens/projects/static. DIR stands for
+// the package manypens instead: the shell goes to DIR/static, Draw to DIR/draw/static, Projects to
+// DIR/projects/static. The build of a wheel (hatch_build.py) passes a directory of its own and no source maps.
 // Every output directory is emptied first (--emptyOutDir is accepted for compatibility).
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -40,6 +41,7 @@ const sourcemap = values.sourcemap !== "false";
 const PARTS = {
   core: { config: "vite.config.mjs", place: "static" },
   draw: { config: "vite.draw.config.mjs", place: join("draw", "static") },
+  projects: { config: "vite.projects.config.mjs", place: join("projects", "static") },
 };
 const names = values.part ?? Object.keys(PARTS);
 for (const name of names) {

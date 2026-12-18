@@ -2,8 +2,8 @@ name: Packages
 
 # Pre-release builds through GitHub, before anything is uploaded to the
 # package index. Every run builds the wheel and the source distribution of
-# every package (packages/*: manypens-core, manypens-draw, and the suite
-# manypens, all in one version) and the Docker image
+# every package (packages/*: manypens-core, manypens-draw, manypens-projects,
+# and the suite manypens, all in one version) and the Docker image
 # ghcr.io/manypens-hq/manypens with the suite; the channel follows from what
 # started it (scripts/build_version.py derives the version, the tags of the
 # image, and the names of the files):
