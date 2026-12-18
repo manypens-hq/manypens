@@ -314,7 +314,8 @@ DOCS_MODULES = {
 # the sum of the durations of its parallel tests divided by the two workers of the continuous integration, plus
 # the sum of its serial tests (marker "serial"), both from `pytest --durations=0` of full runs on SQLite and on
 # PostgreSQL (the slower of the two counts; for the browser tests, Chromium and Firefox together). The modules were
-# placed from the longest to the shortest, each into the group that was the shortest so far. A new test module goes
+# placed from the longest to the shortest, each into the group that was the shortest so far; later balances move as
+# few modules as they can, from the longest groups to the shortest, to keep the table stable. A new test module goes
 # into the group that is the shortest now; a module that takes minutes calls for a new balance of the whole table,
 # and so does a group that takes clearly longer than the others in the continuous integration.
 #

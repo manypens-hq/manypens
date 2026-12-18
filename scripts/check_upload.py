@@ -103,10 +103,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         found, wrong = problems(args.version, args.index)
-    except (OSError, ValueError) as error:
-        print(f"check_upload: the index could not be read: {error}", file=sys.stderr)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"check_upload: the index could not be read: {error!r}", file=sys.stderr)
         return 1
-    print("\n".join(found))
+    if found:
+        print("\n".join(found))
     if wrong:
         print("\n".join(f"check_upload: {line}" for line in wrong), file=sys.stderr)
         return 1

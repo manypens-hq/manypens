@@ -83,3 +83,16 @@ def test_the_exit_code_says_whether_the_upload_is_complete(
     monkeypatch.setattr(check_upload, "fetch", index(["manypens", *NAMES[:3]]))
     assert check_upload.main([VERSION]) == 1
     assert "manypens was uploaded before" in capsys.readouterr().err
+
+
+def test_an_answer_of_the_index_without_its_fields_is_reported(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(address: str, name: str, version: str) -> list[tuple[str, datetime]] | None:
+        raise KeyError("upload_time_iso_8601")
+
+    monkeypatch.setattr(check_upload, "fetch", broken)
+    assert check_upload.main([VERSION]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "the index could not be read" in captured.err

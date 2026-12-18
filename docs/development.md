@@ -767,7 +767,8 @@ release.
    ```
 
    Then, in the same shell, upload these files with the commands of the
-   upload in step 4: `files` names them now.
+   upload in step 4: `files` names them now. Check the index afterwards
+   with `scripts/check_upload.py`, as there.
 
    The image stays the one built from the wheels of the workflow, and the
    attestation of the files covers only the files of the workflow. This

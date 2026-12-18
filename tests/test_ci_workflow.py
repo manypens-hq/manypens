@@ -363,9 +363,9 @@ MARKDOWN_PATTERN = re.compile(
 )
 # The time limit of every job, in minutes. As measured on GitHub, a job of the Python tests (unit,
 # one group) takes up to about 8 minutes, set-up included, and under 8 minutes in the run of a pull
-# request; a job of the browser tests (e2e, one group) takes up to about 11 minutes in Chromium and
-# Firefox, and about 5.5 minutes in Chromium alone. A limit is raised when a job takes more than
-# 75 % of it. The longest jobs below are the measured times, rounded up to whole minutes.
+# request; the groups of the browser tests (e2e, one group per job) are balanced so that a job takes
+# about 11 minutes in Chromium and Firefox, and about 6 minutes in Chromium alone. A limit is raised
+# when a job takes more than 75 % of it. The longest jobs below are rounded up to whole minutes.
 LIMITS = {
     "lint": 10,
     "unit": 15,
