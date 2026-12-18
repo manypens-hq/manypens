@@ -72,6 +72,8 @@ class Identity:
     guest: bool = False
     group: str = ""  # what the upper limit applies to: account ID or "link:<ID>"; empty = id
     agent: bool = False  # API key working through MCP
+    via: str = ""  # an agent: the name of the access key or connected app it works through
+    own_color: str = ""  # an agent: its own color (manypens.core.agents), used instead of one of the palette
     max_entries: int = GROUP_MAX_ENTRIES  # upper limit for the group
     outer: str = ""  # second group with its own upper limit (guests: the read link as a whole)
     outer_max: int = 0
@@ -88,6 +90,8 @@ class Identity:
         user = {"id": self.id, "name": self.name, "color": color, "guest": self.guest}
         if self.agent:
             user["agent"] = True
+        if self.via:
+            user["via"] = self.via
         return user
 
 
@@ -196,9 +200,11 @@ class Board:
         self.color_counts: collections.Counter[str] = collections.Counter()  # color → people who have it
 
     def color(self, who: Identity) -> str:
-        """Color of the person on this board: their usual one if it is free, otherwise the next free one of the
-        palette; if all are taken, the usual one. It stays as long as the person has an entry (several windows: one
-        color)."""
+        """Color of the person on this board: the own color of an agent; otherwise their usual one if it is free,
+        otherwise the next free one of the palette; if all are taken, the usual one. It stays as long as the person
+        has an entry (several windows: one color)."""
+        if who.own_color:
+            return who.own_color
         if who.id in self.colors:
             return self.colors[who.id]
         start = COLORS.index(color_for(who.id))

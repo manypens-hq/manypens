@@ -6,13 +6,16 @@ import { POINTER_PATH } from "@manypens/shell";
 import { locale, t } from "../i18n";
 import { toScreen, type View } from "./viewport";
 
-export type PeerUser = { id: string; name: string; color: string; guest: boolean; agent?: boolean };
+/** A participant as the server sends it; `via` is the access key or connected app an agent works through. */
+export type PeerUser = { id: string; name: string; color: string; guest: boolean; agent?: boolean; via?: string };
 
 /** Display name: guests of a read link get the guest text of the interface language instead of the fixed name the
- * server sends for them; agents (MCP) are marked. An account is shown under its own name, whatever that name is. */
+ * server sends for them; agents (MCP) are marked, with the key or app they work through if the server names one. An
+ * account is shown under its own name, whatever that name is. */
 export function displayName(u: PeerUser): string {
   if (u.guest) return t("presence.guest");
-  return u.agent ? t("presence.agent", { name: u.name }) : u.name;
+  if (!u.agent) return u.name;
+  return typeof u.via === "string" && u.via ? t("presence.agentVia", { name: u.name, via: u.via }) : t("presence.agent", { name: u.name });
 }
 export type Peer = { clientId: number; user: PeerUser; pointer: { x: number; y: number } | null };
 

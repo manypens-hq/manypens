@@ -135,14 +135,15 @@ call in the action log of the agents; `Denied(result, message)` refuses a call. 
 the result and the IDs of the items it touched, and a call that creates or renames its target
 returns that target as a third value (`(id, name)`), which the action log records. The key of a
 call is a dict with `id`, `workspace_id`, `name`, `prefix`, `role`, `parties`, `agents_all`, and
-`agent`: None, or the agent the key acts as in this call (`{id, handle, name, role,
+`agent`: None, or the agent the key acts as in this call (`{id, handle, name, color, role,
 may_manage_agents}`); `role` is then the lower of the roles of the key and the agent, and
 `key_role` the role of the key itself. The platform adds the optional argument `agent_token` to
 the schema of every MCP tool and takes it out of the call before the tool runs; an MCP tool that
 declares an argument of that name is refused. A tool that shows agents to people (a participant
-in a realtime channel) names the agent, not the key, when `agent` is set. `manypens.extensions`
-exports the model `Agent` (the table `agents`, for reading) and `ACTOR_AGENT`, the kind of an
-actor that is an agent, for tools that keep their own history.
+in a realtime channel) names the agent, not the key, when `agent` is set: `Hub.agent_active`
+takes the agent with `via` (the name of the key, shown beside the agent) and `color` (its own
+color). `manypens.extensions` exports the model `Agent` (the table `agents`, for reading) and
+`ACTOR_AGENT`, the kind of an actor that is an agent, for tools that keep their own history.
 A call to a name that no tool has registered is recorded with the tool `core` and the result
 `not_found`. What the owners of a workspace see of the log is described in [MCP](mcp.md).
 

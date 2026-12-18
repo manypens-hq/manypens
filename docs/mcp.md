@@ -315,6 +315,25 @@ may act as, and set the two switches of an agent: whether it may manage
 agents itself (`mayManageAgents`), and whether agents may change it over MCP
 (`mcpManaged`).
 
+### Agents in the web interface
+
+- **Members** (`/w/<workspace id>/members`) lists the people and the agents of
+  the workspace together: each agent with its handle, its color, and its role;
+  a disabled agent stays in the list, marked as disabled. Owners and editors
+  add an agent there ("Add agent": name, handle, role) and open its page.
+  Viewers see the agents but not their pages.
+- **The page of an agent** (`/w/<workspace id>/members/<agent id>`, owners and
+  editors) changes its name, color, and role, and shows its two switches,
+  which only owners change. Its instructions are edited there as Markdown, at
+  most 16 KiB; each save is a new version. The list of versions names the
+  author and the time of each, and shows what a version changed against the
+  one before it, line by line. "Disable agent" asks first and ends every
+  session of the agent at once; "Enable agent" undoes it.
+- **Access keys** (`/w/<workspace id>/keys`, owners) names for each key and
+  each connected app the agents it may act as, and "Choose" changes them:
+  every agent a person created, agents by name, or both. An agent it may no
+  longer act as ends its sessions with it at once.
+
 ### Acting as an agent
 
 A key (or a connected app) that may act as no agent works as before. One that
@@ -673,7 +692,8 @@ Every tool call is recorded in the action log of the workspace, which its
 owners see under "Agent log" of the workspace (the page "Agent activity log" at
 `/w/<workspace id>/log`): the time, the key, the
 tool, the board, the elements touched, and the result. A call as an agent
-names the agent, with the key as its connection.
+names the agent, with the key or connected app it acted through below it
+("via Desktop mp_…"); the log can be filtered by board, key, and agent.
 
 | Result | Shown as | Meaning |
 |---|---|---|
@@ -694,5 +714,6 @@ by the app itself, or by one of the rules in
 [Connected apps](#connected-apps)). The calls of a connected app appear under
 its name.
 While an agent works on a board, people there see it as a participant with
-the name of its key (or of the agent it acts as) and a pointer at the place
-of its last change.
+the name of its key, or the name of the agent it acts as with the key beside
+it ("Tom (agent via Desktop)") in the color of the agent, and a pointer at the
+place of its last change.

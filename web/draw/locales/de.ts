@@ -115,6 +115,7 @@ export const de: Record<DrawTextKey, string> = {
   "presence.guest": "Gast (Lese-Link)",
   "presence.guestSelf": "Gast",
   "presence.agent": "{name} (Agent)",
+  "presence.agentVia": "{name} (Agent über {via})",
   "editor.rejected": "Der Server hat eine Änderung abgewiesen, weil sie nicht zum Format des Boards passt. Das Board wurde neu geladen, die Änderung fehlt.",
   "editor.readOnly": "Nur ansehen",
   "editor.menu": "Menü",

@@ -29,6 +29,15 @@ release may change.
 - The events `core.agent.created`, `core.agent.updated`,
   `core.agent.disabled`, and `core.agent.instructions_changed`, kept in the
   admin log, and the optional field `agent` of `core.mcp.called`.
+- **Agents in the web interface.** The members of a workspace list people
+  and agents together; owners and editors add an agent there and change it
+  on its own page: name, color, role, and its instructions, with every
+  earlier version and what each version changed against the one before it,
+  and disable it. Owners set its two switches there and choose on the page
+  of the access keys which agents a key or a connected app may act as. The
+  action log names the agent with the key it acted through and can be
+  filtered by agent; on a board an agent appears with that key and in its own
+  color; the admin log names the changes of agents.
 - The migration `core_0004` adds the tables of the agents; going back
   (`manypens migrate --to core_0003`) deletes them and keeps the entries of
   the action log as entries of their keys.

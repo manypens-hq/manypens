@@ -9,7 +9,7 @@ import { SectionHead } from "./pagehead";
 export type AdminAction = {
   id: number;
   createdAt: string;
-  actor: { kind: "account" | "key" | "system"; id: string | null; name: string };
+  actor: { kind: "account" | "key" | "agent" | "system"; id: string | null; name: string };
   action: string;
   target: { id: string | null; name: string | null };
   details: Record<string, unknown>;
@@ -22,6 +22,10 @@ export const ADMIN_ACTIONS = [
   "core.account.enabled",
   "core.member.role_changed",
   "core.member.removed",
+  "core.agent.created",
+  "core.agent.updated",
+  "core.agent.disabled",
+  "core.agent.instructions_changed",
 ] as const;
 export const ADMIN_LOG_COLUMNS = ["admin.log.time", "admin.log.actor", "admin.log.action", "admin.log.target", "admin.log.details"] as const;
 // The newest entries the server sends
@@ -50,10 +54,32 @@ const roleText = (role: unknown) =>
 
 const positive = (n: unknown): n is number => typeof n === "number" && n > 0;
 
+/** The fields of an agent a change names (manypens.core.events, core.agent.updated), in the current language; an
+ * unknown field unchanged. */
+const AGENT_FIELDS = ["name", "color", "role", "may_manage_agents", "mcp_managed", "enabled"];
+const fieldText = (field: unknown) =>
+  typeof field === "string" && AGENT_FIELDS.includes(field) ? t(`admin.log.agentField.${field}` as TextKey) : String(field);
+
+/** Who acted: an agent (over MCP) marked as one, anyone else by name. */
+export function adminActorText(entry: Pick<AdminAction, "actor">): string {
+  return entry.actor.kind === "agent" ? t("admin.log.actorAgent", { name: entry.actor.name }) : entry.actor.name;
+}
+
 /** The details of an entry: the workspace and the roles of a change of roles, the workspace and the former role of
- * a removed member, the numbers of revoked keys and disconnected apps of a disabled account. */
+ * a removed member, the numbers of revoked keys and disconnected apps of a disabled account; for an agent the
+ * workspace with its role, what changed, or the number of the new version of its instructions. */
 export function adminDetailsText(entry: Pick<AdminAction, "action" | "details">): string {
   const d = entry.details;
+  const workspace = (d.workspace as { name?: string } | undefined)?.name ?? "";
+  if (entry.action === "core.agent.created") return t("admin.log.agentCreated", { workspace, role: roleText(d.role) });
+  if (entry.action === "core.agent.updated") {
+    const changed = Array.isArray(d.changed) ? d.changed.map(fieldText).join(", ") : "";
+    return t("admin.log.agentUpdated", { workspace, changed });
+  }
+  if (entry.action === "core.agent.disabled") return t("admin.log.agentDisabled", { workspace });
+  if (entry.action === "core.agent.instructions_changed") {
+    return t("admin.log.agentInstructions", { workspace, version: String(d.version ?? "?") });
+  }
   if (entry.action === "core.member.role_changed") {
     const workspace = (d.workspace as { name?: string } | undefined)?.name ?? "";
     return t("admin.log.roleChange", { workspace, before: roleText(d.role_before), role: roleText(d.role) });
@@ -122,7 +148,7 @@ export function AdminLog(props: { version: number }) {
             {items.map((entry) => (
               <tr key={entry.id} data-testid="admin-log-row" data-action={entry.action}>
                 <td className="mono">{formatDate(entry.createdAt)}</td>
-                <td data-actor={entry.actor.kind}>{entry.actor.name}</td>
+                <td data-actor={entry.actor.kind}>{adminActorText(entry)}</td>
                 <td>{adminActionText(entry)}</td>
                 <td>{entry.target.name ?? (entry.target.id ? entry.target.id.slice(0, 8) : "–")}</td>
                 <td className="secondary-text">{adminDetailsText(entry) || "–"}</td>

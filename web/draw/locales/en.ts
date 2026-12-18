@@ -114,6 +114,7 @@ export const en = {
   "presence.guest": "Guest (read link)",
   "presence.guestSelf": "Guest",
   "presence.agent": "{name} (agent)",
+  "presence.agentVia": "{name} (agent via {via})",
   "editor.rejected": "The server rejected a change because it does not fit the board format. The board was reloaded without the change.",
   "editor.readOnly": "View only",
   "editor.menu": "Menu",

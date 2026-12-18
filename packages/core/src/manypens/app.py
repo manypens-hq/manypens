@@ -232,13 +232,14 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
 
 NO_CACHE = {"Cache-Control": "no-cache"}
 # The pages of a workspace that belong to the shell (web/src/workspace.tsx): its members, its access keys, and the
-# action log of its agents, at /w/<id>/<page>
+# action log of its agents, at /w/<id>/<page>; the page of an agent below the members, at /w/<id>/members/<agent id>
 WORKSPACE_PAGES = ("members", "keys", "log")
 
 
 def workspace_pages(app: FastAPI, index: Path) -> None:
-    """Serve the web client (index.html) at the addresses of the pages of a workspace, with and without a trailing
-    slash. Only an id of the form of a UUID matches; any other address below /w is left to the routes after these.
+    """Serve the web client (index.html) at the addresses of the pages of a workspace and of its agents, with and
+    without a trailing slash. Only an id of the form of a UUID matches; any other address below /w is left to the
+    routes after these.
     Without a built web interface there is no page: 404, as for every other page then."""
 
     def page() -> FileResponse:
@@ -249,6 +250,8 @@ def workspace_pages(app: FastAPI, index: Path) -> None:
     for name in WORKSPACE_PAGES:
         for path in (f"/w/{{workspace_id:uuid}}/{name}", f"/w/{{workspace_id:uuid}}/{name}/"):
             app.add_api_route(path, page, methods=["GET", "HEAD"], include_in_schema=False)
+    for path in ("/w/{workspace_id:uuid}/members/{agent_id:uuid}", "/w/{workspace_id:uuid}/members/{agent_id:uuid}/"):
+        app.add_api_route(path, page, methods=["GET", "HEAD"], include_in_schema=False)
 
 
 # The longest path of a file of the web client: the smallest limit of a whole path among the systems ManyPens

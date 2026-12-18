@@ -192,11 +192,12 @@ class Hub:
     # --- Agents as participants ------------------------------------------------------------------------------------
 
     def agent_active(self, board_id: uuid.UUID, key_id: str, name: str, pointer: dict | None,
-                     agent_id: str | None = None) -> None:
+                     agent_id: str | None = None, via: str = "", color: str = "") -> None:
         """An API key has worked in the board, on its own or as the agent `agent_id` (manypens.core.agents):
         participant with a name (that of the agent, if it acted as one), pointer at the element it edited last
         (pointer None: the pointer stays where it was). After AGENT_IDLE_S without a further action it disappears.
-        Each agent of a key is a participant of its own."""
+        Each agent of a key is a participant of its own; `via` names the key or connection an agent works through,
+        `color` is the own color of the agent."""
         if key_id in self.revoked_keys or (key_id, agent_id) in self.revoked_keys:
             return  # the call was still running when the key was revoked or stopped acting as the agent
         participant = agent_participant(key_id, agent_id)
@@ -204,7 +205,7 @@ class Hub:
         agent = agents.get(participant)
         if agent is None:
             agent = agents[participant] = AgentPresence(
-                presence.Identity(id=f"agent:{participant}", name=name, agent=True))
+                presence.Identity(id=f"agent:{participant}", name=name, agent=True, via=via, own_color=color))
         if pointer is not None:
             agent.pointer = pointer
         if agent.timer:

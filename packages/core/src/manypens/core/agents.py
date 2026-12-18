@@ -325,7 +325,7 @@ def session_agent(db: DbSession, key_id: uuid.UUID, token: object, *, touch: boo
 
 def as_key_agent(agent: Agent) -> dict[str, Any]:
     """The agent as the frame of the MCP tools hands it to a tool (the key dict, `agent`)."""
-    return {"id": agent.id, "handle": agent.handle, "name": agent.name, "role": Role(agent.role),
+    return {"id": agent.id, "handle": agent.handle, "name": agent.name, "color": agent.color, "role": Role(agent.role),
             "may_manage_agents": agent.may_manage_agents}
 
 
