@@ -136,9 +136,10 @@ The current release is 0.3.0. It brings a sidebar with the tools, also
 beside every board, pages of their own for each workspace, boards as cards
 with previews, boards that work with fingers and pens, pages that fit narrow,
 low, and touch screens, one kind of choice on every page, and PNG images of
-the server with color emoji and Chinese, Japanese, and Korean text. The MCP tools with signing
-in to them by OAuth, the board format, the commands, and the settings are
-stable; the HTTP API behind the web interface is internal and may change.
+the server with color emoji and Chinese, Japanese, and Korean text. The MCP
+tools with signing in to them by OAuth, the board format, the commands, and
+the settings are stable; the HTTP API behind the web interface is internal
+and may change.
 [What is stable](docs/index.md#what-is-stable) has the details.
 
 0.4.0, the next version, comes in packages per app: `manypens-core`,

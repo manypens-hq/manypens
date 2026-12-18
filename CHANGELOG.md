@@ -40,9 +40,10 @@ see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   `pip install manypens`, `pipx install manypens`, and
   `uv tool install manypens` install the same as before. Each package
   carries its own license files and third-party notices. The Docker image
-  installs the wheels of all four. Removing only the suite or only
-  `manypens-core` from an environment removes the command `manypens` as well:
-  [Removing a part](docs/installation.md#removing-a-part) says how it comes
+  installs the wheels of all four. Removing only the suite from an
+  environment removes the command `manypens` as well, and removing only
+  `manypens-core` removes the platform:
+  [Removing a part](docs/installation.md#removing-a-part) says how each comes
   back.
 - **Updating from 0.3 needs one more step with pip.** An installation of 0.3
   updated with `pip install --upgrade manypens` loses its files; remove the old
