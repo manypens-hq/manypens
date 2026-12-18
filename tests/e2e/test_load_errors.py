@@ -123,6 +123,9 @@ def test_a_page_that_cannot_load_says_why_instead_of_no_access(browser: Browser,
     page.goto(setup.url + address(setup))
     expect(page.get_by_test_id("load-error")).to_have_text(texts["error.unknown"])
     expect(page.get_by_text(texts[refused])).to_have_count(0)
+    if who == "admin":
+        # The administration area says so in the heading of its page
+        expect(page.get_by_role("heading", level=1)).to_have_text(texts["error.unknown"])
     page.unroute(pattern)
 
     # A limit on requests: the message of the quota policy

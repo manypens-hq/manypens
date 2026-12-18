@@ -550,7 +550,6 @@ table.list td.status[data-status="off"]::before, table.list td.status[data-statu
 .segment input:checked + span { background: var(--chip); color: var(--text); box-shadow: var(--shadow-chip); }
 .segment input:focus-visible + span { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
 
-
 /* ── Login, setup: form next to a drawing ──────────────────────────────────────────────────────── */
 main.auth { padding: 0; align-items: stretch; }
 .auth-layout { flex: 1; display: grid; grid-template-columns: 560px minmax(0, 1fr); min-height: 100vh; }
