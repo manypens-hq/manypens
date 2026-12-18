@@ -3,7 +3,7 @@ and tasks, changes their titles and descriptions, moves tasks into a mission or 
 releases contexts to the worker accesses of the project or withdraws those releases; and it closes
 missions and tasks and opens them again.
 
-Only a manager access the owner has let plan (`Access.may_plan`), of a key with the editor role,
+Only a manager access the owner has let plan (`Access.may_plan`), with the editor role,
 plans, and only one the owner has let close (`Access.may_close`) closes and opens; the MCP tools
 check that (manypens.projects.mcp_tools). The main session deletes nothing. It releases only to
 worker accesses and never a context that is done, as people do, and it closes a mission only once

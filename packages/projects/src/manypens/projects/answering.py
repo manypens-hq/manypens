@@ -1,7 +1,7 @@
 """Who answers the questions of runs: the main session first, people after it.
 
 A new question goes to the main session when a manager access of its project that may answer was
-there in the last MANAGER_WAIT (a call of a manager tool with a key of the editor role, see
+there in the last MANAGER_WAIT (a call of a manager tool with the editor role, see
 note_manager); otherwise it goes to people at once. The main session answers it or hands it on to
 people with a note; if it does neither within MANAGER_WAIT, the question is with people from then
 on. That last step follows from the time (with_manager_until) and writes nothing, so no question

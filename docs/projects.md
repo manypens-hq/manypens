@@ -184,7 +184,7 @@ which run picked it up when.
 ## The main session plans
 
 On the page Agents the owner switches on "May plan" for a manager access (it is off for a new one).
-With it, and with a key of the editor role, the main session plans the project:
+With it, and with the editor role, the main session plans the project:
 `projects_create_mission` and `projects_create_task` create a mission (`M-<n>`) or an open task
 (`T-<n>`, in a mission or in none), `projects_update_mission` and `projects_update_task` change the
 title or the description of one (also of a task that is done; its state, mission, and number stay),
@@ -209,7 +209,7 @@ account deleted since is named by no one); who revoked a release by hand is not 
 ## The main session closes
 
 On the page Agents the owner switches on "May close" for a manager access (it is off for a new one,
-and apart from "May plan" and "May answer"). With it, and with a key of the editor role, the main
+and apart from "May plan" and "May answer"). With it, and with the editor role, the main
 session closes a mission or a task with `projects_set_state` (`context`, `state` done) and opens it
 again (`state` open), as people do in the dashboard. Closing a task ends its releases with the runs
 in it, and those of its mission once every task there is done; closing a mission ends its releases
@@ -231,7 +231,7 @@ close, and the other way round, and each refusal names the switch it lacks.
 ## The main session answers
 
 On the page Agents the owner switches on "May answer" for a manager access (it is off for a new
-one). With it, and with a key of the editor role, the main session answers the questions of runs
+one). With it, and with the editor role, the main session answers the questions of runs
 first. It listens with `projects_inbox`: the open questions with their deadline, the new entries,
 and `next_poll_s` (2 minutes while a question waits for it, 5 minutes while questions for people
 are open, 10 otherwise); every call of a manager tool counts as the main session being active.

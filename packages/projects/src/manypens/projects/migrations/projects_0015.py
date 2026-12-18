@@ -27,6 +27,8 @@ The schema matches manypens.projects.models. The agents come from the platform (
 The downgrade gives every access without a key the oldest key that may act as its agent; an active
 one with no such key ends, and so does the younger of two active accesses of one key to one project.
 The agents stay in the platform (`downgrade_loses` names what goes).
+Written as SQL without a database (alembic --sql), both ways change the schema only: such a script
+cannot give the accesses of agents a key, so it fails on a database that has them.
 
 Revision ID: projects_0015
 Revises: projects_0014
