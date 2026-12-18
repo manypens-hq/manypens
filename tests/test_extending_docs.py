@@ -92,8 +92,9 @@ def mcp_tools_asking_for(function: str) -> set[str]:
     """The MCP tools of Draw whose work calls `function` (by name, as `function` or `x.function`):
     the tools as their registration names them (`@server.tool(name=...)` in
     manypens.draw.mcp_tools, which call a method of `tools`), through the methods of BoardTools
-    those call or pass on (`self.<method>`), however deep."""
-    from manypens.draw import mcp_tools
+    those call or pass on (`self.<method>`), however deep, and the functions of
+    manypens.draw.copying they call (`copying.<function>`, shared with the web interface)."""
+    from manypens.draw import copying, mcp_tools
 
     tree = ast.parse(inspect.getsource(mcp_tools))
     frame = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "BoardTools")
@@ -101,10 +102,25 @@ def mcp_tools_asking_for(function: str) -> set[str]:
         f.name: f for f in frame.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
 
-    def calls(node: ast.AST) -> bool:
+    def calls_directly(node: ast.AST) -> bool:
         return any(
             (isinstance(n, ast.Attribute) and n.attr == function)
             or (isinstance(n, ast.Name) and n.id == function)
+            for n in ast.walk(node)
+        )
+
+    shared = {
+        f.name
+        for f in ast.parse(inspect.getsource(copying)).body
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and calls_directly(f)
+    }
+
+    def calls(node: ast.AST) -> bool:
+        return calls_directly(node) or any(
+            isinstance(n, ast.Attribute)
+            and isinstance(n.value, ast.Name)
+            and n.value.id == "copying"
+            and n.attr in shared
             for n in ast.walk(node)
         )
 

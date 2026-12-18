@@ -70,6 +70,7 @@ def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna
         ("POST", f"/api/workspaces/{ws}/boards", "json", {"name": "New"}),
         ("PATCH", f"/api/boards/{board}", "json", {"name": "Renamed"}),
         ("DELETE", f"/api/boards/{board}", None, None),
+        ("POST", f"/api/boards/{board}/copy", "json", {"name": "Smuggled copy"}),
         ("POST", f"/api/boards/{board}/import", "text", doc),
         ("POST", f"/api/workspaces/{ws}/boards/import", "text", doc),
         ("POST", f"/api/boards/{board}/images", "file", png()),
