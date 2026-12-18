@@ -21,6 +21,7 @@ import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
+import check_upload
 import jsonschema
 import pytest
 import release_notes
@@ -673,11 +674,30 @@ UPLOAD_COMMAND = re.compile(r"\b(?:uv(?:\s+-\S+)*\s+publish|twine\S*(?:\s+-\S+)*
 REAL_INDEX = "https://upload.pypi.org/legacy/"
 RELEASE_FILES = '"${files[@]}"'
 RELEASE_DRY_RUN = f"uv publish --dry-run --publish-url {REAL_INDEX} {RELEASE_FILES}"
-RELEASE_UPLOAD = f"uv publish --publish-url {REAL_INDEX} {RELEASE_FILES}"
+# uv does not keep the order of the files of one call: the upload of a release takes the files two
+# at a time, the wheel and the source distribution of one package per call, in the order of files
+RELEASE_UPLOAD = f'uv publish --publish-url {REAL_INDEX} "$1" "$2"'
 RELEASE_UNSET = "   " + UNSET.replace("\n", "\n   ")
-RELEASE_UPLOAD_BLOCK = (
-    "   ```bash\n" + indented(upload_block(REAL_INDEX, RELEASE_FILES)) + "   ```\n"
-)
+
+
+def release_upload_block() -> str:
+    """The commands of the upload of a release: as those of a trial, but after the dry run of all
+    files one upload per package, each only after the one before succeeded."""
+    return (
+        f"{UNSET}\n{UV_CHECK}\n"
+        f"  {RELEASE_DRY_RUN} &&\n"
+        f"    set -- {RELEASE_FILES} &&\n"
+        "    while [ $# -gt 1 ]; do\n"
+        '      echo "Uploading ${1##*/} and ${2##*/}"\n'
+        f"      {RELEASE_UPLOAD} || break\n"
+        "      shift 2\n"
+        f"    done\n{UV_REFUSAL}\n"
+    )
+
+
+RELEASE_UPLOAD_BLOCK = "   ```bash\n" + indented(release_upload_block()) + "   ```\n"
+# The check of the index after the upload of a release
+UPLOAD_CHECK = 'uv run python scripts/check_upload.py "$version"\n'
 # The packages of a release in the order of the upload, as their files name them: the suite last,
 # so that the index never offers it before the packages it requires
 RELEASE_PACKAGES = ["manypens_core", "manypens_draw", "manypens_projects", "manypens"]
@@ -942,10 +962,10 @@ RELEASE_UPLOAD_CHANGES = [
     ("moved before the checks", CHECK_BLOCK_START, "BLOCK\n" + CHECK_BLOCK_START),
     (
         "to another address",
-        RELEASE_UPLOAD + "\n",
-        f"uv publish --publish-url https://test.pypi.org/legacy/ {RELEASE_FILES}\n",
+        RELEASE_UPLOAD + " ||",
+        'uv publish --publish-url https://test.pypi.org/legacy/ "$1" "$2" ||',
     ),
-    ("without the address", RELEASE_UPLOAD + "\n", f"uv publish {RELEASE_FILES}\n"),
+    ("without the address", RELEASE_UPLOAD + " ||", 'uv publish "$1" "$2" ||'),
     ("the dry run without the address", RELEASE_DRY_RUN, f"uv publish --dry-run {RELEASE_FILES}"),
     ("without removing the variables", RELEASE_UNSET + "\n", ""),
     ("with the token left set", RELEASE_UNSET, RELEASE_UNSET.replace(" UV_PUBLISH_TOKEN", "")),
@@ -960,8 +980,10 @@ RELEASE_UPLOAD_CHANGES = [
         f"{RELEASE_UNSET}\n" + indented(UV_CHECK),
         indented(UV_CHECK),
     ),
-    ("the directory", RELEASE_UPLOAD + "\n", 'uv publish "$release"/*\n'),
-    ("with the token", RELEASE_UPLOAD + "\n", f'uv publish --token "$t" {RELEASE_FILES}\n'),
+    ("the directory", RELEASE_UPLOAD + " ||", 'uv publish "$release"/* ||'),
+    ("with the token", RELEASE_UPLOAD + " ||", 'uv publish --token "$t" "$1" "$2" ||'),
+    ("all files in one call", RELEASE_UPLOAD + " ||", f"{RELEASE_UPLOAD} {RELEASE_FILES} ||"),
+    ("on after a failed upload", RELEASE_UPLOAD + " || break", RELEASE_UPLOAD),
     ("without the dry run", f"   {RELEASE_DRY_RUN} &&\n", ""),
     ("the upload whatever the dry run did", f"{RELEASE_DRY_RUN} &&\n", f"{RELEASE_DRY_RUN}\n"),
     (
@@ -1181,8 +1203,21 @@ def release_command_problems(page: str, workflow: str) -> list[str]:
 
 def test_the_commands_of_a_release_check_what_the_workflow_built_and_attested() -> None:
     page = read("development.md")
-    assert len(release_blocks(page)) == 3
+    assert len(release_blocks(page)) == 4
     assert release_command_problems(page, PACKAGES.read_text(encoding="utf-8")) == []
+
+
+def test_the_index_is_checked_after_the_upload_of_a_release() -> None:
+    """After the upload, in the same shell, the check of the index: every file of the release is
+    there, the packages in the order the upload takes them, the suite last."""
+    page = read("development.md")
+    _, upload, after, _ = release_blocks(page)
+    assert upload == release_upload_block()
+    assert after == UPLOAD_CHECK
+    release = page[slice(*section(page, "### A release"))]
+    assert release.index(RELEASE_UPLOAD_BLOCK) < release.index(indented(UPLOAD_CHECK))
+    assert "`uv publish` does not keep the order of the files it is given" in release
+    assert [name.replace("-", "_") for name in check_upload.upload_order()] == release_packages()
 
 
 # One change of the page or of the workflow per rule: (what it breaks, the file, the text, what it
@@ -1309,7 +1344,7 @@ def test_the_text_of_a_release_with_files_of_its_own_is_the_one_the_page_describ
         "saying\n   that the attached files are the ones on the package index, with their\n"
         "   SHA-256 sums in `SHA256SUMS`." in page
     )
-    words = command_line(release_blocks(page)[2], "python3 scripts/release_notes.py")
+    words = command_line(release_blocks(page)[-1], "python3 scripts/release_notes.py")
     assert words[:4] == ["python3", "scripts/release_notes.py", "--replaced", "$version"]
     assert words[4:] == [">", "$own/notes.md"]
     changelog = tmp_path / "CHANGELOG.md"
@@ -1473,7 +1508,8 @@ class Release:
              "--build-version", self.version, *files,
              *(f"set:{name}" for name in sorted(LEFT_FROM_BEFORE))],
             ["uv", "publish", "--dry-run", "--publish-url", REAL_INDEX, *files],
-            ["uv", "publish", "--publish-url", REAL_INDEX, *files],
+            *(["uv", "publish", "--publish-url", REAL_INDEX, *files[i : i + 2]]
+              for i in range(0, len(files), 2)),
         ]  # fmt: skip
 
 
@@ -1504,7 +1540,7 @@ def test_the_commands_of_a_release_run_in_bash_and_in_zsh(
     against SHA256SUMS, verify the attestation of each, check the files with the version of
     the tag, and upload exactly them to the real index, the dry run first, with none of the
     variables of uv that the shell held before."""
-    checks, upload, _ = release_blocks(read("development.md"))
+    checks, upload, *_ = release_blocks(read("development.md"))
     release = Release(tmp_path, version, project)
     assert release.run(shell(name), checks + upload) == release.expected()
     assert release.git("rev-parse", "HEAD") == release.commit
@@ -1583,7 +1619,7 @@ def test_the_upload_of_a_release_takes_only_a_uv_that_is_new_enough(
     """The block of the upload, pasted as a whole: with a uv older than the oldest one it takes,
     or none, nothing runs after the check, and the shell says which uv it needs, which it found,
     and how to update it."""
-    _, upload, _ = release_blocks(read("development.md"))
+    _, upload, *_ = release_blocks(read("development.md"))
     calls, errors = upload_outcome(tmp_path, name, upload, version)
     refusal = UV_REFUSAL_AS_RUN.search(errors)
     if taken:
@@ -1598,7 +1634,7 @@ def test_the_upload_of_a_release_takes_only_a_uv_that_is_new_enough(
 
 @pytest.mark.parametrize("name", sorted(SHELLS))
 def test_a_failed_dry_run_uploads_nothing(tmp_path: Path, name: str) -> None:
-    _, upload, _ = release_blocks(read("development.md"))
+    _, upload, *_ = release_blocks(read("development.md"))
     calls, _ = upload_outcome(tmp_path, name, upload, "uv 0.13.13", dry_run_fails=True)
     assert calls == uploads(tmp_path)[:1]
 
@@ -1618,7 +1654,11 @@ UV_CHECK_CHANGES = [
     ),
     ("a comparison as text", UV_CHECK, AWK_TEXT),
     ("without END", UV_CHECK, AWK_WITHOUT_END),
-    ("the upload whatever the dry run did", '"${files[@]}" &&\n    uv', '"${files[@]}"\n    uv'),
+    (
+        "the upload whatever the dry run did",
+        '"${files[@]}" &&\n    set',
+        '"${files[@]}"\n    set',
+    ),
 ]
 
 
@@ -1630,7 +1670,7 @@ def test_another_check_of_uv_lets_an_upload_through(
 ) -> None:
     """Each change of the check lets an upload run that the block of the page stops: for a uv
     that is too old or missing, or after a failed dry run."""
-    _, upload, _ = release_blocks(read("development.md"))
+    _, upload, *_ = release_blocks(read("development.md"))
     assert upload.count(old) == 1, change
     changed = upload.replace(old, new)
     wrong = []
@@ -1649,7 +1689,7 @@ def test_a_file_that_does_not_match_sha256sums_stops_the_commands(
 ) -> None:
     """Run so that the first command that fails stops it: after the check of SHA256SUMS fails,
     nothing is verified, checked, or uploaded."""
-    checks, upload, _ = release_blocks(read("development.md"))
+    checks, upload, *_ = release_blocks(read("development.md"))
     release = Release(tmp_path, "1.2.3", "1.2.3")
     release.wheel.write_bytes(b"another wheel\n")
     stopping = [*shell(name), "-e"]
@@ -1660,7 +1700,7 @@ def test_a_comment_after_the_version_would_leave_zsh_without_the_version(tmp_pat
     """Why the commands carry no comment: an interactive zsh without the option
     interactive_comments runs `#` as a command, and `version=X.Y.Z` in front of it is set for
     that command only. bash takes it as a comment."""
-    checks, upload, _ = release_blocks(read("development.md"))
+    checks, upload, *_ = release_blocks(read("development.md"))
     commented = checks.replace("version=X.Y.Z\n", "version=X.Y.Z  # the version of the release\n")
     bash = Release(tmp_path / "bash", "1.2.3", "1.2.3")
     assert bash.run(shell("bash"), commented + upload) == bash.expected()

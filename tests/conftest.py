@@ -408,6 +408,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_passwords_with_another_authentication.py",
         "test_public_interface.py",
         "test_release_notes.py",
+        "test_check_upload.py",
         "test_second_tool.py",
         "test_session_accounts.py",
         "test_stop_of_a_pool.py",
