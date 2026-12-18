@@ -247,15 +247,13 @@ jobs:
   e2e:
     # The number after the slash is the number of groups (BROWSER_GROUPS in
     # tests/conftest.py, checked by tests/test_ci_workflow.py).
-    name: Browser tests (${{ github.event_name == 'workflow_dispatch' && 'Chromium and Firefox' || 'Chromium' }}, ${{ matrix.database }}, ${{ matrix.group }}/5)
+    name: Browser tests (${{ github.event_name == 'workflow_dispatch' && 'Chromium and Firefox' || 'Chromium' }}, ${{ matrix.database }}, ${{ matrix.group }}/6)
     runs-on: ubuntu-latest
-    # The groups are balanced to about 4 minutes of tests each in Chromium, and
-    # about 9 minutes in Chromium and Firefox (the full run); with the set-up,
-    # which installs the browsers, the longest of these jobs takes about
-    # 11 minutes in Chromium and Firefox as measured on GitHub, and about
-    # 5.5 minutes in Chromium alone. Groups 4 and 5 hold the browser tests of
-    # Projects (about 5.5 minutes each in Chromium and Firefox), so that they
-    # add no time to the first three.
+    # The groups are balanced to about 4.5 minutes of tests each in Chromium,
+    # and about 9.5 minutes in Chromium and Firefox (the full run, on
+    # PostgreSQL, the slower database); with the set-up, which installs the
+    # browsers, the longest of these jobs is expected to take about 11 minutes
+    # in Chromium and Firefox, and about 6 minutes in Chromium alone.
     # A limit is raised when a job takes more than 75 % of it.
     timeout-minutes: 20
     strategy:
@@ -263,7 +261,7 @@ jobs:
       matrix:
         database: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["postgresql", "sqlite"]' || '["sqlite"]') }}
         # The groups of BROWSER_GROUPS, the same in both sizes
-        group: [1, 2, 3, 4, 5]
+        group: [1, 2, 3, 4, 5, 6]
     env:
       MP_TEST_DATABASE: ${{ matrix.database }}
       MP_TEST_GROUP: ${{ matrix.group }}
