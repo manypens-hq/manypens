@@ -322,22 +322,12 @@ to the board.
 With ManyPens Projects installed, the update to 0.4.0 moves the accesses of Projects from access
 keys to agents (the migration `projects_0015`, see [Projects](projects.md#accesses-move-to-agents-projects_0015)).
 Before it, take a backup and look at the labels of the accesses on the page Access of each
-project: each label and role becomes an agent. For agents with chosen handles, migrate the
-platform first and create them:
-
-```bash
-sudo systemctl stop manypens
-sudo -u manypens /opt/manypens/venv/bin/manypens migrate --data-dir /var/lib/manypens --chain core --to core_0004
-```
-
-Start ManyPens, create the agents on the pages of the workspace (Projects itself does not work
-until the second `manypens migrate`: its tables are still at the revision before agents) (for example the handle `ada`
-with the name of the worker label, and `lead` with the name of the manager label), stop it again,
-and run `manypens migrate`. It lists under the line of `projects` how many agents it created and
-took over, and each access that ended because its agent had an older one in the project. Then
-every client of Projects calls `agent_start` with its agent before its first Projects call,
-including the main session with the key of its manager access; the names of the agents can be
-changed afterwards.
+project: each label and role becomes an agent, whose handle is made of the label and stays (its
+name can be changed afterwards). `manypens migrate`, or the start of the new version, lists under
+the line of `projects` how many agents it created and took over, and each access that ended
+because its agent had an older one in the project. Then every client of Projects calls
+`agent_start` with its agent before its first Projects call, including the main session with the
+key of its manager access.
 
 ## Going back to an earlier version
 

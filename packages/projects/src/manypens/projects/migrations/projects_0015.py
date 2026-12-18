@@ -10,9 +10,9 @@ The existing accesses get their agents by these rules:
    number when the workspace has the handle already), the editor role, the color the platform
    gives it, and empty instructions (version 1). An agent a person created before (it is not
    disabled) takes the group instead when its handle is the one the group would get, or its name
-   is the label: an operator who wants other handles creates those agents first. Active accesses
-   without a label are grouped by key and role instead: each such group becomes an agent
-   `agent-<n>` named like its key.
+   is the label (a database that got the agents of the platform before this revision may have
+   such agents). Active accesses without a label are grouped by key and role instead: each such
+   group becomes an agent `agent-<n>` named like its key.
 2. A label that has a worker and a manager access becomes two agents: `ada` and `ada-manager`.
 3. Every key of an access of the group may act as its agent (`agent_keys`); the switches of an
    access (may plan, may answer, may close) stay with it.

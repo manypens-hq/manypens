@@ -365,11 +365,8 @@ access belonged to an access key and had a free label. It needs the agents of th
 `manypens migrate` names the agents it created and took over and every access that ended, under
 the line of the chain. After it, a key works with Projects only as an agent: a client calls
 `agent_start` with the handle of its agent (the page Agents of the project and `agent_list` name
-it) and gives `agent_token` in every call. To have the agents named as you want, create them
-before the migration: migrate the platform first (`manypens migrate --chain core --to core_0004`),
-create an agent whose handle or name is the label of the accesses (for example `ada` for the
-worker label "Ada"), then run `manypens migrate`; the agent takes those accesses. An agent can be
-renamed afterwards; its handle stays.
+it) and gives `agent_token` in every call. The handle of an agent comes from the label of its
+accesses and stays; its name can be changed afterwards on the pages of the agents.
 
 ## Going back
 
