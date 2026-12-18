@@ -78,6 +78,21 @@ release may change.
   those of the agent tools. Draw and Projects are built for version 2.
   [Extending ManyPens](docs/extending.md) has the details.
 
+### Internal
+
+- The upload of a release takes one package at a time: `uv publish` does not
+  keep the order of the files of one call, and the suite could reach the
+  index before the packages it requires. After the dry run of all files,
+  [Development](docs/development.md#a-release) uploads the wheel and the
+  source distribution of one package per call, core first, the suite last,
+  each only after the one before succeeded; `scripts/check_upload.py` then
+  checks on the index that every file is there in that order.
+- The sources of every package are held to the strict lint rules and to the
+  security rules of ruff, with lines of up to 120 characters until they are
+  formatted; small fixes of style without a change of behaviour.
+- The browser tests run in six groups instead of five, balanced on measured
+  times, so that no job comes close to its time limit.
+
 ## 0.4.0
 
 ManyPens comes in packages per app: `manypens-core` (the platform),
