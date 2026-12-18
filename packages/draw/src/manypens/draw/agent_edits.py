@@ -125,7 +125,7 @@ def _moved_hint(el: dict, spec: dict) -> str | None:
 
 
 def _elements(doc: Doc) -> Map | None:
-    return doc.get("elements", type=Map) if "elements" in doc.keys() else None
+    return doc.get("elements", type=Map) if "elements" in doc else None
 
 
 def current(doc: Doc) -> dict[str, dict]:
@@ -762,7 +762,7 @@ def _delete(target: Map, els: dict[str, dict], gone: set[str]) -> None:
 
 
 def _ensure(doc: Doc) -> Map:
-    if "elements" not in doc.keys():
+    if "elements" not in doc:
         doc["elements"] = Map()
     return doc.get("elements", type=Map)
 

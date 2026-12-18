@@ -354,7 +354,7 @@ def export_elements(doc: Doc) -> tuple[list[dict], int]:
 
 def raw_elements(doc: Doc) -> dict:
     """The elements of the document as Python values, unchecked (fast; they are checked outside the event loop)."""
-    return doc.get("elements", type=Map).to_py() if "elements" in doc.keys() else {}
+    return doc.get("elements", type=Map).to_py() if "elements" in doc else {}
 
 
 def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
@@ -874,7 +874,7 @@ def remap(elements: list[dict], image_ids: dict[str, str], z_above: float | None
 def write_elements(doc: Doc, elements: list[dict]) -> None:
     """Stored the way the editor does it: one Y.Map per element, style as a Y.Map of its own, the rest as JSON
     values."""
-    if "elements" not in doc.keys():
+    if "elements" not in doc:
         doc["elements"] = Map()
     target = doc.get("elements", type=Map)
     for el in elements:
@@ -909,7 +909,7 @@ def _max_z(doc: Doc) -> float | None:
     """Highest z on the board, read from the stored values without checking each element against the schema (that
     took minutes on a large board). An element the export would leave out counts as well; the import then only goes
     higher."""
-    if "elements" not in doc.keys():
+    if "elements" not in doc:
         return None
     zs = []
     for raw in doc.get("elements", type=Map).values():
@@ -920,7 +920,7 @@ def _max_z(doc: Doc) -> float | None:
 
 
 def _count(doc: Doc) -> int:
-    return len(doc.get("elements", type=Map)) if "elements" in doc.keys() else 0
+    return len(doc.get("elements", type=Map)) if "elements" in doc else 0
 
 
 def may_still_import(request: Request, me: Account, workspace_id: uuid.UUID | None = None,
