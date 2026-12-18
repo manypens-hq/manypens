@@ -11,8 +11,8 @@ and people or a main session answer, plan, and close.
 **ManyPens Core** carries the tools: accounts, workspaces, roles, access keys
 for agents, the MCP server, and the points where your own tools and providers
 plug in. The Python package `manypens` installs all of them (they come as the
-packages `manypens-core`, `manypens-draw`, and `manypens-projects`); it runs on your own server with
-SQLite, or with PostgreSQL if you prefer.
+packages `manypens-core`, `manypens-draw`, and `manypens-projects`); it runs on
+your own server with SQLite, or with PostgreSQL if you prefer.
 
 ![A board in ManyPens Draw beside the sidebar of its workspace: a flow chart drawn by an agent over MCP, with a note, a hand-drawn circle, and an arrow added by a person in the browser](docs/images/manypens-draw-board.png)
 
@@ -75,7 +75,7 @@ it behind a reverse proxy with HTTPS: see
   invitation; read links to show a board to people without an account.
 - **Export and import:** PNG and SVG for pictures, and the open JSON format
   `manypens-board/v1` for the whole board.
-- **Self-hosted:** one Python package, one command to start, SQLite by
+- **Self-hosted:** one package to install, one command to start, SQLite by
   default, PostgreSQL with the extra `manypens[postgres]`. The interface
   comes in English and German.
 - **Extensible:** your own tools, sign-in, image storage, quotas, and event
@@ -132,14 +132,22 @@ The [documentation](docs/index.md) is part of this repository:
 - [Extending ManyPens](docs/extending.md)
 - [Development](docs/development.md)
 
-This is version 0.3.0. It brings a sidebar with the tools, also beside every
-board, pages of their own for each workspace, boards as cards with previews,
-boards that work with fingers and pens, pages that fit narrow, low, and touch
-screens, one kind of choice on every page, and PNG images of the server with
-color emoji and Chinese, Japanese, and Korean text. The MCP tools with signing
-in to them by OAuth, the board format, the commands, and the settings are
-stable; the HTTP API behind the web interface is internal and may change.
+The current release is 0.3.0. It brings a sidebar with the tools, also
+beside every board, pages of their own for each workspace, boards as cards
+with previews, boards that work with fingers and pens, pages that fit narrow,
+low, and touch screens, one kind of choice on every page, and PNG images of
+the server with color emoji and Chinese, Japanese, and Korean text. The MCP
+tools with signing in to them by OAuth, the board format, the commands, and
+the settings are stable; the HTTP API behind the web interface is internal
+and may change.
 [What is stable](docs/index.md#what-is-stable) has the details.
+
+0.4.0, the next version, comes in packages per app: `manypens-core`,
+`manypens-draw`, `manypens-projects`, and the suite `manypens`, which installs
+all three, so installing the suite gives ManyPens as before. It brings
+ManyPens Projects into the open core, under the AGPL. An installation of 0.3
+updated with pip or pipx needs one more step:
+[From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands.
 
 ## Open source promise
 
