@@ -1,16 +1,18 @@
-"""A second tool docks onto the platform through the registry alone: the notes of the tests
-(tests/tools/notes), installed next to the whiteboard the way a package is, through the metadata of
-a distribution with the entry point `tool.notes` on PYTHONPATH of `manypens serve`.
+"""A further tool docks onto the platform through the registry alone: the notes of the tests
+(tests/tools/notes), installed next to the whiteboard and ManyPens Projects the way a package is,
+through the metadata of a distribution with the entry point `tool.notes` on PYTHONPATH of
+`manypens serve`.
 
-- Its chain of migrations runs after those of the platform and the whiteboard and creates its table
+- Its chain of migrations runs after those of the platform and the whiteboard, before that of
+  Projects (the tools in the order of their names), and creates its table
   (with its own version table), and its models match its migration (`alembic check` of the chain).
 - Its API route answers with the permissions of the platform: members read, viewers may not add, and
   for anyone else the workspace does not exist (404), as with the boards.
-- Its MCP tool is listed after the board tools and runs with the same access key; a note of another
-  workspace is not found, as a board of another workspace; the action log names its target, and a
-  call that fails before it runs is recorded with the tool of its name.
-- Its part of the answers of the platform comes after that of the whiteboard; its instructions
-  follow those of the whiteboard.
+- Its MCP tool is listed between the board tools and those of Projects and runs with the same
+  access key; a note of another workspace is not found, as a board of another workspace; the action
+  log names its target, and a call that fails before it runs is recorded with the tool of its name.
+- Its part of the answers of the platform comes after that of the whiteboard and before that of
+  Projects; its instructions follow those of the whiteboard and precede those of Projects.
 - The whiteboard works unchanged next to it (boards over REST, board tools over MCP).
 """
 
@@ -45,6 +47,7 @@ from tool_site import NOTES, distribution
 
 from manypens.core.db import make_engine
 from manypens.draw.mcp_tools import INSTRUCTIONS as BOARD_INSTRUCTIONS
+from manypens.projects.mcp_tools import INSTRUCTIONS as PROJECTS_INSTRUCTIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
@@ -61,6 +64,33 @@ BOARD_TOOLS = [
     "draw_copy_board",
     "draw_upload_image",
 ]
+PROJECTS_TOOLS = [
+    "projects_start",
+    "projects_context",
+    "projects_report",
+    "projects_ask",
+    "projects_focus",
+    "projects_poll",
+    "projects_ack",
+    "projects_get",
+    "projects_overview",
+    "projects_read",
+    "projects_send",
+    "projects_create_mission",
+    "projects_create_task",
+    "projects_update_mission",
+    "projects_update_task",
+    "projects_move_task",
+    "projects_assign",
+    "projects_release",
+    "projects_start_prompt",
+    "projects_withdraw",
+    "projects_set_state",
+    "projects_inbox",
+    "projects_answer",
+    "projects_escalate",
+]
+TOOLS = [*BOARD_TOOLS, "notes_read_note", *PROJECTS_TOOLS]
 
 
 @dataclass
@@ -73,8 +103,8 @@ class Server:
 
 @pytest.fixture
 def server(tmp_path) -> Iterator[Server]:
-    """`manypens serve` with the whiteboard and the notes, without a mail server (invitation links
-    come with the answer), on an empty database of the kind of the test run."""
+    """`manypens serve` with the whiteboard, the notes, and Projects, without a mail server
+    (invitation links come with the answer), on an empty database of the kind of the test run."""
     site = distribution(
         tmp_path / "site", "manypens-notes", {"tool.notes": "notes.tool:tool"}, [NOTES]
     )
@@ -177,15 +207,21 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     assert "manypens: The database was migrated from a new database to revision core_0003" in log
     assert "manypens: The tables of the tool draw were created at revision draw_0002" in log
     assert "manypens: The tables of the tool notes were created at revision notes_0001" in log
-    assert log.index("tool draw were created") < log.index("tool notes were created")
+    assert "manypens: The tables of the tool projects were created at revision projects_0014" in log
+    assert (
+        log.index("tool draw were created")
+        < log.index("tool notes were created")
+        < log.index("tool projects were created")
+    )
     found = tables(server.database_url)
     assert found["alembic_version"] == ["core_0003"]
     assert found["draw_alembic_version"] == ["draw_0002"]
     assert found["notes_alembic_version"] == ["notes_0001"]
-    assert {"notes_notes", "draw_boards", "accounts"} <= set(found)
+    assert found["projects_alembic_version"] == ["projects_0014"]
+    assert {"notes_notes", "draw_boards", "projects_projects", "accounts"} <= set(found)
     check = python(CHECK, server)
     assert check.returncode == 0, check.stderr[-3000:]
-    assert check.stdout.splitlines()[0] == "['core', 'draw', 'notes']"
+    assert check.stdout.splitlines()[0] == "['core', 'draw', 'notes', 'projects']"
 
     built = python(APPLICATION, server)
     assert built.returncode == 0, built.stderr[-3000:]
@@ -193,11 +229,14 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     notes_instructions = (
         "Notes: notes_read_note gives the title and the text of a note of the same workspace."
     )
-    assert application["instructions"] == BOARD_INSTRUCTIONS + "\n\n" + notes_instructions
-    assert application["tools"] == [*BOARD_TOOLS, "notes_read_note"]
+    assert application["instructions"] == "\n\n".join(
+        [BOARD_INSTRUCTIONS, notes_instructions, PROJECTS_INSTRUCTIONS]
+    )
+    assert application["tools"] == TOOLS
     assert application["interfaces"] == [
         ["draw", "/draw", "static/draw.js"],
         ["notes", "/notes", "web/index.js"],
+        ["projects", "/projects", "static/projects.js"],
     ]
 
     key = re.search(r"Setup key[^:]*: (\S+)", log).group(1)
@@ -220,15 +259,25 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     note = note.json()
     foreign = admin.post(f"/api/workspaces/{other}/notes", json={"title": "Secret"}).json()
 
-    # The answers of the platform: the boards first, then the notes.
+    # The answers of the platform: the boards first, then the notes, then the projects.
     workspace = admin.get(f"/api/workspaces/{ws}").json()
-    assert list(workspace) == ["id", "name", "role", "members", "boards", "notes"]
+    assert list(workspace) == ["id", "name", "role", "members", "boards", "notes", "projects"]
     assert [b["name"] for b in workspace["boards"]] == ["Plan"]
     assert workspace["notes"] == [{"id": note["id"], "title": "Agenda"}]
+    assert workspace["projects"] == []
     listed = {w["name"]: w for w in admin.get("/api/admin/workspaces").json()["workspaces"]}
-    assert list(listed["Team"]) == ["id", "name", "createdAt", "boardCount", "noteCount", "members"]
-    assert (listed["Team"]["boardCount"], listed["Team"]["noteCount"]) == (1, 1)
-    assert (listed["Other"]["boardCount"], listed["Other"]["noteCount"]) == (0, 1)
+    assert list(listed["Team"]) == [
+        "id",
+        "name",
+        "createdAt",
+        "boardCount",
+        "noteCount",
+        "projectCount",
+        "members",
+    ]
+    counts = ("boardCount", "noteCount", "projectCount")
+    assert tuple(listed["Team"][c] for c in counts) == (1, 1, 0)
+    assert tuple(listed["Other"][c] for c in counts) == (0, 1, 0)
 
     # The permissions of the platform, as for the boards.
     ben = account(admin, server.url, "Ben")
@@ -251,7 +300,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     )
     assert created.status_code == 201, created.text
     agent = Agent(server.url, created.json()["key"])
-    assert agent.tools() == [*BOARD_TOOLS, "notes_read_note"]
+    assert agent.tools() == TOOLS
     read = agent.call("notes_read_note", {"note_id": note["id"]})
     assert not read.is_error, text_of(read)
     assert read.structured_content == {"id": note["id"], "title": "Agenda", "text": "1. Coffee"}

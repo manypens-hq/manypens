@@ -44,7 +44,8 @@ def test_a_tool_whose_manifest_names_another_version_is_not_loaded(browser: Brow
     def later(route: Route) -> None:
         answer = route.fetch()
         tools = answer.json()
-        assert [t["toolInterface"] for t in tools["tools"]] == [1]
+        # Only Draw names another version; Projects next to it stays as it is.
+        assert [(t["name"], t["toolInterface"]) for t in tools["tools"]] == [("draw", 1), ("projects", 1)]
         tools["tools"][0]["toolInterface"] = 2
         route.fulfill(response=answer, body=json.dumps(tools))
 
