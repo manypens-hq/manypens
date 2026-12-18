@@ -204,6 +204,17 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     assert throttled.is_error
     assert throttled.content[0].text == "This plan allows three tool calls a minute."
 
+    # An agent of the workspace: created, renamed, new instructions, disabled
+    made = admin.post(
+        f"/api/workspaces/{ws}/agents",
+        json={"handle": "writer", "name": "Writer", "role": "editor", "instructions": "Write."},
+    )
+    assert made.status_code == 201, made.text
+    writer = made.json()["id"]
+    for change in ({"name": "Author"}, {"instructions": "Write less."}, {"disabled": True}):
+        r = admin.patch(f"/api/workspaces/{ws}/agents/{writer}", json=change)
+        assert r.status_code == 200, r.text
+
     # Admin actions
     accounts = {a["email"]: a["id"] for a in admin.get("/api/admin/accounts").json()["accounts"]}
     # No reset link: there are no passwords with another authentication.
@@ -293,6 +304,24 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
             },
         }
     ]
+    author = {"id": writer, "name": "Author"}
+    assert data("core.agent.created") == [
+        {
+            "actor": admin_actor,
+            "workspace": team,
+            "agent": {"id": writer, "name": "Writer"},
+            "role": "editor",
+        }
+    ]
+    assert data("core.agent.updated") == [
+        {"actor": admin_actor, "workspace": team, "agent": author, "changed": ["name"]}
+    ]
+    assert data("core.agent.instructions_changed") == [
+        {"actor": admin_actor, "workspace": team, "agent": author, "version": 2}
+    ]
+    assert data("core.agent.disabled") == [
+        {"actor": admin_actor, "workspace": team, "agent": author}
+    ]
     key_id = admin.get(f"/api/workspaces/{ws}/keys").json()["keys"][0]["id"]
     calls = data("core.mcp.called")
     assert [(c["action"], c["result"]) for c in calls] == [
@@ -362,6 +391,10 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
         "core.member.removed",
         "core.account.enabled",
         "core.account.disabled",
+        "core.agent.disabled",
+        "core.agent.instructions_changed",
+        "core.agent.updated",
+        "core.agent.created",
         "core.member.role_changed",
         "core.member.role_changed",
     ]

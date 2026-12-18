@@ -12,13 +12,18 @@ access key serves the MCP tools of every tool.
   without looking the key up again. A request for a prompt counts against the same limit and is not recorded.
   Every tool checks the key again when it runs (a key revoked during a session is refused at the next call) and
   works with the role of the key in the workspace it is bound to.
+- A key may act as an agent of its workspace (manypens.core.agents): agent_start gives a token, which the agent sends
+  with every call as the argument `agent_token`. The frame takes it out of the arguments before anything else sees
+  them (the MCP tool, the argument check of the SDK, the action log, its messages), checks it with the key on every
+  call, and works with the lower of the roles of the key and the agent. A key that may act as an agent has to in every
+  call but agent_start and agent_list (`Tools.agent_optional`). Every MCP tool lists the argument in its schema.
 - A tool may show the agent of a key to the people in its realtime channel (as a participant with a pointer,
   `Hub.agent_active`).
-- Every call is recorded in the action log (`AgentAction`), refused ones too: the key as its actor, the tool and the
-  MCP tool, and the target as the tool of the call finds it (`Tools.target_argument`, `Tools.find_target`); then
-  the event core.mcp.called (manypens.core.events). A call of an MCP tool that is not there is recorded as
-  `not_found`, one whose arguments do not fit the schema of its tool as `invalid`; the agent then gets a message that
-  names each field and what is wrong with it (`Audit`).
+- Every call is recorded in the action log (`AgentAction`), refused ones too: the key as its actor (or the agent it
+  acted as, with the key as its connection), the tool and the MCP tool, and the target as the tool of the call finds it
+  (`Tools.target_argument`, `Tools.find_target`); then the event core.mcp.called (manypens.core.events). A call of an
+  MCP tool that is not there is recorded as `not_found`, one whose arguments do not fit the schema of its tool as
+  `invalid`; the agent then gets a message that names each field and what is wrong with it (`Audit`).
 - A request is at most as large as the largest call of a tool may be for the key (`Tools.request_bytes`, at least
   4 MiB); a larger one is refused (413, with a JSON-RPC error that names the limit) before it is read further.
 
@@ -30,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextvars
+import copy
 import json
 import logging
 import re
@@ -38,6 +44,8 @@ import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import is_dataclass, replace
+from typing import Any
 from urllib.parse import urlsplit
 
 from mcp.server import MCPServer
@@ -51,9 +59,10 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
-from . import apikeys, bodylimit, events, oauth, ratelimit, security
-from .models import ACTOR_KEY, CORE_TOOL, AgentAction
+from . import agents, apikeys, bodylimit, events, oauth, ratelimit, security
+from .models import ACTOR_AGENT, ACTOR_KEY, CORE_TOOL, AgentAction
 from .permissions import Action, Role, allowed
+from .registry import AGENT_ARGUMENT
 from .values import kind_of
 
 log = logging.getLogger("manypens.mcp")
@@ -72,7 +81,18 @@ RATE_LIMITED = -32000
 
 # What a key cannot do when its role is below what an action needs, for the message of a refused call.
 _CANNOT = {Action.VIEW: "see this workspace", Action.EDIT_CONTENT: "make changes",
-           Action.DELETE_CONTENT: "delete content", Action.MANAGE: "manage the workspace"}
+           Action.DELETE_CONTENT: "delete content", Action.MANAGE: "manage the workspace",
+           Action.MANAGE_AGENTS: "manage agents"}
+
+# The schema of the argument with which every call names the session of the agent its key acts as (AGENT_ARGUMENT).
+AGENT_TOKEN_SCHEMA = {
+    "type": "string",
+    "description": "The agent_token that agent_start returned: the session of the agent this connection acts as. "
+                   "Needed in every call once the connection may act as an agent.",
+}
+# What a call of a key that has to act as an agent is told without a valid agent_token.
+AGENT_NEEDED = ("This connection acts as an agent: call agent_list to see which ones, agent_start to begin as one, "
+                "and give the agent_token it returns in every call. Nothing changed.")
 
 
 # One marker per tool call: has Tools.run recorded the call already? Otherwise the middleware records it (calls
@@ -81,6 +101,9 @@ _logged: contextvars.ContextVar[dict | None] = contextvars.ContextVar("mcp_logge
 # One marker per call of Tools.run: has the tool begun to store a change (Tools.storing)? An error after that may come
 # after the change was saved.
 _storing: contextvars.ContextVar[dict | None] = contextvars.ContextVar("mcp_storing", default=None)
+# One per tool call: whether it gave an agent_token, and the token, which the frame took out of its arguments (Audit)
+# for Tools.run. Never logged.
+_agent_call: contextvars.ContextVar[tuple[bool, object] | None] = contextvars.ContextVar("mcp_agent", default=None)
 
 
 class Denied(Exception):
@@ -111,16 +134,17 @@ def key_for(sessionmaker, token: str | None, resource: str | None = None) -> dic
             return None
         parties = [f"key:{key.id}"]  # worker time is shared fairly per key (mcp_jobs)
         return {"id": key.id, "workspace_id": key.workspace_id, "name": key.name, "prefix": key.prefix,
-                "role": Role(key.role), "parties": parties}
+                "role": Role(key.role), "parties": parties, "agent": None, "agents_all": key.agents_all}
 
 
 def record(app, key: dict, tool: str, action: str, target: tuple | None, target_ref: str | None,
            ids: list[str], result: str, message: str | None) -> int:
-    """One entry of the action log: the key acted, in the tool `tool` (core if no tool took the call), with the MCP
-    tool `action`. The target (ID and name, as `Tools.find_target` finds it) goes into target_id and target_name; a
-    target that was not found keeps the reference the call gave, if it is an ID. Then the event core.mcp.called.
-    A NUL in the texts of the call (the name of an unknown MCP tool, a message that quotes an argument) is stored as
-    U+FFFD: PostgreSQL stores no NUL in text, and the call is recorded all the same. Result: the ID of the entry."""
+    """One entry of the action log: the key acted (as the agent of `key["agent"]`, if it names one), in the tool `tool`
+    (core if no tool took the call), with the MCP tool `action`. The target (ID and name, as `Tools.find_target` finds
+    it) goes into target_id and target_name; a target that was not found keeps the reference the call gave, if it is an
+    ID. Then the event core.mcp.called. A NUL in the texts of the call (the name of an unknown MCP tool, a message that
+    quotes an argument) is stored as U+FFFD: PostgreSQL stores no NUL in text, and the call is recorded all the same.
+    Result: the ID of the entry."""
     action = _storable(action)
     message = message and _storable(message)
     tid = None
@@ -131,20 +155,24 @@ def record(app, key: dict, tool: str, action: str, target: tuple | None, target_
             tid = uuid.UUID(str(target_ref))
         except ValueError:
             tid = None
+    agent = key.get("agent")
     with app.state.sessionmaker() as db, db.begin():
-        entry = AgentAction(workspace_id=key["workspace_id"], actor_kind=ACTOR_KEY, actor_id=str(key["id"]),
+        entry = AgentAction(workspace_id=key["workspace_id"], actor_kind=ACTOR_AGENT if agent else ACTOR_KEY,
+                            actor_id=str(agent["id"] if agent else key["id"]),
                             key_id=key["id"], key_name=key["name"], key_prefix=key["prefix"], tool=tool,
                             action=action[:64], target_id=tid,
                             target_name=_storable(target[1]) if target else None,
                             item_ids=[str(i) for i in ids][:1000], result=result,
-                            message=(message or None) and message[:500])
+                            message=(message or None) and message[:500],
+                            agent_id=agent["id"] if agent else None, agent_name=agent["name"] if agent else None)
         db.add(entry)
         db.flush()
         entry_id = entry.id
+    acted_as = {"agent": events.ref(agent["id"], agent["name"])} if agent else {}
     app.state.events.emitter("core").emit(
         events.MCP_CALLED, actor=events.actor(ACTOR_KEY, key["id"], key["name"]),
         workspace_id=str(key["workspace_id"]), tool=tool, action=action[:64],
-        target=None if tid is None else events.ref(tid, target[1] if target else None), result=result)
+        target=None if tid is None else events.ref(tid, target[1] if target else None), result=result, **acted_as)
     return entry_id
 
 
@@ -158,7 +186,11 @@ class Tools:
     `target_argument`.
 
     The access key of a call (`Key`) is a dict: `id` (UUID), `workspace_id` (UUID, the workspace it is bound to),
-    `name`, `prefix`, `role` (manypens.core.permissions.Role), and `parties` (who shares the computing time)."""
+    `name`, `prefix`, `role` (manypens.core.permissions.Role), `parties` (who shares the computing time), `agents_all`
+    (it may act as every agent a person created, manypens.core.agents), and `agent`:
+    the agent the key acts as in this call, or None. An agent is a dict with `id` (UUID), `handle`, `name`, `role`
+    (its own), and `may_manage_agents`; the `role` of the key is then the lower of the role of the key and that of the
+    agent, and `key_role` the role of the key itself."""
 
     # Exceptions of a tool for invalid input: the call is recorded as `invalid` and changes nothing.
     invalid: tuple[type[Exception], ...] = ()
@@ -170,6 +202,9 @@ class Tools:
     # What an agent should do after an internal error that came once a change had begun to be stored (`storing`):
     # the change may have been saved.
     check_after_error: str = "Check the current state to see whether it was saved before you try again."
+    # The MCP tools of the frame that a key which may act as an agent can call without acting as one (agent_start and
+    # agent_list); an agent_token they are given that is not valid (any more) is left aside for them.
+    agent_optional: frozenset[str] = frozenset()
 
     def __init__(self, app) -> None:
         self.app = app
@@ -199,6 +234,25 @@ class Tools:
              message: str | None) -> None:
         record(self.app, key, self.tool, tool, target, target_ref, ids, result, message)
 
+    def _as_agent(self, key: dict, tool: str) -> dict:
+        """The key of a call with the agent it acts as (the agent_token of the call), checked now: the key with
+        `agent` and the lower of the two roles. Without a token the key itself, unless it may act as an agent and
+        `tool` needs one: Denied then, as for a token that is not valid (any more)."""
+        given, token = _agent_call.get() or (False, None)
+        with self.sessionmaker() as db:
+            if given:
+                try:
+                    agent = agents.session_agent(db, key["id"], token)
+                except agents.SessionRefused as exc:
+                    if tool in self.agent_optional:
+                        return key
+                    raise Denied("denied", f"{exc} Nothing changed.") from None
+                return {**key, "agent": agents.as_key_agent(agent), "key_role": key["role"],
+                        "role": agents.effective_role(key["role"], agent.role)}
+            if tool not in self.agent_optional and agents.has_grants(db, key["id"], key.get("agents_all", False)):
+                raise Denied("denied", AGENT_NEEDED)
+        return key
+
     @staticmethod
     def storing() -> None:
         """A tool calls this right before it stores a change: from then on an internal error tells the agent that
@@ -223,8 +277,13 @@ class Tools:
         storing = {"storing": False}
         token = _storing.set(storing)
         try:
+            key = await run_in_threadpool(self._as_agent, key, tool)
             if not allowed(key["role"], action):
-                raise Denied("denied", f'"{key["name"]}" has the {key["role"]} role and cannot {_CANNOT[action]}')
+                if key.get("agent"):  # the lower of the roles of the agent and the key, either may limit it
+                    who = f'"{key["agent"]["name"]}" works with the {key["role"]} role'
+                else:
+                    who = f'"{key["name"]}" has the {key["role"]} role'
+                raise Denied("denied", f"{who} and cannot {_CANNOT[action]}")
             if target_ref is not None:
                 target = await run_in_threadpool(self.find_target, key, target_ref)
             outcome = await work(key, target)
@@ -358,6 +417,15 @@ class Audit:
         return await run_in_threadpool(key_for, self.app.state.sessionmaker, bearer(_headers(ctx)),
                                        oauth.resource_of(self.app))
 
+    def _acted_as(self, key: dict, token: object) -> dict:
+        """The key with the agent of the token, if the token is valid for it now; the key as it is otherwise."""
+        with self.app.state.sessionmaker() as db:
+            try:
+                agent = agents.session_agent(db, key["id"], token, touch=False)
+            except agents.SessionRefused:
+                return key
+            return {**key, "agent": agents.as_key_agent(agent)}
+
     async def _known(self, name: str) -> bool:
         """Whether the MCP server has a tool of this name."""
         if name in self.names:
@@ -412,6 +480,8 @@ class Audit:
             if key is not None and (message := self._over_the_limit(key)):
                 raise MCPError(RATE_LIMITED, message)
             return await call_next(ctx)
+        if method == "tools/list":
+            return _with_agent_token(await call_next(ctx))
         if method != "tools/call":
             return await call_next(ctx)
         # Every tool call counts per key, also one with invalid arguments or for an unknown tool; above the limit it
@@ -422,6 +492,9 @@ class Audit:
             return _error(message)
         mark = {"logged": False}
         token = _logged.set(mark)
+        # The agent_token leaves the arguments here, before the SDK, the tool, and every record of the call see them.
+        ctx, given = _without_agent_token(ctx)
+        agent_mark = _agent_call.set(given)
         params = dict(getattr(ctx, "params", None) or {})
         name = str(params.get("name", ""))
         try:
@@ -431,7 +504,7 @@ class Audit:
                 raise
             known = await self._known(name)
             message = _without_values(str(exc), params.get("arguments")) or "invalid arguments"
-            await self._log(ctx, key, "invalid" if known else "not_found", message)
+            await self._log(ctx, key, "invalid" if known else "not_found", message, given)
             if known and isinstance(exc, MCPError):
                 # An error of the protocol goes back to the agent as it is, so without the values of the call too.
                 text = _without_values(exc.error.message, params.get("arguments"))
@@ -442,6 +515,7 @@ class Audit:
             raise
         finally:
             _logged.reset(token)
+            _agent_call.reset(agent_mark)
         if not mark["logged"]:
             text = ""
             is_error = getattr(result, "is_error", None)
@@ -464,14 +538,19 @@ class Audit:
                 result, text = _error(message), message
             else:
                 outcome = "ok"
-            await self._log(ctx, key, outcome, text or None)
+            await self._log(ctx, key, outcome, text or None, given)
         return result
 
-    async def _log(self, ctx, key: dict | None, result: str, message: str | None) -> int | None:
+    async def _log(self, ctx, key: dict | None, result: str, message: str | None,
+                   given: tuple[bool, object] | None = None) -> int | None:
         """Record the call of `key`; the ID of the entry (None: no valid key). The message without the links to the
-        documentation of the argument check (Pydantic) that it may end with: the log keeps what went wrong."""
+        documentation of the argument check (Pydantic) that it may end with: the log keeps what went wrong. `given`:
+        the agent_token of the call; a valid one names the agent in the entry (a call refused before the tool ran is
+        not counted as a use of its session)."""
         if key is None:
             return None
+        if given is not None and given[0]:
+            key = await run_in_threadpool(self._acted_as, key, given[1])
         if message:
             message = _DOC_LINK.sub("", message).strip() or None
         params = dict(getattr(ctx, "params", None) or {})
@@ -489,6 +568,44 @@ class Audit:
             except Denied:
                 target = None
         return await run_in_threadpool(record, self.app, key, owner, tool, target, target_ref, [], result, message)
+
+
+def _without_agent_token(ctx) -> tuple[Any, tuple[bool, object]]:
+    """The context of a tool call without the argument agent_token, and whether the call gave one, with its value.
+    The SDK hands the middleware a dataclass, which is replaced (`call_next(replace(ctx, params=...))`); any other
+    context gets a copy with the new params."""
+    params = dict(getattr(ctx, "params", None) or {})
+    arguments = params.get("arguments")
+    if not isinstance(arguments, dict) or AGENT_ARGUMENT not in arguments:
+        return ctx, (False, None)
+    arguments = dict(arguments)
+    token = arguments.pop(AGENT_ARGUMENT)
+    params["arguments"] = arguments
+    if is_dataclass(ctx) and not isinstance(ctx, type):
+        return replace(ctx, params=params), (True, token)
+    stripped = copy.copy(ctx)
+    stripped.params = params
+    return stripped, (True, token)
+
+
+def _with_agent_token(result):
+    """The list of the MCP tools with the argument agent_token in the schema of each (a copy: the SDK keeps its own)."""
+    tools = getattr(result, "tools", None)
+    if tools is None and isinstance(result, dict):
+        tools = result.get("tools")
+    for tool in tools or []:
+        if isinstance(tool, dict):
+            schema = tool.get("inputSchema") or {}
+        else:
+            schema = getattr(tool, "input_schema", None) or {}
+        properties = dict(schema.get("properties") or {})
+        properties[AGENT_ARGUMENT] = dict(AGENT_TOKEN_SCHEMA)
+        schema = {**schema, "properties": properties}
+        if isinstance(tool, dict):
+            tool["inputSchema"] = schema
+        else:
+            tool.input_schema = schema
+    return result
 
 
 # The rules of the argument check (the types of the errors of Pydantic) in the words of the messages: what the value

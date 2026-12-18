@@ -674,7 +674,7 @@ def test_migrate_migrates_and_says_what_it_did(env, tmp_path, empty_database):
     env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": empty_database}
     r = manypens("migrate", "--data-dir", str(tmp_path / "data"), env=env, cwd=tmp_path)
     assert r.returncode == 0, r.stderr
-    assert f"The database was migrated from a new database to revision {HEAD} (3 migrations)." in r.stdout
+    assert f"The database was migrated from a new database to revision {HEAD} (4 migrations)." in r.stdout
     assert database_revision(empty_database) == [(HEAD,)]
     if not SQLITE:
         assert "manypens-dev" not in r.stdout  # the password of the URL is hidden
@@ -786,7 +786,7 @@ def test_serve_migrates_a_new_database_and_says_so(env, tmp_path, empty_database
     env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": empty_database}
     port = _free_port()
     for attempt, expected in enumerate((
-            f"manypens: The database was migrated from a new database to revision {HEAD} (3 migrations).",
+            f"manypens: The database was migrated from a new database to revision {HEAD} (4 migrations).",
             f"manypens: The database is up to date (revision {HEAD}).")):
         log = tmp_path / f"serve-{attempt}.log"
         proc, url = start_serve(["--port", str(port)], env, log, port)

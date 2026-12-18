@@ -62,7 +62,8 @@ def png() -> bytes:
 
 
 def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna_id: str,
-                      link_id: str = "f" * 36, key_id: str = "9" * 36) -> list[tuple]:
+                      link_id: str = "f" * 36, key_id: str = "9" * 36,
+                      agent_id: str = "88888888-8888-4888-8888-888888888888") -> list[tuple]:
     """(method, path, kind of content, content): every changing request against the board and the workspace."""
     doc = json.dumps({**EXAMPLE, "name": "Smuggled in"})
     return [
@@ -83,6 +84,9 @@ def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna
         ("DELETE", f"/api/boards/{board}/read-links/{link_id}", None, None),
         ("POST", f"/api/workspaces/{ws}/keys", "json", {"name": "Foreign", "role": "editor", "expiresInDays": 30}),
         ("DELETE", f"/api/workspaces/{ws}/keys/{key_id}", None, None),
+        ("POST", f"/api/workspaces/{ws}/agents", "json", {"handle": "smuggled", "name": "Smuggled", "role": "editor"}),
+        ("PATCH", f"/api/workspaces/{ws}/agents/{agent_id}", "json", {"name": "Renamed"}),
+        ("PUT", f"/api/workspaces/{ws}/keys/{key_id}/agents", "json", {"all": True, "agents": []}),
     ]
 
 
@@ -102,7 +106,7 @@ def template(path: str) -> str:
     parts = path.split("/")
     for i, p in enumerate(parts):
         if len(p) in (36, 64) and parts[i - 1] in ("workspaces", "boards", "members", "accounts", "images",
-                                                            "read-links", "keys"):
+                                                            "read-links", "keys", "agents"):
             parts[i] = "{id}"
     return "/".join(parts)
 

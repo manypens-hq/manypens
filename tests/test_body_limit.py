@@ -224,6 +224,10 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
     token, name, password, short = escaped(512), escaped(200), escaped(1024), escaped(40)
     ws, board, account, image = ids["ws"], ids["board"], ids["account"], "a" * 64
     handle = ids.get("handle", "h" * 43)  # a pending OAuth request
+    agent, key = ids.get("agent", "{agent_id}"), ids.get("key", "{key_id}")
+    # Instructions of an agent at their largest (16 KiB in UTF-8), every character escaped in JSON
+    instructions = "\u00e9" * (8 * 1024)
+    color = escaped(20)
     return {
         ("POST", "/api/setup"): {
             "setupKey": token,
@@ -245,6 +249,28 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
         ("POST", f"/api/workspaces/{ws}/members"): {"email": email, "role": "viewer"},
         ("PATCH", f"/api/workspaces/{ws}/members/{account}"): {"role": "viewer"},
         ("POST", f"/api/workspaces/{ws}/keys"): {"name": name, "role": short, "expiresInDays": 365},
+        ("POST", f"/api/workspaces/{ws}/agents"): {
+            "handle": short,
+            "name": name,
+            "role": short,
+            "color": color,
+            "instructions": instructions,
+            "mayManageAgents": False,
+            "mcpManaged": False,
+        },
+        ("PATCH", f"/api/workspaces/{ws}/agents/{agent}"): {
+            "name": name,
+            "color": color,
+            "role": short,
+            "instructions": instructions,
+            "mayManageAgents": False,
+            "mcpManaged": False,
+            "disabled": False,
+        },
+        ("PUT", f"/api/workspaces/{ws}/keys/{key}/agents"): {
+            "all": False,
+            "agents": [str(uuid.UUID(int=n)) for n in range(500)],
+        },
         ("POST", f"/api/workspaces/{ws}/boards"): {"name": name},
         ("PATCH", f"/api/boards/{board}"): {"name": name},
         ("POST", f"/api/boards/{board}/images/{image}/copy"): {"sourceBoardId": board},
@@ -346,6 +372,8 @@ PLACEHOLDERS = {
     "ws": "{workspace_id}",
     "board": "{board_id}",
     "account": "{account_id}",
+    "agent": "{agent_id}",
+    "key": "{key_id}",
     "handle": "{handle}",
     "project": "{project_id:uuid}",
     "task": "{task_id}",
@@ -418,15 +446,26 @@ def test_the_largest_legitimate_body_of_every_route_passes(clean_db: str) -> Non
     app = make(clean_db)
     ids = {name: str(uuid.uuid4()) for name in PLACEHOLDERS if name != "handle"}
     largest = 0
+    largest_agent = 0
+    agent_routes = {
+        ("POST", f"/api/workspaces/{ids['ws']}/agents"),
+        ("PATCH", f"/api/workspaces/{ids['ws']}/agents/{ids['agent']}"),
+    }
     for (method, path), body in largest_bodies(ids).items():
         content = json.dumps(
             body
         ).encode()  # ensure_ascii: every character outside ASCII as escapes
-        largest = max(largest, len(content))
+        if (method, path) in agent_routes:
+            largest_agent = max(largest_agent, len(content))
+        else:
+            largest = max(largest, len(content))
         answer = call(app, method, path, [content], {"Content-Type": "application/json"})
         assert answer.status != 413, (method, path, answer.body[:300])
         assert answer.read == len(content), (method, path)
     assert 20_000 < largest < bodylimit.BODY_BYTES / 2  # the setup: 24 KB, far below the limit
+    # The two routes that take the instructions of an agent (16 KiB in UTF-8, up to three times
+    # that in JSON) come closer to the limit: they keep at least 8 KiB of room below it.
+    assert 48 * 1024 < largest_agent < bodylimit.BODY_BYTES - 8 * 1024
 
 
 # --- The image upload: the role first, then at most the quota plus the room of the form -------

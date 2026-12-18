@@ -316,10 +316,11 @@ def test_the_tool_draw_get_guide_gives_the_text_of_the_prompt_to_every_key(
     of the prompt draw_guide (one source), for a viewer key as for an editor key. Every call is in
     the action log like the call of another reading tool (no target), and asks no quota."""
     tools = {t.name: t for t in team.viewer.tool_list()}
-    assert next(iter(tools)) == "draw_get_guide"  # first in the list: the tool to call first
+    # first in the list after those of the platform (agent_*): the tool to call first
+    assert next(t for t in tools if t.startswith("draw_")) == "draw_get_guide"
     listed = tools["draw_get_guide"]
     assert listed.description == guide.TOOL_DESCRIPTION
-    assert listed.input_schema.get("properties", {}) == {}
+    assert set(listed.input_schema.get("properties", {})) == {"agent_token"}  # added to every tool
     assert listed.annotations.model_dump(by_alias=True, exclude_none=True) == {
         "readOnlyHint": True,
         "destructiveHint": False,

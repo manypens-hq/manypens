@@ -66,7 +66,7 @@ tool = Tool(
     name=NAME,
     # The version of the tool interface it is built for (manypens.extensions.TOOL_INTERFACE):
     # written out, because a tool names the version it was written for, not the one it finds.
-    tool_interface=1,
+    tool_interface=2,
     files=Path(__file__).parent,
     start=start,
     models=models,

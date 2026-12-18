@@ -42,7 +42,7 @@ describe("The modules of the shell for the tools", () => {
     delete globalThis.ManyPens;
   });
 
-  it("name nothing of a tool in the parts of the shell (version 1 of the tool interface is a promise)", () => {
+  it("name nothing of a tool in the parts of the shell (each version of the tool interface is a promise)", () => {
     const words = /board|draw|element/i;
     expect(shellExports(sdkSource).filter((name) => words.test(name))).toEqual([]);
     // The texts a tool may use through t(), by their keys

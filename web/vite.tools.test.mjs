@@ -25,41 +25,41 @@ describe("The module for a shared module in a bundle", () => {
 
   it("hands on the instance of the shell when the version and the names the tool takes are there", async () => {
     const react = { useState: () => 1, useRef: () => 2, version: "19" };
-    globalThis.ManyPens = { toolInterface: 1, modules: { react } };
+    globalThis.ManyPens = { toolInterface: 2, modules: { react } };
     const m = await load(built(["useState", "useRef"]));
     expect(m.useState).toBe(react.useState);
     expect(m.default).toBe(react);
   });
 
   it("fails to load and names what the shell does not provide, instead of handing on undefined", async () => {
-    globalThis.ManyPens = { toolInterface: 1, modules: { react: { useState: () => 1 } } };
+    globalThis.ManyPens = { toolInterface: 2, modules: { react: { useState: () => 1 } } };
     await expect(load(built(["useState", "useRef"]))).rejects.toThrow(
       "The shell does not provide useRef of the module react",
     );
   });
 
   it("checks only the names the tool takes, not every export of the package", async () => {
-    globalThis.ManyPens = { toolInterface: 1, modules: { react: { useState: () => 1 } } };
+    globalThis.ManyPens = { toolInterface: 2, modules: { react: { useState: () => 1 } } };
     const m = await load(built(["useState"]));
     expect(m.useRef).toBeUndefined();
   });
 
   it("fails to load in a shell of another version of the tool interface, with the version it is built for", async () => {
-    globalThis.ManyPens = { toolInterface: 2, modules: { react: { useState: () => 1, useRef: () => 2 } } };
+    globalThis.ManyPens = { toolInterface: 3, modules: { react: { useState: () => 1, useRef: () => 2 } } };
     const error = await load(built(["useState"])).catch((e) => e);
     expect(error.name).toBe("ManyPensToolInterfaceError");
-    expect(error.toolInterface).toBe(1);
-    expect(error.message).toBe("The tool is built for version 1 of the tool interface, but the shell has version 2");
+    expect(error.toolInterface).toBe(2);
+    expect(error.message).toBe("The tool is built for version 2 of the tool interface, but the shell has version 3");
   });
 
   it("fails to load without the shell, and without the module in it", async () => {
-    await expect(load(built(["useState"]))).rejects.toThrow("version 1 of the tool interface");
-    globalThis.ManyPens = { toolInterface: 1, modules: {} };
+    await expect(load(built(["useState"]))).rejects.toThrow("version 2 of the tool interface");
+    globalThis.ManyPens = { toolInterface: 2, modules: {} };
     await expect(load(built(["useState"]))).rejects.toThrow("The shell does not provide the module react");
   });
 
   it("checks no name before the end of the build (development), but the version", async () => {
-    globalThis.ManyPens = { toolInterface: 1, modules: { react: {} } };
+    globalThis.ManyPens = { toolInterface: 2, modules: { react: {} } };
     const m = await load(shim("react", ["useState"]));
     expect(m.useState).toBeUndefined();
   });
@@ -141,6 +141,6 @@ describe("The bundle of a tool", () => {
     for (const name of ["useRef", "useEffect", "createElement", "version", "Map", "applyUpdate", "api", "default"])
       expect(code).not.toMatch(new RegExp(`\\.${name}\\b`));
     // The version of the tool interface is still checked for every module
-    expect(code.match(/toolInterface!==1/g)).toHaveLength(3);
+    expect(code.match(/toolInterface!==2/g)).toHaveLength(3);
   }, 30_000);
 });

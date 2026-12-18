@@ -7,7 +7,7 @@ import { DrawApp, resolveDrawRoute } from "./App";
 import "./draw.css";
 
 /** The version of the tool interface of the shell this module is built for (web/src/shared-modules.ts). */
-export const toolInterface = 1;
+export const toolInterface = 2;
 
 /** A board fills the window, with or without an account (a read link): its head is an island above the canvas. A
  * board of a workspace keeps the rail of the sidebar on its left; a read link shows nothing of the workspace. */

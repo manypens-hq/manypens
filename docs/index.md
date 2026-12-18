@@ -60,7 +60,7 @@ Stable:
 - **The settings**: their names in `manypens.toml`, the `MP_*` variables, and
   their meaning. See [Configuration](configuration.md).
 - **The extension interface**: what `manypens.extensions` exports, with the
-  version number of the tool interface (`TOOL_INTERFACE`, today 1), the names
+  version number of the tool interface (`TOOL_INTERFACE`, today 2), the names
   of the entry points, and the events with their versions. Since 0.3.0 also
   the optional fields `icon`, `count_path`, and `order` of a tool interface
   and the events `core.member.removed` and `draw.board.deleted`. See

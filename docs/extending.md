@@ -55,7 +55,7 @@ before it migrates the database. A tool that cannot be loaded stops every comman
 ## Tools
 
 A tool is a `Tool` with the name of the tool, the version of the tool interface it is built for
-(`tool_interface=TOOL_INTERFACE`, today 1; a tool for another version is refused), the directory of
+(`tool_interface=TOOL_INTERFACE`, today 2; a tool for another version is refused), the directory of
 its package, and a `start(app)` function that returns its `Parts`: API routes, realtime channels,
 its part of the answers of the platform (`Content`), MCP instructions, and `mcp(server)`, which adds
 its MCP tools with `server.tool(...)` (and MCP prompts with `server.prompt(...)`, if it has any)
@@ -72,6 +72,12 @@ module returns a list of what the database holds that the earlier revision canno
 SQLAlchemy connection to the database as it is, before any downgrade runs (so with the tables
 of the newest revision of the chain), and changes nothing. Going back over a revision without it is
 refused, and so is going back when it fails.
+
+A revision whose tables refer to tables or columns that the platform got in a certain revision
+names it in its module: `requires_core = "core_0004"`. Such a revision is not applied while the
+platform is below it (`manypens migrate` migrates the platform first anyway), and the platform
+cannot go back below it while the revision is applied: the message names the chain to take back
+first and to which revision.
 
 ```python
 def downgrade_loses(connection):
@@ -123,7 +129,13 @@ by `target_argument`, runs the work with `run(ctx, name, action, ref, work)`, an
 call in the action log of the agents; `Denied(result, message)` refuses a call. The work returns
 the result and the IDs of the items it touched, and a call that creates or renames its target
 returns that target as a third value (`(id, name)`), which the action log records. The key of a
-call is a dict with `id`, `workspace_id`, `name`, `prefix`, `role`, and `parties`.
+call is a dict with `id`, `workspace_id`, `name`, `prefix`, `role`, `parties`, `agents_all`, and
+`agent`: None, or the agent the key acts as in this call (`{id, handle, name, role,
+may_manage_agents}`); `role` is then the lower of the roles of the key and the agent, and
+`key_role` the role of the key itself. The platform adds the optional argument `agent_token` to
+the schema of every MCP tool and takes it out of the call before the tool runs; an MCP tool that
+declares an argument of that name is refused. A tool that shows agents to people (a participant
+in a realtime channel) names the agent, not the key, when `agent` is set.
 A call to a name that no tool has registered is recorded with the tool `core` and the result
 `not_found`. What the owners of a workspace see of the log is described in [MCP](mcp.md).
 
@@ -137,7 +149,7 @@ of its arguments.
 
 The web interface of a tool is an ES module with `mount(element, context)` (returning `update` and
 `unmount`; `unmount` closes everything the page opened) and, optionally, `layout(path)`, and
-`export const toolInterface = 1`. The shell serves its bundle under `/assets/tools/<name>/` and
+`export const toolInterface = 2`. The shell serves its bundle under `/assets/tools/<name>/` and
 hands it React, ReactDOM, Yjs, y-protocols, lib0, and its own parts (`@manypens/shell`) through
 `globalThis.ManyPens.modules`; [web/vite.tools.mjs](../web/vite.tools.mjs) builds a bundle that
 way. The workspace in the context (`workspace`, `setWorkspace`) is provisional.
@@ -282,8 +294,8 @@ declares its events in `Tool.event_types` as
 `emitter(app, name).emit(event_type, **data)` (or `await ... .publish(...)` from the event loop);
 it can only report the events it declared, each with its own name in front.
 
-`actor` is `{kind, id, name}`, with the kind `account`, `key`, or `system` and the name at that
-time; `account` and `workspace` are `{id, name}`.
+`actor` is `{kind, id, name}`, with the kind `account`, `key`, `agent`, or `system` and the name at
+that time; `account`, `workspace`, and `agent` are `{id, name}`.
 
 | Event | Version | Fields |
 |---|---|---|
@@ -291,10 +303,14 @@ time; `account` and `workspace` are `{id, name}`.
 | `core.member.added` | 1 | actor, workspace, account, role |
 | `core.member.role_changed` | 1 | actor, workspace, account, role_before, role |
 | `core.member.removed` | 1 | actor, workspace, account, role_before |
-| `core.mcp.called` | 1 | actor, workspace_id, tool, action, target, result |
+| `core.mcp.called` | 1 | actor, workspace_id, tool, action, target, result; optional: agent |
 | `core.account.reset_link_created` | 1 | actor, account |
 | `core.account.disabled` | 1 | actor, account, revoked_keys; optional: revoked_connections |
 | `core.account.enabled` | 1 | actor, account |
+| `core.agent.created` | 1 | actor, workspace, agent, role |
+| `core.agent.updated` | 1 | actor, workspace, agent, changed |
+| `core.agent.disabled` | 1 | actor, workspace, agent |
+| `core.agent.instructions_changed` | 1 | actor, workspace, agent, version |
 | `draw.board.created` | 1 | actor, workspace_id, board; optional: copied_from |
 | `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
 | `draw.board.deleted` | 1 | actor, workspace_id, board |
@@ -313,7 +329,12 @@ time; `account` and `workspace` are `{id, name}`.
 - `role`, `role_before`: `owner`, `editor`, or `viewer`.
 - `tool`, `action`, `target`, `result` of `core.mcp.called`: the tool, the MCP tool, the target as
   `{id, name}` or null, and the result as in the action log (`ok`, `denied`, `invalid`,
-  `not_found`, `error`, `rate_limited`).
+  `not_found`, `error`, `rate_limited`). `actor` is the access key; `agent` is there only when the
+  key acted as an agent.
+- `changed` of `core.agent.updated`: the names of what changed (`name`, `color`, `role`,
+  `may_manage_agents`, `mcp_managed`, `enabled`); `version` of `core.agent.instructions_changed`:
+  the number of the new version of the instructions, whose text is not part of the event. An agent
+  that manages agents over MCP is the `actor` (kind `agent`) of these events.
 - `revoked_keys`: the number of access keys revoked with the account; `revoked_connections`: the
   number of its OAuth connections revoked with it, only if there were any.
 - `board`: `{id, name}`; `image`: `{id, mime_type, size, width, height}`.
@@ -331,7 +352,8 @@ time; `account` and `workspace` are `{id, name}`.
   No event holds the text of a report, a question, an answer, or a message.
 
 The admin log keeps `core.account.reset_link_created`, `core.account.disabled`,
-`core.account.enabled`, `core.member.role_changed`, and `core.member.removed`.
+`core.account.enabled`, `core.member.role_changed`, `core.member.removed`, `core.agent.created`,
+`core.agent.updated`, `core.agent.disabled`, and `core.agent.instructions_changed`.
 
 ## Names
 

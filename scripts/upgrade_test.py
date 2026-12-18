@@ -77,8 +77,8 @@ PASSED_ON = {
     "PIP_INDEX_URL", "PIP_CERT", "UV_CACHE_DIR", "XDG_CACHE_HOME",
 }  # fmt: skip
 TIMEOUT = 600
-# The platform is gone, while the files of Projects, which 0.3 did not have, keep the package
-# manypens
+# The platform is gone, while the files 0.3 did not have, such as those of Projects, keep the
+# package manypens
 MISSING_MODULE = "No module named 'manypens.cli'"
 
 

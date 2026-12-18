@@ -100,9 +100,14 @@ class BoardTools(Tools):
             return bid, board.name, images
 
     def presence(self, key: dict, board, focus) -> None:
-        """The agent of the key appears in the board, with its pointer at `focus` (None: where it was)."""
+        """The agent of the key (or the agent the key acts as) appears in the board, with its pointer at `focus` (None:
+        where it was)."""
         pointer = {"x": focus[0], "y": focus[1]} if focus else None
-        self.hub.agent_active(board[0], str(key["id"]), key["name"], pointer)
+        agent = key.get("agent")
+        if agent is None:
+            self.hub.agent_active(board[0], str(key["id"]), key["name"], pointer)
+        else:  # a key acting as an agent shows the agent
+            self.hub.agent_active(board[0], str(key["id"]), agent["name"], pointer, str(agent["id"]))
 
     def link(self, board_id: uuid.UUID | str) -> str | None:
         """The address of the page of a board in the browser, for the answers of the board tools; None if no base URL

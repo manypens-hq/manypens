@@ -194,6 +194,8 @@ an hour:
   link from before a switch works again after a switch back,
 - invitations, 30 days after they were used or expired (until then the
   administration area still shows what became of them),
+- sessions as agents ([MCP](mcp.md#agents)), once they have ended or after
+  a day without a call,
 - of OAuth: pending requests of the consent page, codes, and tokens once
   they have expired; registered clients that nobody connected within 24
   hours; and clients without a valid connection that were not used for 90
@@ -344,12 +346,16 @@ chain; `--yes` goes on without asking, for scripts. Nothing changes when:
 
 - a downgrade would delete data that the earlier revision cannot keep, such
   as the OAuth connections when `core_0002` is undone, or the mark of the
-  reset links an administrator created when `core_0003` is undone. The list
+  reset links an administrator created when `core_0003` is undone, or the
+  agents when `core_0004` is undone (the entries of the action log stay, as
+  entries of their keys). The list
   names them. `--discard` goes back all the same and deletes them; it does
   not replace the confirmation (`--yes --discard` in a script).
 - a migration to undo does not say what its downgrade deletes (an extension
   that does not declare it, see [Extending](extending.md#tools)). Restore the
   backup instead.
+- the platform would go below a revision that an applied migration of a tool
+  needs (`requires_core`); the message names the chain to take back first.
 
 Then start the older version. `manypens serve` and `manypens migrate` of the
 newer version would migrate the database forward again.

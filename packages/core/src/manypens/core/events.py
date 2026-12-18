@@ -417,8 +417,8 @@ class Emitter:
 # --- The events of the platform -------------------------------------------------------------------
 #
 # The fields that name someone or something are objects: `actor` {kind, id, name} (kind account,
-# key, or system; manypens.core.models.ACTOR_KINDS), `account` and `workspace` {id, name}, with the
-# name at that time.
+# key, system, or agent; manypens.core.models.ACTOR_KINDS), `account`, `agent`, and `workspace`
+# {id, name}, with the name at that time.
 
 SIGNED_IN = EventType(
     "core.account.signed_in",
@@ -450,7 +450,9 @@ MCP_CALLED = EventType(
     1,
     ("actor", "workspace_id", "tool", "action", "target", "result"),
     "An MCP tool was called with an access key (also a refused call): the tool of the platform, "
-    "the MCP tool, the target ({id, name} or null), and the result as in the action log.",
+    "the MCP tool, the target ({id, name} or null), and the result as in the action log; agent "
+    "({id, name}) is the agent the key acted as (only if it acted as one).",
+    optional=("agent",),
 )
 RESET_LINK_CREATED = EventType(
     "core.account.reset_link_created",
@@ -475,6 +477,34 @@ ACCOUNT_ENABLED = EventType(
     "An administrator enabled a disabled account.",
 )
 
+AGENT_CREATED = EventType(
+    "core.agent.created",
+    1,
+    ("actor", "workspace", "agent", "role"),
+    "An agent was created in a workspace with a role (editor, viewer), by a person or by an agent "
+    "over MCP.",
+)
+AGENT_UPDATED = EventType(
+    "core.agent.updated",
+    1,
+    ("actor", "workspace", "agent", "changed"),
+    "An agent was changed: changed lists what (name, color, role, may_manage_agents, mcp_managed, "
+    "enabled).",
+)
+AGENT_DISABLED = EventType(
+    "core.agent.disabled",
+    1,
+    ("actor", "workspace", "agent"),
+    "An agent was disabled: its sessions ended, and no key acts as it until it is enabled again.",
+)
+AGENT_INSTRUCTIONS_CHANGED = EventType(
+    "core.agent.instructions_changed",
+    1,
+    ("actor", "workspace", "agent", "version"),
+    "The instructions of an agent were changed; version is the number of the new version (the text "
+    "is not part of the event).",
+)
+
 CORE_EVENTS = (
     SIGNED_IN,
     MEMBER_ADDED,
@@ -484,7 +514,22 @@ CORE_EVENTS = (
     RESET_LINK_CREATED,
     ACCOUNT_DISABLED,
     ACCOUNT_ENABLED,
+    AGENT_CREATED,
+    AGENT_UPDATED,
+    AGENT_DISABLED,
+    AGENT_INSTRUCTIONS_CHANGED,
 )
 # The events the admin log keeps (manypens.core.adminlog): what an administrator did to an
-# account, and every change of a role in a workspace, the end of a membership included.
-ADMIN_EVENTS = (RESET_LINK_CREATED, ACCOUNT_DISABLED, ACCOUNT_ENABLED, ROLE_CHANGED, MEMBER_REMOVED)
+# account, every change of a role in a workspace, the end of a membership included, and every
+# change of an agent.
+ADMIN_EVENTS = (
+    RESET_LINK_CREATED,
+    ACCOUNT_DISABLED,
+    ACCOUNT_ENABLED,
+    ROLE_CHANGED,
+    MEMBER_REMOVED,
+    AGENT_CREATED,
+    AGENT_UPDATED,
+    AGENT_DISABLED,
+    AGENT_INSTRUCTIONS_CHANGED,
+)

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import collections
 import functools
+import inspect
 import logging
 import posixpath
 import re
@@ -65,7 +66,10 @@ PROVIDER_KINDS = frozenset({"auth", "images", "quota", "events"})
 # tools (manypens.core.mcp_server.Tools), and the interface of the shell for the web interface of a
 # tool (web/src/tools.ts, web/src/shared-modules.ts). A tool names the version it is built for
 # (`Tool.tool_interface`); the platform refuses a tool for a version it does not support.
-TOOL_INTERFACE = 1
+# Version 2: agents. The key of a call of an MCP tool names the agent it acts as (`agent` in the key
+# dict of manypens.core.mcp_server.Tools), and `Events.agent_gone` names the agent as well as the
+# key, since several agents may act through one key.
+TOOL_INTERFACE = 2
 SUPPORTED_TOOL_INTERFACES = frozenset({TOOL_INTERFACE})
 # The name of a tool: lower case letters and digits, without underscores, so that the prefix of one
 # tool (draw_) never begins the prefix of another one (draw_x_).
@@ -248,8 +252,10 @@ class Events(Protocol):
         connections."""
         ...
 
-    def agent_gone(self, key_id: str) -> None:
-        """The access key was revoked: its agent leaves at once."""
+    def agent_gone(self, key_id: str, agent_id: str | None) -> None:
+        """The access key no longer acts as the agent `agent_id` (its session ended: the agent was
+        disabled, or the key may no longer act as it), or, with None, as any agent and on its own
+        (the key was revoked): the agent leaves at once."""
         ...
 
 
@@ -527,12 +533,26 @@ def exemptions(tools: Sequence[Tool]) -> list[str]:
     return [pattern for tool in tools for pattern in tool.exempt]
 
 
+# The argument of every MCP tool with which a call names the session of the agent its key acts as
+# (manypens.core.mcp_server): the frame takes it out of the call before the MCP tool sees it, and
+# adds it to the schema of every MCP tool. No MCP tool may have an argument of this name itself.
+AGENT_ARGUMENT = "agent_token"
+
+
+def _takes_agent_token(function: Any) -> bool:
+    try:
+        return AGENT_ARGUMENT in inspect.signature(function).parameters
+    except (TypeError, ValueError):  # no signature to look at: the SDK finds no arguments either
+        return False
+
+
 class _Registrar:
     """The MCP server as one tool sees it: `tool(...)` adds an MCP tool and `prompt(...)` an MCP
     prompt, and both note the name, which starts with the name of the tool (`<tool>_...`,
     `MCP_NAME`, at most `MCP_NAME_MAX` characters) and is not used twice for the same kind. Two
     tools cannot share a name: their prefixes differ, and a name of a tool has no underscore, so one
-    prefix never begins another."""
+    prefix never begins another. An MCP tool with an argument `agent_token` is refused: the platform
+    reserves it (AGENT_ARGUMENT)."""
 
     def __init__(self, server: MCPServer, owner: str) -> None:
         self.server = server
@@ -560,6 +580,11 @@ class _Registrar:
     def tool(self, name: str | None = None, **options: Any) -> Callable[[Any], Any]:
         def add(function: Any) -> Any:
             self._check("tool", name or function.__name__, self.names)
+            if _takes_agent_token(function):
+                raise ExtensionError(
+                    f"The tool {self.owner} cannot have an MCP tool {name or function.__name__} "
+                    f"with an argument {AGENT_ARGUMENT}: the platform adds it to every MCP tool"
+                )
             return self.server.tool(name=name, **options)(function)
 
         return add
@@ -731,11 +756,11 @@ class Registry:
     ) -> int:
         return await self._tell("role_changed", account_id, workspace_id, role)
 
-    def agent_gone(self, key_id: str) -> None:
+    def agent_gone(self, key_id: str, agent_id: str | None = None) -> None:
         failures = []
         for name, events in self._events():
             try:
-                events.agent_gone(key_id)
+                events.agent_gone(key_id, agent_id)
             except Exception as exc:
                 failures.append((name, exc))
         _raise_first("agent_gone", failures)
@@ -743,13 +768,18 @@ class Registry:
     # --- MCP ---------------------------------------------------------------------------------
 
     def mcp_server(self, app: FastAPI) -> MCPServer:
-        """The MCP server with the MCP tools of every tool: their instructions one after another,
-        and a frame per tool that checks its calls and names their targets in the action log."""
-        from . import mcp_server
+        """The MCP server with the MCP tools of the platform (the agents, manypens.core.agent_tools)
+        and of every tool: their instructions one after another, the platform first, and a frame
+        per tool that checks its calls and names their targets in the action log."""
+        from . import agent_tools, mcp_server
 
-        instructions = "\n\n".join(p.instructions for p in self.parts if p.instructions) or None
+        texts = [agent_tools.INSTRUCTIONS, *(p.instructions for p in self.parts if p.instructions)]
         frames: list[tuple[Tools, frozenset[str] | None]] = []
-        server = mcp_server.new_server(app, frames, instructions)
+        server = mcp_server.new_server(app, frames, "\n\n".join(texts))
+        # The MCP tools of the platform take the prefix agent_ (a reserved name, which no tool has);
+        # their entries in the action log name the platform (core).
+        registrar = _Registrar(server, agent_tools.PREFIX)
+        frames.append((agent_tools.register(app, registrar), frozenset(registrar.names)))
         started: list[tuple[str, Any, frozenset[str]]] = []
         for tool, parts in zip(self.tools, self.parts, strict=True):
             if parts.mcp is None:

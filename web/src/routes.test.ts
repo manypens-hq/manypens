@@ -5,7 +5,7 @@ import { toolAt, toolTitle, type ToolManifest } from "./tools";
 const admin = { id: "1", email: "a@x.test", name: "A", language: "de", isAdmin: true };
 const s = (setupRequired: boolean, account = null as typeof admin | null) => ({ setupRequired, account, csrfToken: "t" });
 const tool = (name: string, path: string, open: string[] = []): ToolManifest => ({
-  name, title: { en: name, de: `${name} (de)` }, path, entry: `/assets/tools/${name}/${name}.js`, css: [], public: open, toolInterface: 1,
+  name, title: { en: name, de: `${name} (de)` }, path, entry: `/assets/tools/${name}/${name}.js`, css: [], public: open, toolInterface: 2,
 });
 const DRAW = tool("draw", "/draw", ["/r"]);
 const NOTES = tool("notes", "/notes");

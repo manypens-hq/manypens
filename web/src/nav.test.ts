@@ -55,7 +55,7 @@ const list: WorkspaceEntry[] = [
 ];
 
 const tool = (name: string, path: string): ToolManifest => ({
-  name, title: { en: name }, path, entry: `/assets/${name}.js`, css: [], public: [], toolInterface: 1,
+  name, title: { en: name }, path, entry: `/assets/${name}.js`, css: [], public: [], toolInterface: 2,
 });
 const draw = tool("draw", "/draw");
 const notes = tool("notes", "/notes");

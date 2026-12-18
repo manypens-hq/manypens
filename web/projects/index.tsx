@@ -13,7 +13,7 @@ import { StaleNotice, type App } from "./ui";
 import "./projects.css";
 
 /** The version of the tool interface of the shell this module is built for (src/shared-modules.ts). */
-export const toolInterface = 1;
+export const toolInterface = 2;
 
 function ProjectsApp({ context }: { context: ToolContext }) {
   const route = resolveRoute(context.path);

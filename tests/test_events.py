@@ -148,6 +148,15 @@ def every_event(app: FastAPI, one_by_one: bool = False) -> dict[str, Any]:
     }
     target = (uuid.UUID(board), "Plan")
     mcp_server.record(app, frame_key, "draw", "draw_read_board", target, board, [], "ok", None)
+    agent = ada.post(
+        f"/api/workspaces/{ws}/agents",
+        json={"handle": "writer", "name": "Writer", "role": "editor", "instructions": "Write."},
+    )
+    assert agent.status_code == 201, agent.text
+    changes = [{"name": "Author"}, {"instructions": "Write less."}, {"disabled": True}]
+    for change in changes:
+        r = ada.patch(f"/api/workspaces/{ws}/agents/{agent.json()['id']}", json=change)
+        assert r.status_code == 200, r.text
     link = ada.post(f"/api/admin/accounts/{ben_id}/reset-link")
     assert link.status_code == 200
     for disabled in (True, False):
@@ -200,6 +209,7 @@ def test_the_events_hold_no_secrets(app: FastAPI) -> None:
     for secret in secrets:
         assert secret not in text
     assert "mp_" not in text  # no access key, not even its prefix
+    assert "mpa_" not in text  # no agent token
 
 
 def test_a_failing_receiver_keeps_neither_the_request_nor_the_others(
@@ -218,7 +228,9 @@ def test_a_failing_receiver_keeps_neither_the_request_nor_the_others(
     assert all("The receiver Failing failed on the event" in r.getMessage() for r in failures)
     # The admin log, the first receiver, kept its entries as well.
     ada = login(app, "Ada")
-    assert len(ada.get("/api/admin/actions").json()["actions"]) == 5
+    assert (
+        len(ada.get("/api/admin/actions").json()["actions"]) == 9
+    )  # 5 about accounts, 4 about the agent
 
 
 # --- Checks of the events themselves -------------------------------------------------------------
@@ -315,7 +327,7 @@ def test_an_event_holds_only_what_json_represents_as_it_is(
 def test_a_tool_declares_only_events_with_its_own_name(event_type: Any, problem: str) -> None:
     tool = Tool(
         name="alpha",
-        tool_interface=1,
+        tool_interface=2,
         files=Path(),
         start=lambda app: Parts(),
         event_types=(event_type,),
@@ -328,7 +340,7 @@ def test_a_tool_declares_an_event_once() -> None:
     thing = EventType("alpha.thing", 1, ())
     tool = Tool(
         name="alpha",
-        tool_interface=1,
+        tool_interface=2,
         files=Path(),
         start=lambda app: Parts(),
         event_types=(thing, EventType("alpha.thing", 2, ())),
@@ -368,6 +380,7 @@ def test_the_optional_fields_of_the_platform_and_of_the_tools() -> None:
     declared = {t.name: t.optional for t in (*events.CORE_EVENTS, *DRAW_EVENTS, *PROJECTS_EVENTS)}
     assert {name: o for name, o in declared.items() if o} == {
         "core.account.disabled": ("revoked_connections",),
+        "core.mcp.called": ("agent",),
         "draw.board.created": ("copied_from",),
     }
 
@@ -380,7 +393,7 @@ def test_the_optional_fields_of_the_platform_and_of_the_tools() -> None:
 def test_the_optional_fields_are_distinct_names_apart_from_the_others(optional: Any) -> None:
     tool = Tool(
         name="alpha",
-        tool_interface=1,
+        tool_interface=2,
         files=Path(),
         start=lambda app: Parts(),
         event_types=(EventType("alpha.thing", 1, ("count",), optional=optional),),

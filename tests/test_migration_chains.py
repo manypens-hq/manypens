@@ -92,18 +92,18 @@ def test_migrate_runs_the_platform_first_then_the_tools(empty_database, tmp_path
     assert first.returncode == 0, first.stderr
     lines = first.stdout.splitlines()
     assert lines[-3:] == [
-        "The database was migrated from a new database to revision core_0003 (3 migrations).",
+        "The database was migrated from a new database to revision core_0004 (4 migrations).",
         "The tables of the tool draw were created at revision draw_0002 (2 migrations).",
         "The tables of the tool projects were created at revision projects_0014 (14 migrations).",
     ]
     tables = schema(empty_database)
-    assert tables["alembic_version"] == ["core_0003"]
+    assert tables["alembic_version"] == ["core_0004"]
     assert tables["draw_alembic_version"] == ["draw_0002"]
     assert tables["projects_alembic_version"] == ["projects_0014"]
     second = manypens("migrate", empty_database, tmp_path)
     assert second.returncode == 0, second.stderr
     assert second.stdout.splitlines()[-3:] == [
-        "The database is up to date (revision core_0003).",
+        "The database is up to date (revision core_0004).",
         "The tables of the tool draw are up to date (revision draw_0002).",
         "The tables of the tool projects are up to date (revision projects_0014).",
     ]
@@ -206,7 +206,7 @@ def test_a_database_from_before_the_final_names_is_refused_with_a_message(
 WRONG_TOOL = """
 from pathlib import Path
 from manypens.core.registry import Parts, Tool
-tool = Tool(name="wrong", tool_interface=1, files=Path(__file__).parent, start=lambda app: Parts(),
+tool = Tool(name="wrong", tool_interface=2, files=Path(__file__).parent, start=lambda app: Parts(),
             migrations="migrations")
 """
 WRONG_MIGRATION = """
@@ -253,6 +253,6 @@ def test_a_failing_migration_of_a_tool_names_the_tool_not_an_unreachable_databas
         assert "Traceback" not in proc.stdout + proc.stderr
         assert "manypens-dev" not in proc.stderr  # no password of the URL
     tables = schema(empty_database)
-    assert tables["alembic_version"] == ["core_0003"]
+    assert tables["alembic_version"] == ["core_0004"]
     assert tables["draw_alembic_version"] == ["draw_0002"]
     assert tables.get("wrong_alembic_version", []) == []

@@ -22,6 +22,7 @@ from . import __version__
 from .core import (
     admin,
     adminlog,
+    agents,
     apikeys,
     auth,
     bodylimit,
@@ -141,6 +142,7 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     for router in running.routers():
         app.include_router(router)
     app.include_router(apikeys.router)
+    app.include_router(agents.router)
     for router in running.channels():
         app.include_router(router)
     mcp_server.install(app, running.mcp_server(app))

@@ -45,12 +45,15 @@ from mcp_client import Agent, text_of
 from sqlalchemy import inspect, text
 from tool_site import NOTES, distribution
 
+from manypens.core.agent_tools import INSTRUCTIONS as AGENT_INSTRUCTIONS
 from manypens.core.db import make_engine
 from manypens.draw.mcp_tools import INSTRUCTIONS as BOARD_INSTRUCTIONS
 from manypens.projects.mcp_tools import INSTRUCTIONS as PROJECTS_INSTRUCTIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
+# The MCP tools of the platform, before those of every tool
+AGENT_TOOLS = ["agent_list", "agent_start", "agent_create", "agent_update"]
 BOARD_TOOLS = [
     "draw_get_guide",
     "draw_list_boards",
@@ -90,7 +93,7 @@ PROJECTS_TOOLS = [
     "projects_answer",
     "projects_escalate",
 ]
-TOOLS = [*BOARD_TOOLS, "notes_read_note", *PROJECTS_TOOLS]
+TOOLS = [*AGENT_TOOLS, *BOARD_TOOLS, "notes_read_note", *PROJECTS_TOOLS]
 
 
 @dataclass
@@ -204,7 +207,7 @@ def python(code: str, server: Server) -> subprocess.CompletedProcess[str]:
 
 def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     log = server.log.read_text()
-    assert "manypens: The database was migrated from a new database to revision core_0003" in log
+    assert "manypens: The database was migrated from a new database to revision core_0004" in log
     assert "manypens: The tables of the tool draw were created at revision draw_0002" in log
     assert "manypens: The tables of the tool notes were created at revision notes_0001" in log
     assert "manypens: The tables of the tool projects were created at revision projects_0014" in log
@@ -214,7 +217,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
         < log.index("tool projects were created")
     )
     found = tables(server.database_url)
-    assert found["alembic_version"] == ["core_0003"]
+    assert found["alembic_version"] == ["core_0004"]
     assert found["draw_alembic_version"] == ["draw_0002"]
     assert found["notes_alembic_version"] == ["notes_0001"]
     assert found["projects_alembic_version"] == ["projects_0014"]
@@ -230,7 +233,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
         "Notes: notes_read_note gives the title and the text of a note of the same workspace."
     )
     assert application["instructions"] == "\n\n".join(
-        [BOARD_INSTRUCTIONS, notes_instructions, PROJECTS_INSTRUCTIONS]
+        [AGENT_INSTRUCTIONS, BOARD_INSTRUCTIONS, notes_instructions, PROJECTS_INSTRUCTIONS]
     )
     assert application["tools"] == TOOLS
     assert application["interfaces"] == [

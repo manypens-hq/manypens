@@ -28,11 +28,12 @@ class Action(StrEnum):
     VIEW = "view"  # view the workspace and its content
     EDIT_CONTENT = "edit_content"  # create, rename, and change content
     DELETE_CONTENT = "delete_content"  # delete content, share it without an account
-    MANAGE = "manage"  # members and roles, API keys, action log
+    MANAGE = "manage"  # members and roles, API keys and the agents they may act as, action log
+    MANAGE_AGENTS = "manage_agents"  # create, change, and disable the agents of the workspace
 
 
 REQUIRED = {Action.VIEW: Role.VIEWER, Action.EDIT_CONTENT: Role.EDITOR, Action.DELETE_CONTENT: Role.OWNER,
-            Action.MANAGE: Role.OWNER}
+            Action.MANAGE: Role.OWNER, Action.MANAGE_AGENTS: Role.EDITOR}
 
 
 class NotFound(Exception):
