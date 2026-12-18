@@ -525,7 +525,7 @@ function CopyLink(props: { label: string; value: string; hint: string; testId: s
         <input readOnly value={props.value} data-testid={`${props.testId}-url`} onFocus={(e) => e.currentTarget.select()} />
       </label>
       <button type="button" className="secondary" onClick={copy} data-testid={`${props.testId}-copy`}>
-        {copied ? t("share.copied") : t("share.copy")}
+        {copied ? t("app.copied") : t("app.copy")}
       </button>
       <p className="muted" data-testid={`${props.testId}-hint`}>
         {props.hint}
@@ -662,7 +662,17 @@ export function disableWarning(a: Pick<AdminAccount, "name" | "activeKeys" | "ac
     : a.activeKeys > 0 ? "admin.accounts.confirmDisableButton" : "admin.accounts.confirmDisableAppsButton";
   return { text, confirm: t(confirm) };
 }
-type AdminWorkspace = { id: string; name: string; boardCount: number; members: { accountId: string; name: string; email: string; role: string }[] };
+/** The number of items of one tool in a workspace, with the name and the display names of the tool. */
+type ToolCount = { tool: string; title: Record<string, string>; count: number };
+type AdminWorkspace = { id: string; name: string; counts: ToolCount[]; members: { accountId: string; name: string; email: string; role: string }[] };
+
+/** What the tools hold in a workspace, per tool by its display name: "Draw 3 · Projects 1". The shell does not know
+ * what the items of a tool are, so it names the tool, not its items. */
+export function toolCountsText(counts: ToolCount[], language: Language): string {
+  return counts
+    .map((c) => t("admin.workspaces.toolCount", { tool: c.title[language] ?? c.title.en ?? c.tool, number: String(c.count) }))
+    .join(" · ");
+}
 
 /** All accounts of the instance; disable and enable them. The own account cannot be disabled. Without a mail server
  * the administrator can create a password reset link for an account and pass it on, unless people sign in with
@@ -712,6 +722,7 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
     <section className="card table-card admin-section" data-testid="accounts">
       <SectionHead title={t("admin.accounts.title")} lead={items ? tCount("admin.accounts.count", items.length) : undefined} />
       {loadError && <LoadError text={loadError} />}
+      {!items && !loadError && <Loading shape="rows" />}
       {items && (
         <table className="list accounts-table" data-testid="account-list">
           <thead>
@@ -808,13 +819,18 @@ function AllWorkspaces() {
     <section className="card table-card admin-section" data-testid="admin-workspaces">
       <SectionHead title={t("admin.workspaces.title")} lead={items ? tCount("admin.workspaces.count", items.length) : undefined} />
       {loadError && <LoadError text={loadError} />}
+      {!items && !loadError && <Loading shape="rows" />}
       {items && items.length === 0 && <p className="muted table-empty">{t("admin.workspaces.none")}</p>}
       {items?.map((w) => (
         <section key={w.id} className="admin-workspace" data-testid="admin-workspace" data-name={w.name}>
           <h3>
             <SketchTile id={w.id} name={w.name} size={28} />
             <span className="admin-workspace-name">{w.name}</span>
-            <span className="muted">{tCount("admin.workspaces.items", w.boardCount)}</span>
+            {w.counts.length > 0 && (
+              <span className="muted" data-testid="admin-workspace-counts">
+                {toolCountsText(w.counts, getLanguage())}
+              </span>
+            )}
           </h3>
           <table className="list admin-members-table">
             <thead>
@@ -863,13 +879,16 @@ export function AdminPage(props: { passwordSignIn: boolean }) {
       })
       .catch((e: unknown) => (refused(e) ? setState("forbidden") : setFailure(errorMessage(e))));
   }, []);
-  if (failure) return <LoadError text={failure} />;
-  if (state === "loading") return <Loading />;
-  if (state === "forbidden")
+  if (state === "loading" && !failure) return <Loading />;
+  if (failure || state === "forbidden")
     return (
-      <p className="error" role="alert">
-        {t("admin.forbidden")}
-      </p>
+      <section className="page" data-testid="admin-state">
+        <section className="card state-card">
+          <h1 className={failure ? "error state-text" : "state-text"} data-testid={failure ? "load-error" : "admin-forbidden"}>
+            <span role="alert">{failure || t("admin.forbidden")}</span>
+          </h1>
+        </section>
+      </section>
     );
   return (
     <section className="page admin-page" data-testid="admin-area">

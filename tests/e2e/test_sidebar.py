@@ -374,14 +374,22 @@ def test_in_a_wide_window_the_board_follows_the_folded_choice_and_the_drawing_st
     origin = drawing_origin(page)
     for rail in (stored_rail, not stored_rail, stored_rail):
         side = 64 if rail else 240
-        eventually(lambda: sidebar.bounding_box()["width"], lambda w, side=side: abs(w - side) < 0.5, page=page)
+        eventually(
+            lambda: sidebar.bounding_box()["width"],
+            lambda w, side=side: abs(w - side) < 0.5,
+            page=page,
+        )
         eventually(lambda: canvas(page)["x"], lambda x, side=side: abs(x - side) < 0.5, page=page)
         assert canvas(page)["width"] == pytest.approx(WIDE["width"] - side, abs=0.5)
         expect(sidebar).not_to_have_class(re.compile(r"\boverlay\b"))
         eventually(lambda: drawing_origin(page), lambda o: abs(o - origin) <= 1, page=page)
         page.get_by_test_id("sidebar-fold").click()
     # The last click folded it once more: the choice is the one every page keeps
-    eventually(lambda: stored(page, "manypens.sidebar"), lambda v: v == (None if stored_rail else "rail"), page=page)
+    eventually(
+        lambda: stored(page, "manypens.sidebar"),
+        lambda v: v == (None if stored_rail else "rail"),
+        page=page,
+    )
     page.get_by_test_id("board-back").click()
     expect(page).to_have_url(f"{setup.url}/draw/w/{setup.workspace_id}")
     assert sidebar.bounding_box()["width"] == pytest.approx(240 if stored_rail else 64, abs=0.5)
@@ -529,3 +537,25 @@ def test_the_shortcuts_of_the_board_rest_while_the_sidebar_lies_over_it(browser:
     page.keyboard.press("Delete")
     eventually(lambda: setup.elements(), lambda els: len(els) == 0)
     page.context.close()
+
+
+@pytest.mark.parametrize("viewport", [WIDE, SMALL], ids=["wide", "small"])
+def test_a_skip_link_leads_past_the_sidebar_to_the_content(browser: Browser, fresh_instance, viewport):
+    emails, ws = team(fresh_instance)
+    page = signed_in(browser, fresh_instance, emails["Olga"], viewport)
+    page.goto(f"{fresh_instance.url}/w/{ws['Studio']}/members")
+    expect(page.get_by_test_id("workspace-page")).to_be_visible()
+    skip = page.get_by_test_id("skip-link")
+    # Out of sight until the keyboard reaches it: it is the first stop of Tab on the page
+    assert skip.bounding_box()["y"] + skip.bounding_box()["height"] <= 0
+    page.keyboard.press("Tab")
+    expect(skip).to_be_focused()
+    expect(skip).to_have_text("Skip to content")
+    expect(skip).to_be_in_viewport()
+    # Enter puts the focus on the content, and the next Tab reaches its first control, not the navigation
+    page.keyboard.press("Enter")
+    expect(page.locator("main")).to_be_focused()
+    assert page.url.endswith(f"/w/{ws['Studio']}/members")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.closest('main') !== null")
+    expect(skip).not_to_be_in_viewport()

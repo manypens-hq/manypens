@@ -399,6 +399,11 @@ def test_the_registry_hands_the_events_to_every_tool_and_joins_their_answers():
     listing = running.listing(None, WORKSPACE)
     assert list(listing) == ["alphas", "betas"]  # in the order of the tools
     assert running.counts(None) == [("alphaCount", {WORKSPACE: 6}), ("betaCount", {WORKSPACE: 5})]
+    # The same per tool, with the tool, for the admin area that names the items of each tool
+    assert [(t.name, f, c) for t, f, c in running.tool_counts(None)] == [
+        (running.tools[0].name, "alphaCount", {WORKSPACE: 6}),
+        (running.tools[1].name, "betaCount", {WORKSPACE: 5}),
+    ]
     assert set(running.names(None, WORKSPACE).values()) == {"alphas", "betas"}
 
 

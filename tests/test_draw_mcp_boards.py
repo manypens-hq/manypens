@@ -37,7 +37,7 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, Instance, _instance, api_client
+from conftest import ADMIN_PASSWORD, Instance, _instance, api_client, invitation_token
 from mcp_client import Agent, image_of, text_of
 from PIL import Image
 from pycrdt import Doc, Map
@@ -1554,3 +1554,112 @@ def test_a_copy_counts_like_an_import_of_the_board(team: Team, site: Site) -> No
     assert ["draw.import_bytes", team.ws, None] in asked
     assert not site.events_of("draw.board.created", **{"board.name": "Too big"})
     assert not site.events_of("draw.board.created", **{"board.name": "Too heavy"})
+
+
+# --- The copy in the web interface -------------------------------------------------------------
+
+
+def member(site: Site, ws: str, name: str, role: str | None) -> httpx.Client:
+    """A new account, signed in, with `role` in the workspace (None: no member)."""
+    email = f"{name.lower()}-{uuid.uuid4().hex[:6]}@example.test"
+    link = site.admin.post("/api/admin/invitations", json={"email": email}).json()["link"]
+    token = invitation_token(link)
+    guest = api_client(site.url)
+    guest.post(
+        "/api/auth/register", json={"token": token, "name": name, "password": ADMIN_PASSWORD}
+    )
+    guest.close()
+    if role is not None:
+        added = site.admin.post(
+            f"/api/workspaces/{ws}/members", json={"email": email, "role": role}
+        )
+        added.raise_for_status()
+    person = api_client(site.url)
+    person.post(
+        "/api/auth/login", json={"email": email, "password": ADMIN_PASSWORD}
+    ).raise_for_status()
+    return person
+
+
+def test_the_web_interface_copies_a_board_like_the_tool(team: Team, site: Site) -> None:
+    image_id, original = draw_source(team)
+    editor = member(site, team.ws, "Edda", "editor")
+    r = editor.post(f"/api/boards/{team.board}/copy", json={"name": " Plan copy "})
+    assert r.status_code == 201, r.text
+    answer = r.json()
+    copy = answer["id"]
+    assert (answer["name"], answer["workspaceId"]) == ("Plan copy", team.ws)
+    assert (answer["elements"], answer["images"], answer["skipped"]) == (5, 1, 0)
+    assert team.boards()[copy] == "Plan copy"
+    # The state of the board as it is open now: the same shapes under new ids, the same image
+    copied = ok(team.editor.call("draw_read_board", {"board_id": copy}))
+    elements = copied["board"]["elements"]
+    assert shape_of(elements) == shape_of(original)
+    assert not {e["id"] for e in elements} & {e["id"] for e in original}
+    assert set(copied["images"]) == {image_id}
+    stored = editor.get(f"/api/boards/{copy}/images/{image_id}")
+    assert stored.status_code == 200
+    assert hashlib.sha256(stored.content).hexdigest() == image_id
+    created = site.events_of("draw.board.created", 1, **{"board.id": copy})
+    me = editor.get("/api/session").json()["account"]
+    assert created == [
+        {
+            "actor": {"kind": "account", "id": me["id"], "name": "Edda"},
+            "workspace_id": team.ws,
+            "board": {"id": copy, "name": "Plan copy"},
+            "copied_from": team.board,
+        }
+    ]
+    editor.close()
+
+
+def test_the_web_interface_copies_only_with_the_right_and_the_rules(team: Team, site: Site) -> None:
+    before = team.boards()
+    viewer = member(site, team.ws, "Vic", "viewer")
+    stranger = member(site, team.ws, "Stan", None)
+    cases = [
+        (viewer, team.board, "Viewer copy", 403, "forbidden"),
+        (stranger, team.board, "Stolen", 404, "not_found"),
+        (site.admin, team.other_board, "x" * 101, 422, "name_invalid"),
+        (site.admin, team.board, "   ", 422, "name_invalid"),
+    ]
+    for client, board, name, status, code in cases:
+        r = client.post(f"/api/boards/{board}/copy", json={"name": name})
+        assert (r.status_code, r.json()["detail"]["code"]) == (status, code), name
+    # Without the CSRF token of the session, also for a member who may copy
+    session = httpx.Client(base_url=site.url, cookies=site.admin.cookies, timeout=10)
+    r = session.post(f"/api/boards/{team.board}/copy", json={"name": "No token"})
+    assert (r.status_code, r.json()["detail"]["code"]) == (403, "csrf_invalid")
+    session.close()
+    assert team.boards() == before
+    assert len(team.boards(team.other_ws)) == 1
+    viewer.close()
+    stranger.close()
+
+
+def test_the_web_interface_copies_like_an_import_of_the_board(team: Team, site: Site) -> None:
+    many = [
+        {
+            "type": "rectangle",
+            "x": i * 200,
+            "y": 0,
+            "width": 160,
+            "height": 80,
+            "label": f"Step {i}",
+        }
+        for i in range(12)
+    ]
+    ok(team.editor.call("draw_create_elements", {"board_id": team.board, "elements": many}))
+    before = team.boards()
+    r = site.admin.post(f"/api/boards/{team.board}/copy", json={"name": "Too big"})
+    assert r.status_code == 422
+    assert r.json()["detail"] == {
+        "code": "copy_document_too_large",
+        "limit": DOCUMENT_BYTES,
+        "message": DOCUMENT_MESSAGE,
+    }
+    assert team.boards() == before
+    me = site.admin.get("/api/session").json()["account"]["id"]
+    asked = [json.loads(line) for line in site.quotas.read_text().splitlines()]
+    assert ["draw.import_document_bytes", team.ws, me] in asked
+    assert not site.events_of("draw.board.created", **{"board.name": "Too big"})

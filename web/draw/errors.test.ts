@@ -77,3 +77,19 @@ describe("A request with a body above the limit of the server", () => {
     expect(errorMessage(refused)).toBe(shellTexts.de["error.body_too_large"]);
   });
 });
+
+describe("A copy of a board above a limit of imports", () => {
+  it("names the limit in bytes", () => {
+    const detail = { code: "copy_too_large", limit: 2_000_000 };
+    expect(errorMessage(new ApiError(422, "copy_too_large", detail))).toBe(
+      "The board is larger than 2 MB, the limit for importing a file. It was not copied.",
+    );
+    setLanguage("de");
+    expect(errorText("copy_document_too_large", { code: "copy_document_too_large", limit: 500_000 })).toContain("500 kB");
+  });
+
+  it("shows the message of the quota policy if it gives one", () => {
+    const detail = { code: "copy_too_large", limit: 5000, message: IMPORTS };
+    expect(errorMessage(new ApiError(422, "copy_too_large", detail))).toBe(IMPORTS);
+  });
+});

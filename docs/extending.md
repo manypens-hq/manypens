@@ -263,9 +263,11 @@ data of its embedded images, the setting `import_document_max_bytes`, 25 MB), an
 The MCP tools ask for the same quotas: `draw_upload_image` for `draw.image_bytes`,
 `draw_copy_board` for both import quotas, measured on the board as a file, and `draw_create_board`
 and `draw_copy_board` for `draw.boards`; for an access key there is no account (`account_id` is
-None). `draw.boards` applies wherever a board is created (a new board, the import of a file as a
-new board, a copy) and is checked under a lock of the workspace, so boards created at the same time
-cannot go past it; the refusal is 409 `too_many_boards` with the limit. A tool asks with
+None). Copying a board in the web interface (`POST /api/boards/{id}/copy`) asks for the
+same quotas as `draw_copy_board`, with the account of the person. `draw.boards` applies wherever
+a board is created (a new board, the import of a file as a new board, a copy) and is checked under
+a lock of the workspace, so boards created at the same time cannot go past it; the refusal is 409
+`too_many_boards` with the limit. A tool asks with
 `quota(app, name, limit, workspace_id=..., account_id=...)` and refuses with
 `exceeded(status, detail, limit)`.
 

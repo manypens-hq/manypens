@@ -18,6 +18,19 @@ pytestmark = pytest.mark.e2e
 NAMES = ["Anna", "Ben", "Carla"]
 
 
+def contrast(css: str, rgb: tuple[int, int, int]) -> float:
+    """The contrast ratio (WCAG 2) of a color of CSS in the form rgb(r, g, b) and a color as red, green, blue."""
+
+    def luminance(channels) -> float:
+        c = [v / 255 for v in channels]
+        c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    a = luminance(int(v) for v in re.findall(r"\d+", css)[:3])
+    b = luminance(rgb)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
 def names(page: Page) -> list[str]:
     return sorted(page.get_by_test_id("participant").evaluate_all("els => els.map(e => e.dataset.name)"))
 
@@ -73,6 +86,12 @@ def test_names_and_pointers_of_all_participants(browser: Browser, fresh_instance
     dot = anna.locator('[data-testid="participant"][data-name="Ben"] .dot')
     r, g, b = (int(color[i : i + 2], 16) for i in (1, 3, 5))
     expect(dot).to_have_css("background-color", f"rgb({r}, {g}, {b})")
+    # The name at the pointer is white or black, whichever stands out more on his color (at least 4.5:1)
+    label = anna.locator('[data-testid="remote-pointer"][data-name="Ben"] .pointer-name')
+    expect(label).to_have_css("background-color", f"rgb({r}, {g}, {b})")
+    text = label.evaluate("e => getComputedStyle(e).color")
+    assert text in ("rgb(255, 255, 255)", "rgb(0, 0, 0)"), text
+    assert contrast(text, (r, g, b)) >= 4.5, (text, color)
 
     seen = []
     start = time.monotonic()

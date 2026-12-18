@@ -538,8 +538,8 @@ export function App() {
   let content = loadError ? (
     <section className="page">
       <section className="card state-card">
-        <h1 className="error state-text" role="alert" data-testid="load-error">
-          {errorMessage(loadError.error)}
+        <h1 className="error state-text" data-testid="load-error">
+          <span role="alert">{errorMessage(loadError.error)}</span>
         </h1>
         <button type="button" onClick={() => window.location.reload()} data-testid="load-reload">
           {t("app.crash.reload")}
@@ -627,7 +627,9 @@ export function App() {
         ) : (
           <section className="page" data-testid="no-tools">
             <section className="card state-card">
-              <h1 className="state-text" role="status">{t("app.noTools")}</h1>
+              <h1 className="state-text">
+                <span role="status">{t("app.noTools")}</span>
+              </h1>
             </section>
           </section>
         );
@@ -644,6 +646,25 @@ export function App() {
 
   return (
     <div className={sidebar ? `app with-sidebar${rail ? " rail" : ""}` : "app"} data-sidebar-form={sidebar ? form : undefined}>
+      {/* The first stop of the keyboard on a page with the sidebar: past the navigation to the content. It moves the
+          focus instead of following its address, which would put "#main" into the address of the page. */}
+      {sidebar && (
+        <a
+          className="skip-link"
+          href="#main"
+          data-testid="skip-link"
+          onClick={(e) => {
+            e.preventDefault();
+            const main = document.getElementById("main");
+            if (!main) return;
+            // A target for the focus only from here: a click into the content keeps leaving the focus where it was
+            main.tabIndex = -1;
+            main.focus();
+          }}
+        >
+          {t("app.skipToContent")}
+        </a>
+      )}
       {sidebar && session?.account && (
         <Sidebar
           account={session.account}
@@ -671,7 +692,7 @@ export function App() {
           onLogoutErrorClose={() => setLogoutError("")}
         />
       )}
-      <main key={lang} className={layout.full ? "full" : auth ? "auth" : undefined}
+      <main key={lang} id="main" className={layout.full ? "full" : auth ? "auth" : undefined}
         inert={sidebar && sidebarOpen && form !== "wide" ? true : undefined}>
         {auth ? (
           <div className="auth-layout">

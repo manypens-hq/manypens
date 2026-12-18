@@ -1,5 +1,8 @@
 // A form in a dialog: the fields between the title and the buttons, Cancel and the submit button at the bottom. While
-// the form is sent the buttons wait; if it fails, the dialog stays open and says why, below the fields.
+// the form is sent the buttons wait; if it fails, the dialog stays open and says why, below the fields. The submit
+// button is disabled while the form is sent, which takes the focus from it when it was pressed: after a failure the
+// focus comes back into the dialog, on the field marked invalid or else on the submit button, so that the keyboard
+// (Tab, Escape) goes on working in the dialog.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "./dialog";
 import { errorMessage, t } from "./i18n";
@@ -22,6 +25,9 @@ export function FormDialog(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mounted = useRef(true);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [failed, setFailed] = useState(0);
   useEffect(
     () => () => {
       mounted.current = false;
@@ -36,11 +42,23 @@ export function FormDialog(props: {
     try {
       await onSubmit();
     } catch (err) {
-      if (mounted.current) setError(errorMessage(err));
+      if (mounted.current) {
+        setError(errorMessage(err));
+        setFailed((n) => n + 1);
+      }
     } finally {
       if (mounted.current) setBusy(false);
     }
   }
+
+  // After a failure, once the buttons take input again: the focus back into the dialog if it left it
+  useEffect(() => {
+    if (!failed || busy) return;
+    const form = formRef.current;
+    const dialog = form?.closest<HTMLElement>("[role=dialog]");
+    if (!form || (dialog && dialog.contains(document.activeElement))) return;
+    (form.querySelector<HTMLElement>("[aria-invalid=true]") ?? submitButton.current)?.focus();
+  }, [failed, busy]);
 
   return (
     <Dialog
@@ -54,13 +72,13 @@ export function FormDialog(props: {
           <button type="button" className="secondary" disabled={busy} onClick={onClose}>
             {t("app.cancel")}
           </button>
-          <button type="submit" form={formId} disabled={busy} aria-busy={busy}>
+          <button type="submit" ref={submitButton} form={formId} disabled={busy} aria-busy={busy}>
             {submit}
           </button>
         </>
       }
     >
-      <form id={formId} className="modal-form" onSubmit={handle} noValidate>
+      <form id={formId} ref={formRef} className="modal-form" onSubmit={handle} noValidate>
         {intro && <p className="modal-text">{intro}</p>}
         {children}
         {error && (

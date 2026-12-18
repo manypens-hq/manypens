@@ -31,7 +31,6 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 
 from manypens.core import events
-from manypens.core.db import insert_ignore
 from manypens.core.mcp_server import REQUEST_BYTES, Denied, Tools, new_server, tool_result
 from manypens.core.models import ACTOR_KEY, utcnow
 from manypens.core.permissions import Action, allowed
@@ -39,11 +38,11 @@ from manypens.core.quotas import Limit
 from manypens.core.values import kind_of
 from manypens.core.workspaces import NAME_MAX, checked_name
 
-from . import agent_edits, boardio, boards, guide, images, mcp_jobs, yupdate
+from . import agent_edits, boards, copying, guide, images, mcp_jobs, yupdate
 from .boardio import FORMAT
 from .events import IMAGE_UPLOADED
 from .limits import limits
-from .models import Board, BoardImage, BoardUpdate, Image
+from .models import Board, BoardImage, Image
 from .summary import counted
 from .tool import board_url
 
@@ -380,78 +379,37 @@ class BoardTools(Tools):
     async def copy_board(self, ctx: Context, board_id: str, name: str) -> CallToolResult:
         async def work(key, board):
             clean = _board_name(name)
-            limit = await run_in_threadpool(self._boards_limit, key)
-            await run_in_threadpool(self._room_before_copying, key, limit)
-            # As for reading: in the event loop only the state of the board, taken when the job's turn has come; the
-            # copy is built and checked in a worker process
             try:
-                copy = await mcp_jobs.read(key["parties"], mcp_jobs.copy_job, clean, board[2],
-                                           snapshot=lambda: self.hub.snapshot(board[0]))
+                copied = await copying.copy_board(
+                    self.app, source=board[0], source_images=board[2], workspace_id=key["workspace_id"], name=clean,
+                    parties=key["parties"], actor=self._actor(key), account_id=None, storing=self.storing)
+            except boards.TooManyBoards as exc:
+                raise self._too_many_boards(exc.limit) from None
+            except copying.TooLargeToCopy as exc:
+                what = "without its images" if exc.what == "document" else "with its images"
+                raise Denied("invalid", exc.limit.message or (
+                    f"The board is too large to copy: as a file {what} it takes {_mb(exc.size)}, at most "
+                    f"{_mb(exc.limit.value)} are allowed (as for an import). Nothing changed.")) from None
             except mcp_jobs.Busy as exc:
                 raise Denied("rate_limited", str(exc)) from None
             except mcp_jobs.TimedOut:
                 raise Denied("error", f"Copying the board took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was "
                              "stopped; nothing changed. Try again later.") from None
-
-            def store() -> Board:
-                with self.sessionmaker() as db:
-                    shown = db.scalars(select(Image).where(Image.id.in_(copy["images"]))).all()
-                    self._within_import_quotas(key, copy["document"], shown)
-                    self._make_room(db, key, limit)
-                    self.storing()
-                    new = Board(workspace_id=key["workspace_id"], name=clean, created_by=None)
-                    db.add(new)
-                    db.flush()
-                    if copy["elements"]:
-                        db.add(BoardUpdate(board_id=new.id, data=copy["update"]))
-                    for image in shown:  # the same images, shown by the copy as well (no new content)
-                        insert_ignore(db, BoardImage, board_id=new.id, image_id=image.id)
-                    db.commit()
-                    db.refresh(new)
-                    db.expunge(new)
-                boards.created(self.app, self._actor(key), new, copied_from=board[0])
-                return new
-
-            new = await run_in_threadpool(store)
-            count = copy["elements"]
+            new = copied.board
+            count = copied.elements
             text = (f'Board "{board[1]}" copied to the new board "{new.name}" (id {new.id}): '
-                    f'{counted(count, "element")}, {counted(len(copy["images"]), "image")}.')
-            if copy["skipped"]:
-                skipped = counted(copy["skipped"], "invalid element was", "invalid elements were")
+                    f'{counted(count, "element")}, {counted(copied.images, "image")}.')
+            if copied.skipped:
+                skipped = counted(copied.skipped, "invalid element was", "invalid elements were")
                 text += f" {skipped} left out, as in an export."
             text += " The copy has new element ids; read it with draw_read_board."
             url = self.link(new.id)
             text += " " + _where("the copy", new.name, url)
             structured = {"id": str(new.id), "name": new.name, "source": {"id": str(board[0]), "name": board[1]},
-                          "elements": count, "images": len(copy["images"]), "skipped": copy["skipped"]} | _url(url)
+                          "elements": count, "images": copied.images, "skipped": copied.skipped} | _url(url)
             return tool_result(text, structured), [str(new.id)]
 
         return await self.run(ctx, "draw_copy_board", Action.EDIT_CONTENT, board_id, work)
-
-    def _room_before_copying(self, key: dict, limit: Limit) -> None:
-        """Before the board is copied, which may take long: is there room for one more board (without a lock; the
-        transaction that stores the copy decides, _make_room)?"""
-        with self.sessionmaker() as db:
-            try:
-                boards.check_room(db, key["workspace_id"], limit)
-            except boards.TooManyBoards as exc:
-                raise self._too_many_boards(exc.limit) from None
-
-    def _within_import_quotas(self, key: dict, document: int, images: list) -> None:
-        """A copy counts like the import of the board as a file: the file without its images against the quota
-        draw.import_document_bytes, the file with its images (embedded as base64) against draw.import_bytes."""
-        settings = self.app.state.settings
-        whole = document + sum(len(json.dumps({i.id: {"mimeType": i.mime_type, "width": i.width,
-                                                       "height": i.height, "data": ""}}, separators=(",", ":")))
-                               + 4 * math.ceil(i.size / 3) for i in images)
-        for quota, built_in, size, what in (
-                (boardio.DOCUMENT_QUOTA, settings.import_document_max_bytes, document, "without its images"),
-                (boardio.IMPORT_QUOTA, settings.import_max_bytes, whole, "with its images")):
-            limit = self._quota(quota, built_in, key)
-            if size > limit.value:
-                raise Denied("invalid", limit.message or (
-                    f"The board is too large to copy: as a file {what} it takes {_mb(size)}, at most "
-                    f"{_mb(limit.value)} are allowed (as for an import). Nothing changed."))
 
     async def upload_image(self, ctx: Context, board_id: str, data: str, mime_type: str | None) -> CallToolResult:
         async def work(key, board):

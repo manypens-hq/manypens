@@ -16,6 +16,7 @@ from .adminlog import entry_json
 from .auth import Db, error, forget_sessions_of, require_admin, require_csrf, require_password_sign_in
 from .mail import smtp_configured
 from .models import ACTOR_ACCOUNT, Account, AdminAction, Membership, Session, Workspace
+from .registry import Tool
 from .workspaces import members_of
 
 log = logging.getLogger("manypens.admin")
@@ -35,16 +36,25 @@ def admin_account_json(a: Account) -> dict:
             "createdAt": a.created_at.isoformat()}
 
 
+def tool_title(tool: Tool) -> dict[str, str]:
+    """The display name of a tool per language, as GET /api/tools gives it; its name for a tool without pages."""
+    return dict(tool.interface.title) if tool.interface is not None and tool.interface.title else {"en": tool.name}
+
+
 @router.get("/workspaces")
 def list_all_workspaces(request: Request, db: Db, admin: Admin) -> dict:
     """List every workspace of the instance with its members and their roles, including workspaces the admin is
-    not a member of."""
+    not a member of. Per tool that holds content, the number of its items: in the field the tool names
+    ("<item>Count") and in `counts`, with the name and the display name of the tool, so that the web interface names
+    the items of every tool without knowing what they are."""
     # per tool its field and the number of its items per workspace (manypens.core.registry.Content)
-    counts = request.app.state.registry.counts(db)
+    counts = request.app.state.registry.tool_counts(db)
     rows = db.scalars(select(Workspace).order_by(Workspace.name, Workspace.created_at)).all()
     members = members_of(db)
     return {"workspaces": [{"id": str(w.id), "name": w.name, "createdAt": w.created_at.isoformat(),
-                            **{field: per_workspace.get(w.id, 0) for field, per_workspace in counts},
+                            **{field: per_workspace.get(w.id, 0) for _, field, per_workspace in counts},
+                            "counts": [{"tool": tool.name, "title": tool_title(tool),
+                                        "count": per_workspace.get(w.id, 0)} for tool, _, per_workspace in counts],
                             "members": members.get(w.id, [])} for w in rows]}
 
 

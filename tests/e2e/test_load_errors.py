@@ -27,7 +27,7 @@ from collections.abc import Callable
 
 import pytest
 from editor_helpers import BoardSetup, create_board
-from playwright.sync_api import Browser, Page, Route, expect
+from playwright.sync_api import Browser, Locator, Page, Route, expect
 
 from board_tools import login
 from conftest import ADMIN_PASSWORD, api_set_language, browser_login, interface_texts
@@ -38,6 +38,12 @@ POLICY = "This plan allows a few requests an hour."
 LIMITED = json.dumps({"detail": {"code": "rate_limited", "retryAfter": 30, "message": POLICY}})
 NOT_A_TOKEN = "x" * 43
 ADMIN = "admin@example.test"
+
+
+def expect_announced(message: Locator) -> None:
+    """The message is read out when it appears: it is an alert itself, or, as the heading of the page, which keeps the
+    role of a heading, it holds one."""
+    expect(message.locator("xpath=self::*[@role='alert'] | .//*[@role='alert']")).to_have_count(1)
 
 
 def signed_in(browser: Browser, setup: BoardSetup, email: str) -> Page:
@@ -319,7 +325,7 @@ def test_a_page_of_draw_that_cannot_load_offers_to_try_again(browser: Browser, f
     message = page.get_by_test_id("load-error")
     retry = page.get_by_test_id("load-retry")
     expect(message).to_have_text(texts["error.unknown"])
-    expect(message).to_have_attribute("role", "alert")
+    expect_announced(message)
     expect(message).to_have_class(re.compile(r"\berror\b"))
     # In the color of errors, not in the one of ordinary text
     colors = message.evaluate(
@@ -393,7 +399,9 @@ def test_another_board_starts_counting_its_attempts_anew(browser: Browser, fresh
     try:
         csrf = {"X-CSRF-Token": client.get("/api/session").json()["csrfToken"]}
         other = client.post(
-            f"/api/workspaces/{setup.workspace_id}/boards", json={"name": "Second board"}, headers=csrf
+            f"/api/workspaces/{setup.workspace_id}/boards",
+            json={"name": "Second board"},
+            headers=csrf,
         ).json()["id"]
     finally:
         client.close()
@@ -475,7 +483,7 @@ def test_a_workspace_that_fails_to_load_again_later_offers_to_try_again(browser:
     message = page.get_by_test_id("load-error")
     retry = page.get_by_test_id("load-retry")
     expect(message).to_have_text(texts["error.unknown"])
-    expect(message).to_have_attribute("role", "alert")
+    expect_announced(message)
     expect(message).to_have_class(re.compile(r"\berror\b"))
     expect(retry).to_have_text(texts["state.retry"])
     expect(form).to_have_count(0)

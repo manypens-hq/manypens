@@ -103,7 +103,7 @@ describe("Texts with a number", () => {
     expect(tCount("admin.accounts.confirmDisable", 1, { name: "Ben" })).toBe(
       "Ben created 1 valid access key. Disabling the account revokes it; agents using it lose access.");
     expect(tCount("admin.accounts.confirmDisable", 3, { name: "Ben" })).toMatch(/^Ben created 3 valid access keys\. .* revokes them;/);
-    expect(tCount("admin.workspaces.items", 1)).toBe("1 board");
+    expect(tCount("admin.workspaces.count", 1)).toBe("1 workspace");
     expect(adminDetailsText({ action: "core.account.disabled", details: { revoked_keys: 1 } })).toBe("1 access key revoked");
     setLanguage("de");
     const { de } = dictionaries;

@@ -6,6 +6,7 @@
 import { useMemo } from "react";
 import rough from "roughjs";
 import { getStroke } from "perfect-freehand";
+import { t } from "./i18n";
 import { nightColor, NIGHT_CANVAS, useDark } from "./theme";
 
 /** Shape of the pointer: an arrowhead without a shaft. Drawn with round corners (stroke in the fill color) and a
@@ -105,8 +106,8 @@ export function AuthScene() {
           <path key={`l${i}`} className="scene-part" style={{ animationDelay: `${280 + i * 60}ms` }} d={d} fill={tone("#8a6a1f")} opacity="0.7" />
         ))}
         <path className="scene-part" style={{ animationDelay: "780ms" }} d={art.scribble} fill={CORAL} opacity="0.9" />
-        <Cursor x={250} y={196} color={BLUE} name="Mira" delay={360} />
-        <Cursor x={470} y={402} color={CORAL} name="Agent" delay={940} />
+        <Cursor x={250} y={196} color={BLUE} name={t("scene.person")} delay={360} />
+        <Cursor x={470} y={402} color={CORAL} name={t("scene.agent")} delay={940} />
         {/* Selection frame around the note, as in the editor */}
         <g className="scene-part" style={{ animationDelay: "480ms" }}>
           <rect x="324" y="52" width="184" height="148" rx="2" fill="none" stroke={BLUE} strokeWidth="1.25" strokeDasharray="5 4" />

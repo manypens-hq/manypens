@@ -2,9 +2,11 @@
 question; the plaintext appears exactly once, in a dialog that only Done closes; editors and viewers are not offered
 the page, and the server refuses them its content."""
 
+import re
+
 import pytest
 from editor_helpers import create_board
-from playwright.sync_api import Browser, expect
+from playwright.sync_api import Browser, Route, expect
 from select_helpers import choose
 
 from conftest import api_set_language, browser_login, interface_texts
@@ -195,3 +197,36 @@ def test_disabling_an_account_names_it_in_the_action_log(browser: Browser, fresh
     anna.reload()
     expect(entry).to_contain_text(interface_texts("de")["log.reason.account_disabled"].replace("{name}", "Ben"))
     anna.context.close()
+
+
+@pytest.mark.parametrize(
+    ("view", "request_path", "content"),
+    [
+        ("keys", r"/keys$", "key-list-empty"),
+        ("log", r"/agent-log\?", "log-reload"),
+    ],
+)
+def test_the_page_shows_placeholders_while_its_list_loads(
+    browser: Browser, fresh_instance, view, request_path, content
+):
+    setup = create_board(fresh_instance, ("Anna",))
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    browser_login(page, setup.url, setup.emails["Anna"])
+    held: list[Route] = []
+    pattern = re.compile(re.escape(f"/api/workspaces/{setup.workspace_id}") + request_path)
+    page.route(pattern, lambda route: held.append(route))
+    page.goto(f"{setup.url}/w/{setup.workspace_id}/{view}")
+    # The shell with its sidebar and the head of the page stand, and in place of the list its placeholders
+    expect(page.locator(".sidebar")).to_be_visible()
+    expect(page.locator("main h1")).to_be_visible()
+    placeholder = page.locator("main [role=status]")
+    expect(placeholder).to_have_attribute("data-late", "true")
+    expect(placeholder).to_be_visible()
+    expect(page.get_by_test_id(content)).to_have_count(0)
+    for route in held:
+        route.continue_()
+    page.unroute(pattern)
+    expect(page.get_by_test_id(content)).to_be_visible()
+    expect(placeholder).to_have_count(0)
+    ctx.close()

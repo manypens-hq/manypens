@@ -7,10 +7,12 @@ buttons."""
 from __future__ import annotations
 
 import re
+import uuid
 
 import pytest
-from playwright.sync_api import Browser, Dialog, Page, expect
+from playwright.sync_api import Browser, Dialog, Page, Route, expect
 
+from manypens.projects.models import Task
 from projects.choices import choose, expect_options
 from projects.support import LiveClient, Person
 from projects.test_access import Scene, make_scene, start
@@ -482,3 +484,57 @@ def test_a_mission_with_one_task_done_is_named_in_the_singular(
     page = open_page(browser, live, scene, "viewer", f"/projects/p/{scene.project}")
     item = page.locator('[data-testid="check-item"][data-ref="M-2"]')
     expect(item.get_by_test_id("check-detail")).to_have_text("Its 1 task is done")
+
+
+# --- The state of a page that cannot be shown ----------------------------------------------------
+
+
+def test_a_page_that_cannot_be_shown_says_so_in_its_heading(
+    browser: Browser, live: LiveClient, scene: Scene
+) -> None:
+    page = open_page(
+        browser, live, scene, "editor", "/projects/m/00000000-0000-4000-8000-000000000000"
+    )
+    heading = page.get_by_role("heading", level=1)
+    expect(heading).to_have_count(1)
+    expect(heading).to_have_attribute("data-testid", "no-access")
+    expect(heading.get_by_role("alert")).to_have_text(
+        "This mission does not exist, or you have no access to it."
+    )
+
+    def down(route: Route) -> None:
+        route.fulfill(status=502, body="")
+
+    page.route(re.compile(re.escape(f"/api/projects/missions/{scene.mission['id']}") + "$"), down)
+    page.goto(f"/projects/m/{scene.mission['id']}")
+    heading = page.get_by_role("heading", level=1)
+    expect(heading).to_have_count(1)
+    expect(heading).to_have_attribute("data-testid", "load-failure")
+    expect(heading).not_to_be_empty()
+    page.unroute(re.compile(re.escape(f"/api/projects/missions/{scene.mission['id']}") + "$"))
+    page.get_by_role("button", name="Try again").click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text(scene.mission["title"])
+
+
+def test_the_backlog_shows_the_source_of_a_task_on_a_phone(
+    browser: Browser, live: LiveClient, scene: Scene
+) -> None:
+    with live.app.state.sessionmaker() as db:
+        task = db.get(Task, uuid.UUID(scene.tasks["T-1"]["id"]))
+        assert task is not None
+        task.source_ref = "ISSUE-4"
+        db.commit()
+    page = open_page(browser, live, scene, "editor", f"/projects/p/{scene.project}/backlog")
+    row = page.get_by_test_id("backlog-table").locator("[data-ref='T-1']")
+    # A wide window: the source in its column, after the number of the task
+    expect(row.locator("td.projects-source")).to_have_text("ISSUE-4")
+    expect(row.get_by_test_id("task-source")).to_be_hidden()
+    # A phone: the column would lie beyond the edge of the screen; the source stands below the
+    # title, in sight
+    page.set_viewport_size({"width": 390, "height": 900})
+    expect(row.locator("td.projects-source")).to_be_hidden()
+    below = row.get_by_test_id("task-source")
+    expect(below).to_have_text("ISSUE-4")
+    box = below.bounding_box()
+    assert box is not None
+    assert 0 <= box["x"] <= 390 - box["width"], box

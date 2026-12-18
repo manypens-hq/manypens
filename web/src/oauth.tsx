@@ -377,6 +377,7 @@ export function ConnectedApps() {
           {error}
         </p>
       )}
+      {!items && !error && <Loading shape="rows" />}
       {items && items.length === 0 && (
         <div data-testid="apps-empty">
           <EmptyState text={t("apps.none")} hint={t("apps.noneHint")} />
