@@ -324,7 +324,6 @@ DOCS_MODULES = {
 # when it collects a test whose module is in no group of its table.
 PYTHON_GROUPS: tuple[frozenset[str], ...] = (
     frozenset({  # 1
-        "projects/test_quiet_polling.py",
         "test_api_client.py",
         "test_board_quota.py",
         "test_check_clean.py",
@@ -407,6 +406,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_mcp_boundary.py",
         "test_mcp_read_slots.py",
         "test_moving_between_instances.py",
+        "test_oauth_registration.py",
         "test_package_workflows.py",
         "test_passwords_with_another_authentication.py",
         "test_public_interface.py",
@@ -478,7 +478,6 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_mcp_robust.py",
         "test_names_stored_before.py",
         "test_oauth_authorize.py",
-        "test_oauth_registration.py",
         "test_oauth_revocation.py",
         "test_oauth_storage.py",
         "test_oauth_tokens.py",
@@ -542,9 +541,10 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_server_svg_safety.py",
         "unit/test_setup_and_auth.py",
     }),
-    frozenset({  # 7: two long serial modules
+    frozenset({  # 7: two long serial modules and a long module of Projects
         "test_large_imports.py",
         "test_stop_during_long_work.py",
+        "projects/test_quiet_polling.py",
     }),
 )
 
