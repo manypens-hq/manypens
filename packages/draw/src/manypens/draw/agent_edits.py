@@ -69,7 +69,7 @@ class Result:
     hints: list[str] = field(default_factory=list)
 
 
-POINT_FORMAT = {"line": "[x, y]", "arrow": "[x, y]", "freehand": "[x, y] or [x, y, pressure 0–1]"}
+POINT_FORMAT = {"line": "[x, y]", "arrow": "[x, y]", "freehand": "[x, y] or [x, y, pressure 0–1]"}  # noqa: RUF001 (the en dash of the text)
 DEFAULT_PRESSURE = 0.5
 NO_FILL = ("line", "freehand", "arrow", "text", "image")  # fill is stored (format) but not drawn
 

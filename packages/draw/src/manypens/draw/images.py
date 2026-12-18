@@ -53,7 +53,7 @@ QUOTA = "draw.image_bytes"
 # ID in a path names no image; it is answered like an unknown one without a query (PostgreSQL cannot compare a text
 # with NUL).
 IMAGE_ID = re.compile(r"[0-9a-f]{64}")
-MAX_PIXELS = 40_000_000  # guard against decompression bombs (for example 8000 × 5000)
+MAX_PIXELS = 40_000_000  # guard against decompression bombs (for example 8000 x 5000)
 QUALITIES = (90, 85, 80, 75, 70)  # JPEG and WebP when re-encoding: the first one that fits the limit
 FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp",
            "MPO": "image/jpeg"}  # MPO: JPEG with additional frames (cameras, phones); the first frame is stored
@@ -210,7 +210,7 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
         board, _ = board_for(db, me, board_id, Action.EDIT_CONTENT)
         limit = request.app.state.quotas.limit(QUOTA, MAX_BYTES, workspace_id=board.workspace_id, account_id=me.id)
         # Return the database connection before waiting and re-encoding: otherwise 15 waiting uploads would hold all
-        # connections of the pool and every other request would stall (measured: 8–37 s from about 20 concurrent
+        # connections of the pool and every other request would stall (measured: 8-37 s from about 20 concurrent
         # uploads on).
         db.commit()
         return board.workspace_id, limit

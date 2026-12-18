@@ -347,7 +347,7 @@ def board_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], area
     svg = to_svg(visible, frame, image_data_urls({k: v for k, v in images.items() if k in wanted}), factor)
     png = resvg_py.svg_to_bytes(svg_string=svg, width=width, height=height, skip_system_fonts=True,
                                 font_files=textlayout.font_files(), font_family="Kalam", cursive_family="Kalam")
-    info = {"text": f"PNG {width}×{height} px, area x={num(frame['x'])}, y={num(frame['y'])}, "
+    info = {"text": f"PNG {width}×{height} px, area x={num(frame['x'])}, y={num(frame['y'])}, "  # noqa: RUF001 (the multiplication sign of the text)
                     f"width {num(frame['width'])}, height {num(frame['height'])} (board units), scale "
                     f"{num(factor)}, {counted(len(visible), 'element')}" + (
                     f"; scaled down: scale {num(scale)} was requested, the PNG is limited to {MAX_EDGE} px per edge "
@@ -359,7 +359,7 @@ def board_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], area
 
 def preview_png(els: list[dict], images: dict[str, tuple[Path | bytes, str]], max_width: int,
                 max_height: int) -> tuple[bytes, int, int]:
-    """PNG of the whole board, scaled down to fit into max_width × max_height pixels (never scaled up), on white;
+    """PNG of the whole board, scaled down to fit into max_width x max_height pixels (never scaled up), on white;
     the PNG, its width and its height. Unlike board_png the scale has no lower bound, so that a board of any extent
     fits into a small picture. RenderError if the board is empty."""
     box = union(els)
