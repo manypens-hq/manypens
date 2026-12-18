@@ -250,8 +250,8 @@ jobs:
     # tests/conftest.py, checked by tests/test_ci_workflow.py).
     name: Browser tests (${{ github.event_name == 'workflow_dispatch' && 'Chromium and Firefox' || 'Chromium' }}, ${{ matrix.database }}, ${{ matrix.group }}/6)
     runs-on: ubuntu-latest
-    # The groups are balanced to about 4.5 minutes of tests each in Chromium,
-    # and about 9.5 minutes in Chromium and Firefox (the full run, on
+    # The groups are balanced to about 5 minutes of tests each in Chromium,
+    # and about 10 minutes in Chromium and Firefox (the full run, on
     # PostgreSQL, the slower database); with the set-up, which installs the
     # browsers, the longest of these jobs took about 13 minutes in Chromium and
     # Firefox as measured on GitHub, and is expected to take about 6 minutes in
