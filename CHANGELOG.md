@@ -5,7 +5,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## Unreleased
+## 0.4.0
+
+ManyPens comes in packages per app: `manypens-core` (the platform),
+`manypens-draw` (the whiteboard), `manypens-projects` (projects, missions, and
+tasks), and the suite `manypens`, which installs all three as before.
+ManyPens Projects joins the open core under the AGPL. An installation of 0.3
+updated with pip needs one more step: see
+[From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 
 ### Added
 
@@ -15,8 +22,9 @@ release may change.
   `manypens-core` alone it is installed on its own. Coding agents start runs
   in the missions and tasks released to them, report, and ask over MCP (the
   tools `projects_*`); people answer in the dashboard under `/projects`, and
-  a main session plans and answers with a manager access. A database of an
-  earlier installation of Projects is migrated further from its revision.
+  a main session plans and answers with a manager access. Its MCP tools are
+  in [MCP](docs/mcp.md#the-tools-of-projects), its events (`projects.*`) in
+  [Extending ManyPens](docs/extending.md#events).
   See [Projects](docs/projects.md).
 - `allow_body(request, limit)` in `manypens.extensions`: a route of a tool that
   reads its body itself sets a larger limit for it than the 64 KiB of every
@@ -32,7 +40,11 @@ release may change.
   `pip install manypens`, `pipx install manypens`, and
   `uv tool install manypens` install the same as before. Each package
   carries its own license files and third-party notices. The Docker image
-  installs the wheels of all four.
+  installs the wheels of all four; an installation with Docker is updated
+  as before, with the new image. Removing only the suite from an environment
+  (`pip uninstall manypens`) removes the command `manypens` as well:
+  [Removing a part](docs/installation.md#removing-a-part) says how it comes
+  back.
 - **Updating from 0.3 needs one more step with pip.** An installation of 0.3
   updated with `pip install --upgrade manypens` loses its files; remove the
   old version first (`pip uninstall --yes manypens`) or use a new virtual
@@ -40,15 +52,13 @@ release may change.
   (`uv tool upgrade manypens`, `uv pip`) needs nothing more.
   [From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands, and
   the repair of an installation already updated.
-
-### Fixed
-
-- Projects: a long task description (up to 20,000 characters) could be
-  refused with 413 `body_too_large` when many of its characters take several
-  bytes in JSON (outside ASCII, or escaped): the routes with long texts read
-  their body under the limit of 64 KiB of every request. They now read it
-  themselves, after the session and the CSRF token are checked, with a limit
-  of their own that holds the longest texts their fields allow.
+- **An earlier installation of Projects** keeps its database, which is
+  migrated further from its revision. There a long task description
+  (up to 20,000 characters) could be refused with 413 `body_too_large` when
+  many of its characters take several bytes in JSON; the routes with long
+  texts now read their body themselves, after the session and the CSRF token
+  are checked, with a limit of their own that holds the longest texts their
+  fields allow.
 
 ### Internal
 

@@ -26,10 +26,17 @@ After 0.3.0:
 - Search across boards via MCP (find text in labels, texts and board names of
   a workspace; results with board, element and position)
 
-## Next: ManyPens Missions
+## Next: ManyPens 0.4.0 with Projects
 
-Planning and carrying out work together with agents: questions, approvals,
-and handing work over between sessions.
+0.4.0 comes in packages per app: `manypens-core` (the platform),
+`manypens-draw` (the whiteboard), `manypens-projects`, and the suite
+`manypens`, which installs all three as before. It brings ManyPens Projects
+into the open core, under the AGPL: planning and carrying out work together
+with agents, with projects, missions, and tasks; agents report and ask over
+MCP, and people or a main session answer, plan, and close. See
+[Projects](docs/projects.md).
+
+After 0.4.0:
 
 - Context for agents via MCP: agents fetch details, docs and decisions on
   demand ("what was decided about X, where is the doc, which board belongs to

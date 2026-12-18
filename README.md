@@ -75,7 +75,7 @@ it behind a reverse proxy with HTTPS: see
   invitation; read links to show a board to people without an account.
 - **Export and import:** PNG and SVG for pictures, and the open JSON format
   `manypens-board/v1` for the whole board.
-- **Self-hosted:** one Python package, one command to start, SQLite by
+- **Self-hosted:** one package to install, one command to start, SQLite by
   default, PostgreSQL with the extra `manypens[postgres]`. The interface
   comes in English and German.
 - **Extensible:** your own tools, sign-in, image storage, quotas, and event
@@ -140,6 +140,12 @@ color emoji and Chinese, Japanese, and Korean text. The MCP tools with signing
 in to them by OAuth, the board format, the commands, and the settings are
 stable; the HTTP API behind the web interface is internal and may change.
 [What is stable](docs/index.md#what-is-stable) has the details.
+
+0.4.0, the next version, comes in packages per app: `manypens-core`,
+`manypens-draw`, `manypens-projects`, and the suite `manypens`, which installs
+all three as before. It brings ManyPens Projects into the open core, under the
+AGPL. An installation of 0.3 updated with pip needs one more step:
+[From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands.
 
 ## Open source promise
 
