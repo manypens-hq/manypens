@@ -150,11 +150,12 @@ jobs:
   unit:
     # The number after the slash is the number of groups (PYTHON_GROUPS in
     # tests/conftest.py, checked by tests/test_ci_workflow.py).
-    name: Python tests (Python ${{ matrix.python-version }}, ${{ matrix.database }}, ${{ matrix.group }}/6)
+    name: Python tests (Python ${{ matrix.python-version }}, ${{ matrix.database }}, ${{ matrix.group }}/7)
     runs-on: ubuntu-latest
-    # The groups are balanced to about 6 minutes of tests each; with the set-up
-    # the longest of these jobs takes about 8 minutes as measured on GitHub (a
-    # little less in the run of a pull request). A limit is raised when a job
+    # The groups are balanced to about 9 minutes of tests each on PostgreSQL,
+    # the slower database, most of it in the serial tests; with the set-up the
+    # longest of these jobs is expected to take about 10 minutes (a little less
+    # in the run of a pull request, on SQLite). A limit is raised when a job
     # takes more than 75 % of it, and lowered when the longest job stays far
     # below that.
     timeout-minutes: 15
@@ -164,7 +165,7 @@ jobs:
         python-version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.12", "3.15"]' || '["3.12"]') }}
         database: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["postgresql", "sqlite"]' || '["sqlite"]') }}
         # The groups of PYTHON_GROUPS, the same in both sizes
-        group: [1, 2, 3, 4, 5, 6]
+        group: [1, 2, 3, 4, 5, 6, 7]
         # PostgreSQL only with Python 3.12 (in the slim run there is no such
         # job to leave out)
         exclude:
@@ -252,8 +253,9 @@ jobs:
     # The groups are balanced to about 4.5 minutes of tests each in Chromium,
     # and about 9.5 minutes in Chromium and Firefox (the full run, on
     # PostgreSQL, the slower database); with the set-up, which installs the
-    # browsers, the longest of these jobs is expected to take about 11 minutes
-    # in Chromium and Firefox, and about 6 minutes in Chromium alone.
+    # browsers, the longest of these jobs took about 13 minutes in Chromium and
+    # Firefox as measured on GitHub, and is expected to take about 6 minutes in
+    # Chromium alone.
     # A limit is raised when a job takes more than 75 % of it.
     timeout-minutes: 20
     strategy:
