@@ -15,9 +15,10 @@ htmlcov/
 
 # Node
 node_modules/
-# The built web interface: the shell and the bundle of Draw (web/scripts/build.mjs)
+# The built web interface: the shell and the bundles of Draw and Projects (web/scripts/build.mjs)
 packages/core/src/manypens/static/
 packages/draw/src/manypens/draw/static/
+packages/projects/src/manypens/projects/static/
 
 # Local configuration and secrets
 .env

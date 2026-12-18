@@ -269,6 +269,14 @@ def test_the_platform_goes_to_base_only_after_the_tools(database, tmp_path):
     assert refused.returncode == 2
     assert refused.stderr == (
         "manypens migrate: The tables of the tools refer to those of the platform: take the chain "
+        "of draw, projects to base first. Nothing changed.\n"
+    )
+    projects = manypens(database, tmp_path, "--to", "base", "--chain", "projects", "--yes")
+    assert projects.returncode == 0, projects.stdout + projects.stderr
+    still = manypens(database, tmp_path, "--to", "base", "--chain", "core", "--yes")
+    assert still.returncode == 2
+    assert still.stderr == (
+        "manypens migrate: The tables of the tools refer to those of the platform: take the chain "
         "of draw to base first. Nothing changed.\n"
     )
     draw = manypens(database, tmp_path, "--to", "base", "--chain", "draw", "--yes")
@@ -284,7 +292,12 @@ def test_the_platform_goes_to_base_only_after_the_tools(database, tmp_path):
     assert core.stdout.splitlines()[-1] == (
         "The database went back from revision core_0004 to no tables (base) (4 migrations undone)."
     )
-    assert versions(database) == {"alembic_version": [], "draw_alembic_version": [], "tables": []}
+    assert versions(database) == {
+        "alembic_version": [],
+        "draw_alembic_version": [],
+        "projects_alembic_version": [],
+        "tables": [],
+    }
     forward = manypens(database, tmp_path)
     assert forward.returncode == 0, forward.stdout + forward.stderr
     assert versions(database)["alembic_version"] == ["core_0004"]
@@ -302,6 +315,8 @@ def test_every_account_and_board_is_named_before_the_start_revisions_go(database
         ).returncode
         == 0
     )
+    projects = manypens(database, tmp_path, "--to", "base", "--chain", "projects", "--yes")
+    assert projects.returncode == 0, projects.stdout + projects.stderr
     core = manypens(database, tmp_path, "--to", "base", "--chain", "core", "--yes")
     assert core.returncode == 2
     assert "  core_0001: deletes 1 account, 1 workspace" in core.stdout.splitlines()
@@ -313,7 +328,10 @@ def test_every_account_and_board_is_named_before_the_start_revisions_go(database
         (
             ["--to", "core_0009"],
             "No chain of migrations has the revision core_0009 (core: core_0001, "
-            "core_0002, core_0003, core_0004; draw: draw_0001, draw_0002)",
+            "core_0002, core_0003, core_0004; draw: draw_0001, draw_0002; projects: "
+            "projects_0001, projects_0002, projects_0003, projects_0004, projects_0005, "
+            "projects_0006, projects_0007, projects_0008, projects_0009, projects_0010, "
+            "projects_0011, projects_0012, projects_0013, projects_0014)",
         ),
         (
             ["--to", "core_0001", "--chain", "draw"],
@@ -322,11 +340,11 @@ def test_every_account_and_board_is_named_before_the_start_revisions_go(database
         (
             ["--to", "base"],
             "--to base needs --chain with the name of the chain whose tables go "
-            "(chains: core, draw)",
+            "(chains: core, draw, projects)",
         ),
         (
             ["--to", "base", "--chain", "boards"],
-            "There is no chain of migrations named boards (chains: core, draw)",
+            "There is no chain of migrations named boards (chains: core, draw, projects)",
         ),
         (["--chain", "draw"], "--chain, --yes, and --discard go with --to"),
         (["--yes"], "--chain, --yes, and --discard go with --to"),
@@ -413,7 +431,7 @@ def test_an_extension_that_says_what_it_deletes_goes_back(database, tmp_path):
 
 
 def test_a_chain_without_tables_and_a_revision_between_from_base(database, tmp_path):
-    for args in (("--chain", "draw"), ("--chain", "core")):
+    for args in (("--chain", "draw"), ("--chain", "projects"), ("--chain", "core")):
         assert manypens(database, tmp_path, "--to", "base", *args, "--yes").returncode == 0
     same = manypens(database, tmp_path, "--to", "base", "--chain", "draw")
     assert (
@@ -428,7 +446,7 @@ def test_a_chain_without_tables_and_a_revision_between_from_base(database, tmp_p
 
 
 def test_a_tool_is_not_migrated_before_the_platform_has_tables(database, tmp_path):
-    for args in (("--chain", "draw"), ("--chain", "core")):
+    for args in (("--chain", "draw"), ("--chain", "projects"), ("--chain", "core")):
         assert manypens(database, tmp_path, "--to", "base", *args, "--yes").returncode == 0
     proc = manypens(database, tmp_path, "--to", "draw_0001")
     assert proc.returncode == 2
@@ -442,7 +460,10 @@ def test_a_tool_is_not_migrated_before_the_platform_has_tables(database, tmp_pat
 def test_the_platform_stays_while_a_tool_that_is_not_installed_has_tables(database, tmp_path):
     site = str(notes_site(tmp_path, declared=True))
     assert manypens(database, tmp_path, PYTHONPATH=site).returncode == 0
-    assert manypens(database, tmp_path, "--to", "base", "--chain", "draw", "--yes").returncode == 0
+    for chain in ("draw", "projects"):
+        assert (
+            manypens(database, tmp_path, "--to", "base", "--chain", chain, "--yes").returncode == 0
+        )
     proc = manypens(
         database, tmp_path, "--to", "base", "--chain", "core", "--yes"
     )  # without the notes

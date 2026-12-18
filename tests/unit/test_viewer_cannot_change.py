@@ -168,7 +168,10 @@ def test_every_changing_endpoint_is_covered():
     # Cross-check: the route table is really read (otherwise the test would always pass)
     assert {("PATCH", "/api/boards/{id}"), ("POST", "/api/boards/{id}/import"),
             ("DELETE", "/api/workspaces/{id}/members/{id}"), ("PATCH", "/api/admin/accounts/{id}")} <= found
-    missing = found - covered - exempt
+    # The routes of ManyPens Projects: tests/projects/test_reports.py sends each of them as a viewer
+    # and as someone outside the workspace, tied to the route table in the same way
+    projects = {(m, p) for m, p in found if p.startswith("/api/projects/")}
+    missing = found - covered - exempt - projects
     assert not missing, f"changing endpoints without a negative test: {sorted(missing)}"
 
 

@@ -1,6 +1,7 @@
 """The packages: manypens-core carries the platform with the built shell of the web interface and the migrations,
-manypens-draw the whiteboard with its bundle, the schema, the fonts, and its migrations, and the suite manypens holds
-no files and installs both. The installed wheels run without Node.js and without the checkout.
+manypens-draw the whiteboard with its bundle, the schema, the fonts, and its migrations, manypens-projects Projects
+with its bundle, the texts of its start prompt, and its migrations, and the suite manypens holds no files and installs
+them all. The installed wheels run without Node.js and without the checkout.
 
 Every package is built from its directory (packages/<name>): the wheel from the checkout (the build hook builds the
 part of the web interface of the package with npm) and from the source distribution (which carries the built part and
@@ -60,12 +61,18 @@ VERSION = tomllib.loads((ROOT / "packages" / "core" / "pyproject.toml").read_tex
     "version"
 ]
 # The packages: name -> directory in the repository, and the part of the web interface its build hook builds
-DIRECTORIES = {"manypens-core": "packages/core", "manypens-draw": "packages/draw", "manypens": "packages/suite"}
-PARTS = {"manypens-core": "core", "manypens-draw": "draw"}
+DIRECTORIES = {
+    "manypens-core": "packages/core",
+    "manypens-draw": "packages/draw",
+    "manypens-projects": "packages/projects",
+    "manypens": "packages/suite",
+}
+PARTS = {"manypens-core": "core", "manypens-draw": "draw", "manypens-projects": "projects"}
 SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
 EXAMPLE = json.loads((ROOT / "schema" / "examples" / "example-board.json").read_text(encoding="utf-8"))
 CORE_SOURCE = ROOT / "packages" / "core" / "src" / "manypens"
 DRAW_SOURCE = ROOT / "packages" / "draw" / "src" / "manypens" / "draw"
+PROJECTS_SOURCE = ROOT / "packages" / "projects" / "src" / "manypens" / "projects"
 HEAD = ScriptDirectory(str(CORE_SOURCE / "core" / "migrations")).get_current_head()
 ASSET = re.compile(r'(?:src|href)="/(assets/[^"]+)"')
 NOTICES = "THIRD_PARTY_NOTICES.md"
@@ -137,8 +144,9 @@ def sdist_files(sdist: Path) -> dict[str, bytes]:
 
 def test_the_wheels_carry_the_web_interface_schema_fonts_and_migrations(packages):
     core, draw = wheel_files(packages["manypens-core"]["wheel"]), wheel_files(packages["manypens-draw"]["wheel"])
-    files = core | draw  # installed together, as the suite installs them
-    assert not set(core) & set(draw)
+    projects = wheel_files(packages["manypens-projects"]["wheel"])
+    files = core | draw | projects  # installed together, as the suite installs them
+    assert not set(core) & set(draw) and not set(core) & set(projects) and not set(draw) & set(projects)
     names = set(files)
     index = core["manypens/static/index.html"].decode()
     assert "<title>ManyPens</title>" in index
@@ -154,9 +162,15 @@ def test_the_wheels_carry_the_web_interface_schema_fonts_and_migrations(packages
     entry = draw["manypens/draw/static/draw.js"].decode()
     for asset in re.findall(r'new URL\(`(assets/[^`]+)`', entry):
         assert f"manypens/draw/static/{asset}" in draw, asset
+    # The bundle of Projects and the texts of its start prompt, which the Python package reads
+    for bundled in ("projects.js", "projects.css", "start-prompt.json"):
+        assert f"manypens/projects/static/{bundled}" in projects, bundled
+    texts = json.loads(projects["manypens/projects/static/start-prompt.json"])
+    assert {"de", "en"} <= set(texts), sorted(texts)
     # The handwriting font once in the web interface: in the build of the shell, which Draw takes it from
     kalam = (ROOT / "assets" / "fonts" / "Kalam-Regular.ttf").read_bytes()
-    built_kalam = [n for n in names if n.startswith(("manypens/static/", "manypens/draw/static/"))
+    built_kalam = [n for n in names if n.startswith(("manypens/static/", "manypens/draw/static/",
+                                                     "manypens/projects/static/"))
                    and files[n] == kalam]
     assert len(built_kalam) == 1 and built_kalam[0].startswith("manypens/static/assets/"), built_kalam
 
@@ -176,15 +190,22 @@ def test_the_wheels_carry_the_web_interface_schema_fonts_and_migrations(packages
     assert draw_migrations
     for source in draw_migrations:
         assert f"manypens/draw/migrations/{source.name}" in draw, source.name
+    projects_migrations = list((PROJECTS_SOURCE / "migrations").glob("*.py"))
+    assert projects_migrations
+    for source in projects_migrations:
+        assert f"manypens/projects/migrations/{source.name}" in projects, source.name
     assert "manypens/py.typed" in core
     assert "manypens/core/migrate.py" in core and "manypens/core/resources.py" in core
     # The package manypens is shared: its __init__.py, which extends its path over every package that adds to it, is
-    # part of manypens-core alone; manypens-draw adds manypens/draw and nothing else
+    # part of manypens-core alone; manypens-draw adds manypens/draw and nothing else, manypens-projects
+    # manypens/projects
     assert "manypens/__init__.py" in core
     assert all(n.startswith(("manypens/draw/", f"{top('manypens-draw')}.dist-info/")) for n in draw), sorted(draw)
-    assert not [n for n in core if n.startswith("manypens/draw/")]
+    assert all(n.startswith(("manypens/projects/", f"{top('manypens-projects')}.dist-info/")) for n in projects), (
+        sorted(projects))
+    assert not [n for n in core if n.startswith(("manypens/draw/", "manypens/projects/"))]
 
-    for name, wheel in (("manypens-core", core), ("manypens-draw", draw)):
+    for name, wheel in (("manypens-core", core), ("manypens-draw", draw), ("manypens-projects", projects)):
         info = f"{top(name)}.dist-info"
         metadata = email.parser.Parser().parsestr(wheel[f"{info}/METADATA"].decode())
         assert metadata["Name"] == name and metadata["Version"] == VERSION
@@ -209,7 +230,9 @@ def test_the_wheels_carry_the_web_interface_schema_fonts_and_migrations(packages
     assert "\n### react " in notices["manypens-core"] and "\n### react " not in notices["manypens-draw"]
     # The client of the realtime channel is in the bundle of Draw alone; roughjs is in both, the shell draws sketches
     assert "\n### y-websocket " in notices["manypens-draw"] and "\n### y-websocket " not in notices["manypens-core"]
-    assert all("\n### roughjs " in text for text in notices.values())
+    assert all("\n### roughjs " in notices[name] for name in ("manypens-core", "manypens-draw"))
+    # The bundle of Projects takes React and the rest from the shell: it brings no browser package of its own
+    assert not [package for package in bundled if f"\n### {package} " in notices["manypens-projects"]]
     # The fonts travel with their license texts, which the notices repeat
     for text in ("OFL.txt", "OFL-SchibstedGrotesk.txt", "OFL-GeistMono.txt", "fallback/OFL.txt"):
         license_text = draw[f"manypens/draw/fonts/{text}"].decode()
@@ -218,15 +241,16 @@ def test_the_wheels_carry_the_web_interface_schema_fonts_and_migrations(packages
     assert "Kalam" in notices["manypens-core"]  # the fonts of the shell
 
     # Nothing else: the package and its metadata, no sources of the web interface, no development files.
-    for name, wheel in (("manypens-core", core), ("manypens-draw", draw)):
+    for name, wheel in (("manypens-core", core), ("manypens-draw", draw), ("manypens-projects", projects)):
         info = f"{top(name)}.dist-info"
         assert all(n.startswith(("manypens/", f"{info}/")) for n in wheel), sorted(wheel)[:20]
     unwanted = re.compile(r"(^|/)(tests|scripts|web|node_modules|\.dev|__pycache__)/|\.(ts|tsx|map|pyc)$")
     assert not [n for n in names if unwanted.search(n)]
     assert not [n for n in names if n.startswith("manypens/") and not n.startswith(
         ("manypens/static/", "manypens/draw/static/", "manypens/draw/schema/", "manypens/draw/fonts/",
-         "manypens/core/migrations/", "manypens/draw/migrations/"))
-        and not re.fullmatch(r"manypens/((core|draw)/)?[a-z_]+\.(py|json|typed)", n)]
+         "manypens/core/migrations/", "manypens/draw/migrations/", "manypens/projects/static/",
+         "manypens/projects/migrations/"))
+        and not re.fullmatch(r"manypens/((core|draw|projects)/)?[a-z_]+\.(py|json|typed)", n)]
 
 
 def test_the_wheel_of_the_suite_holds_its_metadata_and_requires_the_packages_in_its_version(packages):
@@ -246,12 +270,14 @@ def test_the_wheel_of_the_suite_holds_its_metadata_and_requires_the_packages_in_
     assert metadata.get_all("Requires-Dist") == [
         f"manypens-core=={VERSION}",
         f"manypens-draw=={VERSION}",
+        f"manypens-projects=={VERSION}",
         f"manypens-core[postgres]=={VERSION}; extra == 'postgres'",
     ]
     assert metadata.get_all("Provides-Extra") == ["postgres"]
-    draw = email.parser.Parser().parsestr(
-        wheel_files(packages["manypens-draw"]["wheel"])[f"{top('manypens-draw')}.dist-info/METADATA"].decode())
-    assert f"manypens-core=={VERSION}" in draw.get_all("Requires-Dist")
+    for tool in ("manypens-draw", "manypens-projects"):
+        metadata = email.parser.Parser().parsestr(
+            wheel_files(packages[tool]["wheel"])[f"{top(tool)}.dist-info/METADATA"].decode())
+        assert f"manypens-core=={VERSION}" in metadata.get_all("Requires-Dist"), tool
     core = email.parser.Parser().parsestr(
         wheel_files(packages["manypens-core"]["wheel"])[f"{top('manypens-core')}.dist-info/METADATA"].decode())
     assert not [r for r in core.get_all("Requires-Dist") if r.startswith("manypens")]
@@ -267,6 +293,8 @@ SDIST_TOP_LEVEL = {
                       "pyproject.toml", "src"},
     "manypens-draw": {".gitignore", "LICENSE", "PKG-INFO", "README.md", NOTICES, "TRADEMARKS.md", "hatch_build.py",
                       "pyproject.toml", "src"},
+    "manypens-projects": {".gitignore", "LICENSE", "PKG-INFO", "README.md", NOTICES, "TRADEMARKS.md",
+                          "hatch_build.py", "pyproject.toml", "src"},
     "manypens": {".gitignore", "LICENSE", "PKG-INFO", "README.md", "hatch_build.py", "pyproject.toml"},
 }
 
@@ -333,6 +361,9 @@ def test_the_sdist_holds_the_files_of_its_directory_the_built_part_and_the_copie
     if name == "manypens-draw":
         for bundled in ("draw.js", "draw.css"):
             assert f"src/manypens/draw/static/{bundled}" in names, bundled
+    if name == "manypens-projects":
+        for bundled in ("projects.js", "projects.css", "start-prompt.json"):
+            assert f"src/manypens/projects/static/{bundled}" in names, bundled
     unwanted = re.compile(r"(^|/)(node_modules|\.dev|\.venv|\.git|dist|__pycache__|web|tests)/"
                           r"|\.(map|pyc|tsbuildinfo)$")
     assert not [n for n in names if unwanted.search(n)]
@@ -455,7 +486,7 @@ def test_the_packages_pass_the_check_of_the_package_workflow(packages):
     files = [str(packages[name][kind]) for name in DIRECTORIES for kind in ("wheel", "sdist", "wheel_from_sdist")]
     r = run([uv(), "tool", "run", tool, "check", "--strict", *files], cwd=packages["tmp"], env=build_env(NO_COLOR="1"))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
-    assert r.stdout.count("PASSED") == 9, r.stdout
+    assert r.stdout.count("PASSED") == 3 * len(DIRECTORIES), r.stdout
 
 
 def test_the_builds_leave_no_temporary_directory(packages):
@@ -484,7 +515,7 @@ def hooks_in(files: dict[str, bytes]) -> dict[str, list[str]]:
 
 def test_no_package_carries_the_interfaces_for_the_tests(packages):
     assert TEST_HOOKS == ["__manypensElements", "__manypensMeasure", "__manypensProbe"]
-    parts = ("manypens/static/", "manypens/draw/static/")
+    parts = ("manypens/static/", "manypens/draw/static/", "manypens/projects/static/")
     for name in PARTS:
         for wheel in ("wheel", "wheel_from_sdist"):
             files = wheel_files(packages[name][wheel])
@@ -514,17 +545,18 @@ def test_the_test_build_has_the_interfaces_for_the_tests_and_otherwise_the_same_
 
 
 def test_a_part_of_the_build_writes_only_its_own_directory(tmp_path):
-    """The build of a package builds its part alone (--part): the shell for manypens-core, Draw for manypens-draw."""
-    for part, place in (("core", "static"), ("draw", "draw/static")):
+    """The build of a package builds its part alone (--part): the shell for manypens-core, Draw for manypens-draw,
+    Projects for manypens-projects."""
+    for part, place in (("core", "static"), ("draw", "draw/static"), ("projects", "projects/static")):
         out = tmp_path / part
         r = run(["node", "scripts/build.mjs", "--part", part, "--outDir", str(out), "--sourcemap", "false"],
                 cwd=ROOT / "web")
         assert r.returncode == 0, r.stderr[-3000:]
         written = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
         assert written and all(name.startswith(f"{place}/") for name in written), (part, sorted(written)[:5])
-    r = run(["node", "scripts/build.mjs", "--part", "projects", "--outDir", str(tmp_path / "x")], cwd=ROOT / "web")
+    r = run(["node", "scripts/build.mjs", "--part", "board", "--outDir", str(tmp_path / "x")], cwd=ROOT / "web")
     assert r.returncode == 2
-    assert "build.mjs: no part projects; the parts are core, draw" in r.stderr
+    assert "build.mjs: no part board; the parts are core, draw, projects" in r.stderr
 
 
 def fake_tools(directory: Path, *names: str) -> Path:
@@ -640,7 +672,7 @@ def test_the_installed_wheels_run_without_node_and_without_the_checkout(packages
     assert r.returncode == 0, r.stderr[-2000:]
     # The suite with the wheels of its packages, as the package index would give them to it
     suite = str(packages["manypens"]["wheel"]) + ("" if database is None else "[postgres]")
-    wheels = [str(packages[name]["wheel"]) for name in ("manypens-core", "manypens-draw")]
+    wheels = [str(packages[name]["wheel"]) for name in ("manypens-core", "manypens-draw", "manypens-projects")]
     r = run([uv(), "pip", "install", "--python", str(python), "--constraint", str(constraints), suite, *wheels],
             cwd=work, env=build_env(PATH=str(venv / "bin")))
     assert r.returncode == 0, r.stderr[-3000:]
@@ -663,9 +695,10 @@ def test_the_installed_wheels_run_without_node_and_without_the_checkout(packages
     assert package.is_relative_to(venv.resolve()), used
     assert Path(used["directory"]).resolve() == package / "core" / "migrations", used
     assert Path(used["env.py"]).resolve() == package / "core" / "migrations" / "env.py", used
-    assert used["chains"] == ["core", "draw"], used
+    assert used["chains"] == ["core", "draw", "projects"], used
     assert used["revisions"] and all(Path(r).resolve().is_relative_to(package) for r in used["revisions"]), used
-    assert any(Path(r).resolve().is_relative_to(package / "draw" / "migrations") for r in used["revisions"]), used
+    for tool in ("draw", "projects"):
+        assert any(Path(r).resolve().is_relative_to(package / tool / "migrations") for r in used["revisions"]), used
     assert not [m for m in used["modules"] if Path(m).resolve().is_relative_to(ROOT)], used["modules"]
     if database is None:
         with sqlite3.connect(data / "manypens.sqlite3") as conn:
@@ -728,13 +761,16 @@ def check_the_running_application(url: str, venv: Path, used_file: Path, log: Pa
         r = httpx.get(f"{url}/{name}", timeout=10)
         assert (r.status_code, r.text) == (200, marker), name
     assert httpx.get(f"{url}/boards/some-board", timeout=10).content == page.content  # a page of the web client
-    # The bundle of Draw, from its package in the virtual environment
-    (draw,) = httpx.get(f"{url}/api/tools", timeout=10).json()["tools"]
-    assert draw["name"] == "draw" and draw["entry"] == "/assets/tools/draw/draw.js", draw
-    for address in (draw["entry"], *draw["css"]):
-        r = httpx.get(f"{url}{address}", timeout=10)
-        assert r.status_code == 200, address
-        assert r.content == (site / "draw" / "static" / address.removeprefix("/assets/tools/draw/")).read_bytes()
+    # The bundles of Draw and Projects, each from its package in the virtual environment
+    tools = httpx.get(f"{url}/api/tools", timeout=10).json()["tools"]
+    assert [tool["name"] for tool in tools] == ["draw", "projects"], tools
+    for tool in tools:
+        name = tool["name"]
+        assert tool["entry"] == f"/assets/tools/{name}/{name}.js", tool
+        for address in (tool["entry"], *tool["css"]):
+            r = httpx.get(f"{url}{address}", timeout=10)
+            assert r.status_code == 200, address
+            assert r.content == (site / name / "static" / address.removeprefix(f"/assets/tools/{name}/")).read_bytes()
 
     setup_key = re.search(r"Setup key[^:]*: (\S+)", log.read_text()).group(1)
     client = api_client(url)

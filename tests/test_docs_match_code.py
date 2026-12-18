@@ -647,7 +647,7 @@ def test_no_page_and_no_workflow_installs_dependencies_from_the_test_index() -> 
     # pip takes a pre-release only if the index has no final release
     page = read("development.md")
     # The packages of ManyPens, each with the version, and nothing else from the test instance
-    packages = ["manypens", "manypens-core", "manypens-draw"]
+    packages = ["manypens", "manypens-core", "manypens-draw", "manypens-projects"]
     assert (
         f"pip download --no-deps --index-url https://{TEST_INDEX}/ --dest ~/manypens-trial "
         + " ".join(f'"{package}==$version"' for package in packages)
@@ -680,7 +680,7 @@ RELEASE_UPLOAD_BLOCK = (
 )
 # The packages of a release in the order of the upload, as their files name them: the suite last,
 # so that the index never offers it before the packages it requires
-RELEASE_PACKAGES = ["manypens_core", "manypens_draw", "manypens"]
+RELEASE_PACKAGES = ["manypens_core", "manypens_draw", "manypens_projects", "manypens"]
 # The commands that check the files of a release before they are uploaded
 RELEASE_CHECKS = (
     '(cd "$release" && shasum -a 256 --check --strict SHA256SUMS)',
@@ -1198,14 +1198,17 @@ RELEASE_COMMAND_CHANGES = [
     (
         "a package left out",
         "page",
+        "package in manypens_core manypens_draw manypens_projects manypens; do\n"
+        '     files+=("$release',
         'package in manypens_core manypens_draw manypens; do\n     files+=("$release',
-        'package in manypens_core manypens; do\n     files+=("$release',
     ),
     (
         "the suite before its packages",
         "page",
-        'package in manypens_core manypens_draw manypens; do\n     files+=("$release',
-        'package in manypens manypens_core manypens_draw; do\n     files+=("$release',
+        "package in manypens_core manypens_draw manypens_projects manypens; do\n"
+        '     files+=("$release',
+        "package in manypens manypens_core manypens_draw manypens_projects; do\n"
+        '     files+=("$release',
     ),
     (
         "SHA256SUMS checked as a package",

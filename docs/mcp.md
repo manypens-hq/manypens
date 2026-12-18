@@ -525,6 +525,43 @@ stored again without its metadata. Returns `{imageId, mimeType, width,
 height, size}`; show the image with an element
 `{"type": "image", "imageId": …, "x": …, "y": …, "width": …, "height": …}`.
 
+## The tools of Projects
+
+ManyPens Projects adds its own tools, each starting with `projects_`. They are
+not divided by the role of the key but by the access a key has in a project:
+a worker access works in the missions and tasks released to it, a manager
+access (the main session of a project) plans, releases, answers, and closes.
+[Projects](projects.md) describes the accesses, runs, reports, questions, and
+answers; the description each tool gives the agent over MCP is the reference
+for its arguments.
+
+| Tool | Access | What it does |
+|---|---|---|
+| `projects_start` | worker | Starts a run in the mission or task its start prompt names; returns the token of the run. |
+| `projects_context` | worker | Reads the context of the run: the task, or the mission with its tasks. |
+| `projects_report` | worker | Reports the start, progress, a blocker, the resumption, or the result. |
+| `projects_ask` | worker | Asks a question, with up to three suggested answers. |
+| `projects_focus` | worker | Names the tasks of the mission a mission run works on. |
+| `projects_poll` | worker | Returns the answers and messages that wait for the run, and when to ask again. |
+| `projects_ack` | worker | Confirms the answers and messages the run picked up. |
+| `projects_get` | worker | Reads a question or a message of the run again. |
+| `projects_overview` | manager | The missions and tasks of the project with their status. |
+| `projects_read` | manager | The history of a mission or a task. |
+| `projects_send` | manager | Sends a message to a mission or a task. |
+| `projects_create_mission` | manager | Creates a mission. |
+| `projects_create_task` | manager | Creates a task, in a mission or in none. |
+| `projects_update_mission` | manager | Changes the title, the goal, the notes, the branch, or the pull request of a mission. |
+| `projects_update_task` | manager | Changes the title, the description, the notes, the branch, or the pull request of a task. |
+| `projects_move_task` | manager | Moves a task to another project of the workspace. |
+| `projects_assign` | manager | Moves tasks into a mission or out of it. |
+| `projects_release` | manager | Releases a mission or a task to a worker access. |
+| `projects_start_prompt` | manager | The start prompt of a coding session in a mission or a task. |
+| `projects_withdraw` | manager | Ends the release of a mission or a task to a worker access. |
+| `projects_set_state` | manager | Closes a mission or a task, or opens it again. |
+| `projects_inbox` | manager | What is new in the projects of the key. |
+| `projects_answer` | manager | Answers a question that waits for the main session. |
+| `projects_escalate` | manager | Hands a question on to people. |
+
 ## Links to boards
 
 `draw_create_board`, `draw_copy_board`, `draw_rename_board`,

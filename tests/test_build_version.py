@@ -593,7 +593,7 @@ def test_pyproject_without_exactly_one_version_line_in_project_is_refused(text: 
 
 def test_the_packages_of_this_repository_have_their_version_line_in_project_and_pin_it() -> None:
     files = build_version.package_files(ROOT)
-    assert [file.parent.name for file in files] == ["core", "draw", "suite"]
+    assert [file.parent.name for file in files] == ["core", "draw", "projects", "suite"]
     version = build_version.project_version(ROOT)
     assert_valid(version)
     pins = 0
@@ -604,7 +604,8 @@ def test_the_packages_of_this_repository_have_their_version_line_in_project_and_
         changed = build_version.with_version(text, "9.9.9.dev1+g0123456789ab")
         assert changed.replace("9.9.9.dev1+g0123456789ab", version) == text
         pins += len(build_version.PIN.findall(text))
-    assert pins == 4  # draw on core; the suite on core, on draw, and on core with its extra
+    # draw and projects on core; the suite on core, on draw, on projects, and on core with its extra
+    assert pins == 6
 
 
 def test_the_files_are_named_and_sorted_as_the_build_and_sort_name_them() -> None:

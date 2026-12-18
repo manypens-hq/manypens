@@ -80,8 +80,8 @@
 #                          "install" section; uv installs it if it is missing.
 #   MP_TEST_INSTALL_PACKAGES=suite
 #                          what the "install" section installs: suite (the
-#                          package manypens with everything), core+draw, or
-#                          core (the platform alone).
+#                          package manypens with everything), core+draw,
+#                          core+projects, or core (the platform alone).
 #   MP_TEST_ZSH=required   fail instead of skipping the tests that run the
 #                          commands of the documentation in zsh when zsh is
 #                          missing; the continuous integration sets it in the
@@ -255,6 +255,9 @@ if selected lint; then
         run uv run --no-sync ruff format --check .
         run uv run --no-sync ruff check "${STRICT_SRC_PATHS[@]}"
         run uv run --no-sync ruff format --check "${STRICT_SRC_PATHS[@]}"
+        run uv run --no-sync ruff check --extend-select S "${SECURITY_LINT_PATHS[@]}"
+        run uv run --no-sync ruff check --extend-select S --ignore "$SECURITY_TEST_IGNORES" \
+            "${SECURITY_LINT_TEST_PATHS[@]}"
         run uv run --no-sync ruff check --config ruff-baseline.toml "${BASELINE_LINT_PATHS[@]}"
         run uv run --no-sync ruff format --check --config ruff-baseline.toml "${BASELINE_FORMAT_PATHS[@]}"
         run uv run --no-sync mypy

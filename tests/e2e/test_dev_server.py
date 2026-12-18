@@ -62,7 +62,7 @@ def test_npm_run_dev_starts_and_opens_a_board(browser, fresh_instance, dev_serve
     page_source = httpx.get(dev_server).text
     assert '<script type="module" src="/@vite/client"></script>' in page_source
     # The API answers through it, from the application
-    assert [t["name"] for t in httpx.get(f"{dev_server}/api/tools").json()["tools"]] == ["draw"]
+    assert [t["name"] for t in httpx.get(f"{dev_server}/api/tools").json()["tools"]] == ["draw", "projects"]
 
     setup = create_board(fresh_instance, ("Anna",))
     c = setup.client()

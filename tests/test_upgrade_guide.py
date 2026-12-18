@@ -46,8 +46,7 @@ def test_the_guide_says_what_the_check_runs_and_finds() -> None:
     assert "`uv tool upgrade manypens`" in section
     assert "`pipx reinstall manypens`" in section
     assert "`pipx upgrade\nmanypens` in a pipx that installs with pip" in section
-    assert "`ModuleNotFoundError: No module named 'manypens'`" in section
-    assert "(or `'manypens.cli'`)" in section
+    assert "`ModuleNotFoundError: No module named 'manypens.cli'`" in section
     assert set(check.WAYS) == {"pip", "uv", "repair", "uv-tool", "pipx", "pipx-uv", "removed"}
 
 
@@ -70,7 +69,12 @@ def test_a_block_the_guide_does_not_have_stops_the_check() -> None:
 def test_the_wheels_are_named_as_the_build_names_them() -> None:
     assert check.wheel_name("manypens-core", "0.4.0") == "manypens_core-0.4.0-py3-none-any.whl"
     assert check.wheel_name("manypens", "0.4.0") == "manypens-0.4.0-py3-none-any.whl"
-    assert set(check.PACKAGES) == {"manypens", "manypens-core", "manypens-draw"}
+    assert set(check.PACKAGES) == {
+        "manypens",
+        "manypens-core",
+        "manypens-draw",
+        "manypens-projects",
+    }
 
 
 def test_a_missing_directory_of_wheels_is_wrong_usage(tmp_path: Path) -> None:

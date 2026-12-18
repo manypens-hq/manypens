@@ -86,9 +86,15 @@ def test_a_release_candidate_is_installed_from_its_checked_wheel() -> None:
     # Every package of the repository from its wheel, the suite with the packages it installs
     assert (
         'pip install "./manypens-1.3.0rc2-py3-none-any.whl" '
-        '"./manypens_core-1.3.0rc2-py3-none-any.whl" "./manypens_draw-1.3.0rc2-py3-none-any.whl"\n'
+        '"./manypens_core-1.3.0rc2-py3-none-any.whl" "./manypens_draw-1.3.0rc2-py3-none-any.whl" '
+        '"./manypens_projects-1.3.0rc2-py3-none-any.whl"\n'
     ) in text
-    assert release_notes.package_names() == ["manypens", "manypens-core", "manypens-draw"]
+    assert release_notes.package_names() == [
+        "manypens",
+        "manypens-core",
+        "manypens-draw",
+        "manypens-projects",
+    ]
     assert "manypens==" not in text
     assert "package index" not in text  # uploaded there only after the release is published
     assert text.index("shasum -a 256 --check") < text.index("pip install")

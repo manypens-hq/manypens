@@ -1,0 +1,77 @@
+/* The access page of a project: the accesses as cards with their switches, then the released contexts and the runs
+   side by side, and a line with the way to the keys of the workspace. */
+.projects-access { display: flex; flex-direction: column; gap: 18px; }
+
+.projects-access-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start;
+  margin: 0; padding: 0; list-style: none; }
+.projects-access-card { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--line); }
+.projects-access-card.revoked { background: transparent; }
+.projects-access-card.revoked .who-name { color: var(--text-2); }
+.projects-access-card-head { display: flex; align-items: center; gap: 12px; }
+.projects-access-card-head .avatar { width: 36px; height: 36px; border-radius: 10px; font-size: 12px; }
+.projects-access-card-head .who-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.projects-access-card-head .who-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.projects-access-card-head .who-detail { font-size: 12.5px; color: var(--text-3); overflow-wrap: anywhere; }
+.projects-access-card .projects-chip { flex: none; padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 500; }
+.projects-access-hint, .projects-access-warning { margin: 0; padding-top: 12px; border-top: 1px solid var(--line);
+  font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.projects-access-warning { color: var(--danger); }
+.projects-dialog-form .projects-access-warning { padding-top: 0; border-top: none; }
+
+/* A switch: a checkbox drawn as a track with a knob; the whole row is its label. */
+.projects-switch-row { display: flex; align-items: flex-start; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+  cursor: pointer; }
+.projects-switch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.projects-switch-title { font-size: 14px; font-weight: 500; }
+.projects-switch-description { font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+input.projects-switch { appearance: none; flex: none; position: relative; width: 36px; height: 20px; margin: 0;
+  border: none; border-radius: 10px; background: var(--line-strong); cursor: pointer; transition: background 0.15s; }
+input.projects-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: left 0.15s; }
+input.projects-switch:checked { background: var(--text); }
+input.projects-switch:checked::after { left: 18px; }
+:root[data-theme="dark"] input.projects-switch:checked::after { background: var(--surface); }
+input.projects-switch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.projects-access-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.projects-access-lists .projects-panel { display: flex; flex-direction: column; gap: 4px; padding: 18px; }
+.projects-panel-head { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
+.projects-panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.projects-panel-head .projects-link { margin-left: auto; font-size: 13px; }
+.projects-access-list { margin: 0; padding: 0; list-style: none; }
+.projects-access-item { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line);
+  font-size: 13.5px; }
+.projects-access-item > .projects-ref { flex: none; width: 38px; font-size: 12px; }
+.projects-access-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0; line-height: 1.35; }
+.projects-access-item-text a { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.projects-access-item-text a:hover { text-decoration: underline; }
+.projects-access-item-text a .projects-ref { display: inline-block; min-width: 38px; margin-right: 10px; font-size: 12px; }
+.projects-access-item-meta { font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+.projects-access-item .projects-chip { flex: none; }
+.projects-access-item-end { flex: none; display: flex; align-items: center; gap: 10px; }
+button.projects-link.projects-danger-link { flex: none; color: var(--danger); font-size: 12.5px; text-decoration: none; }
+button.projects-link.projects-danger-link:hover:not(:disabled) { color: var(--danger); text-decoration: underline; }
+.projects-access-card-head button.projects-link.projects-danger-link { font-size: 13px; }
+.projects-run-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
+.projects-run-dot.active { background: var(--success); }
+.projects-run-dot.silent { background: var(--mp-coral); }
+.projects-access-keys { margin: 0; font-size: 13.5px; }
+
+@media (max-width: 999px) {
+  .projects-access-cards, .projects-access-lists { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 719px) {
+  /* A run: its state and the button to end it on a line of their own below the text */
+  .projects-access-run { flex-wrap: wrap; row-gap: 0; }
+  .projects-access-run .projects-access-item-text { flex: 1 1 calc(100% - 75px); }
+  .projects-access-run .projects-access-item-end { flex: 1 0 100%; padding: 0 0 4px 65px; }
+}
+/* A phone, or a touch screen of any width (a tablet held either way): targets for a finger */
+@media (max-width: 719px), (pointer: coarse) {
+  button.projects-link.projects-danger-link, .projects-panel-head .projects-link { min-height: 44px; min-width: 44px; }
+  .projects-switch-row { align-items: center; min-height: 44px; }
+  input.projects-switch { width: 44px; height: 26px; border-radius: 13px; }
+  input.projects-switch::after { top: 3px; left: 3px; width: 20px; height: 20px; }
+  input.projects-switch:checked::after { left: 21px; }
+}

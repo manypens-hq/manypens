@@ -1,0 +1,14 @@
+/* The dialog of the quiet hours: what holds now in one line, then the start and the end side by side. */
+.projects-quiet-current { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px;
+  background: var(--well); }
+.projects-quiet-current p { margin: 0; }
+.projects-quiet-window { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.projects-quiet-current .muted { font-size: 13px; }
+.projects-quiet-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.projects-quiet-hint { margin: 0; font-size: 13px; }
+@media (max-width: 719px) {
+  .projects-quiet-times input, .modal-form input[data-testid="quiet-timezone"] { min-height: 44px; }
+}
+@media (max-width: 719px) {
+  .projects-page .page-head .action-menu-button { min-width: 44px; min-height: 44px; }
+}

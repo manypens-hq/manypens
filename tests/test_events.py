@@ -37,6 +37,7 @@ from manypens.core.registry import ExtensionError, Parts, Tool
 from manypens.draw.events import EVENT_TYPES as DRAW_EVENTS
 from manypens.draw.models import Board, BoardImage
 from manypens.main import create_app
+from manypens.projects.events import EVENT_TYPES as PROJECTS_EVENTS
 
 PASSWORD = "a-long-password"
 EMAILS = {"Ada": "ada@example.test", "Ben": "ben@example.test"}
@@ -176,9 +177,12 @@ def test_every_event_has_its_name_version_fields_and_survives_json(app: FastAPI)
     before = datetime.now(UTC)
     every_event(app)
     declared = app.state.events.types
-    assert set(declared) == {t.name for t in (*events.CORE_EVENTS, *DRAW_EVENTS)}
+    assert set(declared) == {t.name for t in (*events.CORE_EVENTS, *DRAW_EVENTS, *PROJECTS_EVENTS)}
+    # every_event reports every event of the platform and of Draw; those of Projects are reported
+    # and checked, each with its data, by the tests of Projects (tests/projects)
+    of_core_and_draw = {t.name for t in (*events.CORE_EVENTS, *DRAW_EVENTS)}
     seen = {e.name for e in recorder.events}
-    assert seen == set(declared), f"not reported: {set(declared) - seen}"
+    assert seen == of_core_and_draw, f"not reported: {of_core_and_draw - seen}"
     for event in recorder.events:
         event_type = declared[event.name]
         owner, _, rest = event.name.partition(".")
@@ -215,7 +219,10 @@ def test_a_failing_receiver_keeps_neither_the_request_nor_the_others(
     with_receivers(app, Failing(), recorder)
     with caplog.at_level(logging.ERROR, logger="manypens.events"):
         every_event(app)
-    assert {e.name for e in recorder.events} == set(app.state.events.types)
+    # every event of the platform and of Draw (those of Projects: tests/projects)
+    assert {e.name for e in recorder.events} == {
+        t.name for t in (*events.CORE_EVENTS, *DRAW_EVENTS)
+    }
     failures = [r for r in caplog.records if r.name == "manypens.events"]
     assert len(failures) == len(recorder.events)
     assert all("The receiver Failing failed on the event" in r.getMessage() for r in failures)
@@ -369,8 +376,8 @@ def test_an_optional_field_is_there_where_it_applies_and_missing_otherwise() -> 
     assert len(recorder.events) == 2
 
 
-def test_the_optional_fields_of_the_platform_and_of_draw() -> None:
-    declared = {t.name: t.optional for t in (*events.CORE_EVENTS, *DRAW_EVENTS)}
+def test_the_optional_fields_of_the_platform_and_of_the_tools() -> None:
+    declared = {t.name: t.optional for t in (*events.CORE_EVENTS, *DRAW_EVENTS, *PROJECTS_EVENTS)}
     assert {name: o for name, o in declared.items() if o} == {
         "core.account.disabled": ("revoked_connections",),
         "core.mcp.called": ("agent",),

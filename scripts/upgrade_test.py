@@ -11,7 +11,8 @@ Usage:
     --way NAME        only this way (repeatable); without it, every way
 
 Up to 0.3 the package manypens held all the files; since 0.4 the suite manypens holds none and
-installs manypens-core and manypens-draw, which share the package directory manypens; the suite
+installs manypens-core, manypens-draw, and manypens-projects, which share the package directory
+manypens; the suite
 and manypens-core both name the command `manypens`. Each way but the last starts with manypens 0.3.0
 from the package index (in a virtual environment, or as a tool of uv or pipx) and a data
 directory that `manypens init` of that version created:
@@ -38,7 +39,8 @@ pipx runs in a version of its own (PIPX), with uvx.
 
 Afterwards each installation has to hold exactly the suite and its packages in the version of the
 checkout (the way removed: the packages without the suite), say it for `manypens --version`,
-import manypens.draw, and migrate the data directory of the old version (`manypens migrate`).
+import manypens.draw and manypens.projects, and migrate the data directory of the old version
+(`manypens migrate`).
 Exit code 0 only if every way passed, 1 if one failed, 2 for wrong usage.
 """
 
@@ -63,7 +65,7 @@ REMOVED_SECTION = "### Removing a part"
 GUIDE_VENV = "~/manypens-venv"
 FROM = "0.3.0"
 # The packages the suite installs; the wheel of each is in --wheels
-PACKAGES = ("manypens", "manypens-core", "manypens-draw")
+PACKAGES = ("manypens", "manypens-core", "manypens-draw", "manypens-projects")
 # The version of pipx the test runs; 1.21 is the first with the choice of the backend (--backend)
 PIPX = "pipx==1.21.6"
 # Variables passed on to the commands: what pip and uv need to reach the package index, the
@@ -75,9 +77,9 @@ PASSED_ON = {
     "PIP_INDEX_URL", "PIP_CERT", "UV_CACHE_DIR", "XDG_CACHE_HOME",
 }  # fmt: skip
 TIMEOUT = 600
-# What the broken installation reports: the package itself, or, when files the old version did not
-# have keep its folder, the module of the command
-MISSING_MODULE = re.compile(r"No module named 'manypens(\.cli)?'")
+# The platform is gone, while the files 0.3 did not have, such as those of Projects, keep the
+# package manypens
+MISSING_MODULE = "No module named 'manypens.cli'"
 
 
 class Failure(Exception):
@@ -168,7 +170,7 @@ class Way:
         constraints = self.root / f"constraints-{version}.txt"
         constraints.write_text(
             "".join(
-                f"{package}=={version}\n" for package in PACKAGES[: 1 if version == FROM else 3]
+                f"{package}=={version}\n" for package in PACKAGES[: 1 if version == FROM else None]
             ),
             encoding="utf-8",
         )
@@ -214,9 +216,9 @@ class Way:
 
     def expect_broken(self, after: str) -> None:
         """What the guide says of an update of 0.3 with pip's --upgrade: the command is there, and
-        fails for want of the package manypens."""
+        fails for want of the platform (manypens.cli)."""
         broken = run([self.command, "--version"], self.env, self.root, "manypens", check=False)
-        if broken.returncode == 0 or not MISSING_MODULE.search(broken.stderr):
+        if broken.returncode == 0 or MISSING_MODULE not in broken.stderr:
             raise Failure(
                 f"{after} no longer breaks the installation as the guide says (manypens "
                 f"--version ended with {broken.returncode}: {broken.stdout}{broken.stderr}): "
@@ -225,8 +227,8 @@ class Way:
         say("    manypens: ModuleNotFoundError, as the guide says")
 
     def check_updated(self, packages: Sequence[str] = PACKAGES) -> None:
-        """The packages in the version of the checkout, Draw found, and the data directory of the
-        old version migrated."""
+        """The packages in the version of the checkout, Draw and Projects found, and the data
+        directory of the old version migrated."""
         self.expect_version(self.version)
         listed = run(
             [self.python, "-c", "import importlib.metadata as m; [print(d.metadata['Name'], "
@@ -237,8 +239,9 @@ class Way:
         expected = sorted(f"{package} {self.version}" for package in packages)
         if found != expected:
             raise Failure(f"installed are {found}, expected {expected}")
-        run([self.python, "-c", "import manypens.app, manypens.draw.boards"],
-            self.env, self.root, "import manypens.draw")  # fmt: skip
+        imports = "import manypens.app, manypens.draw.boards, manypens.projects.tool"
+        run([self.python, "-c", imports],
+            self.env, self.root, "import manypens.draw and manypens.projects")  # fmt: skip
         migrated = run([self.command, "migrate"], self.env, self.root, "manypens migrate")
         say(f"    {', '.join(found)}; manypens migrate: {migrated.stdout.strip().splitlines()[-1]}")
 

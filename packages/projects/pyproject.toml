@@ -1,0 +1,70 @@
+# manypens-projects: ManyPens Projects, projects, missions, and tasks for teams of people and agents, a tool of the
+# platform manypens-core. All packages of the repository have the same version and pin each other to it exactly
+# (scripts/build_version.py).
+
+[build-system]
+# The pinned build backend of every package of the repository (packages/core/pyproject.toml says why).
+requires = ["hatchling==1.31.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "manypens-projects"
+version = "0.4.0"
+description = "ManyPens Projects: projects, missions, and tasks for teams of people and agents, a tool of ManyPens."
+# The description is README.md with its relative links made absolute (hatch_build.py).
+dynamic = ["readme"]
+license = "AGPL-3.0-or-later"
+# THIRD_PARTY_NOTICES.md: the license texts of what the package brings along (scripts/dependencies.py writes the
+# file). TRADEMARKS.md: the notice on the name. LICENSE and TRADEMARKS.md are copies of the files at the top of the
+# repository (tests/unit/test_package.py).
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md"]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+# tzdata brings the time zones of the quiet hours along, for systems without a zone database of their own (slim
+# containers).
+dependencies = [
+    "manypens-core==0.4.0",
+    "tzdata>=2025.2",
+]
+
+# The platform finds its tools in this group (manypens.core.registry).
+[project.entry-points."manypens.extensions"]
+"tool.projects" = "manypens.projects.tool:tool"
+
+[project.urls]
+Repository = "https://github.com/manypens-hq/manypens"
+Documentation = "https://github.com/manypens-hq/manypens/blob/main/docs/index.md"
+Changelog = "https://github.com/manypens-hq/manypens/blob/main/CHANGELOG.md"
+Issues = "https://github.com/manypens-hq/manypens/issues"
+
+# hatch_build.py: the description (README.md with absolute links) and the built interface of Projects as
+# manypens/projects/static: the bundle and start-prompt.json, the texts the server puts the start prompt together from
+# (src/manypens/projects/start_prompt.py), which every build writes. A wheel built from a checkout builds the interface
+# with Node.js and npm; one built from the source distribution takes what the source distribution holds.
+[tool.hatch.metadata.hooks.custom]
+location = "packages/projects"
+readme = "packages/projects/README.md"
+
+[tool.hatch.build.hooks.custom]
+location = "packages/projects"
+readme = "packages/projects/README.md"
+part = "projects"
+built = { "projects/static" = "start-prompt.json" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/manypens"]
+# The development build of the interface of Projects; hatch_build.py adds a fresh build instead.
+exclude = ["/src/manypens/projects/static"]
+
+# The source distribution is this directory as Git tracks it, with the built interface under
+# src/manypens/projects (added by hatch_build.py), and .gitignore of the top of the repository, which hatchling adds.
+# The whole source is the tag of the version in the repository.
+[tool.hatch.build.targets.sdist]
+exclude = ["/src/manypens/projects/static"]

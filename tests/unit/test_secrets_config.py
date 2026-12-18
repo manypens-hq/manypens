@@ -119,14 +119,14 @@ def test_the_default_database_works_without_the_data_directory(tmp_path):
     data_dir = tmp_path / "fresh" / "data"
     clean = {k: v for k, v in os.environ.items() if k not in SECRET_VARS and not k.endswith("_FILE")}
     env = {**clean, "MP_SECRET_KEY": GOOD_KEY, "MP_DATA_DIR": str(data_dir)}
-    for chain in ("core", "draw"):  # every chain of migrations, the platform first
+    for chain in ("core", "draw", "projects"):  # every chain of migrations, the platform first
         migration = subprocess.run([sys.executable, "-m", "alembic", "-n", chain, "upgrade", "head"], cwd=ROOT,
                                    env=env, capture_output=True, text=True, timeout=120)
         assert migration.returncode == 0, migration.stderr[-1000:]
     database = data_dir / "manypens.sqlite3"
     with sqlite3.connect(database) as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert {"accounts", "draw_boards", "setup_state"} <= tables
+    assert {"accounts", "draw_boards", "projects_projects", "setup_state"} <= tables
 
     port = _free_port()
     log = tmp_path / "app.log"

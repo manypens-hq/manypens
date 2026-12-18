@@ -29,8 +29,8 @@ if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$port" -gt 65535 ]; then
 fi
 
 # The packages the suite manypens installs, and the tools they bring along
-PACKAGES="manypens manypens-core manypens-draw"
-TOOLS="draw"
+PACKAGES="manypens manypens-core manypens-draw manypens-projects"
+TOOLS="draw projects"
 
 fail() {
     echo "::error::$1"

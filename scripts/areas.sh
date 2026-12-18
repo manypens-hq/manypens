@@ -44,4 +44,12 @@ STRICT_SRC_PATHS=(
     packages/core/src/manypens/core/shutdown.py packages/core/src/manypens/core/oauth.py
     packages/core/src/manypens/core/values.py packages/draw/src/manypens/draw/unused.py
     packages/core/src/manypens/core/wsframes.py packages/draw/src/manypens/draw/previews.py
+    packages/projects/src/manypens/projects
 )
+
+# Python code that is also checked with the security rules of ruff (S): Projects, which was written
+# to them from its start. In its tests, asserts, subprocesses, and SQL built for their own
+# throwaway databases are allowed (SECURITY_TEST_IGNORES).
+SECURITY_LINT_PATHS=(packages/projects/src/manypens/projects)
+SECURITY_LINT_TEST_PATHS=(tests/projects)
+SECURITY_TEST_IGNORES=S101,S603,S607,S608

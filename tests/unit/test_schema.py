@@ -1,5 +1,5 @@
 """The migrations create exactly the schema of the models, on PostgreSQL and on SQLite: after migrating an empty
-database (every chain: the platform, then the whiteboard) autogenerate finds no difference (types and server defaults
+database (every chain: the platform, then the tools) autogenerate finds no difference (types and server defaults
 included), and the properties autogenerate does not compare are checked directly: check constraints, server defaults
 written by a raw INSERT, keys that count up without reusing an id. `alembic check` itself agrees for every chain,
 also after a downgrade of every chain to an empty database and a new upgrade. Timestamps come back as aware UTC
@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from manypens.projects import models as projects_models  # noqa: F401  (registers the tables of Projects)
 from sqlalchemy import Engine, bindparam, delete, inspect, select, text
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session as DbSession
@@ -34,8 +35,13 @@ CHAINS = {
              "api_oauth_tokens", "agents", "agent_instructions", "agent_keys", "agent_sessions"},
     "draw": {"draw_boards", "draw_board_updates", "draw_images", "draw_board_images", "draw_read_links",
              "draw_board_previews"},
+    "projects": {"projects_access", "projects_answers", "projects_context_changes", "projects_counters",
+                 "projects_imports", "projects_messages", "projects_missions", "projects_pickups",
+                 "projects_plan_changes", "projects_projects", "projects_questions", "projects_releases",
+                 "projects_reports", "projects_run_inherits", "projects_run_tasks", "projects_runs", "projects_tasks",
+                 "projects_workspace_settings"},
 }
-VERSION_TABLES = {"core": "alembic_version", "draw": "draw_alembic_version"}
+VERSION_TABLES = {"core": "alembic_version", "draw": "draw_alembic_version", "projects": "projects_alembic_version"}
 
 
 def migrations(chain: str):
@@ -75,7 +81,7 @@ def test_migrations_match_the_models(engine):
         assert compare_metadata(context, Base.metadata) == []
         tables = set(inspect(conn).get_table_names()) - {"sqlite_sequence", *VERSION_TABLES.values()}
     assert tables == set(Base.metadata.tables)
-    assert set(Base.metadata.tables) == CHAINS["core"] | CHAINS["draw"]
+    assert set(Base.metadata.tables) == CHAINS["core"] | CHAINS["draw"] | CHAINS["projects"]
 
 
 def alembic(engine: Engine, chain: str, *args: str) -> str:
@@ -106,20 +112,24 @@ def test_alembic_check_finds_no_difference_after_upgrade(engine, chain):
 
 
 def test_every_chain_has_its_own_start_migration_and_version_table(engine):
-    assert versions(engine) == {"core": ["core_0004"], "draw": ["draw_0002"]}
+    assert versions(engine) == {"core": ["core_0004"], "draw": ["draw_0002"], "projects": ["projects_0014"]}
 
 
 def test_downgrade_removes_every_table_and_upgrade_restores_them(engine):
-    """The tables of the whiteboard refer to those of the platform: its chain goes down first and up last."""
+    """The tables of the tools refer to those of the platform: their chains go down first and up last."""
+    alembic(engine, "projects", "downgrade", "base")
+    assert application_tables(engine) == CHAINS["core"] | CHAINS["draw"]
     alembic(engine, "draw", "downgrade", "base")
     assert application_tables(engine) == CHAINS["core"]
     alembic(engine, "core", "downgrade", "base")
     assert application_tables(engine) == set()
-    assert versions(engine) == {"core": [], "draw": []}
+    assert versions(engine) == {"core": [], "draw": [], "projects": []}
     alembic(engine, "core", "upgrade", "head")
     assert application_tables(engine) == CHAINS["core"]
     assert "No new upgrade operations detected" in alembic(engine, "core", "check")
     alembic(engine, "draw", "upgrade", "head")
+    assert application_tables(engine) == CHAINS["core"] | CHAINS["draw"]
+    alembic(engine, "projects", "upgrade", "head")
     assert application_tables(engine) == set(Base.metadata.tables)
     for chain in CHAINS:
         assert "No new upgrade operations detected" in alembic(engine, chain, "check")

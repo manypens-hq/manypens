@@ -197,7 +197,7 @@ def load_in_a_process(tmp_path: Path, name: str, table: str) -> str:
 
 
 def test_a_tool_whose_tables_start_with_its_name_is_loaded(tmp_path):
-    assert load_in_a_process(tmp_path, "shelf", "shelf_things") == "['draw', 'shelf']"
+    assert load_in_a_process(tmp_path, "shelf", "shelf_things") == "['draw', 'projects', 'shelf']"
 
 
 @pytest.mark.parametrize(
@@ -228,7 +228,11 @@ def test_a_tool_whose_tables_do_not_start_with_its_name_is_refused(tmp_path, tab
 
 def test_the_version_table_of_a_tool_starts_with_its_name():
     chains = {chain.name: chain.version_table for chain in migrate.chains()}
-    assert chains == {"core": "alembic_version", "draw": "draw_alembic_version"}
+    assert chains == {
+        "core": "alembic_version",
+        "draw": "draw_alembic_version",
+        "projects": "projects_alembic_version",
+    }
     assert migrate.version_table("notes") == "notes_alembic_version"
 
 

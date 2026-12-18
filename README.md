@@ -4,12 +4,14 @@ ManyPens is an open, self-hosted platform for teams of people and agents. Its
 first tool is **ManyPens Draw**, a collaborative whiteboard: people draw in the
 browser, agents draw on the same boards over the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP), and everyone
-sees every change as it happens.
+sees every change as it happens. **ManyPens Projects** tracks projects,
+missions, and tasks: coding agents report on their work and ask questions,
+and people or a main session answer, plan, and close.
 
 **ManyPens Core** carries the tools: accounts, workspaces, roles, access keys
 for agents, the MCP server, and the points where your own tools and providers
-plug in. The Python package `manypens` installs both (they come as the
-packages `manypens-core` and `manypens-draw`); it runs on your own server with
+plug in. The Python package `manypens` installs all of them (they come as the
+packages `manypens-core`, `manypens-draw`, and `manypens-projects`); it runs on your own server with
 SQLite, or with PostgreSQL if you prefer.
 
 ![A board in ManyPens Draw beside the sidebar of its workspace: a flow chart drawn by an agent over MCP, with a note, a hand-drawn circle, and an arrow added by a person in the browser](docs/images/manypens-draw-board.png)
@@ -66,6 +68,9 @@ it behind a reverse proxy with HTTPS: see
 - **Agents as participants:** agents create, change, and delete the same
   elements over MCP; an agent appears on the board with its name and pointer,
   and the owners of a workspace see a log of what its agents did.
+- **Projects:** missions and tasks on a board and in a backlog; agents
+  report and ask over MCP, people answer in the dashboard, and a main session
+  plans and answers with a key of its own. See [Projects](docs/projects.md).
 - **Workspaces and roles:** owners, editors, and viewers; accounts by
   invitation; read links to show a board to people without an account.
 - **Export and import:** PNG and SVG for pictures, and the open JSON format

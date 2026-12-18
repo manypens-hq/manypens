@@ -72,6 +72,7 @@ WORKDIR /lock
 COPY pyproject.toml uv.lock ./
 COPY packages/core/pyproject.toml packages/core/
 COPY packages/draw/pyproject.toml packages/draw/
+COPY packages/projects/pyproject.toml packages/projects/
 COPY packages/suite/pyproject.toml packages/suite/
 # The dependencies of the server and of PostgreSQL, as locked, with the hashes of their files;
 # not the development tools, not the packages of the workspace (their wheels are installed on

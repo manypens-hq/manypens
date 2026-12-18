@@ -1,5 +1,5 @@
 """manypens.core.migrate.upgrade: migrates the database of the given settings to the newest revision of every chain
-(the platform, then the whiteboard), without alembic.ini and from any working directory; a second call changes
+(the platform, then the tools), without alembic.ini and from any working directory; a second call changes
 nothing."""
 
 import secrets
@@ -46,17 +46,21 @@ def test_upgrade_migrates_the_database_of_the_settings_without_alembic_ini(empty
     head = ScriptDirectory.from_config(alembic_config()).get_current_head()
     migrations = ROOT / "packages" / "core" / "src" / "manypens" / "core" / "migrations"
     assert head == ScriptDirectory(str(migrations)).get_current_head()
-    core, draw = chains()
+    core, draw, projects = chains()
     draw_head = ScriptDirectory.from_config(alembic_config(chain=draw)).get_current_head()
     assert core.name == "core" and draw.name == "draw" and draw.version_table == "draw_alembic_version"
     assert draw.versions == ROOT / "packages" / "draw" / "src" / "manypens" / "draw" / "migrations"
+    assert projects.name == "projects" and projects.version_table == "projects_alembic_version"
+    assert projects.versions == ROOT / "packages" / "projects" / "src" / "manypens" / "projects" / "migrations"
+    projects_head = ScriptDirectory.from_config(alembic_config(chain=projects)).get_current_head()
     assert state(empty_database) == ([], set())
     settings = Settings(database_url=empty_database, secret_key=SECRET_KEY)
     upgrade(settings)
     versions, tables = state(empty_database)
     assert versions == [(head,)]
     assert state(empty_database, "draw_alembic_version")[0] == [(draw_head,)]
-    assert {"accounts", "workspaces", "draw_boards", "api_keys"} <= tables, tables
+    assert state(empty_database, "projects_alembic_version")[0] == [(projects_head,)]
+    assert {"accounts", "workspaces", "draw_boards", "projects_projects", "api_keys"} <= tables, tables
     upgrade(settings)  # up to date: nothing happens
     assert state(empty_database) == (versions, tables)
 
