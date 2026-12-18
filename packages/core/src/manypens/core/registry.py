@@ -715,7 +715,16 @@ class Registry:
 
     def counts(self, db: DbSession) -> list[tuple[str, dict[uuid.UUID, int]]]:
         """Per tool the field of the admin area and the number of its items per workspace."""
-        return [(content.count_field, content.counts(db)) for content in self._contents()]
+        return [(field, per_workspace) for _, field, per_workspace in self.tool_counts(db)]
+
+    def tool_counts(self, db: DbSession) -> list[tuple[Tool, str, dict[uuid.UUID, int]]]:
+        """Per tool that holds content: the tool, the field of the admin area, and the number of its
+        items per workspace, in the order of the tools."""
+        return [
+            (tool, parts.content.count_field, parts.content.counts(db))
+            for tool, parts in zip(self.tools, self.parts, strict=True)
+            if parts.content is not None
+        ]
 
     def names(self, db: DbSession, workspace_id: uuid.UUID) -> dict[uuid.UUID, str]:
         found: dict[uuid.UUID, str] = {}

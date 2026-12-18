@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setLanguage } from "../src/i18n";
 import { boardActions, previewText, replacesPicture } from "./boardgrid";
 import { de } from "./locales/de";
-import { boardWhen, sortBoards, storedSort, storedView, storeSort, storeView, SORT_KEY, VIEW_KEY, type BoardItem } from "./boardlist";
+import { boardWhen, copyName, sortBoards, storedSort, storedView, storeSort, storeView, SORT_KEY, VIEW_KEY, type BoardItem } from "./boardlist";
 import { DRAWING_RETRY_S, MAX_RETRY_S, MAX_TRIES, nextTry, OUTDATED_RETRY_S, readPreview } from "./preview";
 
 const board = (name: string, createdAt: string, updatedAt = createdAt, id = name): BoardItem => ({
@@ -118,10 +118,25 @@ describe("view and order kept by the browser", () => {
 });
 
 describe("menu of a board", () => {
-  it("offers rename to editors, delete only to owners, and nothing to viewers", () => {
-    expect(boardActions("owner")).toEqual(["rename", "delete"]);
-    expect(boardActions("editor")).toEqual(["rename"]);
+  it("offers rename and copy to editors, delete only to owners, and nothing to viewers", () => {
+    expect(boardActions("owner")).toEqual(["rename", "copy", "delete"]);
+    expect(boardActions("editor")).toEqual(["rename", "copy"]);
     expect(boardActions("viewer")).toEqual([]);
+  });
+});
+
+describe("name of a copy", () => {
+  it("adds a note to the name of the original, in the current language", () => {
+    expect(copyName("Plan")).toBe("Plan (copy)");
+    setLanguage("de");
+    expect(copyName("Plan")).toBe(`Plan${de["boards.copySuffix"]}`);
+  });
+
+  it("shortens a long name so that the copy stays within the limit for names", () => {
+    const name = copyName("x".repeat(100));
+    expect(name).toHaveLength(100);
+    expect(name.endsWith(" (copy)")).toBe(true);
+    expect(copyName(`${"y".repeat(92)} z`)).toBe(`${"y".repeat(92)} (copy)`);
   });
 });
 

@@ -2,6 +2,10 @@
 // missing or unknown key there is a type error.
 export const en = {
   "app.loading": "Loading …",
+  "app.skipToContent": "Skip to content",
+  // The names at the two pointers of the drawing next to sign-in and setup
+  "scene.person": "Mira",
+  "scene.agent": "Agent",
   "app.dismiss": "Dismiss",
   "app.logout": "Sign out",
   "app.admin": "Administration",
@@ -65,6 +69,8 @@ export const en = {
   "role.editor": "Editor",
   "role.viewer": "Viewer",
   "app.cancel": "Cancel",
+  "app.copy": "Copy",
+  "app.copied": "Copied",
   "menu.more": "More actions",
   "avatar.person": "{name}, person",
   "avatar.agent": "{name}, agent",
@@ -184,8 +190,6 @@ export const en = {
   "keys.revokeAppText": "{client}, connected by {name}, loses access to this workspace at once. This cannot be undone.",
   "field.showChars": "Show characters",
   "field.hideChars": "Hide characters",
-  "share.copy": "Copy",
-  "share.copied": "Copied",
   "keys.title": "Access keys for agents (MCP)",
   "keys.intro": "An agent signs in to the MCP server with an access key and works with its role in this workspace. Its name appears to the others as a participant where it works.",
   "keys.name": "Name",
@@ -342,8 +346,8 @@ export const en = {
   "admin.workspaces.count": "{count} workspaces",
   "admin.workspaces.countOne": "1 workspace",
   "admin.workspaces.none": "No workspaces yet.",
-  "admin.workspaces.items": "{count} boards",
-  "admin.workspaces.itemsOne": "1 board",
+  // The number of items of a tool in a workspace, after the display name of the tool ("Draw 3")
+  "admin.workspaces.toolCount": "{tool} {number}",
   "admin.workspaces.role": "Role",
   "admin.log.title": "Admin log",
   "admin.log.intro": "What administrators did to accounts, every change of a role in a workspace, the removal of a member included, and every change of an agent: when, who, what, and the account or agent concerned.",

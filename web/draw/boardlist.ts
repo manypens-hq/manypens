@@ -9,6 +9,15 @@ export type BoardView = "grid" | "list";
 /** The order of the boards: the last change first, by name, or the newest first. */
 export type BoardSort = "changed" | "name" | "created";
 
+// The longest name of a board the server accepts
+const NAME_MAX = 100;
+
+/** The name a copy of a board is offered: the name of the original with a note, within the limit for names. */
+export function copyName(name: string): string {
+  const note = t("boards.copySuffix");
+  return name.slice(0, Math.max(0, NAME_MAX - note.length)).trimEnd() + note;
+}
+
 export const BOARD_VIEWS: BoardView[] = ["grid", "list"];
 export const BOARD_SORTS: BoardSort[] = ["changed", "name", "created"];
 

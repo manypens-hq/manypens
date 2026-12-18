@@ -77,8 +77,8 @@ export function WorkspacePage(props: {
       <section className="page" data-testid="workspace-page">
         <PageTitle name={undefined} />
         <section className="card state-card">
-          <h1 className={missing ? "state-text" : "error state-text"} role="alert" data-testid={missing ? "workspace-no-access" : "workspace-load-error"}>
-            {missing ? t("workspace.noAccess") : failure}
+          <h1 className={missing ? "state-text" : "error state-text"} data-testid={missing ? "workspace-no-access" : "workspace-load-error"}>
+            <span role="alert">{missing ? t("workspace.noAccess") : failure}</span>
           </h1>
           <div className="state-actions">
             {!missing && (

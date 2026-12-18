@@ -295,3 +295,55 @@ def test_the_board_list_and_its_dialogs_work_by_finger(browser: Browser, fresh_i
     page.get_by_test_id("board-row").tap()
     expect(page).to_have_url(f"{setup.url}/draw/b/{setup.board_id}")
     page.context.close()
+
+
+def test_an_editor_copies_a_board_from_its_menu(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna", "Ben"))
+    page = open_workspace(browser, setup, "Ben")
+    page.route(PREVIEW, all_empty)
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    page.get_by_test_id("board-menu").click()
+    # An editor may rename and copy, but not delete
+    expect(page.get_by_test_id("board-menu-copy")).to_have_text("Copy")
+    expect(page.get_by_test_id("board-menu-delete")).to_have_count(0)
+    page.get_by_test_id("board-menu-copy").click()
+    dialog = page.get_by_test_id("copy-board")
+    expect(dialog.get_by_role("heading")).to_have_text("Copy board")
+    # The name of the original with a note is offered
+    expect(dialog.locator("input")).to_have_value("Sketch (copy)")
+    expect(dialog.locator("input")).to_be_focused()
+    dialog.locator("button[type=submit]").click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_test_id("board-row")).to_have_count(2)
+    expect(card(page, "Sketch")).to_have_count(1)
+    card(page, "Sketch (copy)").get_by_role("link", name="Sketch (copy)").click()
+    expect(page).to_have_url(re.compile(r"/draw/b/[0-9a-f-]+$"))
+    assert not page.url.endswith(setup.board_id)
+    page.context.close()
+
+
+def test_a_failed_copy_keeps_the_dialog_open_with_the_reason(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_workspace(browser, setup)
+    page.route(PREVIEW, all_empty)
+    page.route(
+        re.compile(r"/api/boards/[0-9a-f-]+/copy$"),
+        lambda route: route.fulfill(
+            status=503,
+            content_type="application/json",
+            headers={"Retry-After": "5"},
+            body=json.dumps({"detail": {"code": "copy_busy"}}),
+        ),
+    )
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    page.get_by_test_id("board-menu").click()
+    page.get_by_test_id("board-menu-copy").click()
+    dialog = page.get_by_test_id("copy-board")
+    dialog.locator("button[type=submit]").click()
+    expect(dialog.get_by_test_id("form-error")).to_have_text(
+        "A copy of yours is still being made. No board was created. Please try again in a moment."
+    )
+    # The focus waits in the field, to change the name or to try again
+    expect(dialog.locator("input")).to_be_focused()
+    expect(page.get_by_test_id("board-row")).to_have_count(1)
+    page.context.close()

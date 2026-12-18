@@ -55,6 +55,7 @@ def start(app: FastAPI) -> Parts:
     from . import (
         boardio,
         boards,
+        copying,
         images,
         mcp_jobs,
         mcp_tools,
@@ -71,6 +72,7 @@ def start(app: FastAPI) -> Parts:
     return Parts(
         routers=(
             boards.router,
+            copying.router,
             images.router,
             boardio.router,
             readlinks.router,

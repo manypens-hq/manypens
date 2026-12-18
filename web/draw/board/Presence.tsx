@@ -44,13 +44,15 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** Text color for the initials in the colored circle: white or ink, whichever stands out more on this color
- * (white on orange reached only about 2.5:1). */
-export function initialsColor(background: string): string {
+/** Text color on the color of a participant (the initials in its circle, the name at its pointer): white or black,
+ * whichever stands out more (white on orange reaches only about 2.5:1). One of the two reaches at least 4.58:1 on
+ * every color, also on one an agent was given outside the palette of the server. */
+export function textColorOn(background: string): string {
   const l = luminance(background);
-  return (1.05 / (l + 0.05) >= (l + 0.05) / (luminance(INK) + 0.05)) ? "#ffffff" : INK;
+  return (1.05 / (l + 0.05) >= (l + 0.05) / 0.05) ? "#ffffff" : INK;
 }
-const INK = "#0a0a09"; // darker than the ink of the interface: only this reaches 4.5:1 on teal (#0c8599)
+// Black: only black reaches 4.5:1 on every color, the ink of the interface falls short on some (teal #0c8599 is near)
+const INK = "#000000";
 
 /** Initials in the circle: first letters of up to two words of the name. */
 function initials(name: string): string {
@@ -167,7 +169,7 @@ export function Participants(props: {
               data-guest={e.guest ? "true" : undefined}
               data-tip={e.label}
             >
-              <span className={e.self ? "dot self" : e.agent ? "dot agent" : "dot"} style={e.self ? undefined : { background: e.color, color: initialsColor(e.color) }}>
+              <span className={e.self ? "dot self" : e.agent ? "dot agent" : "dot"} style={e.self ? undefined : { background: e.color, color: textColorOn(e.color) }}>
                 {initials(e.agent || e.self ? e.name : e.label)}
               </span>
               <span className="visually-hidden">{e.label}</span>
@@ -184,7 +186,7 @@ export function Participants(props: {
         <ul id={listId} className="participants-list" data-testid="participants-list">
           {everyone.map((e) => (
             <li key={e.key} data-name={e.name} data-guest={e.guest ? "true" : undefined}>
-              <span className={e.self ? "dot self" : e.agent ? "dot agent" : "dot"} style={e.self ? undefined : { background: e.color, color: initialsColor(e.color) }} aria-hidden="true">
+              <span className={e.self ? "dot self" : e.agent ? "dot agent" : "dot"} style={e.self ? undefined : { background: e.color, color: textColorOn(e.color) }} aria-hidden="true">
                 {initials(e.agent || e.self ? e.name : e.label)}
               </span>
               <span className="participant-name">{e.label}</span>
@@ -220,7 +222,7 @@ export function Pointers(props: { peers: Peer[]; view: View; width: number; heig
               <path className="pointer-halo" d={POINTER_PATH} />
               <path d={POINTER_PATH} fill={p.user.color} stroke={p.user.color} strokeWidth="2" strokeLinejoin="round" />
             </svg>
-            <span className="pointer-name" style={{ background: p.user.color }}>
+            <span className="pointer-name" style={{ background: p.user.color, color: textColorOn(p.user.color) }}>
               {name}
             </span>
           </div>

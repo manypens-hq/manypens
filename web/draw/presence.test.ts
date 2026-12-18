@@ -1,7 +1,7 @@
-// Participants: initials in the colored circles are readable on every color the server assigns (presence.py,
-// COLORS), and guests of a read link are named and ordered in the interface language.
+// Participants: initials in the colored circles and names at the pointers are readable on every color the server
+// assigns (presence.py, COLORS) and on any color an agent may have, and guests of a read link are named and ordered in the interface language.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { displayName, initialsColor, otherParticipants, type Peer, type PeerUser } from "./board/Presence";
+import { displayName, otherParticipants, textColorOn, type Peer, type PeerUser } from "./board/Presence";
 import { DEFAULT_LANGUAGE, LANGUAGES, setLanguage } from "../src/i18n";
 import { dictionaries, locale } from "./i18n";
 
@@ -19,9 +19,24 @@ const contrast = (a: string, b: string) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-describe("Initials in the participant circle", () => {
-  it("stand out on every color of the server with at least 4.5:1", () => {
-    for (const c of SERVER_COLORS) expect(contrast(initialsColor(c), c), c).toBeGreaterThanOrEqual(4.5);
+describe("Text on the color of a participant", () => {
+  it("stands out on every color of the server with at least 4.5:1", () => {
+    for (const c of SERVER_COLORS) expect(contrast(textColorOn(c), c), c).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("is dark on orange, where white reaches only about 2.5:1", () => {
+    expect(contrast("#ffffff", "#f08c00")).toBeLessThan(3);
+    expect(textColorOn("#f08c00")).toBe("#000000");
+  });
+
+  it("stands out with at least 4.5:1 on any color an agent may be given", () => {
+    const hex = (n: number) => n.toString(16).padStart(2, "0");
+    for (let r = 0; r < 256; r += 15)
+      for (let g = 0; g < 256; g += 15)
+        for (let b = 0; b < 256; b += 15) {
+          const c = `#${hex(r)}${hex(g)}${hex(b)}`;
+          expect(contrast(textColorOn(c), c), c).toBeGreaterThanOrEqual(4.5);
+        }
   });
 });
 

@@ -404,6 +404,12 @@ function Backlog(props: {
                     <Link app={app} to={paths.task(t.id)}>
                       <BreakableText text={t.title} />
                     </Link>
+                    {/* On a phone the column of the source is left out: the source stands below the title instead */}
+                    {t.sourceRef && (
+                      <span className="projects-ref projects-source-below" data-testid="task-source">
+                        {t.sourceRef}
+                      </span>
+                    )}
                   </td>
                   <td data-testid="task-mission">
                     {t.mission ? (

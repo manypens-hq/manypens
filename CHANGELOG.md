@@ -53,6 +53,14 @@ release may change.
   back gives each access a key again. [Projects](docs/projects.md#accesses-move-to-agents-projects_0015)
   describes each rule.
 
+- **Copy a board from the board list.** Owners and editors find Copy in the
+  menu of a board; the dialog offers the name of the original with a note
+  and creates the copy in the same workspace, with its elements and images.
+  The REST API copies with `POST /api/boards/{id}/copy` and `{name}`, with
+  the same rights and limits as the MCP tool `draw_copy_board`: the number
+  of boards of the workspace and the limits of an import of the board as a
+  file. The event `draw.board.created` names the original in `copied_from`.
+
 ### Changed
 
 - **Projects works with agents.** An owner admits agents of the workspace to
@@ -78,6 +86,29 @@ release may change.
   those of the agent tools. Draw and Projects are built for version 2.
   [Extending ManyPens](docs/extending.md) has the details.
 
+### Fixed
+
+- Draw: the selection box keeps its start on the board while the view
+  scrolls during a drag selection, instead of moving with the screen.
+- Draw: the name of a pointer is readable in every participant color; its
+  text, like the initials of a participant, is black or white, whichever
+  contrasts more with the color.
+- The drawing of the sign-in pages names its pointers in the language of the
+  page.
+- A form dialog keeps the focus after a refused submit: on the field with
+  the error, otherwise on the submit button, so that Escape still closes it.
+- The shell has a "Skip to content" link that leads past the sidebar.
+- The pages of access keys, of the action log of an agent, and of connected
+  apps, and the lists of the admin area show loading placeholders while
+  they load.
+- Pages that cannot be shown (no access, a failed load) say so in their
+  heading, in the shell, the admin area, Draw, and Projects.
+- Projects: the backlog shows the source ID of a task on a phone, below its
+  title, where the column of its own does not fit.
+- The admin list of workspaces counts the items of every tool ("Draw 3 ·
+  Projects 1") instead of boards alone; the old count fields stay. The texts
+  Copy and Copied are shared by the shell and Draw.
+
 ### Internal
 
 - The upload of a release takes one package at a time: `uv publish` does not
@@ -90,8 +121,9 @@ release may change.
 - The sources of every package are held to the strict lint rules and to the
   security rules of ruff, with lines of up to 120 characters until they are
   formatted; small fixes of style without a change of behaviour.
-- The browser tests run in six groups instead of five, balanced on measured
-  times, so that no job comes close to its time limit.
+- The browser tests run in six groups instead of five, and the Python tests
+  in seven instead of six, balanced on measured times, so that no job comes
+  close to its time limit.
 
 ## 0.4.0
 

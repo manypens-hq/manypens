@@ -13,7 +13,7 @@ import { FormDialog } from "./formdialog";
 import { errorMessage, locale, t, type TextKey } from "./i18n";
 import { Icon } from "./icons";
 import { PageHead } from "./pagehead";
-import { Field } from "./pages";
+import { Field, Loading } from "./pages";
 import { Select } from "./select";
 
 type KeyRole = "editor" | "viewer";
@@ -141,6 +141,8 @@ export function ApiKeys(props: { workspaceId: string }) {
           {error}
         </p>
       )}
+      {/* While the keys load: placeholders in the shape of the list */}
+      {!keys && !error && <Loading shape="rows" />}
       {keys && (
         <section className="card table-card">
           {keys.length === 0 ? (
@@ -345,7 +347,7 @@ export function ApiKeys(props: { workspaceId: string }) {
             </label>
             <input id="key-plaintext" readOnly value={fresh} data-testid="key-plaintext" data-autofocus onFocus={(e) => e.currentTarget.select()} />
             <button type="button" onClick={() => void copy()} data-testid="key-copy">
-              {copied ? t("share.copied") : t("share.copy")}
+              {copied ? t("app.copied") : t("app.copy")}
             </button>
           </div>
           <p className="modal-text">{t("keys.onlyOnce")}</p>
@@ -480,6 +482,8 @@ export function AgentLog(props: { workspaceId: string }) {
           {error}
         </p>
       )}
+      {/* While the log loads: placeholders in the shape of its rows */}
+      {!page && !error && <Loading shape="rows" />}
       {page && (
         <div className="filter-bar">
           <span className="filter-select">

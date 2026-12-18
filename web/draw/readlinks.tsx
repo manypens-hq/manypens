@@ -84,7 +84,7 @@ export function ShareDialog(props: { boardId: string; readLinkPage: string; onCl
             <input readOnly value={fresh.url} data-testid="share-url" onFocus={(e) => e.currentTarget.select()} />
           </label>
           <button type="button" className="secondary" onClick={copy} data-testid="share-copy">
-            {copied ? t("share.copied") : t("share.copy")}
+            {copied ? t("app.copied") : t("app.copy")}
           </button>
           <p className="muted">{t("share.onlyOnce")}</p>
         </div>

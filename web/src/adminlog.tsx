@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { errorMessage, formatDate, t, tCount, type TextKey } from "./i18n";
 import { SectionHead } from "./pagehead";
+import { Loading } from "./pages";
 
 export type AdminAction = {
   id: number;
@@ -134,6 +135,7 @@ export function AdminLog(props: { version: number }) {
           {error}
         </p>
       )}
+      {!items && !error && <Loading shape="rows" />}
       {items && items.length === 0 && <p className="muted table-empty">{t("admin.log.none")}</p>}
       {items && items.length > 0 && (
         <table className="list admin-log-table" data-testid="admin-log-list">

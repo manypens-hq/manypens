@@ -259,7 +259,7 @@
 /* Soft arrowhead with a border in the color of the canvas; the tip lies exactly on the position of the pointer */
 .pointer svg { display: block; overflow: visible; margin: -2.6px 0 0 -3px; }
 /* The name tag hangs on the pointer: round corners, the corner toward the pointer tighter */
-.pointer-name { position: absolute; left: 11px; top: 14px; color: #fff; font-size: 12px; line-height: 16px; font-weight: 500;
+.pointer-name { position: absolute; left: 11px; top: 14px; font-size: 12px; line-height: 16px; font-weight: 500;
   padding: 2px 9px; border-radius: 3px 10px 10px 10px; white-space: nowrap; box-shadow: 0 0 0 1.5px var(--canvas); }
 
 /* Layout of the bars: a button next to the participants, below it the choice (LayoutMenu.tsx) */

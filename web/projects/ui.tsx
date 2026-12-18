@@ -148,15 +148,16 @@ export function Link(props: { app: App; to: string; children: ReactNode; testId?
   );
 }
 
-/** The state of a page that is not shown: loading, not found, or a failure to load with a way to try again. */
+/** The state of a page that is not shown: loading, not found, or a failure to load with a way to try again. Not found
+ * and the failure are the heading of the page, so that assistive technology finds what the page says. */
 export function PageState<T>(props: { app: App; loaded: Loaded<T>; noAccess: TextKey }) {
   const { app, loaded } = props;
   if (loaded.missing)
     return (
       <section className="card state-card">
-        <p role="alert" data-testid="no-access">
-          {text(app.language, props.noAccess)}
-        </p>
+        <h1 className="state-text" data-testid="no-access">
+          <span role="alert">{text(app.language, props.noAccess)}</span>
+        </h1>
         <button type="button" className="secondary" onClick={() => app.nav(paths.home())}>
           {text(app.language, "projects.toHome")}
         </button>
@@ -165,7 +166,9 @@ export function PageState<T>(props: { app: App; loaded: Loaded<T>; noAccess: Tex
   if (loaded.failure)
     return (
       <section className="card state-card">
-        <p role="alert">{loaded.failure}</p>
+        <h1 className="error state-text" data-testid="load-failure">
+          <span role="alert">{loaded.failure}</span>
+        </h1>
         <button type="button" className="secondary" onClick={() => void loaded.reload()}>
           {text(app.language, "projects.retry")}
         </button>
