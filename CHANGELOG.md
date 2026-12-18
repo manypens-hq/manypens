@@ -9,23 +9,23 @@ release may change.
 
 ManyPens comes in packages per app: `manypens-core` (the platform),
 `manypens-draw` (the whiteboard), `manypens-projects` (projects, missions, and
-tasks), and the suite `manypens`, which installs all three as before.
-ManyPens Projects joins the open core under the AGPL. An installation of 0.3
-updated with pip needs one more step: see
-[From 0.3 to 0.4](docs/installation.md#from-03-to-04).
+tasks), and the suite `manypens`, which installs all three, so installing the
+suite gives ManyPens as before. ManyPens Projects joins the open core under
+the AGPL. An installation of 0.3 updated with pip or pipx needs one more step:
+see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 
 ### Added
 
-- **ManyPens Projects**, a tool for projects, missions, and tasks of people
-  and agents, in the new package `manypens-projects` (AGPL-3.0-or-later). The
-  suite `manypens` and the Docker image install it; next to
-  `manypens-core` alone it is installed on its own. Coding agents start runs
-  in the missions and tasks released to them, report, and ask over MCP (the
-  tools `projects_*`); people answer in the dashboard under `/projects`, and
-  a main session plans and answers with a manager access. Its MCP tools are
-  in [MCP](docs/mcp.md#the-tools-of-projects), its events (`projects.*`) in
-  [Extending ManyPens](docs/extending.md#events).
-  See [Projects](docs/projects.md).
+- **ManyPens Projects**, a tool for projects, missions, and tasks of people and
+  agents, in the new package `manypens-projects` (AGPL-3.0-or-later). The suite
+  `manypens` and the Docker image install it; next to `manypens-core` alone it
+  can also be installed on its own. Coding agents start runs in the missions and
+  tasks released to them, report, and ask over MCP (the tools `projects_*`);
+  people answer in the dashboard under `/projects`, and a main session plans and
+  answers with a manager access. Its MCP tools are described in
+  [MCP](docs/mcp.md#the-tools-of-projects), its events (`projects.*`) in
+  [Extending ManyPens](docs/extending.md#events). See
+  [Projects](docs/projects.md).
 - `allow_body(request, limit)` in `manypens.extensions`: a route of a tool that
   reads its body itself sets a larger limit for it than the 64 KiB of every
   other request.
@@ -40,25 +40,27 @@ updated with pip needs one more step: see
   `pip install manypens`, `pipx install manypens`, and
   `uv tool install manypens` install the same as before. Each package
   carries its own license files and third-party notices. The Docker image
-  installs the wheels of all four; an installation with Docker is updated
-  as before, with the new image. Removing only the suite from an environment
-  (`pip uninstall manypens`) removes the command `manypens` as well:
+  installs the wheels of all four. Removing only the suite or only
+  `manypens-core` from an environment removes the command `manypens` as well:
   [Removing a part](docs/installation.md#removing-a-part) says how it comes
   back.
 - **Updating from 0.3 needs one more step with pip.** An installation of 0.3
-  updated with `pip install --upgrade manypens` loses its files; remove the
-  old version first (`pip uninstall --yes manypens`) or use a new virtual
+  updated with `pip install --upgrade manypens` loses its files; remove the old
+  version first (`pip uninstall --yes manypens`) or use a new virtual
   environment. With pipx, update with `pipx reinstall manypens`; uv
-  (`uv tool upgrade manypens`, `uv pip`) needs nothing more.
+  (`uv tool upgrade manypens`, `uv pip`) needs nothing more, and an installation
+  with Docker is updated as before, with the new image. Going back from 0.4 to
+  0.3 needs a new virtual environment and a backup made before the update.
   [From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands, and
   the repair of an installation already updated.
-- **An earlier installation of Projects** keeps its database, which is
-  migrated further from its revision. There a long task description
-  (up to 20,000 characters) could be refused with 413 `body_too_large` when
-  many of its characters take several bytes in JSON; the routes with long
-  texts now read their body themselves, after the session and the CSRF token
-  are checked, with a limit of their own that holds the longest texts their
-  fields allow.
+- **An earlier installation of Projects** keeps its database: `manypens migrate`
+  (or `manypens serve`) migrates it further from its revision. A long task
+  description (up to 20,000 characters) that such an installation could refuse
+  with 413 `body_too_large`, when many of its characters take several bytes in
+  JSON, is now accepted: the routes with long texts read their body themselves,
+  after the session and the CSRF token are checked, with a limit of their own
+  that holds the longest texts their fields allow. The focus ring of the
+  checkboxes in the backlog is drawn in Firefox as well.
 
 ### Internal
 
@@ -74,11 +76,10 @@ updated with pip needs one more step: see
   distribution (`scripts/check_package.py`), the licenses and the generated
   notices, and a test that each package declares what its code imports.
 - The installation test installs the platform alone, the platform with Draw,
-  the platform with Projects, and the suite; a new test in every run of CI updates an installation of
-  0.3.0 the ways the guide describes, with pip, uv, `uv tool`, and pipx
-  (`scripts/upgrade_test.py`), and the
-  check of the image checks the version of every package and that Draw and
-  Projects are loaded.
+  the platform with Projects, and the suite; a new test in every run of CI
+  updates an installation of 0.3.0 the ways the guide describes, with pip, uv,
+  `uv tool`, and pipx (`scripts/upgrade_test.py`), and the check of the image
+  checks the version of every package and that Draw and Projects are loaded.
 
 ## 0.3.0 - 2026-12-17
 

@@ -30,11 +30,11 @@ After 0.3.0:
 
 0.4.0 comes in packages per app: `manypens-core` (the platform),
 `manypens-draw` (the whiteboard), `manypens-projects`, and the suite
-`manypens`, which installs all three as before. It brings ManyPens Projects
-into the open core, under the AGPL: planning and carrying out work together
-with agents, with projects, missions, and tasks; agents report and ask over
-MCP, and people or a main session answer, plan, and close. See
-[Projects](docs/projects.md).
+`manypens`, which installs all three, so installing the suite gives ManyPens
+as before. It brings ManyPens Projects into the open core, under the AGPL:
+planning and carrying out work together with agents, with projects, missions,
+and tasks; agents report and ask over MCP, and people or a main session
+answer, plan, and close. See [Projects](docs/projects.md).
 
 After 0.4.0:
 
