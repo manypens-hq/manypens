@@ -321,6 +321,9 @@ A new virtual environment works as well; the data directory and
 the extra `postgres`: install `"manypens[postgres]"` again after the
 uninstall.
 
+An installation with [Docker](#docker) is updated as before: the image
+installs the parts itself.
+
 With pipx, update with `pipx reinstall manypens`, which builds the
 environment anew. uv removes the old files before it puts in the new ones,
 so `uv tool upgrade manypens` and an upgrade with `uv pip` need nothing more.
