@@ -32,6 +32,7 @@ from .models import (
     ACTOR_SYSTEM,
     CORE_TOOL,
     Account,
+    Agent,
     AgentAction,
     ApiKey,
     Membership,
@@ -348,15 +349,18 @@ LOG_LIMIT = 500
 
 @router.get("/workspaces/{workspace_id}/agent-log")
 def agent_log(workspace_id: uuid.UUID, request: Request, db: Db, me: Me, target: uuid.UUID | None = None,
-              key: uuid.UUID | None = None, before: int | None = None) -> dict:
-    """Actions of the agents in the workspace, newest first, filtered by target and key (owners only).
-    Paginated: `before` is the smallest ID of the previous page."""
+              key: uuid.UUID | None = None, agent: uuid.UUID | None = None, before: int | None = None) -> dict:
+    """Actions of the agents in the workspace, newest first, filtered by target, key, and agent (owners only).
+    Paginated: `before` is the smallest ID of the previous page. `agents` lists the agents of the workspace for the
+    filter, disabled ones too: their entries stay in the log."""
     _owner(db, me, workspace_id)
     q = select(AgentAction).where(AgentAction.workspace_id == workspace_id)
     if target is not None:
         q = q.where(AgentAction.target_id == target)
     if key is not None:
         q = q.where(AgentAction.key_id == key)
+    if agent is not None:
+        q = q.where(AgentAction.agent_id == agent)
     if before is not None:
         q = q.where(AgentAction.id < before)
     rows = db.scalars(q.order_by(AgentAction.id.desc()).limit(LOG_LIMIT + 1)).all()
@@ -378,4 +382,7 @@ def agent_log(workspace_id: uuid.UUID, request: Request, db: Db, me: Me, target:
         "more": more,
         "targets": [{"id": str(i), "name": n} for i, n in sorted(targets.items(), key=lambda x: x[1])],
         "keys": [{"id": str(k.id), "name": k.name, "prefix": k.prefix} for k in keys],
+        "agents": [{"id": str(a.id), "name": a.name, "handle": a.handle}
+                   for a in db.scalars(select(Agent).where(Agent.workspace_id == workspace_id)
+                                       .order_by(Agent.name, Agent.handle))],
     }

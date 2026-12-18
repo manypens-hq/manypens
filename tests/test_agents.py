@@ -36,7 +36,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session as DbSession
 
-from manypens.core import events, security
+from manypens.core import events, presence, security
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.core.models import (
@@ -738,3 +738,70 @@ def admin_log(site: Site) -> list[AdminAction]:
 def created_id(site: Site, handle: str) -> str:
     agents = site.person("Olga").get(f"/api/workspaces/{site.workspace}/agents").json()["agents"]
     return next(a["id"] for a in agents if a["handle"] == handle)
+
+
+# --- The agent in the action log and among the participants of a board ---------------------------
+
+
+def test_the_action_log_filters_by_agent_and_lists_the_agents(site: Site) -> None:
+    key, key_id = site.key(name="Desktop")
+    tom = site.agent("tom")
+    max_ = site.agent("max", "viewer")
+    site.grant(key_id, [tom["id"], max_["id"]])
+    as_tom = site.start(key, "tom")
+    as_max = site.start(key, "max")
+    site.ok(key, "draw_list_boards", {"agent_token": as_tom})
+    site.ok(key, "draw_list_boards", {"agent_token": as_max})
+    site.ok(key, "draw_list_boards", {"agent_token": as_max})
+    site.change(max_["id"], disabled=True)
+    olga = site.person("Olga")
+    url = f"/api/workspaces/{site.workspace}/agent-log"
+    page = olga.get(url).json()
+    # Every agent of the workspace for the filter, a disabled one too: its entries stay
+    assert page["agents"] == [
+        {"id": max_["id"], "name": "Max", "handle": "max"},
+        {"id": tom["id"], "name": "Tom", "handle": "tom"},
+    ]
+    calls = [a for a in page["actions"] if a["action"] == "draw_list_boards"]
+    assert [(a["actorKind"], a["agentName"], a["keyName"]) for a in calls] == [
+        ("agent", "Max", "Desktop"),
+        ("agent", "Max", "Desktop"),
+        ("agent", "Tom", "Desktop"),
+    ]
+    only_tom = olga.get(url, params={"agent": tom["id"]}).json()["actions"]
+    assert [(a["agentId"], a["action"]) for a in only_tom] == [(tom["id"], "draw_list_boards")]
+    assert len(olga.get(url, params={"agent": max_["id"]}).json()["actions"]) == 2
+    assert olga.get(url, params={"agent": str(uuid.uuid4())}).json()["actions"] == []
+    assert olga.get(url, params={"agent": "tom"}).status_code == 422
+    # The log stays for owners
+    assert site.person("Erik").get(url, params={"agent": tom["id"]}).status_code == 403
+
+
+def test_a_board_shows_the_agent_with_its_connection_and_its_color(site: Site) -> None:
+    key, key_id = site.key(name="Desktop")
+    tom = site.agent("tom", color="#0c8599")
+    site.grant(key_id, [tom["id"]])
+    token = site.start(key, "tom")
+    board = site.ok(key, "draw_create_board", {"name": "Plan", "agent_token": token})
+    site.ok(key, "draw_read_board", {"board_id": board["id"], "agent_token": token})
+    hub = site.app.state.hub
+    shown = hub.agents[uuid.UUID(board["id"])][f"{key_id}:{tom['id']}"].identity
+    assert shown.user_with("#e03131") == {
+        "id": f"agent:{key_id}:{tom['id']}",
+        "name": "Tom",
+        "color": "#e03131",
+        "guest": False,
+        "agent": True,
+        "via": "Desktop",
+    }
+    assert shown.own_color == "#0c8599"
+    # In a board the agent keeps its own color, also when a person there has it already
+    board_presence = presence.Board()
+    person = presence.Identity("account-1", "Anna")
+    while presence.color_for(person.id) != "#0c8599":
+        person = presence.Identity(person.id + "1", "Anna")
+    assert board_presence.color(person) == "#0c8599"
+    board_presence.put_agent(presence.agent_client_id(key_id), shown, None, object())
+    (state,) = [e.state for e in board_presence.p.entries.values()]
+    assert json.loads(state)["user"]["color"] == "#0c8599"
+    assert json.loads(state)["user"]["via"] == "Desktop"

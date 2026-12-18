@@ -103,11 +103,20 @@ export function workspaceViewPath(id: string, view: WorkspaceView): string {
   return `/w/${id}/${view}`;
 }
 
-/** The workspace page an address shows, with the id of its workspace, or null. */
-export function workspaceViewAt(path: string): { id: string; view: WorkspaceView } | null {
-  const m = /^\/w\/([^/]+)\/([a-z]+)$/.exec(path);
+/** The workspace page an address shows, with the id of its workspace, or null. The page of an agent lies below the
+ * members (/w/<id>/members/<agent id>): `agent` names it, and the sidebar marks the members as the current page. */
+export function workspaceViewAt(path: string): { id: string; view: WorkspaceView; agent?: string } | null {
+  const m = /^\/w\/([^/]+)\/([a-z]+)(?:\/([^/]+))?$/.exec(path);
   if (!m || !isWorkspaceId(m[1]) || !(WORKSPACE_VIEWS as readonly string[]).includes(m[2])) return null;
-  return { id: m[1], view: m[2] as WorkspaceView };
+  if (m[3] === undefined) return { id: m[1], view: m[2] as WorkspaceView };
+  // Only the members have pages below them, one per agent, named by its id
+  if (m[2] !== "members" || !isWorkspaceId(m[3])) return null;
+  return { id: m[1], view: "members", agent: m[3] };
+}
+
+/** The address of the page of an agent. */
+export function agentPath(workspaceId: string, agentId: string): string {
+  return `${workspaceViewPath(workspaceId, "members")}/${agentId}`;
 }
 
 /** Where a tool shows one workspace: below its path, at /w/<id> ("/draw/w/<id>", "/projects/w/<id>"). */
