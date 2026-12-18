@@ -1,6 +1,6 @@
 // Admin log: the actions and details the platform writes are shown in the chosen language; an unknown code as it is.
 import { afterEach, describe, expect, it } from "vitest";
-import { ADMIN_ACTIONS, ADMIN_LOG_COLUMNS, adminActionText, adminDetailsText, missedText } from "./adminlog";
+import { ADMIN_ACTIONS, ADMIN_LOG_COLUMNS, adminActionText, adminActorText, adminDetailsText, missedText } from "./adminlog";
 import { DEFAULT_LANGUAGE, dictionaries, formatDate, setLanguage } from "./i18n";
 
 afterEach(() => setLanguage(DEFAULT_LANGUAGE));
@@ -76,5 +76,28 @@ describe("Entries missing from the admin log", () => {
     setLanguage("de");
     expect(missedText({ count: 1, lastAt: null })).toBe(dictionaries.de["admin.log.missedOne"]);
     expect(missedText({ count: 2, lastAt: null })).toBe(dictionaries.de["admin.log.missed"].replace("{count}", "2"));
+  });
+});
+
+describe("Changes of agents in the admin log", () => {
+  it("show the workspace with the role, what changed, or the new version", () => {
+    setLanguage("en");
+    const workspace = { id: "w", name: "Team" };
+    expect(adminDetailsText({ action: "core.agent.created", details: { workspace, role: "viewer" } })).toBe("Team: as Viewer");
+    expect(adminDetailsText({ action: "core.agent.updated", details: { workspace, changed: ["name", "mcp_managed", "odd"] } })).toBe(
+      "Team: name, may be changed over MCP, odd",
+    );
+    expect(adminDetailsText({ action: "core.agent.disabled", details: { workspace } })).toBe("Team");
+    expect(adminDetailsText({ action: "core.agent.instructions_changed", details: { workspace, version: 3 } })).toBe("Team: version 3");
+    setLanguage("de");
+    expect(adminDetailsText({ action: "core.agent.updated", details: { workspace, changed: ["role"] } })).toBe(
+      `Team: ${dictionaries.de["admin.log.agentField.role"]}`,
+    );
+  });
+
+  it("mark an agent that acted over MCP", () => {
+    setLanguage("en");
+    expect(adminActorText({ actor: { kind: "agent", id: "a", name: "Planner" } })).toBe("Planner (agent)");
+    expect(adminActorText({ actor: { kind: "account", id: "b", name: "Anna" } })).toBe("Anna");
   });
 });

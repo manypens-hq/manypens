@@ -629,7 +629,8 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_workspace_flow.py",
         "test_large_imports.py",
     }),
-    frozenset({  # 4: the browser tests of Projects
+    frozenset({  # 4: the browser tests of Projects, and of the pages of agents
+        "e2e/test_agent_pages.py",
         "projects/test_access_browser.py",
         "projects/test_answers_browser.py",
         "projects/test_choices_browser.py",

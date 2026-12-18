@@ -1,13 +1,16 @@
-// The members of a workspace. Every member sees the list; owners change roles, remove members, and add people, each
-// through a dialog. Removing a member always asks first. A change of the role asks first when it revokes access keys
-// or disconnects apps (memberChangeWarning); the question names what ends.
-import { useState } from "react";
+// The members of a workspace: people and agents in one list. Every member sees it; owners change the roles of people,
+// remove them, and add people, each through a dialog. Removing a member always asks first. A change of the role asks
+// first when it revokes access keys or disconnects apps (memberChangeWarning); the question names what ends. Owners
+// and editors add agents and open the page of an agent, where they change it.
+import { useEffect, useState } from "react";
 import { api } from "./api";
+import { AGENT_ROLES, agentRoleText, handleFor, type Agent, type AgentRole } from "./agents";
 import { Avatar } from "./avatar";
 import { ConfirmDialog } from "./dialog";
 import { FormDialog } from "./formdialog";
 import { errorMessage, t, tCount, type TextKey } from "./i18n";
 import { Icon } from "./icons";
+import { agentPath } from "./nav";
 import { Field } from "./pages";
 import { PageHead } from "./pagehead";
 import { Select } from "./select";
@@ -64,15 +67,36 @@ function RoleSelect(props: { id: string; label: string; value: Role; onChange: (
 
 type Question = { title: string; text: string; confirm: string; run: () => Promise<unknown> };
 
-export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void> }) {
+/** The line below the heading of the members: how many people, and how many agents if there are any. */
+export function membersLead(people: number, agents: number): string {
+  const counted = tCount("members.count", people);
+  return agents > 0 ? `${counted} · ${tCount("members.agentCount", agents)}` : counted;
+}
+
+export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void>; navigate: (path: string) => void }) {
   const { ws } = props;
   const manage = ws.role === "owner";
+  const manageAgents = ws.role === "owner" || ws.role === "editor";
+  const [agents, setAgents] = useState<Agent[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [agentName, setAgentName] = useState("");
+  const [handle, setHandle] = useState("");
+  const [handleEdited, setHandleEdited] = useState(false);
+  const [agentRole, setAgentRole] = useState<AgentRole>("editor");
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("editor");
   const [question, setQuestion] = useState<Question | null>(null);
   const base = `/api/workspaces/${ws.id}/members`;
+  const agentsBase = `/api/workspaces/${ws.id}/agents`;
+  const loadAgents = () =>
+    api<{ agents: Agent[] }>("GET", agentsBase)
+      .then((r) => setAgents(r.agents))
+      .catch((e) => setError(errorMessage(e)));
+  useEffect(() => {
+    void loadAgents();
+  }, [ws.id]);
 
   async function change(fn: () => Promise<unknown>) {
     setError("");
@@ -89,17 +113,37 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
     setEmail("");
     setAdding(true);
   }
+  function openCreate() {
+    setAgentName("");
+    setHandle("");
+    setHandleEdited(false);
+    setAgentRole("editor");
+    setCreating(true);
+  }
+  const open = (a: Agent) => props.navigate(agentPath(ws.id, a.id));
+  const addMember = manage && (
+    <button type="button" className="page-action" data-testid="add-member-open" onClick={openAdd}>
+      <Icon name="plus" size={15} />
+      {t("members.addTitle")}
+    </button>
+  );
+  const addAgent = manageAgents && (
+    <button type="button" className={manage ? "page-action secondary" : "page-action"} data-testid="add-agent-open" onClick={openCreate}>
+      <Icon name="plus" size={15} />
+      {t("agents.addTitle")}
+    </button>
+  );
   return (
     <div className="workspace-view" data-testid="members">
       <PageHead
         title={t("members.title")}
-        lead={tCount("members.count", ws.members.length)}
+        lead={membersLead(ws.members.length, agents?.filter((a) => !a.disabledAt).length ?? 0)}
         action={
-          manage && (
-            <button type="button" className="page-action" data-testid="add-member-open" onClick={openAdd}>
-              <Icon name="plus" size={15} />
-              {t("members.addTitle")}
-            </button>
+          manageAgents && (
+            <span className="page-head-actions">
+              {addAgent}
+              {addMember}
+            </span>
           )
         }
       />
@@ -113,7 +157,7 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
           <thead>
             <tr>
               <th>{t("members.name")}</th>
-              <th>{t("members.email")}</th>
+              <th>{t("members.address")}</th>
               <th>{t("members.role")}</th>
               {manage && <th className="actions-column"><span className="visually-hidden">{t("members.remove")}</span></th>}
             </tr>
@@ -124,7 +168,10 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
                 <td>
                   <span className="who">
                     <Avatar name={m.name} kind="person" />
-                    <span>{m.name}</span>
+                    <span className="who-text">
+                      <span className="who-name">{m.name}</span>
+                      <span className="who-detail">{t("members.kind.person")}</span>
+                    </span>
                   </span>
                 </td>
                 <td className="secondary-text">{m.email}</td>
@@ -161,6 +208,44 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
                 )}
               </tr>
             ))}
+            {agents?.map((a) => (
+              <tr key={a.id} data-testid="agent-row" data-id={a.id} data-disabled={a.disabledAt ? "true" : undefined}>
+                <td>
+                  <span className="who">
+                    <Avatar name={a.name} kind="agent" />
+                    <span className="who-text">
+                      <span className="who-name">
+                        {manageAgents ? (
+                          <a
+                            href={agentPath(ws.id, a.id)}
+                            data-testid="agent-open"
+                            onClick={(e) => {
+                              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                              e.preventDefault();
+                              open(a);
+                            }}
+                          >
+                            {a.name}
+                          </a>
+                        ) : (
+                          a.name
+                        )}
+                      </span>
+                      <span className="who-detail">
+                        {a.disabledAt ? `${t("members.kind.agent")} · ${t("agent.disabled")}` : t("members.kind.agent")}
+                      </span>
+                    </span>
+                  </span>
+                </td>
+                <td>
+                  <span className="handle" data-testid="agent-row-handle">
+                    <span className="color-dot" style={{ background: a.color }} aria-hidden="true" />@{a.handle}
+                  </span>
+                </td>
+                <td>{agentRoleText(a.role)}</td>
+                {manage && <td />}
+              </tr>
+            ))}
           </tbody>
         </table>
       </section>
@@ -177,6 +262,52 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
           }}
           onClose={() => setQuestion(null)}
         />
+      )}
+      {creating && (
+        <FormDialog
+          title={t("agents.addTitle")}
+          intro={t("agents.addIntro")}
+          submit={t("agents.add")}
+          testId="add-agent"
+          onClose={() => setCreating(false)}
+          onSubmit={async () => {
+            const created = await api<Agent>("POST", agentsBase, { name: agentName, handle, role: agentRole });
+            setCreating(false);
+            open(created);
+          }}
+        >
+          <Field
+            id="agent-new-name"
+            label={t("agent.name")}
+            value={agentName}
+            onChange={(v) => {
+              setAgentName(v);
+              if (!handleEdited) setHandle(handleFor(v));
+            }}
+            autoComplete="off"
+            placeholder={t("agents.namePlaceholder")}
+          />
+          <Field
+            id="agent-new-handle"
+            label={t("agent.handle")}
+            value={handle}
+            onChange={(v) => {
+              setHandle(v);
+              setHandleEdited(true);
+            }}
+            autoComplete="off"
+            hint={t("agents.handleHint")}
+          />
+          <div className="field">
+            <label htmlFor="agent-new-role">{t("members.role")}</label>
+            <Select<AgentRole>
+              id="agent-new-role"
+              value={agentRole}
+              options={AGENT_ROLES.map((r) => ({ value: r, label: agentRoleText(r) }))}
+              onChange={setAgentRole}
+            />
+          </div>
+        </FormDialog>
       )}
       {adding && (
         <FormDialog

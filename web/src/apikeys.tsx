@@ -1,10 +1,12 @@
 // Access keys for MCP: owners only, on a page of the workspace. The plain text appears exactly once after the key
 // is created, in a dialog that only its own button closes; the list shows name, role, expiry, prefix, and status.
 // The apps members connected to the workspace (OAuth connections) are in the same list, marked as such with the
-// person who connected them and the host the app returns to; owners revoke them like keys.
+// person who connected them and the host the app returns to; owners revoke them like keys. Each key and each
+// connection names the agents it may act as (all agents people created, or a list), which owners choose in a dialog.
 
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import type { Agent } from "./agents";
 import { Avatar } from "./avatar";
 import { ConfirmDialog, Dialog } from "./dialog";
 import { FormDialog } from "./formdialog";
@@ -30,7 +32,18 @@ type ApiKey = {
   kind?: "key" | "oauth";
   client?: string;
   redirectHost?: string | null;
+  /** The agents it may act as: every agent a person created (`agentsAll`), and those granted by name (their IDs) */
+  agentsAll?: boolean;
+  agents?: string[];
 };
+
+/** The agents a key may act as, for its row: "all" for every agent a person created, the names of those granted by
+ * name (in the order of `known`, an agent no longer known left out), or none. */
+export function keyAgentsText(k: Pick<ApiKey, "agentsAll" | "agents">, known: Pick<Agent, "id" | "name">[]): string {
+  const names = known.filter((a) => k.agents?.includes(a.id)).map((a) => a.name);
+  const parts = k.agentsAll ? [t("keys.agentsAll"), ...names] : names;
+  return parts.length ? parts.join(", ") : t("keys.agentsNone");
+}
 
 /** Whether a row of the list is a connected app (an OAuth connection) rather than an access key. */
 export const isConnection = (k: Pick<ApiKey, "kind">) => k.kind === "oauth";
@@ -67,6 +80,11 @@ export function ApiKeys(props: { workspaceId: string }) {
   const [fresh, setFresh] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  // The agents of the workspace, and the key whose agents are being chosen with the choice so far
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [granting, setGranting] = useState<ApiKey | null>(null);
+  const [grantAll, setGrantAll] = useState(false);
+  const [granted, setGranted] = useState<string[]>([]);
   const base = `/api/workspaces/${props.workspaceId}/keys`;
   const load = () =>
     api<{ keys: ApiKey[] }>("GET", base)
@@ -77,7 +95,16 @@ export function ApiKeys(props: { workspaceId: string }) {
       .catch((e) => setError(errorMessage(e)));
   useEffect(() => {
     void load();
+    api<{ agents: Agent[] }>("GET", `/api/workspaces/${props.workspaceId}/agents`)
+      .then((r) => setAgents(r.agents))
+      .catch((e) => setError(errorMessage(e)));
   }, [props.workspaceId]);
+
+  function openGrants(k: ApiKey) {
+    setGrantAll(!!k.agentsAll);
+    setGranted(k.agents ?? []);
+    setGranting(k);
+  }
 
   function closeCreate() {
     setCreating(false);
@@ -127,6 +154,7 @@ export function ApiKeys(props: { workspaceId: string }) {
                   <th>{t("keys.name")}</th>
                   <th>{t("keys.prefix")}</th>
                   <th>{t("members.role")}</th>
+                  <th>{t("keys.agents")}</th>
                   <th>{t("keys.expires")}</th>
                   <th>{t("keys.status")}</th>
                   <th className="actions-column">
@@ -166,6 +194,24 @@ export function ApiKeys(props: { workspaceId: string }) {
                       </td>
                       <td className="mono">{app ? "–" : <code>{k.prefix}…</code>}</td>
                       <td>{t(`role.${k.role}` as TextKey)}</td>
+                      <td data-testid="key-agents">
+                        <span className="key-agents">
+                          <span className={k.agentsAll || k.agents?.length ? undefined : "muted"} data-testid="key-agents-text">
+                            {keyAgentsText(k, agents)}
+                          </span>
+                          {k.status === "active" && (
+                            <button
+                              type="button"
+                              className="link-button quiet key-agents-edit"
+                              aria-label={t("keys.agentsOf", { name: shown })}
+                              data-testid="key-agents-edit"
+                              onClick={() => openGrants(k)}
+                            >
+                              {t("keys.agentsChange")}
+                            </button>
+                          )}
+                        </span>
+                      </td>
                       <td className="mono">{isoDay(k.expiresAt)}</td>
                       <td className="status" data-status={k.status} data-testid="key-status">
                         {t(`keys.status.${k.status}` as TextKey)}
@@ -204,6 +250,49 @@ export function ApiKeys(props: { workspaceId: string }) {
           }}
           onClose={() => setRevoking(null)}
         />
+      )}
+      {granting && (
+        <FormDialog
+          title={t("keys.agentsTitle", { name: isConnection(granting) ? (granting.client ?? granting.name) : granting.name })}
+          intro={t("keys.agentsIntro")}
+          submit={t("keys.agentsSave")}
+          testId="key-agents-dialog"
+          onClose={() => setGranting(null)}
+          onSubmit={async () => {
+            await api("PUT", `${base}/${granting.id}/agents`, { all: grantAll, agents: granted });
+            setGranting(null);
+            await load();
+          }}
+        >
+          <label className="check-row">
+            <input type="checkbox" checked={grantAll} onChange={(e) => setGrantAll(e.target.checked)} data-testid="key-agents-all" />
+            <span>{t("keys.agentsAllChoice")}</span>
+          </label>
+          {agents.length === 0 ? (
+            <p className="muted modal-text" data-testid="key-agents-empty">
+              {t("keys.agentsEmpty")}
+            </p>
+          ) : (
+            <fieldset className="agent-choices">
+              <legend>{t("keys.agentsByName")}</legend>
+              {agents.map((a) => (
+                <label key={a.id} className="check-row" data-testid="key-agent-choice">
+                  <input
+                    type="checkbox"
+                    checked={granted.includes(a.id)}
+                    onChange={(e) => setGranted(e.target.checked ? [...granted, a.id] : granted.filter((id) => id !== a.id))}
+                  />
+                  <span className="color-dot" style={{ background: a.color }} aria-hidden="true" />
+                  <span>{a.name}</span>
+                  <span className="who-detail mono">
+                    @{a.handle}
+                    {a.disabledAt ? ` · ${t("agent.disabled")}` : ""}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </FormDialog>
       )}
       {creating && fresh === null && (
         <FormDialog
@@ -266,8 +355,8 @@ export function ApiKeys(props: { workspaceId: string }) {
   );
 }
 
-/** An entry of the action log: who acted (an access key, an account: actorKind "account", or the platform itself:
- * actorKind "system"), in which tool
+/** An entry of the action log: who acted (an access key, an agent through a key or connection: actorKind "agent", an
+ * account: actorKind "account", or the platform itself: actorKind "system"), in which tool
  * of the platform ("core" for the platform itself), what was done (the MCP tool, or the code of a server entry), on
  * which target, with which items. */
 type Action = {
@@ -286,8 +375,16 @@ type Action = {
   result: string;
   message: string | null;
   accountName?: string | null;
+  agentId?: string | null;
+  agentName?: string | null;
 };
-type LogPage = { actions: Action[]; more: boolean; targets: { id: string; name: string }[]; keys: { id: string; name: string; prefix: string }[] };
+type LogPage = {
+  actions: Action[];
+  more: boolean;
+  targets: { id: string; name: string }[];
+  keys: { id: string; name: string; prefix: string }[];
+  agents?: { id: string; name: string; handle: string }[];
+};
 
 const RESULTS = ["ok", "denied", "invalid", "not_found", "error", "rate_limited", "revoked"];
 
@@ -321,13 +418,22 @@ export function logActionText(action: Pick<Action, "action" | "result"> & { keyP
 export const LOG_COLUMNS = ["log.time", "log.actor", "log.target", "log.action", "log.result", "log.items"] as const;
 
 /** Who acted, in the current language: the platform itself ("System"), an account (with its name at that time, if
- * the entry has it: an owner who revoked a key by hand), or the access key by its name. */
-export function logActorText(action: Pick<Action, "actorKind" | "keyName" | "accountName">): string {
+ * the entry has it: an owner who revoked a key by hand), an agent by its name at that time, or the access key by its
+ * name. */
+export function logActorText(action: Pick<Action, "actorKind" | "keyName" | "accountName" | "agentName">): string {
   if (action.actorKind === "system") return t("log.actor.system");
   if (action.actorKind === "account") {
     return action.accountName ? t("log.actor.accountNamed", { name: action.accountName }) : t("log.actor.account");
   }
+  if (action.actorKind === "agent") return action.agentName || t("log.actor.agent");
   return action.keyName;
+}
+
+/** The line below the actor: the key or connection it acted through (an agent: "via <key>"), or the key the entry is
+ * about (a revocation by an account or the platform), with the first characters of the key. */
+export function logActorDetail(action: Pick<Action, "actorKind" | "keyName" | "keyPrefix">): string {
+  if (action.actorKind === "agent") return t("log.via", { key: `${action.keyName} ${action.keyPrefix}…` });
+  return action.actorKind === "key" ? `${action.keyPrefix}…` : `${action.keyName} ${action.keyPrefix}…`;
 }
 
 /** The message of a log entry: a known reason code of a server entry in the current language, anything else
@@ -343,18 +449,20 @@ export function logMessageText(action: Pick<Action, "action" | "result" | "messa
 /** Whether a log entry succeeded: a green dot; anything else (rejected, an error, a revocation) a red one. */
 const resultStatus = (result: string) => (result === "ok" ? "ok" : "off");
 
-/** Action log of the agents: owners only, can be filtered by target and key. Each entry shows who acted (the access
- * key, or the owner or the platform itself for a key they revoked, with that key), on which target, and what was
- * done. */
+/** Action log of the agents: owners only, can be filtered by target, key, and agent. Each entry shows who acted (the
+ * agent with the key or connection it acted through, the access key, or the owner or the platform itself for a key
+ * they revoked, with that key), on which target, and what was done. */
 export function AgentLog(props: { workspaceId: string }) {
   const [page, setPage] = useState<LogPage | null>(null);
   const [target, setTarget] = useState("");
   const [key, setKey] = useState("");
+  const [agent, setAgent] = useState("");
   const [error, setError] = useState("");
   const load = () => {
     const q = new URLSearchParams();
     if (target) q.set("target", target);
     if (key) q.set("key", key);
+    if (agent) q.set("agent", agent);
     api<LogPage>("GET", `/api/workspaces/${props.workspaceId}/agent-log?${q}`)
       .then((p) => {
         setPage(p);
@@ -362,7 +470,7 @@ export function AgentLog(props: { workspaceId: string }) {
       })
       .catch((e) => setError(errorMessage(e)));
   };
-  useEffect(load, [props.workspaceId, target, key]);
+  useEffect(load, [props.workspaceId, target, key, agent]);
   const fmt = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: "short", timeStyle: "medium" });
   return (
     <div className="workspace-view" data-testid="agent-log">
@@ -394,6 +502,18 @@ export function AgentLog(props: { workspaceId: string }) {
               onChange={setKey}
             />
           </span>
+          {!!page.agents?.length && (
+            <span className="filter-select">
+              <label htmlFor="log-agent">{t("log.agent")}</label>
+              <Select
+                id="log-agent"
+                testId="log-filter-agent"
+                value={agent}
+                options={[{ value: "", label: t("log.all") }, ...page.agents.map((a) => ({ value: a.id, label: `${a.name} (@${a.handle})` }))]}
+                onChange={setAgent}
+              />
+            </span>
+          )}
           <button type="button" className="secondary" onClick={load} data-testid="log-reload">
             {t("log.reload")}
           </button>
@@ -421,11 +541,10 @@ export function AgentLog(props: { workspaceId: string }) {
                       <td className="mono">{fmt(a.at)}</td>
                       <td data-testid="log-actor" data-actor={a.actorKind}>
                         <span className="who-text">
-                          <span className="who-name">{a.actorKind === "key" ? a.keyName : logActorText(a)}</span>
-                          {/* the key that acted, or the key the entry is about */}
-                          <span className="who-detail mono">
-                            {a.actorKind !== "key" && `${a.keyName} `}
-                            {a.keyPrefix}…
+                          <span className="who-name">{logActorText(a)}</span>
+                          {/* the key an agent acted through, the key that acted, or the key the entry is about */}
+                          <span className="who-detail mono" data-testid="log-actor-detail">
+                            {logActorDetail(a)}
                           </span>
                         </span>
                       </td>

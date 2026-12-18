@@ -42,7 +42,9 @@ QUERY = "view=1&name=a%2Fb&empty="
 SHELL_PAGES = ["/", "/login", "/setup", "/register", "/forgot", "/reset", "/admin", "/settings"]
 # The pages of a workspace in the shell (web/src/workspace.tsx), with and without a trailing slash
 WORKSPACE_PAGES = [
-    f"/w/{ID}/{page}{end}" for page in ("members", "keys", "log") for end in ("", "/")
+    f"/w/{ID}/{page}{end}"
+    for page in ("members", "keys", "log", f"members/{ID}")
+    for end in ("", "/")
 ]
 
 
@@ -93,7 +95,14 @@ def test_the_pages_of_a_workspace_are_pages_of_the_shell(app_url, method, path):
 
 @pytest.mark.parametrize(
     "path",
-    [f"/w/{ID}/boards", f"/w/{ID}/members/x", "/w/not-a-uuid/members", f"/w/{ID.upper()}x/keys"],
+    [
+        f"/w/{ID}/boards",
+        f"/w/{ID}/members/x",
+        "/w/not-a-uuid/members",
+        f"/w/{ID.upper()}x/keys",
+        f"/w/{ID}/keys/{ID}",
+        f"/w/{ID}/members/{ID}/x",
+    ],
 )
 def test_other_addresses_below_a_workspace_still_lead_to_the_whiteboard(app_url, path):
     r = httpx.get(f"{app_url}{path}", follow_redirects=False, timeout=10)

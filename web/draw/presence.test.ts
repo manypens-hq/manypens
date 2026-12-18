@@ -82,3 +82,16 @@ describe("Guests of a read link", () => {
     expect(otherParticipants(peers, "u1").map((u) => u.id)).toEqual(["u2", "guest:1"]);
   });
 });
+
+describe("An agent among the participants", () => {
+  afterEach(() => setLanguage(DEFAULT_LANGUAGE));
+  it("is marked as an agent, with the key or app it works through if the server names one", () => {
+    setLanguage("en");
+    expect(displayName(user("agent:k", "Planner", { agent: true }))).toBe("Planner (agent)");
+    expect(displayName(user("agent:k:a", "Tom", { agent: true, via: "Desktop" }))).toBe("Tom (agent via Desktop)");
+    setLanguage("de");
+    expect(displayName(user("agent:k:a", "Tom", { agent: true, via: "Desktop" }))).toBe(
+      dictionaries.de["presence.agentVia"].replace("{name}", "Tom").replace("{via}", "Desktop"),
+    );
+  });
+});

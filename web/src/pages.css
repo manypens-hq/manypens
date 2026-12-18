@@ -91,6 +91,96 @@
 .filter-select .select-button:focus, .filter-select .select-button[aria-expanded="true"] { box-shadow: none; }
 .filter-bar > button { height: 34px; border-radius: 9px; font-size: 13.5px; }
 
+/* Agents among the members: the handle with the color of the agent, and a disabled agent in muted text */
+.color-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-strong); }
+.handle { display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
+.members-table tr[data-disabled="true"] .who-name, .members-table tr[data-disabled="true"] .handle { color: var(--text-3); }
+.who-name a { color: inherit; text-decoration: none; }
+.who-name a:hover { text-decoration: underline; }
+.chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  color: var(--text-2); background: var(--surface-3); }
+.page-head-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+/* Agents a key or a connection may act as: their names, or all */
+.keys-table th:nth-child(4) { width: 18%; }
+/* Where the page is narrower, the name gives the other columns room, so that a prefix or a day stays on one line */
+@media (min-width: 721px) and (max-width: 1179px) { .keys-table th:nth-child(1) { width: 24%; } }
+.key-agents { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.table-card table.list td button.link-button.quiet.key-agents-edit { margin-left: -6px; }
+.agent-choices { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; margin: 0; padding: 0; border: none; }
+.agent-choices legend { margin-bottom: 6px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.check-row { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: 13.5px; cursor: pointer; }
+.check-row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--text); }
+.check-row .who-detail { margin-left: auto; }
+
+/* ── The page of an agent ──────────────────────────────────────────────────────────────────────── */
+/* The one way back above the title of a deeper page */
+.page-back { margin: 0 0 -10px; align-self: flex-start; font-size: 13.5px; }
+.page-back a { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); text-decoration: none; }
+.page-back a:hover { color: var(--text); }
+.page-back .icon { opacity: 0.7; }
+.agent-lead { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.agent-lead .avatar { width: 24px; height: 24px; font-size: 10px; border-radius: 7px; }
+.card.agent-card { max-width: none; padding: 6px 22px 20px; border-radius: 16px; }
+.agent-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+.agent-form > .field { margin-bottom: 0; }
+.agent-form .field input { height: 36px; border-radius: 9px; font-size: 13.5px; }
+.agent-form .field .select, .agent-form .field .select-button { width: 100%; }
+.agent-form .field .select-button { height: 36px; border-radius: 9px; font-size: 13.5px; }
+.agent-form .field-label { font-size: 13px; font-weight: 500; color: var(--text-2); }
+.agent-form .form-actions { grid-column: 1 / -1; }
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.form-actions button { border-radius: 9px; font-size: 13.5px; }
+/* The colors to choose from: round fields, the chosen one with a ring */
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; align-items: center; }
+.swatch { position: relative; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--line-strong); }
+.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+.swatch:has(input:focus-visible) { outline: 3px solid var(--mp-coral); outline-offset: 4px; }
+/* A switch: a checkbox drawn as a track with a knob; the whole row is its label */
+.switch-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.switch-row.disabled { cursor: default; }
+.switch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.switch-title { font-size: 14px; font-weight: 500; }
+.switch-description { font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+input.switch { appearance: none; flex: none; position: relative; width: 36px; height: 20px; margin: 0; border: none; border-radius: 10px;
+  background: var(--line-strong); cursor: pointer; transition: background 0.15s; }
+input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: left 0.15s; }
+input.switch:checked { background: var(--text); }
+input.switch:checked::after { left: 18px; }
+:root[data-theme="dark"] input.switch:checked::after { background: var(--surface); }
+input.switch:disabled { cursor: default; opacity: 0.55; }
+input.switch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+/* The instructions: Markdown in a plain text field in the monospace font */
+.instructions-editor { width: 100%; min-height: 220px; padding: 10px 12px; font-family: var(--mono); font-size: 13px; line-height: 1.55;
+  color: var(--text); background: var(--field); border: 1px solid var(--line-strong); border-radius: 9px; resize: vertical; }
+.instructions-editor:hover { border-color: var(--line-hover); }
+.instructions-editor:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); outline: none; }
+.agent-card .field { margin-bottom: 12px; }
+.agent-card .hint.over { color: var(--danger); }
+/* The versions at the left, what the chosen one changed at the right */
+.versions { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.version-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 420px; overflow-y: auto; }
+button.version-entry { width: 100%; height: auto; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px;
+  text-align: left; white-space: normal; background: transparent; color: var(--text); border-color: transparent; box-shadow: none; }
+button.version-entry:hover:not(:disabled) { background: var(--surface-3); }
+button.version-entry[aria-current="true"] { background: var(--well); }
+.version-number { font-size: 13.5px; font-weight: 500; }
+.version-meta { font-size: 12px; font-weight: 400; color: var(--text-3); line-height: 1.35; }
+.version-view { min-width: 0; }
+.version-view h3 { margin: 4px 0 8px; font-size: 14px; font-weight: 600; }
+.diff-summary, .diff-none { margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
+.diff { max-height: 480px; overflow: auto; padding: 6px 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.55;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; }
+.diff-line { display: flex; padding: 0 10px; }
+.diff-sign { flex: none; width: 16px; color: var(--text-3); user-select: none; }
+.diff-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-line.added { background: color-mix(in srgb, var(--success) 12%, transparent); }
+.diff-line.removed { background: var(--danger-wash); }
+.diff-line.added .diff-sign { color: var(--success); }
+.diff-line.removed .diff-sign { color: var(--danger); }
+.diff-line.removed .diff-text { text-decoration: line-through; text-decoration-color: var(--danger-line); }
+
 /* ── Forms in dialogs ──────────────────────────────────────────────────────────────────────────── */
 .modal-form { display: flex; flex-direction: column; gap: 14px; }
 .modal-form > .field { margin-bottom: 0; }
@@ -156,6 +246,8 @@
 
 /* ── Small screens ─────────────────────────────────────────────────────────────────────────────── */
 @media (max-width: 720px) {
+  .agent-form, .versions { grid-template-columns: minmax(0, 1fr); }
+  .card.agent-card { padding: 4px 16px 16px; }
   .page-head.with-action h1 { font-size: 28px; }
   .page-head .page-lead { font-size: 14px; }
   .card.table-card { padding: 4px 16px; }

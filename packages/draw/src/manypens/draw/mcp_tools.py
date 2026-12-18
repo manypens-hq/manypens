@@ -107,7 +107,8 @@ class BoardTools(Tools):
         if agent is None:
             self.hub.agent_active(board[0], str(key["id"]), key["name"], pointer)
         else:  # a key acting as an agent shows the agent
-            self.hub.agent_active(board[0], str(key["id"]), agent["name"], pointer, str(agent["id"]))
+            self.hub.agent_active(board[0], str(key["id"]), agent["name"], pointer, str(agent["id"]),
+                                  via=key["name"], color=agent.get("color", ""))
 
     def link(self, board_id: uuid.UUID | str) -> str | None:
         """The address of the page of a board in the browser, for the answers of the board tools; None if no base URL
