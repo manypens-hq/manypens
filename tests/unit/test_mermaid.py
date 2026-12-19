@@ -523,6 +523,25 @@ def test_convert_gives_checked_elements_or_the_error():
     )
 
 
+def test_a_diagram_whose_edges_pass_too_many_ranks_is_refused_before_its_layout():
+    """Every rank an edge passes is a bend to place: a long chain with edges from its first to its
+    last node would need more than MAX_BENDS of them and is refused at once, while the chain
+    with fewer such edges is drawn."""
+    chain = "flowchart TD\n" + "\n".join(f"N{i} --> N{i + 1}" for i in range(299))
+    passed = 298  # ranks between N0 and N299
+    fits = diagram.MAX_BENDS // passed
+    drawn = diagram.convert(chain + "\nN0 --> N299" * fits)
+    assert "error" not in drawn
+    refused = diagram.convert(chain + "\nN0 --> N299" * (fits + 1))
+    assert refused == {
+        "error": {
+            "line": 0,
+            "reason": f"the edges pass more than {diagram.MAX_BENDS:,} ranks in all, too many to lay "
+            "out: shorten the edges that skip many ranks or split the diagram",
+        }
+    }
+
+
 def test_tool_guide_instructions_and_docs_name_the_same_syntax():
     """The texts an agent reads about Mermaid name the one supported diagram type and its version.
 

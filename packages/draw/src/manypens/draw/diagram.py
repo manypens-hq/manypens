@@ -48,6 +48,14 @@ EMPTY_FRAME = (200, 120)
 MAX_LABEL_WIDTH = 260  # a label wider than this wraps
 SWEEPS = 12  # of the ordering
 PLACEMENT_ROUNDS = 8  # of the positions across the ranks
+# Bends of all edges together: an edge gets one for every rank it passes, so a few edges across a
+# long diagram would make the layout and the board large; a diagram that needs more is refused
+MAX_BENDS = 25_000
+
+
+class TooLarge(Exception):
+    """The diagram needs more bends than MAX_BENDS."""
+
 
 FILL_STEP = "#a5d8ff"
 FILL_DECISION = "#ffec99"
@@ -376,11 +384,13 @@ def layout_level(
     loops: set[str],
     horizontal: bool,
     label_size: dict[int, tuple[float, float]],
+    budget: list[int] | None = None,
 ) -> Level:
     """Lays out the items of one level. sizes: the size of every item (width, height on the board);
     order: their keys in the order of the source; edges: (index, source, target, length, label)
     between different items; loops: items with an edge to themselves (room on one side);
-    horizontal: ranks run from left to right."""
+    horizontal: ranks run from left to right; budget: the bends still allowed (one number in a
+    list, shared by the levels of a diagram), TooLarge when they run out."""
     items: dict[str, Item] = {}
     for k in order:
         w, h = sizes[k]
@@ -393,6 +403,10 @@ def layout_level(
     rank = _rank(order, routes)
     for k, r in rank.items():
         items[k].rank = r
+    if budget is not None:
+        budget[0] -= sum(max(0, rank[r.target] - rank[r.source] - 1) for r in routes)
+        if budget[0] < 0:
+            raise TooLarge
     for route in routes:
         span = rank[route.target] - rank[route.source]
         for step in range(1, span):
@@ -494,7 +508,9 @@ def node_kind(shape: str) -> str:
 
 
 def lay_out(chart: Flowchart) -> Drawing:
-    """The positions of all nodes, frames, and bends of the flowchart."""
+    """The positions of all nodes, frames, and bends of the flowchart; TooLarge if it needs more
+    than MAX_BENDS bends."""
+    budget = [MAX_BENDS]
     parents = {s.id: s.parent for s in chart.subgraphs.values()}
     children: dict[str | None, list[str]] = {None: []}
     for s in chart.subgraphs.values():
@@ -587,6 +603,7 @@ def lay_out(chart: Flowchart) -> Drawing:
             loops.get(container, set()),
             horizontal,
             label_size,
+            budget,
         )
         for key in order:
             box = _turn(direction, level, level.items[key])
@@ -871,7 +888,16 @@ def convert(source: str) -> dict:
         chart = parse(source)
     except MermaidError as exc:
         return {"error": {"line": exc.line, "reason": exc.reason}}
-    drawing = lay_out(chart)
+    try:
+        drawing = lay_out(chart)
+    except TooLarge:
+        return {
+            "error": {
+                "line": 0,
+                "reason": f"the edges pass more than {MAX_BENDS:,} ranks in all, too many to "
+                "lay out: shorten the edges that skip many ranks or split the diagram",
+            }
+        }
     made = elements(chart, drawing)
     doc = Doc()
     try:

@@ -1348,8 +1348,8 @@ def add_tools(server, tools: BoardTools) -> None:
         + TELL_LINK
         + " Look at the result with draw_render_png and change it with draw_update_elements. "
         f"At most {mermaid.MAX_NODES} nodes and subgraphs and {mermaid.MAX_EDGES} edges; one "
-        f"edge spans at most {mermaid.MAX_LENGTH} ranks. Needs an "
-        "access key with the editor role.",
+        f"edge spans at most {mermaid.MAX_LENGTH} ranks, and the edges together pass at most "
+        f"{diagram.MAX_BENDS:,} ranks. Needs an access key with the editor role.",
         annotations=ToolAnnotations(
             read_only_hint=False, destructive_hint=False, idempotent_hint=False
         ),

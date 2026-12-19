@@ -540,7 +540,9 @@ is drawn, what is drawn approximately, and what is accepted but not applied.
 Other diagram types (`sequenceDiagram`, `classDiagram`, …) and text that
 cannot be read are refused with the line and the reason, and nothing changes.
 A diagram has at most 300 nodes and subgraphs, 600 edges, 500 characters in
-one label, and 100,000 characters in all; one edge spans at most 6 ranks.
+one label, and 100,000 characters in all; one edge spans at most 6 ranks, and
+the edges together pass at most 25,000 ranks (an edge from the first to the
+last node of a long chain passes all ranks between them).
 
 A new board counts against the limit of boards of the workspace like
 `draw_create_board`. Returns `{board: {id, name, created}, ids, nodes,

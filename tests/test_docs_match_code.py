@@ -32,7 +32,7 @@ from test_check_package import RELEASE_CHECK
 from manypens.core.config import REQUEST_THREADS, SECRETS, Settings
 from manypens.core.db import POOL_OVERFLOW, POOL_SIZE
 from manypens.core.permissions import REQUIRED
-from manypens.draw import guide, mcp_tools, mermaid
+from manypens.draw import diagram, guide, mcp_tools, mermaid
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -388,6 +388,7 @@ def test_the_supported_mermaid_syntax_is_the_one_the_parser_reads() -> None:
     ):
         assert f"{limit}" in page, limit
     assert f"one edge spans at most {mermaid.MAX_LENGTH} ranks" in page
+    assert f"the edges together pass at most {diagram.MAX_BENDS:,} ranks" in " ".join(page.split())
     assert "`sequenceDiagram`, `classDiagram`" in page
 
 
