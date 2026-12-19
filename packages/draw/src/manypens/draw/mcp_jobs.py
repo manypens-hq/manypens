@@ -388,11 +388,19 @@ _workers = {
 }
 
 
-# Set from the end of the workers of an application until the next one starts (`running`). The
+# The applications of this process whose workers run (`running`), and whether one has ended. The
 # search index of the platform closes after the workers (FastAPI ends the lifespans of the routers
 # of a tool before that of the application) and still reads the boards changed last then: in its
-# own thread (`wait`), instead of starting new workers in a process that is ending.
-_ended = threading.Event()
+# own thread (`wait`), instead of starting new workers in a process that is ending. A process
+# without an application (the command line) uses the workers.
+_apps = {"running": 0, "ended": False}
+_apps_lock = threading.Lock()
+
+
+def _ended() -> bool:
+    """Whether the workers of the applications of this process have ended, and none runs."""
+    with _apps_lock:
+        return _apps["ended"] and _apps["running"] == 0
 
 
 @asynccontextmanager
@@ -400,11 +408,14 @@ async def running(_app):
     """The lifespan of the worker processes in an application: they start with the first job and end
     with the application. Ended there and not only at the exit of the process: a server stopped with
     SIGTERM (uvicorn ends with that signal again after its shutdown) runs no atexit function."""
-    _ended.clear()
+    with _apps_lock:
+        _apps["running"] += 1
     try:
         yield
     finally:
-        _ended.set()
+        with _apps_lock:
+            _apps["running"] -= 1
+            _apps["ended"] = True
         for workers in _workers.values():
             await asyncio.to_thread(workers.shutdown, True)
 
@@ -608,12 +619,12 @@ def wait(fn, *args, kind: str):
     not the event loop (the thread of the search index). Once the workers of the application have
     ended, and for a job their end cancelled or stopped, fn runs in the calling thread: the event
     loop serves nobody any more then."""
-    if _ended.is_set():
+    if _ended():
         return fn(*args)
     try:
         return _workers[kind].submit(fn, args).result()
     except (CancelledError, BrokenProcessPool):
-        if not _ended.is_set():
+        if not _ended():
             raise
         return fn(*args)
 

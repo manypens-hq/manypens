@@ -425,14 +425,24 @@ def _insert(
             step()
 
 
+class RebuildStopped(Exception):
+    """A rebuild ended early because the application ends (`SearchIndex.close`)."""
+
+
 def rebuild(
-    db: DbSession, app: str, source: SearchSource, workspace_id: uuid.UUID | None = None
+    db: DbSession,
+    app: str,
+    source: SearchSource,
+    workspace_id: uuid.UUID | None = None,
+    stop: Callable[[], bool] | None = None,
 ) -> int:
     """Rebuild the index of the tool `app` in one workspace, or in every workspace (None), from
     `source.documents`, and note the version of the source (only for every workspace). Commits
     after every batch. The documents of a workspace are read before anything is written: reading
     them can take seconds (large boards), and on SQLite a writing transaction holds the database
-    for every other writer. Returns the number of documents."""
+    for every other writer. `stop` is asked before every document: when it says so, the rebuild ends
+    with RebuildStopped, and the version is not noted (the next start rebuilds the tool again).
+    Returns the number of documents."""
     from .models import Workspace
 
     if workspace_id is None:
@@ -451,6 +461,9 @@ def rebuild(
     for ws in workspaces:
         documents: dict[str, Document] = {}
         for document in source.documents(db, ws):
+            if stop is not None and stop():
+                db.rollback()
+                raise RebuildStopped(app)
             if (found := problem(document)) is not None:
                 log.warning(
                     "The search source of the tool %s gave a document that is not valid: %s",
@@ -681,6 +694,8 @@ class SearchIndex(EventSink):
         self._thread: threading.Thread | None = None
         # Set by close(): the thread ends after the item it handles
         self._stopping = threading.Event()
+        # Set as soon as close() begins: a rebuild ends early, and the end waits only for events
+        self._closing = threading.Event()
         # (tool, workspace) to rebuild once the queue has room: what an event that did not fit, or
         # whose handling failed, may have changed
         self._dirty: set[tuple[str, uuid.UUID | None]] = set()
@@ -697,6 +712,7 @@ class SearchIndex(EventSink):
         the background."""
         with self._lock:
             self._running = True
+            self._closing.clear()
         self._put(("check",))
 
     def receive(self, event: Event) -> None:
@@ -726,6 +742,7 @@ class SearchIndex(EventSink):
         `manypens search rebuild` repairs the rest. An event that comes after the end starts no
         thread; it waits for the next start."""
         deadline = time.monotonic() + timeout
+        self._closing.set()
         if not self.wait_idle(timeout):
             log.warning(
                 "The search index did not handle every change before the end: run `manypens search "
@@ -783,6 +800,8 @@ class SearchIndex(EventSink):
                 self._handle(item)
                 if items.empty():
                     self._repair()
+            except RebuildStopped as stopped:
+                log.info("The rebuild of the search index of %s ended with the app", stopped)
             except Exception:
                 log.exception("The search index failed on %s", item[0])
             finally:
@@ -794,7 +813,7 @@ class SearchIndex(EventSink):
                 forget_others(db, self.sources)
                 for app in outdated(db, self.sources):
                     started = time.monotonic()
-                    count = rebuild(db, app, self.sources[app])
+                    count = rebuild(db, app, self.sources[app], stop=self._closing.is_set)
                     log.info(
                         "Search index of %s rebuilt: %d entries in %.1f s",
                         app,
@@ -805,7 +824,7 @@ class SearchIndex(EventSink):
         if item[0] == "rebuild":
             _, app, workspace_id = item
             with self.sessionmaker() as db:
-                rebuild(db, app, self.sources[app], workspace_id)
+                rebuild(db, app, self.sources[app], workspace_id, stop=self._closing.is_set)
             return
         _, app, event = item
         try:
@@ -831,7 +850,9 @@ class SearchIndex(EventSink):
         for app, workspace_id in sorted(dirty, key=str):
             try:
                 with self.sessionmaker() as db:
-                    rebuild(db, app, self.sources[app], workspace_id)
+                    rebuild(db, app, self.sources[app], workspace_id, stop=self._closing.is_set)
+            except RebuildStopped:
+                return
             except Exception:
                 log.exception("The search index of the tool %s could not be rebuilt", app)
 

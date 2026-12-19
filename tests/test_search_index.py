@@ -454,10 +454,7 @@ def test_after_the_end_of_the_workers_the_search_reads_in_its_own_thread() -> No
             pass
 
     asyncio.run(application())
-    try:
-        assert mcp_jobs.wait(os.getpid, kind="search") == os.getpid()
-    finally:
-        mcp_jobs._ended.clear()
+    assert mcp_jobs.wait(os.getpid, kind="search") == os.getpid()
 
 
 def test_the_texts_of_a_damaged_board_cannot_be_read() -> None:
@@ -645,6 +642,51 @@ def test_a_rebuild_reads_its_documents_before_it_writes(settings: Settings) -> N
             assert source.waited < 2
             keys = db.scalars(select(SearchDocument.key).where(SearchDocument.app == "notes"))
             assert sorted(keys) == ["first", "second"]
+    finally:
+        engine.dispose()
+
+
+class Endless(SearchSource):
+    """A source whose documents take long to read: a rebuild of it runs until it is stopped."""
+
+    version = 1
+    kinds: ClassVar[Mapping[str, Mapping[str, str]]] = {"note": {"en": "Note"}}
+
+    def __init__(self) -> None:
+        self.read = threading.Event()
+
+    def documents(self, db: DbSession, workspace_id: uuid.UUID) -> Iterable[Document]:
+        for number in range(1000):
+            self.read.set()
+            time.sleep(0.05)
+            yield Document(key=f"note-{number}", kind="note", title=f"Note {number}")
+
+    def changed(self, db: DbSession, event: Event) -> Changes | None:
+        return None
+
+
+def test_the_end_of_the_application_ends_a_rebuild_early(settings: Settings) -> None:
+    """A rebuild at the start of a large installation does not hold up the end: it ends between two
+    documents, and the version of the source is not noted, so the next start rebuilds again."""
+    upgrade(settings)
+    engine = make_engine(settings.database_url)
+    make_session = sessionmaker(engine)
+    try:
+        with make_session() as db:
+            db.add(Workspace(name="Endless"))
+            db.commit()
+        source = Endless()
+        index = search.SearchIndex(make_session, {"notes": source})
+        index.start()
+        assert source.read.wait(WAIT_S)
+        began = time.monotonic()
+        index.close()
+        assert time.monotonic() - began < 2
+        with make_session() as db:
+            assert db.get(SearchSourceState, "notes") is None
+            with pytest.raises(search.RebuildStopped):
+                search.rebuild(db, "notes", source, stop=lambda: True)
+            assert db.get(SearchSourceState, "notes") is None
     finally:
         engine.dispose()
 

@@ -37,9 +37,10 @@ BOARD_PATH = "/draw/b"
 # The longest title of an element: the start of its text
 TITLE_MAX = 80
 # The largest stored state of a board (bytes) whose texts the index reads in its own thread; a
-# larger board is read in a worker process (manypens.draw.mcp_jobs). A board of this size takes a
-# few milliseconds, and a small instance starts no worker process for the search.
-IN_THREAD_BYTES = 256 * 1024
+# larger board is read in a worker process (manypens.draw.mcp_jobs). Checking the elements costs
+# about a millisecond each: a board of this size (some dozens of elements) takes up to about 20
+# ms, and an instance with small boards starts no worker process for the search.
+IN_THREAD_BYTES = 16 * 1024
 # Shapes and arrows with a label of their own
 LABELED = ("rectangle", "ellipse", "diamond", "arrow")
 # The events after which the documents of a board are read again (or dropped)
@@ -120,8 +121,8 @@ def board_documents(
             raise
         # In a rebuild, a board that cannot be read (its stored state is damaged, or reading it
         # took too long) is found by its name only, and the other boards are indexed all the same.
-        # Other errors (the workers end with the application, the database fails) end the
-        # rebuild: it is done again later, and not noted as done with boards left out.
+        # Other errors (a worker process ended, the database fails) end the rebuild: it is done
+        # again later, and not noted as done with boards left out.
         log.warning(
             "The texts of the board %s could not be read for the search", board_id, exc_info=True
         )
