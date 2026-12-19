@@ -99,8 +99,8 @@ def test_limits_match_the_documented_values():
 
 
 def test_same_schema_as_the_editor_reads():
-    assert schema() == json.loads((ROOT / "schema" / "manypens-board-v1.json").read_text(encoding="utf-8"))
-    assert "manypens-board-v1.json" in (ROOT / "web" / "draw" / "board" / "limits.ts").read_text(encoding="utf-8")
+    assert schema() == json.loads((ROOT / "schema" / "manypens-board-v2.json").read_text(encoding="utf-8"))
+    assert "manypens-board-v2.json" in (ROOT / "web" / "draw" / "board" / "limits.ts").read_text(encoding="utf-8")
 
 
 def style_validator() -> jsonschema.Draft202012Validator:

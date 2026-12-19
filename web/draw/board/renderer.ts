@@ -3,7 +3,7 @@
 // area is drawn.
 import { elementBox, intersects } from "./geometry";
 import { FONT_FAMILY, type BoardElement } from "./model";
-import { generate, shapeKey, textBackground, type Op } from "./shapes";
+import { fitText, generate, shapeKey, textBackground, type Op } from "./shapes";
 import { nightColor } from "@manypens/shell";
 import { drawGrid } from "./grid";
 import type { View } from "./viewport";
@@ -23,10 +23,11 @@ export class Renderer {
   ) {}
 
   private entry(el: BoardElement): Cached {
-    const key = shapeKey(el);
+    // Wrapped labels depend on the measured widths: drawn again once the font of the board has loaded
+    const key = shapeKey(el) + (fontLoaded() ? "" : "|fallback");
     const hit = this.cache.get(el.id);
     if (hit && hit.key === key) return hit;
-    const ops = generate(el);
+    const ops = generate(el).map((op) => (op.kind === "text" ? fitText(op, lineWidths) : op));
     const entry = { key, ops, paths: ops.map((op) => (op.kind === "path" ? new Path2D(op.d) : null)) };
     this.cache.set(el.id, entry);
     return entry;
@@ -161,6 +162,18 @@ export function lineWidths(lines: string[], fontSize: number): number[] {
   ctx.font = `${fontSize}px ${FONT_FAMILY}`;
   return lines.map((l) => ctx.measureText(l).width);
 }
+
+/** Whether the font of the board is ready: until then the browser measures with a fallback font. */
+function fontLoaded(): boolean {
+  if (fontReady) return true;
+  try {
+    fontReady = document.fonts?.check(`20px ${FONT_FAMILY}`) ?? true;
+  } catch {
+    fontReady = true;
+  }
+  return fontReady;
+}
+let fontReady = false;
 
 let mctx: CanvasRenderingContext2D | null = null;
 function measureCtx(): CanvasRenderingContext2D {

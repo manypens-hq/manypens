@@ -87,6 +87,18 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 - `manypens.extensions` exports `Agent` and `ACTOR_AGENT`, and
   `allow_body(request, limit)`: a route of a tool that reads its body itself
   sets a larger limit for it than the 64 KiB of every other request.
+- Draw: **a text color for labels.** A label of a shape or an arrow can have
+  a color of its own, chosen in the style panel under "Text color"; without
+  one it is drawn in the stroke color, as before. The server draws it the same
+  way in its PNG images, and agents read and set it over MCP as `color` of the
+  label (`draw_create_elements`, `draw_update_elements`, `draw_read_board`).
+- The board format `manypens-board/v2`: `manypens-board/v1` with the text
+  color of a label (`label.color`), with its schema
+  `schema/manypens-board-v2.json`. Import reads both versions. An export, and
+  `draw_read_board`, stay `manypens-board/v1` as long as no label has a color
+  of its own; a file with a label color is `manypens-board/v2` and needs
+  ManyPens 0.4.0 or later to be imported. See
+  [Board format](docs/data-format.md#versions).
 
 ### Changed
 
@@ -152,6 +164,19 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   their body themselves, after the session and the CSRF token are checked,
   with a limit of their own that holds the longest texts their fields allow.
   The focus ring of the checkboxes in the backlog is drawn in Firefox as well.
+
+- Draw: **labels wrap inside their shape.** The label of a rectangle, an
+  ellipse, or a diamond wraps at spaces to the inside of its shape (in an
+  ellipse and a diamond the more lines, the narrower each, so that they stay
+  inside the outline), a word wider than that between its letters, in the editor, in its SVG and PNG
+  export, and in the PNG images of the server alike; its own line breaks stay,
+  and the stored text does not change. Boards with long labels look different:
+  their lines no longer run over the edge of the shape. When a person finishes
+  editing a label that needs more height than its shape has, the shape grows
+  downward and the arrows bound to it follow; drawing alone never changes a
+  shape, and shapes of agents keep the size given. Arrow labels and text
+  elements do not wrap. The drawing guide for agents tells them how to size a
+  shape for its label.
 
 ### Fixed
 

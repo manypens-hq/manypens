@@ -1,4 +1,8 @@
-"""Import and export in the manypens-board/v1 format.
+"""Import and export in the board format manypens-board/v2 and its first version v1.
+
+The two versions differ only in the text color of labels (label.color), which v2 adds. An export is
+a v1 file as long as no label has a color of its own, so that older versions of ManyPens can import
+it; otherwise it is a v2 file. An import reads both, each against the schema of its version.
 
 Export: elements from the Yjs document of the board, cleaned the way the editor reads them, each one
 validated against the schema; images are embedded. Import: the whole file is validated against the
@@ -65,7 +69,15 @@ from .boards import (
     make_room,
     too_many_boards,
 )
-from .limits import finite_number, limits, non_finite, schema, style_values, violations
+from .limits import (
+    finite_number,
+    limits,
+    non_finite,
+    schema,
+    schema_v1,
+    style_values,
+    violations,
+)
 from .models import Board, BoardImage, Image
 from .readlinks import board_for_viewing
 
@@ -73,7 +85,8 @@ log = logging.getLogger("manypens")
 
 router = APIRouter(prefix="/api")
 
-FORMAT = "manypens-board/v1"
+FORMAT = "manypens-board/v2"
+FORMAT_V1 = "manypens-board/v1"
 # The defaults of the settings import_max_bytes (the whole file, its embedded images included) and
 # import_document_max_bytes (the file without the data of its images), the built-in values of the
 # quotas
@@ -95,6 +108,17 @@ TWO_PI = 2 * math.pi
 @cache
 def validator() -> jsonschema.Draft202012Validator:
     return jsonschema.Draft202012Validator(schema())
+
+
+@cache
+def validator_v1() -> jsonschema.Draft202012Validator:
+    return jsonschema.Draft202012Validator(schema_v1())
+
+
+def file_format(elements: list[dict]) -> str:
+    """The version an export is written in: v1 unless a label has a text color of its own."""
+    colored = any(isinstance(el.get("label"), dict) and "color" in el["label"] for el in elements)
+    return FORMAT if colored else FORMAT_V1
 
 
 @cache
@@ -450,7 +474,7 @@ def export_document(
     # Nobody can see an image element without an image in the board; without an embedded image the
     # file would be invalid
     kept = [el for el in elements if el["type"] != "image" or el["imageId"] in embedded]
-    doc = {"format": FORMAT, "name": board.name, "elements": kept}
+    doc = {"format": file_format(kept), "name": board.name, "elements": kept}
     if embedded:
         doc["images"] = embedded
     return doc, len(elements) - len(kept)
@@ -878,7 +902,12 @@ def check_document(doc) -> list[tuple[str, bytes]]:
         )
         if too_big:
             raise import_error(json_path(["images", key, "data"]), "image_too_large")
-    errors = sorted(validator().iter_errors(doc), key=lambda e: list(map(str, e.absolute_path)))
+    # A file of the first version is checked against its own schema: a label color there is an
+    # unknown field, as in the versions of ManyPens that wrote it
+    check = (
+        validator_v1() if isinstance(doc, dict) and doc.get("format") == FORMAT_V1 else validator()
+    )
+    errors = sorted(check.iter_errors(doc), key=lambda e: list(map(str, e.absolute_path)))
     # An image key that is not an imageId: the message names the key (otherwise only "$.images")
     if errors and isinstance(embedded_raw, dict):
         for key in embedded_raw:

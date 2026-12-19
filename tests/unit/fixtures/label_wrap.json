@@ -1,0 +1,284 @@
+{
+  "fixed": [
+    {
+      "type": "rectangle",
+      "width": 160,
+      "height": 80,
+      "fontSize": 20,
+      "text": "Order received and checked",
+      "lines": [
+        "Order received",
+        "and checked"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 160,
+      "height": 80,
+      "fontSize": 20,
+      "text": "First line\nsecond line that is longer",
+      "lines": [
+        "First line",
+        "second line",
+        "that is longer"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 120,
+      "height": 80,
+      "fontSize": 20,
+      "text": "Supercalifragilisticexpialidocious",
+      "lines": [
+        "Supercalif",
+        "ragilistic",
+        "expialidoc",
+        "ious"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 160,
+      "height": 80,
+      "fontSize": 20,
+      "text": "two  spaces  between  words here",
+      "lines": [
+        "two  spaces ",
+        "between  words",
+        "here"
+      ]
+    },
+    {
+      "type": "ellipse",
+      "width": 200,
+      "height": 160,
+      "fontSize": 20,
+      "text": "An ellipse wraps narrower than a rectangle",
+      "lines": [
+        "An ellipse wraps",
+        "narrower than a",
+        "rectangle"
+      ]
+    },
+    {
+      "type": "diamond",
+      "width": 240,
+      "height": 160,
+      "fontSize": 20,
+      "text": "Is the order complete?",
+      "lines": [
+        "Is the order",
+        "complete?"
+      ]
+    },
+    {
+      "type": "diamond",
+      "width": 180,
+      "height": 120,
+      "fontSize": 20,
+      "text": "Complete?",
+      "lines": [
+        "Complete?"
+      ]
+    },
+    {
+      "type": "diamond",
+      "width": 140,
+      "height": 90,
+      "fontSize": 20,
+      "text": "Diamond",
+      "lines": [
+        "Diamond"
+      ]
+    },
+    {
+      "type": "diamond",
+      "width": 100,
+      "height": 60,
+      "fontSize": 20,
+      "text": "Unstoppable",
+      "lines": [
+        "Unst",
+        "oppa",
+        "ble"
+      ]
+    },
+    {
+      "type": "ellipse",
+      "width": 120,
+      "height": 80,
+      "fontSize": 20,
+      "text": "a b c d e f g h i j",
+      "lines": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 20,
+      "height": 40,
+      "fontSize": 20,
+      "text": "tiny",
+      "lines": [
+        "ti",
+        "ny"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 100,
+      "height": 60,
+      "fontSize": 16,
+      "text": "Café Café Caféééééééé",
+      "lines": [
+        "Café",
+        "Café",
+        "Cafééé",
+        "ééééé"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 80,
+      "height": 60,
+      "fontSize": 20,
+      "text": "Flags 🇩🇪🇫🇷🇮🇹🇪🇸🇵🇱🇳🇱",
+      "lines": [
+        "Flags",
+        "🇩🇪🇫🇷🇮🇹",
+        "🇪🇸🇵🇱🇳🇱"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 400,
+      "height": 60,
+      "fontSize": 20,
+      "text": "Short",
+      "lines": [
+        "Short"
+      ]
+    },
+    {
+      "type": "arrow",
+      "width": 100,
+      "height": 0,
+      "fontSize": 20,
+      "text": "Arrow labels do not wrap at all",
+      "lines": [
+        "Arrow labels do not wrap at all"
+      ]
+    }
+  ],
+  "kalam": [
+    {
+      "type": "rectangle",
+      "width": 160,
+      "height": 100,
+      "fontSize": 20,
+      "text": "Order received and checked by the warehouse team",
+      "lines": [
+        "Order received",
+        "and checked by",
+        "the warehouse",
+        "team"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 200,
+      "height": 100,
+      "fontSize": 20,
+      "text": "First line\nsecond line that is quite a bit longer",
+      "lines": [
+        "First line",
+        "second line that is",
+        "quite a bit longer"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 180,
+      "height": 80,
+      "fontSize": 20,
+      "text": "Supercalifragilisticexpialidocious",
+      "lines": [
+        "Supercalifragilistice",
+        "xpialidocious"
+      ]
+    },
+    {
+      "type": "ellipse",
+      "width": 240,
+      "height": 160,
+      "fontSize": 20,
+      "text": "An ellipse wraps narrower than a rectangle",
+      "lines": [
+        "An ellipse wraps",
+        "narrower than a",
+        "rectangle"
+      ]
+    },
+    {
+      "type": "diamond",
+      "width": 280,
+      "height": 160,
+      "fontSize": 20,
+      "text": "Is the order complete?",
+      "lines": [
+        "Is the order complete?"
+      ]
+    },
+    {
+      "type": "diamond",
+      "width": 180,
+      "height": 120,
+      "fontSize": 20,
+      "text": "Complete?",
+      "lines": [
+        "Complete?"
+      ]
+    },
+    {
+      "type": "diamond",
+      "width": 140,
+      "height": 90,
+      "fontSize": 20,
+      "text": "Diamond",
+      "lines": [
+        "Diamond"
+      ]
+    },
+    {
+      "type": "ellipse",
+      "width": 220,
+      "height": 140,
+      "fontSize": 20,
+      "text": "Check stock and reserve items",
+      "lines": [
+        "Check stock and",
+        "reserve items"
+      ]
+    },
+    {
+      "type": "rectangle",
+      "width": 240,
+      "height": 100,
+      "fontSize": 28,
+      "text": "A title in a larger font size",
+      "lines": [
+        "A title in a larger",
+        "font size"
+      ]
+    }
+  ]
+}

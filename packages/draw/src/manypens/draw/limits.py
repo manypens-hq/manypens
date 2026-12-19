@@ -1,4 +1,4 @@
-"""Limits of the manypens-board/v1 format, derived in one place from schema/manypens-board-v1.json.
+"""Limits of the board format, derived in one place from its schema (schema/manypens-board-v2.json).
 
 The numbers are stated only in the schema. This module reads them from there (the editor does the
 same in web/draw/board/limits.ts) and checks an element against them without the slow schema
@@ -15,13 +15,21 @@ import re
 from dataclasses import dataclass
 from functools import cache
 
-from .resources import schema_file
+from .resources import SCHEMA_V1_FILE, schema_file
 
 
 @cache
 def schema() -> dict:
-    """Schema from the package (in a checkout from schema/, see manypens.draw.resources)."""
+    """Schema of the current version of the format, manypens-board/v2, from the package (in a
+    checkout from schema/, see manypens.draw.resources). Every element of manypens-board/v1 is an
+    element of v2 as well: v2 only adds the text color of labels (label.color)."""
     return json.loads(schema_file().read_text(encoding="utf-8"))
+
+
+@cache
+def schema_v1() -> dict:
+    """Schema of manypens-board/v1, for files of that version on import."""
+    return json.loads(schema_file(SCHEMA_V1_FILE).read_text(encoding="utf-8"))
 
 
 # Definitions the editor stores as a Y.Map of their own with fields (toYMap in model.ts): the parts
@@ -76,7 +84,7 @@ class Range:
 
 @dataclass(frozen=True)
 class FormatLimits:
-    """The limits of the manypens-board/v1 format, as limits() reads them from the schema."""
+    """The limits of the board format, as limits() reads them from the schema."""
 
     coordinate: Range
     size: Range

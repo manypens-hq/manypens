@@ -387,7 +387,7 @@ overview.
 |---|---|---|
 | `draw_get_guide` | viewer | Returns the drawing guide: how to lay out a clear diagram. |
 | `draw_list_boards` | viewer | Lists the boards of the workspace: id, name, time of the last change. |
-| `draw_read_board` | viewer | Returns a short description of a board and the whole board as `manypens-board/v1`. |
+| `draw_read_board` | viewer | Returns a short description of a board and the whole board in the board format (`manypens-board/v1` or `v2`). |
 | `draw_render_png` | viewer | Renders a board, an area, or certain elements as a PNG image. |
 | `draw_create_elements` | editor | Creates elements on a board. |
 | `draw_update_elements` | editor | Changes existing elements. |
@@ -427,8 +427,9 @@ the other tools; `url` is the [link to the board](#links-to-boards).
 
 Returns a description in words (how many elements of which type, the texts
 of shapes, text elements, and arrows, which shapes the arrows connect;
-shortened for large boards), then the complete board as `manypens-board/v1`
-JSON. Structured content: `{board, images, summary, url}`; `url` is the
+shortened for large boards), then the complete board as JSON in the
+[board format](data-format.md): `manypens-board/v1`, or `manypens-board/v2`
+once a label has a text color of its own. Structured content: `{board, images, summary, url}`; `url` is the
 [link to the board](#links-to-boards) and not part of the board format.
 
 Images are not included as data. `images` names, for each image, its type,
@@ -458,8 +459,10 @@ Each element needs its `type` and what the type needs: `x`, `y`, `width`,
 `height` for `rectangle`, `ellipse`, `diamond`, and `image` (an image also
 `imageId`); `x`, `y`, and `text` for `text`; `points` for `line`, `arrow`,
 and `freehand`. Everything else gets the defaults of the editor. Useful
-optional fields: `label` for the text inside a shape or on an arrow, `style`
-for colors and stroke, and `startBinding` and `endBinding`
+optional fields: `label` for the text inside a shape or on an arrow (a
+string, or `{"text": …, "fontSize": …, "color": …}` with a text color of its
+own; without one the label takes the stroke color), `style` for colors and
+stroke, and `startBinding` and `endBinding`
 (`{"elementId": …}`) to attach an arrow to shapes; an arrow bound at both
 ends needs no points and follows its shapes when they move.
 
@@ -490,7 +493,9 @@ of elements as JSON; send more in several calls. The answer ends with the
 - `elements`: per element its `id` and the fields to change
 
 Fields that are not given keep their value; `style` is changed field by
-field; the `type` cannot be changed. `label` null or `""` removes a label;
+field; the `type` cannot be changed. A `label` is replaced as a whole: give
+its `color` again to keep it, or leave it out (or null) for the stroke color.
+`label` null or `""` removes a label;
 `text` `""` deletes a text element. Arrows bound to a moved shape follow it.
 One change for the whole call, or none, as for creating. The answer ends with
 the [link to the board](#links-to-boards) (`url`).

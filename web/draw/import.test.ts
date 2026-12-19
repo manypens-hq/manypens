@@ -23,7 +23,7 @@ describe("Message for a rejected import", () => {
     expect(importErrorText({ code: "import_invalid", path: "$.elements[0].style", kind: "missing_field", field: "style" }))
       .toBe("The file was not imported. Location $.elements[0].style: Required field “style” is missing.");
     expect(importErrorText({ code: "import_invalid", path: "$.format", kind: "format_version", field: "" }))
-      .toBe("The file was not imported. Location $.format: This format version is not supported (expected: manypens-board/v1).");
+      .toBe("The file was not imported. Location $.format: This format version is not supported (expected: manypens-board/v1 or manypens-board/v2).");
     setLanguage("de");
   });
   it("says that too many imports are running when the server is busy, in the chosen language", () => {

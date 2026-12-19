@@ -1,15 +1,19 @@
-# The board format `manypens-board/v1`
+# The board format `manypens-board/v2`
 
 A board is exported as, and imported from, one JSON file in the format
-`manypens-board/v1`. The format is open and stable: use it to back up single
-boards, to move them between installations, or to read and produce boards
-with your own programs. `draw_read_board` returns boards in this format to
-agents ([MCP](mcp.md#draw_read_board)).
+`manypens-board/v2`, or its first version `manypens-board/v1`. The format is
+open and stable: use it to back up single boards, to move them between
+installations, or to read and produce boards with your own programs.
+`draw_read_board` returns boards in this format to agents
+([MCP](mcp.md#draw_read_board)).
 
 The JSON Schema of the format is
-[schema/manypens-board-v1.json](../schema/manypens-board-v1.json) (JSON Schema
-2020-12). It is the reference; this page explains it. How to export and
-import in the web interface is in
+[schema/manypens-board-v2.json](../schema/manypens-board-v2.json) (JSON Schema
+2020-12), that of the first version
+[schema/manypens-board-v1.json](../schema/manypens-board-v1.json). They are
+the reference; this page explains them. The two versions differ in one field,
+the text color of a label ([Versions](#versions)). How to export and import in
+the web interface is in
 [Operations](operations.md#exporting-and-importing-single-boards).
 
 ## An example
@@ -139,7 +143,7 @@ that is turned by 30° (0.5236 radians) and half transparent
 
 | Field | Required | Content |
 |---|---|---|
-| `format` | yes | Always the text `manypens-board/v1`. |
+| `format` | yes | The version: the text `manypens-board/v2` or `manypens-board/v1`. |
 | `name` | yes | The name of the board, 1 to 200 characters. |
 | `elements` | yes | The elements, at most 50,000. |
 | `images` | if there are image elements | The embedded images, by their `imageId`. |
@@ -181,9 +185,25 @@ The fields of each type, in addition:
 
 Points are relative to `x`, `y` of their element.
 
-A `label` is `{"text": …, "fontSize": …}`: the text inside a shape or on an
-arrow, at most 10,000 characters; `fontSize` is optional, 8 to 200, and 20 if
-it is left out.
+A `label` is `{"text": …, "fontSize": …, "color": …}`: the text inside a
+shape or on an arrow, at most 10,000 characters; `fontSize` is optional, 8 to
+200, and 20 if it is left out. `color` is optional as well, a color like
+`strokeColor` (`#rrggbb`, lowercase): the text color of the label. Without it
+the label is drawn in the stroke color of its element. Only
+`manypens-board/v2` has `color`.
+
+The label of a rectangle, ellipse, or diamond wraps at spaces to the inside
+of its shape, 8 units from its edge, and never narrower than the font size.
+In a rectangle every line has its full width less 16 units. In an ellipse and
+a diamond the lines (each 1.25 font sizes high, centered together) are as wide
+as the shape at the top and the bottom of all of them, less 16 units: the more
+lines, the narrower each of them. A word wider than that breaks
+between its letters. The line breaks of the text stay. Wrapping is how the
+label is drawn, not part of the file: `text` keeps the line breaks it was
+written with. Drawing never changes the size of a shape: text that needs
+more height than the shape has reaches over its top and bottom. The editor
+makes a shape taller when a person finishes editing a label that needs more
+room. The label of an arrow and a `text` element do not wrap.
 
 A binding attaches one end of an arrow to a shape:
 `{"elementId": …, "anchor": [ax, ay]}`. `elementId` is the id of a rectangle,
@@ -265,5 +285,17 @@ The two size limits are settings of the installation
 The name of the format carries its version. A file names it in `format`, and
 an import refuses every other value. Because unknown fields are refused, the
 format cannot grow by adding fields under the same name: a change to it needs
-a new name. `manypens-board/v1` is one of the stable parts of ManyPens
+a new name. The board format is one of the stable parts of ManyPens
 ([What is stable](index.md#what-is-stable)).
+
+| Version | Since | Difference |
+|---|---|---|
+| `manypens-board/v1` | 0.1.0 | The first version. |
+| `manypens-board/v2` | 0.4.0 | A `label` may have a `color` of its own. |
+
+An import reads both versions, each against the schema of its version: a
+`manypens-board/v1` file with a label `color` is refused as a file with an
+unknown field. An export, and `draw_read_board`, write `manypens-board/v1` as
+long as no label of the board has a color of its own, so that such a file can
+still be imported by versions of ManyPens before 0.4.0; a board with a label
+color is written as `manypens-board/v2`, which needs ManyPens 0.4.0 or later.

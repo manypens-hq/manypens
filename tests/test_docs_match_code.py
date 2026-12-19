@@ -459,8 +459,15 @@ def test_the_check_of_the_roles_finds_a_wrong_role() -> None:
 EXAMPLE = re.compile(r"<!-- example: (\S+) -->\n```json\n(.*?)\n```", re.S)
 
 
-def schema() -> dict:
-    return json.loads((ROOT / "schema" / "manypens-board-v1.json").read_text(encoding="utf-8"))
+def schema(version: str = "v2") -> dict:
+    return json.loads(
+        (ROOT / "schema" / f"manypens-board-{version}.json").read_text(encoding="utf-8")
+    )
+
+
+def schema_of(board: dict) -> dict:
+    """The schema of the version the board names (v1 for an example of the first version)."""
+    return schema(board["format"].removeprefix("manypens-board/"))
 
 
 def test_the_example_of_the_board_format_is_the_example_file_and_a_valid_board() -> None:
@@ -473,7 +480,7 @@ def test_the_example_of_the_board_format_is_the_example_file_and_a_valid_board()
         "the page shows the file as it is"
     )
     board = json.loads(block)
-    jsonschema.Draft202012Validator(schema()).validate(board)
+    jsonschema.Draft202012Validator(schema_of(board)).validate(board)
     assert {el["type"] for el in board["elements"]} >= {"rectangle", "ellipse", "arrow", "text"}
     ids = {el["id"] for el in board["elements"]}
     bound = [
@@ -493,7 +500,7 @@ def test_an_invalid_example_would_be_found() -> None:
     board = json.loads(block)
     board["elements"][0]["onclick"] = "x"
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.Draft202012Validator(schema()).validate(board)
+        jsonschema.Draft202012Validator(schema_of(board)).validate(board)
 
 
 def test_the_page_names_the_types_and_the_limits_of_the_schema() -> None:
@@ -502,8 +509,8 @@ def test_the_page_names_the_types_and_the_limits_of_the_schema() -> None:
     row = re.search(r"^\| `type` \| (.*) \|$", page, re.M)
     assert row
     assert re.findall(r"`([a-z]+)`", row.group(1)) == defs["base"]["properties"]["type"]["enum"]
-    assert s["properties"]["format"]["const"] == "manypens-board/v1"
-    assert "# The board format `manypens-board/v1`" in page
+    assert s["properties"]["format"]["const"] == "manypens-board/v2"
+    assert "# The board format `manypens-board/v2`" in page
 
     def number(value: int) -> str:
         return f"{value:,}"
