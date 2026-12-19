@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiText } from "@manypens/shell";
-import { fileName } from "./board/Editor";
+import { fileName } from "./boardexport";
 import { dictionaries as shellDictionaries, setLanguage } from "../src/i18n";
 import { dictionaries, errorText, importErrorText, importFailureText } from "./i18n";
-import { importedBoardId, importedElementIds, importFile, sendImport } from "./importfile";
+import { importBoard, importedBoardId, importedElementIds, importFile, sendImport } from "./importfile";
 
 describe("Message for a rejected import", () => {
   it("names the location and the kind of error in the chosen language", () => {
@@ -154,7 +154,7 @@ describe("Sending a file to an import", () => {
     expect(await sendImport("/api/boards/b/import", file("{}"))).toEqual({ failure: dictionaries.en["import.connectionLost"] });
     const detail = { code: "import_invalid", path: "$", kind: "too_large", field: "", limit: 5000 };
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail }, { status: 422 })));
-    expect(await sendImport("/api/boards/b/import", file("{}"))).toEqual({ failure: importErrorText(detail) });
+    expect(await sendImport("/api/boards/b/import", file("{}"))).toEqual({ failure: importErrorText(detail), code: "import_invalid" });
     // A file the browser cannot read: no request, the general message
     const fetch = vi.fn(async () => Response.json({}));
     vi.stubGlobal("fetch", fetch);
@@ -263,5 +263,39 @@ describe("File name of the export", () => {
   it("replaces characters that file systems do not allow", () => {
     expect(fileName("Plan: crème brûlée 1/2")).toBe("Plan_ crème brûlée 1_2");
     expect(fileName("  ")).toBe("board");
+  });
+});
+
+describe("Importing a file as a new board", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setLanguage("en");
+  });
+
+  const file = (text: string) => new Blob([text], { type: "application/json" });
+
+  it("sends the file to the import of the workspace and gives the id of the new board", async () => {
+    const fetch = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ id: "b1", name: "Plan" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await importBoard("w", file('{"elements":[]}'))).toEqual({ boardId: "b1" });
+    expect(fetch.mock.calls[0][0]).toBe("/api/workspaces/w/boards/import");
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: "POST", body: '{"elements":[]}' });
+  });
+
+  it("gives the message of a failed import, and stops further files only when the workspace is full", async () => {
+    const detail = { code: "import_invalid", path: "$", kind: "not_json", field: "" };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail }, { status: 422 })));
+    expect(await importBoard("w", file("{}"))).toEqual({ failure: importErrorText(detail), stop: false });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: { code: "too_many_boards", limit: 3 } }, { status: 409 })));
+    expect(await importBoard("w", file("{}"))).toEqual({ failure: dictionaries.en["error.too_many_boards"], stop: true });
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+    expect(await importBoard("w", file("{}"))).toEqual({ failure: dictionaries.en["import.connectionLost"], stop: false });
+  });
+
+  it("gives the general message for an answer without the id of a board", async () => {
+    for (const body of ["{}", '{"id":""}', "null"]) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { headers: { "Content-Type": "application/json" } })));
+      expect(await importBoard("w", file("{}")), body).toEqual({ failure: errorText(undefined), stop: false });
+    }
   });
 });

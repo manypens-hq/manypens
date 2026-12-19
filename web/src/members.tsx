@@ -1,7 +1,7 @@
 // The members of a workspace: people and agents in one list. Every member sees it; owners change the roles of people,
-// remove them, and add people, each through a dialog. Removing a member always asks first. A change of the role asks
-// first when it revokes access keys or disconnects apps (memberChangeWarning); the question names what ends. Owners
-// and editors add agents and open the page of an agent, where they change it.
+// remove them, add people, and rename the workspace, each through a dialog. Removing a member always asks first. A
+// change of the role asks first when it revokes access keys or disconnects apps (memberChangeWarning); the question
+// names what ends. Owners and editors add agents and open the page of an agent, where they change it.
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { AGENT_ROLES, agentRoleText, handleFor, type Agent, type AgentRole } from "./agents";
@@ -73,7 +73,13 @@ export function membersLead(people: number, agents: number): string {
   return agents > 0 ? `${counted} · ${tCount("members.agentCount", agents)}` : counted;
 }
 
-export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void>; navigate: (path: string) => void }) {
+export function Members(props: {
+  ws: WorkspaceDetail;
+  reload: () => Promise<void>;
+  navigate: (path: string) => void;
+  /** Tells the shell that the workspace has a new name, for the workspace switcher. */
+  onRenamed: () => void;
+}) {
   const { ws } = props;
   const manage = ws.role === "owner";
   const manageAgents = ws.role === "owner" || ws.role === "editor";
@@ -85,6 +91,8 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
   const [agentRole, setAgentRole] = useState<AgentRole>("editor");
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
+  // The name in the dialog for renaming the workspace while it is open (null: closed)
+  const [newName, setNewName] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("editor");
   const [question, setQuestion] = useState<Question | null>(null);
@@ -127,6 +135,12 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
       {t("members.addTitle")}
     </button>
   );
+  const renameWorkspace = manage && (
+    <button type="button" className="page-action secondary" data-testid="rename-workspace-open" onClick={() => setNewName(ws.name)}>
+      <Icon name="pen" size={15} />
+      {t("workspace.rename")}
+    </button>
+  );
   const addAgent = manageAgents && (
     <button type="button" className={manage ? "page-action secondary" : "page-action"} data-testid="add-agent-open" onClick={openCreate}>
       <Icon name="plus" size={15} />
@@ -141,6 +155,7 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
         action={
           manageAgents && (
             <span className="page-head-actions">
+              {renameWorkspace}
               {addAgent}
               {addMember}
             </span>
@@ -307,6 +322,22 @@ export function Members(props: { ws: WorkspaceDetail; reload: () => Promise<void
               onChange={setAgentRole}
             />
           </div>
+        </FormDialog>
+      )}
+      {newName !== null && (
+        <FormDialog
+          title={t("workspace.rename")}
+          submit={t("workspace.renameSubmit")}
+          testId="rename-workspace"
+          onClose={() => setNewName(null)}
+          onSubmit={async () => {
+            await api("PATCH", `/api/workspaces/${ws.id}`, { name: newName });
+            setNewName(null);
+            props.onRenamed();
+            await props.reload();
+          }}
+        >
+          <Field id="workspace-name" label={t("workspace.newName")} value={newName} onChange={setNewName} autoComplete="off" />
         </FormDialog>
       )}
       {adding && (

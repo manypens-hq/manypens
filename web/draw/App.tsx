@@ -44,7 +44,9 @@ export function DrawApp(props: { context: ToolContext }) {
     case "readlink":
       return <ReadLinkPage key={hash} />;
     case "workspace":
-      return <WorkspacePage id={route.id!} nav={nav} setWorkspace={context.setWorkspace} />;
+      // A page of its own per workspace: what is still on its way for one workspace (an import of dropped files, a
+      // reload after a change) never reaches the page of the next one chosen in the switcher
+      return <WorkspacePage key={route.id} id={route.id!} nav={nav} setWorkspace={context.setWorkspace} />;
     case "board":
       return <BoardPage id={route.id!} nav={nav} setWorkspace={context.setWorkspace} openSidebar={context.openSidebar ?? null} />;
     default:

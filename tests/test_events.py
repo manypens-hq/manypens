@@ -32,7 +32,7 @@ from manypens.core import events, mcp_server, registry, security
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.core.events import Bus, Event, EventSink, EventType
-from manypens.core.models import Account, Membership, PasswordReset
+from manypens.core.models import Account, Membership, PasswordReset, Workspace
 from manypens.core.registry import ExtensionError, Parts, Tool
 from manypens.draw.events import EVENT_TYPES as DRAW_EVENTS
 from manypens.draw.models import Board, BoardImage
@@ -123,7 +123,8 @@ def every_event(app: FastAPI, one_by_one: bool = False) -> dict[str, Any]:
     ada = login(app, "Ada", one_by_one)
     ben = login(app, "Ben", one_by_one)
     ben_id = ben.get("/api/session").json()["account"]["id"]
-    ws = ada.post("/api/workspaces", json={"name": "Team"}).json()["id"]
+    ws = ada.post("/api/workspaces", json={"name": "Draft team"}).json()["id"]
+    assert ada.patch(f"/api/workspaces/{ws}", json={"name": "Team"}).status_code == 200
     member = {"email": EMAILS["Ben"], "role": "editor"}
     assert ada.post(f"/api/workspaces/{ws}/members", json=member).status_code == 201
     r = ada.patch(f"/api/workspaces/{ws}/members/{ben_id}", json={"role": "viewer"})
@@ -434,6 +435,9 @@ class Committed(EventSink):
                 stored = db.get(Membership, key) is None
             elif event.name == "draw.board.deleted":
                 stored = db.get(Board, uuid.UUID(data["board"]["id"])) is None
+            elif event.name == "core.workspace.renamed":
+                ws = db.get(Workspace, uuid.UUID(data["workspace"]["id"]))
+                stored = ws is not None and ws.name == data["workspace"]["name"]
             elif event.name == "draw.board.renamed":
                 board = db.get(Board, uuid.UUID(data["board"]["id"]))
                 stored = board is not None and board.name == data["board"]["name"]
@@ -455,6 +459,7 @@ def test_an_event_goes_out_after_the_change_is_committed(app: FastAPI) -> None:
         "core.member.added",
         "core.member.role_changed",
         "core.member.removed",
+        "core.workspace.renamed",
         "core.account.reset_link_created",
         "core.account.disabled",
         "core.account.enabled",
@@ -491,11 +496,13 @@ def test_a_refused_request_reports_no_event(app: FastAPI) -> None:
         ),
         ada.post(f"/api/workspaces/{ws}/boards", json={"name": " "}),  # 422 name
         ada.patch(f"/api/boards/{board}", json={"name": " "}),  # 422 name
+        ada.patch(f"/api/workspaces/{ws}", json={"name": " "}),  # 422 name
         ada.delete(f"/api/workspaces/{ws}/members/{ada_id}"),  # 409 last owner
         ada.delete(f"/api/boards/{uuid.uuid4()}"),  # 404 no such board
     ]
-    assert [r.status_code for r in refused] == [409, 409, 409, 422, 422, 422, 422, 409, 404]
-    # A rename to the name the board has changes nothing and reports nothing
+    assert [r.status_code for r in refused] == [409, 409, 409, 422, 422, 422, 422, 422, 409, 404]
+    # A rename to the name the board or the workspace has changes nothing and reports nothing
     assert ada.patch(f"/api/boards/{board}", json={"name": " Plan "}).status_code == 200
+    assert ada.patch(f"/api/workspaces/{ws}", json={"name": " Team "}).status_code == 200
     delivered(app.state.events)
     assert [e.name for e in recorder.events] == []

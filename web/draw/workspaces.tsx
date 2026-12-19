@@ -6,7 +6,9 @@ import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading,
 import type { Nav } from "./App";
 import { ShareDialog } from "./readlinks";
 import { errorMessage, t, tCount, type TextKey } from "./i18n";
-import { importedBoardId, importFile } from "./importfile";
+import { importBoard } from "./importfile";
+import { exportBoardJson } from "./boardexport";
+import { dropPlan, importFiles, isJsonFile, useFileDrop, type FileResult } from "./dropimport";
 import { LoadError, useLoadAttempts } from "./loaderror";
 import { BoardList, type BoardAction } from "./boardgrid";
 import { copyName } from "./boardlist";
@@ -198,6 +200,46 @@ function ErrorLine(props: { error: string }) {
   ) : null;
 }
 
+/** What the boards page reports that is no error: the skipped elements of an export, the progress of a drop of
+ * several files, and then the result of each of them. A live region (role=status), so that screen readers say it
+ * without moving the focus; it is always there, as live regions must exist before their text changes. */
+function DropStatus(props: {
+  notice: string;
+  importing: { sent: number; total: number } | null;
+  results: FileResult[] | null;
+  onDismiss: () => void;
+}) {
+  const { notice, importing, results } = props;
+  const imported = results?.filter((r) => r.kind === "imported").length ?? 0;
+  const others = results?.filter((r) => r.kind !== "imported") ?? [];
+  return (
+    <div role="status" className="drop-status" data-testid="board-status">
+      {notice && <p className="drop-notice">{notice}</p>}
+      {importing && <p className="drop-notice">{t("boards.dropImporting", { sent: String(importing.sent), total: String(importing.total) })}</p>}
+      {results && (
+        <div className="drop-results" data-testid="drop-results">
+          <p className="drop-summary" data-testid="drop-summary">
+            {tCount("boards.dropImported", results.length, { done: String(imported) })}
+          </p>
+          {others.length > 0 && (
+            <ul className="drop-failures">
+              {others.map((r, i) => (
+                <li key={i} data-testid="drop-failure">
+                  <span className="drop-file">{r.name}</span>:{" "}
+                  {r.kind === "failed" ? r.reason : t(r.kind === "refused" ? "boards.dropNotJson" : "boards.dropStopped")}
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="secondary drop-dismiss" data-testid="drop-dismiss" onClick={props.onDismiss}>
+            {t("app.dismiss")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: string | null) => void }) {
   const [ws, setWs] = useState<WorkspaceDetail | null>(null);
   const [missing, setMissing] = useState(false);
@@ -210,8 +252,15 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   const [error, setError] = useState("");
   const [view, setView] = useState<BoardView>(storedView);
   const [sort, setSort] = useState<BoardSort>(storedSort);
+  // What an export or a drop of several files reports when it went through (role=status, next to the error line)
+  const [notice, setNotice] = useState("");
+  // The result of every file of the last drop of several files, and how far a drop is while its files are sent
+  const [results, setResults] = useState<FileResult[] | null>(null);
+  const [importing, setImporting] = useState<{ sent: number; total: number } | null>(null);
   // The dialog that is open: creating a board, or renaming, copying or deleting one
-  const [dialog, setDialog] = useState<{ kind: "create" } | { kind: BoardAction; board: BoardItem } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "create" } | { kind: Exclude<BoardAction, "export">; board: BoardItem } | null>(
+    null,
+  );
   // After a delete the menu that opened the dialog is gone with its board: the heading of the page takes the focus,
   // once the dialog has closed and the page is no longer inert
   const heading = useRef<HTMLHeadingElement>(null);
@@ -248,6 +297,11 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     reload();
   }, [reload, attempt]);
   useTitle(ws?.name);
+  // Editors import by dropping files anywhere on the page; the latest workspace and state are used at the drop
+  const dropped = useRef<(files: File[]) => void>(() => {});
+  // Whether files are being sent: one import at a time, from the button or from a drop
+  const sending = useRef(false);
+  const dragging = useFileDrop(ws !== null && canEdit(ws.role), (files) => dropped.current(files));
   const { setWorkspace } = props;
   useEffect(() => {
     if (ws) setWorkspace(ws.id);
@@ -273,13 +327,51 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   ) : null;
   const editor = canEdit(ws.role);
   const boards = sortBoards(ws.boards, sort);
-  const importBoard = async (file: File) => {
+  const clearMessages = () => {
     setError("");
-    // An answer without the id of the new board gets the general message and leads nowhere
-    const failure = await importFile<unknown>(`/api/workspaces/${ws.id}/boards/import`, file, (answer) =>
-      props.nav(`/b/${importedBoardId(answer)}`),
-    );
-    if (failure) setError(failure);
+    setNotice("");
+    setResults(null);
+  };
+  // One file, chosen with the button or dropped alone: the new board opens
+  const importOne = async (file: File) => {
+    if (sending.current) return;
+    sending.current = true;
+    clearMessages();
+    const answer = await importBoard(ws.id, file);
+    sending.current = false;
+    if ("boardId" in answer) props.nav(`/b/${answer.boardId}`);
+    else setError(answer.failure);
+  };
+  // Several files: one after another, the page stays and lists the result of each file
+  dropped.current = (files: File[]) => {
+    if (sending.current || dialog !== null) return;
+    const plan = dropPlan(files);
+    if (plan === "single") {
+      void importOne(files[0]);
+      return;
+    }
+    clearMessages();
+    if (plan === "none") {
+      setError(t("boards.dropNoJson"));
+      return;
+    }
+    const total = files.filter(isJsonFile).length;
+    sending.current = true;
+    setImporting({ sent: 0, total });
+    void importFiles(files, (file) => importBoard(ws.id, file), (sent) => setImporting({ sent, total })).then(async (done) => {
+      sending.current = false;
+      setImporting(null);
+      setResults(done);
+      await reload();
+    });
+  };
+  const exportBoard = async (board: BoardItem) => {
+    clearMessages();
+    try {
+      setNotice(await exportBoardJson(board.id));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   };
   return (
     <section className="page boards-page" data-testid="workspace">
@@ -299,10 +391,11 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
                 accept=".json,application/json"
                 className="visually-hidden"
                 data-testid="import-board-input"
+                disabled={importing !== null}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  if (file) void importBoard(file);
+                  if (file) void importOne(file);
                 }}
               />
             </label>
@@ -357,13 +450,41 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
       )}
       {reloadFailure}
       <ErrorLine error={error} />
+      <DropStatus
+        notice={notice}
+        importing={importing}
+        results={results}
+        onDismiss={() => {
+          setResults(null);
+          // The button that took the focus is gone with the result: the heading of the page takes it, as after a delete
+          heading.current?.focus();
+        }}
+      />
       {ws.boards.length === 0 ? (
         <section className="card">
           <EmptyState text={t("boards.none")} hint={editor ? t("boards.noneHint") : undefined} />
         </section>
       ) : (
-        <BoardList boards={boards} view={view} role={ws.role} nav={props.nav} onAction={(kind, board) => setDialog({ kind, board })} />
+        <BoardList
+          boards={boards}
+          view={view}
+          role={ws.role}
+          nav={props.nav}
+          onAction={(kind, board) => (kind === "export" ? void exportBoard(board) : setDialog({ kind, board }))}
+        />
       )}
+      {dragging && dialog === null && !importing && (
+        <div className="drop-overlay" data-testid="board-drop-overlay" aria-hidden="true">
+          <span className="drop-overlay-text">
+            <Icon name="fileUp" size={22} />
+            {t("boards.dropHint")}
+          </span>
+        </div>
+      )}
+      {/* The hint of the drop, said once by screen readers while files are dragged over the page */}
+      <p className="visually-hidden" aria-live="polite" data-testid="board-drop-announce">
+        {dragging && dialog === null && !importing ? t("boards.dropHint") : ""}
+      </p>
       {dialog?.kind === "create" && (
         <NameDialog
           title={t("boards.create")}

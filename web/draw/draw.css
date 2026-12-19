@@ -435,6 +435,19 @@
 .page-action.file-action:hover { background: var(--surface-2); border-color: var(--line-hover); }
 .page-action.file-action:focus-within { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
 .page-action.file-action .icon { opacity: 0.7; }
+/* A drop of files: a hint over the whole window while they are dragged (it takes no pointer events, the window is the
+   target), then the progress and the result of each file under the head of the page */
+.drop-overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: color-mix(in srgb, var(--bg) 72%, transparent); pointer-events: none; }
+.drop-overlay-text { display: inline-flex; align-items: center; gap: 10px; padding: 22px 28px; border: 2px dashed var(--accent);
+  border-radius: var(--r-card); background: var(--surface); color: var(--text); font-size: 16px; font-weight: 500;
+  box-shadow: var(--shadow-pop); text-align: center; }
+.drop-status:empty { display: none; }
+.drop-status { display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--text); }
+.drop-notice, .drop-summary { margin: 0; }
+.drop-results { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.drop-failures { margin: 0; padding-left: 20px; color: var(--danger); overflow-wrap: anywhere; }
+.drop-file { font-weight: 600; }
 .board-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .board-controls .segment span { gap: 6px; height: 28px; padding: 0 12px; font-size: 13px; }
 .board-controls .segment .icon { opacity: 0.7; }

@@ -245,6 +245,7 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
         ("POST", "/api/admin/invitations"): {"email": email, "language": "de"},
         ("PATCH", f"/api/admin/accounts/{account}"): {"disabled": True},
         ("POST", "/api/workspaces"): {"name": name},
+        ("PATCH", f"/api/workspaces/{ws}"): {"name": name},
         ("POST", f"/api/workspaces/{ws}/members"): {"email": email, "role": "viewer"},
         ("PATCH", f"/api/workspaces/{ws}/members/{account}"): {"role": "viewer"},
         ("POST", f"/api/workspaces/{ws}/keys"): {"name": name, "role": short, "expiresInDays": 365},

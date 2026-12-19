@@ -445,6 +445,13 @@ MEMBER_REMOVED = EventType(
     ("actor", "workspace", "account", "role_before"),
     "A member was removed from a workspace, also one who left it; role_before is the role it had.",
 )
+WORKSPACE_RENAMED = EventType(
+    "core.workspace.renamed",
+    1,
+    ("actor", "workspace", "name_before"),
+    "An owner gave a workspace a new name; workspace names it with the new name, name_before is "
+    "the name it had.",
+)
 MCP_CALLED = EventType(
     "core.mcp.called",
     1,
@@ -510,6 +517,7 @@ CORE_EVENTS = (
     MEMBER_ADDED,
     ROLE_CHANGED,
     MEMBER_REMOVED,
+    WORKSPACE_RENAMED,
     MCP_CALLED,
     RESET_LINK_CREATED,
     ACCOUNT_DISABLED,

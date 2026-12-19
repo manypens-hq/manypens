@@ -119,7 +119,9 @@ chooses a name and a password, and has an account.
   expired).
 
 An account is not in any workspace at first. Its owner can create workspaces
-or be added to one.
+or be added to one. The owners of a workspace can rename it (workspace →
+Members → Rename workspace); members see the new name at their next load of a
+page.
 
 ### Adding members to a workspace
 

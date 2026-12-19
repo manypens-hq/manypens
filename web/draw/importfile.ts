@@ -1,16 +1,17 @@
 // Sending a file to an import of the server (a board into a workspace, elements onto a board).
-import { apiText } from "@manypens/shell";
+import { ApiError, apiText } from "@manypens/shell";
+import type { ImportAnswer } from "./dropimport";
 import { errorText, importFailureText } from "./i18n";
 
 /** Reads `file` and sends its text to the import at `path`: the answer of the server, or the message for the failed
- * import (importFailureText) in its place. Only reading the file and the request are covered here, so that a
- * TypeError is the one fetch() raises for a connection that broke off; an error in what the caller then does with
- * the answer is not taken for a failed import. */
-export async function sendImport<T>(path: string, file: Blob): Promise<{ answer: T } | { failure: string }> {
+ * import (importFailureText) in its place, with the code of the error answer if there was one. Only reading the file
+ * and the request are covered here, so that a TypeError is the one fetch() raises for a connection that broke off; an
+ * error in what the caller then does with the answer is not taken for a failed import. */
+export async function sendImport<T>(path: string, file: Blob): Promise<{ answer: T } | { failure: string; code?: string }> {
   try {
     return { answer: await apiText<T>("POST", path, await file.text()) };
   } catch (err) {
-    return { failure: importFailureText(err) };
+    return { failure: importFailureText(err), code: err instanceof ApiError ? err.code : undefined };
   }
 }
 
@@ -28,9 +29,22 @@ export async function importFile<T>(path: string, file: Blob, use: (answer: T) =
   }
 }
 
+/** Imports `file` as a new board of the workspace, as the Import button and a drop of files on the boards page do:
+ * the id of the new board, or the message for the failure as importFile gives it. A failure because the workspace
+ * has as many boards as it may have (too_many_boards) is marked to stop, so that no further file of a drop is sent. */
+export async function importBoard(workspaceId: string, file: Blob): Promise<ImportAnswer> {
+  const sent = await sendImport<unknown>(`/api/workspaces/${workspaceId}/boards/import`, file);
+  if ("failure" in sent) return { failure: sent.failure, stop: sent.code === "too_many_boards" };
+  try {
+    return { boardId: importedBoardId(sent.answer) };
+  } catch {
+    return { failure: errorText(undefined), stop: false };
+  }
+}
+
 /** The id of the board that an import into a workspace created, from the answer of the server: a string that is not
- * empty. Anything else is an answer outside what the server promises; it throws, so that importFile shows the general
- * message instead of leading to a board that does not exist. */
+ * empty. Anything else is an answer outside what the server promises; it throws, so that importFile and importBoard
+ * give the general message instead of leading to a board that does not exist. */
 export function importedBoardId(answer: unknown): string {
   const id = answer !== null && typeof answer === "object" ? (answer as { id?: unknown }).id : undefined;
   if (typeof id !== "string" || id === "") throw new TypeError("The answer of the import names no board.");

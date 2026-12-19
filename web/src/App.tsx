@@ -603,7 +603,15 @@ export function App() {
         content = <ConsentPage key={route.handle} handle={route.handle!} />;
         break;
       case "workspace":
-        content = <WorkspacePage key={route.workspace!.id} {...route.workspace!} navigate={nav} setWorkspace={setWorkspace} />;
+        content = (
+          <WorkspacePage
+            key={route.workspace!.id}
+            {...route.workspace!}
+            navigate={nav}
+            setWorkspace={setWorkspace}
+            onRenamed={() => setListAsked((n) => n + 1)}
+          />
+        );
         break;
       case "tool":
         if (toolError?.name === route.tool!.name) {

@@ -221,6 +221,25 @@ def export_file(page: Page, tmp_path: Path) -> dict:
     return json.loads(target.read_text(encoding="utf-8"))
 
 
+def drop_files(page: Page, files: list[tuple[str, str, bytes]], check_hint: bool = True) -> None:
+    """Drags files (name, type, content) from outside the browser over the page and drops them, as a file manager
+    does: dragenter and dragover, then drop, each with the same DataTransfer. With check_hint, the hint of the drop
+    must show while the files are over the page."""
+    transfer = page.evaluate_handle(
+        """(files) => {
+            const transfer = new DataTransfer();
+            for (const [name, type, text] of files) transfer.items.add(new File([text], name, { type }));
+            return transfer;
+        }""",
+        [[name, kind, content.decode("utf-8", "replace")] for name, kind, content in files],
+    )
+    for kind in ("dragenter", "dragover"):
+        page.dispatch_event("main", kind, {"dataTransfer": transfer})
+    if check_hint:
+        expect(page.get_by_test_id("board-drop-overlay")).to_be_visible()
+    page.dispatch_event("main", "drop", {"dataTransfer": transfer})
+
+
 @dataclass
 class BoardSetup:
     url: str

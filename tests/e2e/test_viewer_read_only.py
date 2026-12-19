@@ -77,8 +77,12 @@ def test_viewer_sees_no_changing_controls_in_the_workspace(browser: Browser, fre
     page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
     expect(page.get_by_test_id("board-row")).to_have_count(1)
     row = page.get_by_test_id("board-row")
-    expect(row.get_by_role("button")).to_have_count(0)  # neither rename nor delete
-    expect(page.get_by_test_id("board-menu")).to_have_count(0)
+    # The menu of the board offers only the export, which changes nothing: neither rename, copy, nor delete
+    expect(row.get_by_role("button")).to_have_count(1)
+    row.get_by_test_id("board-menu").click()
+    expect(page.get_by_role("menuitem")).to_have_count(1)
+    expect(page.get_by_role("menuitem")).to_have_text("Export as JSON")
+    page.keyboard.press("Escape")
     expect(page.get_by_test_id("create-board-open")).to_have_count(0)
     expect(page.get_by_test_id("import-board")).to_have_count(0)
     page.context.close()
