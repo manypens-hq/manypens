@@ -156,8 +156,7 @@ async def copy_board(
     return Copied(new, copy["elements"], len(copy["images"]), copy["skipped"])
 
 
-# --- The web interface
-# ---------------------------------------------------------------------------------------------
+# --- The web interface ----------------------------------------------------------------------------
 
 
 def copy_busy() -> HTTPException:

@@ -85,8 +85,7 @@ def members_json(db: Db, workspace_id: uuid.UUID) -> list[dict]:
     return members_of(db, [workspace_id])[workspace_id]
 
 
-# --- Workspaces
-# --------------------------------------------------------------------------------------------------
+# --- Workspaces -----------------------------------------------------------------------------------
 
 
 class NameIn(BaseModel):
@@ -128,8 +127,7 @@ def get_workspace(workspace_id: uuid.UUID, request: Request, db: Db, me: Me) -> 
     }
 
 
-# --- Members
-# --------------------------------------------------------------------------------------------------
+# --- Members --------------------------------------------------------------------------------------
 
 
 class MemberIn(BaseModel):

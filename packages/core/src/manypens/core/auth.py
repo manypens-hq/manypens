@@ -40,8 +40,7 @@ def error(status: int, code: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code})
 
 
-# --- Database and cookies
-# ----------------------------------------------------------------------------------------
+# --- Database and cookies -------------------------------------------------------------------------
 
 
 def get_db(request: Request) -> Iterator[DbSession]:
@@ -222,8 +221,7 @@ def start_session(request: Request, response: Response, db: DbSession, account: 
     return sess
 
 
-# --- Setup key
-# --------------------------------------------------------------------------------------------------
+# --- Setup key ------------------------------------------------------------------------------------
 
 
 def setup_required(db: DbSession) -> bool:
@@ -259,8 +257,7 @@ def account_names(db: DbSession, ids: Iterable[uuid.UUID | None]) -> dict[uuid.U
     return dict(db.execute(select(Account.id, Account.name).where(Account.id.in_(wanted))).all())
 
 
-# --- Endpoints
-# --------------------------------------------------------------------------------------------------
+# --- Endpoints ------------------------------------------------------------------------------------
 
 
 def account_json(account: Account) -> dict:

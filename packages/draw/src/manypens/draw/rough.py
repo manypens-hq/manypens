@@ -81,8 +81,7 @@ DEFAULT_OPTIONS: dict = {
 }
 
 
-# --- JS semantics
-# -------------------------------------------------------------------------------------------------
+# --- JS semantics ---------------------------------------------------------------------------------
 
 
 def _imul(a: int, b: int) -> int:
@@ -344,8 +343,7 @@ def js_cos(x: float) -> float:
     ]
 
 
-# --- renderer.js: randomness
-# -----------------------------------------------------------------------------------------
+# --- renderer.js: randomness ----------------------------------------------------------------------
 
 
 def _random(o: dict) -> float:
@@ -362,8 +360,7 @@ def _offset_opt(x: float, o: dict, gain: float = 1) -> float:
     return _offset(-x, x, o, gain)
 
 
-# --- renderer.js: lines and curves
-# -----------------------------------------------------------------------------------
+# --- renderer.js: lines and curves ----------------------------------------------------------------
 
 
 def _op(op: str, *data: float) -> dict:
@@ -480,8 +477,7 @@ def linear_path(points: list, close: bool, o: dict) -> dict:
     return {"type": "path", "ops": []}
 
 
-# --- renderer.js: Ellipse
-# --------------------------------------------------------------------------------------------
+# --- renderer.js: Ellipse -------------------------------------------------------------------------
 
 
 def _ellipse_params(width: float, height: float, o: dict) -> tuple[float, float, float]:
@@ -552,8 +548,7 @@ def _ellipse(x: float, y: float, w: float, h: float, o: dict) -> dict:
     return _ellipse_with_params(x, y, o, _ellipse_params(w, h, o))[1]
 
 
-# --- Fills
-# --------------------------------------------------------------------------------------------------
+# --- Fills ----------------------------------------------------------------------------------------
 
 
 def solid_fill_polygon(polygons: list, o: dict) -> dict:
@@ -738,8 +733,7 @@ def pattern_fill_polygons(polygons: list, o: dict) -> dict:
     return _hachure_fill(polygons, o)
 
 
-# --- generator.js
-# --------------------------------------------------------------------------------------------------
+# --- generator.js ---------------------------------------------------------------------------------
 
 
 def _rectangle(x: float, y: float, w: float, h: float, o: dict) -> list[dict]:

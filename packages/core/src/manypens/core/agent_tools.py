@@ -120,8 +120,7 @@ class AgentTools(Tools):
         if ended:
             agents.agent_gone(getattr(self.app.state, "registry", None), ended)
 
-    # --- Tools
-    # ----------------------------------------------------------------------------------------------
+    # --- Tools ------------------------------------------------------------------------------------
 
     async def start(self, ctx: Context, handle: str) -> CallToolResult:
         async def work(key, target):

@@ -139,8 +139,7 @@ class BoardTools(Tools):
         settings = self.app.state.settings
         return board_url(settings.base_url, board_id) if settings.base_url_given else None
 
-    # --- Tools
-    # ----------------------------------------------------------------------------------------------
+    # --- Tools ------------------------------------------------------------------------------------
 
     async def list_boards(self, ctx: Context) -> CallToolResult:
         async def work(key, _):
@@ -357,8 +356,7 @@ class BoardTools(Tools):
 
         return await self.run(ctx, "draw_render_png", Action.VIEW, board_id, work)
 
-    # --- Boards and images
-    # ----------------------------------------------------------------------------------------
+    # --- Boards and images ------------------------------------------------------------------------
 
     def _actor(self, key: dict) -> dict:
         return events.actor(ACTOR_KEY, key["id"], key["name"])

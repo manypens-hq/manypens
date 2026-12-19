@@ -79,8 +79,7 @@ def js_hypot(a: float, b: float) -> float:
     return math.sqrt(total) * mx
 
 
-# --- vec.ts
-# --------------------------------------------------------------------------------------------------
+# --- vec.ts ---------------------------------------------------------------------------------------
 
 
 def _neg(a: Vec) -> Vec:
@@ -151,8 +150,7 @@ def _prj(a: Vec, b: Vec, c: float) -> Vec:
     return _add(a, _mul(b, c))
 
 
-# --- getStrokeRadius, simulatePressure
-# -------------------------------------------------------------------------------
+# --- getStrokeRadius, simulatePressure ------------------------------------------------------------
 
 
 def _stroke_radius(size: float, thinning: float, pressure: float, easing: Easing) -> float:
@@ -182,8 +180,7 @@ def _initial_pressure(pts: list[dict], simulate: bool, size: float) -> float:
     return acc
 
 
-# --- Caps
-# --------------------------------------------------------------------------------------------------
+# --- Caps -----------------------------------------------------------------------------------------
 
 
 def _dot(point: Vec, radius: float) -> list[Vec]:
@@ -247,8 +244,7 @@ def _identity(t: float) -> float:
     return t
 
 
-# --- getStrokePoints
-# -------------------------------------------------------------------------------------------------
+# --- getStrokePoints ------------------------------------------------------------------------------
 
 
 def _has_pressure(p: list[float]) -> bool:
@@ -307,8 +303,7 @@ def get_stroke_points(
     return out
 
 
-# --- getStrokeOutlinePoints
-# ------------------------------------------------------------------------------------------
+# --- getStrokeOutlinePoints -----------------------------------------------------------------------
 
 
 def get_stroke_outline_points(
@@ -470,8 +465,7 @@ def get_stroke(
     )
 
 
-# --- Path as in web/draw/board/shapes.ts
-# ----------------------------------------------------------------------------
+# --- Path as in web/draw/board/shapes.ts ----------------------------------------------------------
 
 _CENT = Decimal("0.01")
 

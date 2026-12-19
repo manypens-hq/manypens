@@ -151,8 +151,7 @@ def members(db: DbSession, workspace_id: uuid.UUID) -> list[dict[str, Any]]:
     return found
 
 
-# --- Checks of the fields
-# --------------------------------------------------------------------------------------------
+# --- Checks of the fields -------------------------------------------------------------------------
 
 
 def checked_handle(value: str) -> str:
@@ -217,8 +216,7 @@ def checked_instructions(value: str) -> str:
     return value
 
 
-# --- Agents and their instructions
-# -----------------------------------------------------------------------------------
+# --- Agents and their instructions ----------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -336,8 +334,7 @@ def agent_gone(tools, pairs: Iterable[tuple[str, str | None]]) -> None:
         tools.agent_gone(key_id, agent_id)
 
 
-# --- Which agents a key may act as
-# ------------------------------------------------------------------------------------
+# --- Which agents a key may act as ----------------------------------------------------------------
 
 
 def _granted(key: ApiKey):
@@ -438,8 +435,7 @@ def as_key_agent(agent: Agent) -> dict[str, Any]:
     }
 
 
-# --- Changes over MCP
-# ------------------------------------------------------------------------------------------------
+# --- Changes over MCP -----------------------------------------------------------------------------
 
 
 def refusal(manager: Agent, effective: Role, target: Agent) -> str | None:
@@ -466,8 +462,7 @@ def refusal(manager: Agent, effective: Role, target: Agent) -> str | None:
     return None
 
 
-# --- JSON for the API
-# ------------------------------------------------------------------------------------------------
+# --- JSON for the API -----------------------------------------------------------------------------
 
 
 def agent_json(agent: Agent) -> dict[str, Any]:
@@ -503,8 +498,7 @@ def grants_json(db: DbSession, key: ApiKey) -> dict[str, Any]:
     return {"all": key.agents_all, "agents": sorted(str(i) for i in ids)}
 
 
-# --- Events
-# --------------------------------------------------------------------------------------------------
+# --- Events ---------------------------------------------------------------------------------------
 
 
 def workspace_ref(db: DbSession, workspace_id: uuid.UUID) -> dict[str, Any]:
@@ -525,8 +519,7 @@ def report(
     )
 
 
-# --- REST
-# --------------------------------------------------------------------------------------------------
+# --- REST -----------------------------------------------------------------------------------------
 
 
 def _role(db: DbSession, me: Account, workspace_id: uuid.UUID, action: Action) -> Role:
@@ -750,8 +743,7 @@ def change_agent(
     return agent_json(agent)
 
 
-# --- Which agents a key may act as (owners)
-# -------------------------------------------------------------------------
+# --- Which agents a key may act as (owners) -------------------------------------------------------
 
 
 def _key(db: DbSession, workspace_id: uuid.UUID, key_id: uuid.UUID, lock: bool = False) -> ApiKey:

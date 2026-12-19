@@ -89,8 +89,7 @@ class WorkspaceBoards:
         }
 
 
-# --- The number of boards (quota draw.boards)
-# --------------------------------------------------------------------
+# --- The number of boards (quota draw.boards) -----------------------------------------------------
 
 
 def boards_limit(app: Any, workspace_id: uuid.UUID, account_id: uuid.UUID | None) -> Limit:

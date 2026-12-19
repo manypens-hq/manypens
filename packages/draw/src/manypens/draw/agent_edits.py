@@ -157,8 +157,7 @@ def _moved_hint(el: dict, spec: dict) -> str | None:
     )
 
 
-# --- Read
-# --------------------------------------------------------------------------------------------------
+# --- Read -----------------------------------------------------------------------------------------
 
 
 def _elements(doc: Doc) -> Map | None:
@@ -187,8 +186,7 @@ def next_z(els: dict[str, dict]) -> float:
     return z + 1
 
 
-# --- Geometry (same as geometry.ts and binding.ts in the web client)
-# --------------------------------------------
+# --- Geometry (same as geometry.ts and binding.ts in the web client) ------------------------------
 
 
 def _r2(v: float) -> float:
@@ -307,8 +305,7 @@ def follow_arrows(els: dict[str, dict], changed: set[str]) -> dict[str, dict]:
     return out
 
 
-# --- Text
-# --------------------------------------------------------------------------------------------------
+# --- Text -----------------------------------------------------------------------------------------
 
 
 @cache
@@ -325,8 +322,7 @@ def measure_text(text: str, font_size: float) -> dict:
     return {"width": math.ceil(width), "height": math.ceil(len(lines) * font_size * 1.25)}
 
 
-# --- Check
-# --------------------------------------------------------------------------------------------------
+# --- Check ----------------------------------------------------------------------------------------
 
 
 def _is_uuid(v) -> bool:
@@ -505,8 +501,7 @@ def _label(raw, path: str):
     return {**raw, "text": text, "fontSize": raw.get("fontSize", LABEL_FONT_SIZE)}
 
 
-# --- Create
-# --------------------------------------------------------------------------------------------------
+# --- Create ---------------------------------------------------------------------------------------
 
 
 CREATE_FIELDS = {
@@ -695,8 +690,7 @@ def create(doc: Doc, specs: list, images: set[str]) -> Result:
     return result
 
 
-# --- Update
-# --------------------------------------------------------------------------------------------------
+# --- Update ---------------------------------------------------------------------------------------
 
 
 UPDATE_FIELDS = CREATE_FIELDS - {"type"}
@@ -889,8 +883,7 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
     return result
 
 
-# --- Delete
-# --------------------------------------------------------------------------------------------------
+# --- Delete ---------------------------------------------------------------------------------------
 
 
 def delete(doc: Doc, ids: list) -> Result:
@@ -924,8 +917,7 @@ def _delete(target: Map, els: dict[str, dict], gone: set[str]) -> None:
         del target[eid]
 
 
-# --- Storage layout (same as the editor: toYMap, applyPatch)
-# ----------------------------------------------------
+# --- Storage layout (same as the editor: toYMap, applyPatch) --------------------------------------
 
 
 def _ensure(doc: Doc) -> Map:

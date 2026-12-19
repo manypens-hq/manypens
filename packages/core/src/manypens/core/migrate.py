@@ -291,8 +291,7 @@ def migrate(settings: Settings) -> Migration:
     return Migration([_upgrade(settings, chain) for chain in found])
 
 
-# --- Going to a given revision of one chain (manypens migrate --to)
-# ---------------------------------------------------
+# --- Going to a given revision of one chain (manypens migrate --to) -------------------------------
 #
 # A chain can be taken back to an earlier revision, or to `base` (none of its tables), with the
 # downgrades of its migrations. A migration says what its downgrade would delete with a function

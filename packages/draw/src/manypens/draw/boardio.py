@@ -203,8 +203,7 @@ def element_valid(el: dict) -> bool:
     return _element_check().is_valid(el)
 
 
-# --- Errors with a position
-# -------------------------------------------------------------------------------------
+# --- Errors with a position -----------------------------------------------------------------------
 
 
 MAX_DEPTH = (
@@ -300,8 +299,7 @@ def schema_error(error: jsonschema.ValidationError) -> HTTPException:
     return import_error(json_path(parts), kind, field)
 
 
-# --- Export
-# --------------------------------------------------------------------------------------------------
+# --- Export ---------------------------------------------------------------------------------------
 
 
 def _color(value) -> str | None:
@@ -497,8 +495,7 @@ async def export_board(
     return await _to_the_end(EXPORTS, build())
 
 
-# --- Import
-# --------------------------------------------------------------------------------------------------
+# --- Import ---------------------------------------------------------------------------------------
 
 
 def import_limits(request: Request, workspace_id: uuid.UUID, me: Account) -> tuple[Limit, Limit]:

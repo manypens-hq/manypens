@@ -277,8 +277,7 @@ class Tools:
     def sessionmaker(self):
         return self.app.state.sessionmaker
 
-    # --- Key, target, action log (synchronous, in the thread pool)
-    # ----------------------------------------------
+    # --- Key, target, action log (synchronous, in the thread pool) --------------------------------
 
     def _key(self, token: str | None) -> dict | None:
         return key_for(self.sessionmaker, token, oauth.resource_of(self.app))
@@ -334,8 +333,7 @@ class Tools:
         if (mark := _storing.get()) is not None:
             mark["storing"] = True
 
-    # --- Frame of every call
-    # -----------------------------------------------------------------------------------
+    # --- Frame of every call ----------------------------------------------------------------------
 
     async def run(
         self, ctx: Context, tool: str, action: Action, target_ref: str | None, work

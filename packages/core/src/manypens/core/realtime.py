@@ -124,8 +124,7 @@ class Hub:
         self.agents: dict[uuid.UUID, dict[str, AgentPresence]] = {}
         self.agent_idle_s = presence.AGENT_IDLE_S
 
-    # --- Ending connections
-    # -----------------------------------------------------------------------------------------
+    # --- Ending connections -----------------------------------------------------------------------
 
     async def disconnect_account(self, account_id: uuid.UUID) -> int:
         """Close all connections of a disabled account with CLOSE_SESSION_ENDED. Returns their
@@ -181,8 +180,7 @@ class Hub:
                 await client.close(code=CLOSE_ROLE_CHANGED if role is not None else CLOSE_FORBIDDEN)
         return len(affected)
 
-    # --- Presence
-    # ----------------------------------------------------------------------------------------------
+    # --- Presence ---------------------------------------------------------------------------------
 
     def awareness(self, room: Room, sender: WebSocket, message: bytes) -> None:
         """Accept the awareness of a participant (checked, name set by the server) and distribute it
@@ -217,8 +215,7 @@ class Hub:
                 room.presence_flush = None
             await self._flush_presence(room)
 
-    # --- Agents as participants
-    # ------------------------------------------------------------------------------------
+    # --- Agents as participants -------------------------------------------------------------------
 
     def agent_active(
         self,

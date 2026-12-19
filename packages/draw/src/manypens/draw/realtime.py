@@ -242,8 +242,7 @@ class Room(foundation.Room):
         self.shadow.apply_update(self.doc.get_update())
 
 
-# --- Check before applying
-# ----------------------------------------------------------------------------------------
+# --- Check before applying ------------------------------------------------------------------------
 
 
 def _json(v) -> bool:
@@ -372,8 +371,7 @@ class Hub(foundation.Hub):
         self.revoked_links = foundation.RecentEnds()
         self.guest_allowances = GuestAllowances()
 
-    # --- Database (synchronous, in the thread pool)
-    # -------------------------------------------------------------
+    # --- Database (synchronous, in the thread pool) -----------------------------------------------
 
     def _fetch(self, board_id: uuid.UUID) -> tuple[bytes, int, int]:
         """State of the board from the database: (state, last update ID, number of rows). Does not
@@ -460,8 +458,7 @@ class Hub(foundation.Hub):
             )
             db.execute(insert(BoardUpdate).values(board_id=room.board_id, data=state))
 
-    # --- Rooms
-    # ----------------------------------------------------------------------------------------------
+    # --- Rooms ------------------------------------------------------------------------------------
 
     @contextlib.asynccontextmanager
     async def _locked(self, board_id: uuid.UUID):
@@ -638,8 +635,7 @@ class Hub(foundation.Hub):
             await self._compact_locked(room)
         return update_bytes
 
-    # --- Changes and reads without a connection of their own (import, export, MCP)
-    # --------------------------------
+    # --- Changes and reads without a connection of their own (import, export, MCP) ----------------
 
     async def _release(self, room: Room) -> None:
         if not room.clients and self.rooms.get(room.board_id) is room:
