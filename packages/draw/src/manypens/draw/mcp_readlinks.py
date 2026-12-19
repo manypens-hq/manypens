@@ -211,7 +211,8 @@ def add_tools(server, tools: "BoardTools", board_id_type) -> None:
         "first: as text and as structured content {links: ["
         + LINK_FIELDS
         + "]}; prefix is the start of the token, overMcp whether the link was created over MCP "
-        "(createdBy then names the agent or the access key), password whether it needs one. Tokens and passwords are not shown. " + SWITCH,
+        "(createdBy then names the agent or the access key), password whether it needs one. "
+        "Tokens and passwords are not shown. " + SWITCH,
         annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False),
         structured_output=False,
     )
