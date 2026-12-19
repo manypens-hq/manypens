@@ -54,9 +54,19 @@ QUOTA = "draw.image_bytes"
 # with NUL).
 IMAGE_ID = re.compile(r"[0-9a-f]{64}")
 MAX_PIXELS = 40_000_000  # guard against decompression bombs (for example 8000 x 5000)
-QUALITIES = (90, 85, 80, 75, 70)  # JPEG and WebP when re-encoding: the first one that fits the limit
-FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp",
-           "MPO": "image/jpeg"}  # MPO: JPEG with additional frames (cameras, phones); the first frame is stored
+QUALITIES = (
+    90,
+    85,
+    80,
+    75,
+    70,
+)  # JPEG and WebP when re-encoding: the first one that fits the limit
+FORMATS = {
+    "PNG": "image/png",
+    "JPEG": "image/jpeg",
+    "WEBP": "image/webp",
+    "MPO": "image/jpeg",
+}  # MPO: JPEG with additional frames (cameras, phones); the first frame is stored
 EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 
 
@@ -80,7 +90,9 @@ def reencode(data: bytes) -> tuple[bytes, str, int, int]:
 
 
 UPLOAD_SLOTS = 2
-_UPLOAD_SLOTS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+_UPLOAD_SLOTS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
+    weakref.WeakKeyDictionary()
+)
 
 
 async def reencode_limited(data: bytes) -> tuple[bytes, str, int, int]:
@@ -106,7 +118,9 @@ def _reencode(data: bytes) -> tuple[bytes, str, int, int]:
                     raise ImageInvalid
                 if probe.width * probe.height > MAX_PIXELS:
                     raise ImageInvalid
-                if max(probe.width, probe.height) > limits().image_side:  # could not be exported otherwise (schema)
+                if (
+                    max(probe.width, probe.height) > limits().image_side
+                ):  # could not be exported otherwise (schema)
                     raise ImageInvalid
                 probe.verify()
             with PilImage.open(io.BytesIO(data)) as img:
@@ -132,7 +146,10 @@ def _reencode(data: bytes) -> tuple[bytes, str, int, int]:
         if img.mode not in ("1", "L", "LA", "P", "RGB", "RGBA"):
             img = img.convert("RGBA")
         extra = {"transparency": transparency} if transparency is not None else {}
-        attempts = [lambda o: img.save(o, "PNG", **extra), lambda o: img.save(o, "PNG", optimize=True, **extra)]
+        attempts = [
+            lambda o: img.save(o, "PNG", **extra),
+            lambda o: img.save(o, "PNG", optimize=True, **extra),
+        ]
     else:
         if img.mode not in ("RGB", "RGBA"):
             img = img.convert("RGBA")
@@ -154,15 +171,20 @@ def file_name(image_id: str, mime: str) -> str:
     return f"{image_id}.{EXTENSIONS[mime]}"
 
 
-def board_image_files(sessionmaker, image_store: ImageStore, board_id: uuid.UUID, wanted: set[str]) -> dict:
+def board_image_files(
+    sessionmaker, image_store: ImageStore, board_id: uuid.UUID, wanted: set[str]
+) -> dict:
     """The images of the board for a PNG: per imageId its file (from the built-in store) or its content (from
     another image store, manypens.core.images) and its type; an image the store does not have, or one that does not
     belong to the board, is left out. Runs in a thread."""
     if not wanted:
         return {}
     with sessionmaker() as db:
-        rows = db.scalars(select(Image).join(BoardImage, BoardImage.image_id == Image.id)
-                          .where(BoardImage.board_id == board_id, Image.id.in_(wanted))).all()
+        rows = db.scalars(
+            select(Image)
+            .join(BoardImage, BoardImage.image_id == Image.id)
+            .where(BoardImage.board_id == board_id, Image.id.in_(wanted))
+        ).all()
     found = {}
     for i in rows:
         name = file_name(i.id, i.mime_type)
@@ -187,12 +209,19 @@ def keep_row(db: DbSession, image_id: str, mime: str, width: int, height: int, s
         from sqlalchemy.dialects.postgresql import insert
     else:
         from sqlalchemy.dialects.sqlite import insert  # type: ignore[assignment]
-    statement = insert(Image).values(id=image_id, mime_type=mime, width=width, height=height, size=size)
-    db.execute(statement.on_conflict_do_update(index_elements=[Image.id], set_={"size": statement.excluded.size}))
+    statement = insert(Image).values(
+        id=image_id, mime_type=mime, width=width, height=height, size=size
+    )
+    db.execute(
+        statement.on_conflict_do_update(
+            index_elements=[Image.id], set_={"size": statement.excluded.size}
+        )
+    )
 
 
-def add_to_board(db: DbSession, board_id: uuid.UUID, image_id: str, mime: str, width: int, height: int,
-                 size: int) -> None:
+def add_to_board(
+    db: DbSession, board_id: uuid.UUID, image_id: str, mime: str, width: int, height: int, size: int
+) -> None:
     """The row of an image (keep_row) and its link to the board, in the transaction of `db`: what every way of
     storing an image for a board does before its file is saved."""
     keep_row(db, image_id, mime, width, height, size)
@@ -204,11 +233,14 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     """The image is the part `file` of a multipart form. The body is read only after the check of the role, and at
     most the quota draw.image_bytes plus FORM_BYTES of it (manypens.core.bodylimit): a client that may not upload has
     nothing read or written to a temporary file."""
+
     # Every database access runs in the thread pool: storing waits for the write lock (see manypens.core.db), and in the
     # event loop that would stop the realtime channel of every board meanwhile.
     def check() -> tuple[uuid.UUID, Limit]:
         board, _ = board_for(db, me, board_id, Action.EDIT_CONTENT)
-        limit = request.app.state.quotas.limit(QUOTA, MAX_BYTES, workspace_id=board.workspace_id, account_id=me.id)
+        limit = request.app.state.quotas.limit(
+            QUOTA, MAX_BYTES, workspace_id=board.workspace_id, account_id=me.id
+        )
         # Return the database connection before waiting and re-encoding: otherwise 15 waiting uploads would hold all
         # connections of the pool and every other request would stall (measured: 8-37 s from about 20 concurrent
         # uploads on).
@@ -222,7 +254,9 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     try:
         file = form.get("file")
         if not isinstance(file, UploadFile):
-            raise RequestValidationError([{"type": "missing", "loc": ("body", "file"), "msg": "Field required"}])
+            raise RequestValidationError(
+                [{"type": "missing", "loc": ("body", "file"), "msg": "Field required"}]
+            )
         data = await file.read(limit.value + 1)
     finally:
         await form.close()
@@ -238,15 +272,26 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
         raise error(422, "image_invalid") from None
 
     def keep() -> str:
-        board_for(db, me, board_id, Action.EDIT_CONTENT)  # again: the permissions may have changed in the meantime
+        board_for(
+            db, me, board_id, Action.EDIT_CONTENT
+        )  # again: the permissions may have changed in the meantime
         image_id = hashlib.sha256(content).hexdigest()
         add_to_board(db, board_id, image_id, mime, width, height, len(content))
         store(request).save(file_name(image_id, mime), content)
         db.commit()
         request.app.state.events.emitter("draw").emit(
-            IMAGE_UPLOADED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name), workspace_id=str(workspace_id),
-            board_id=str(board_id), image={"id": image_id, "mime_type": mime, "size": len(content), "width": width,
-                                           "height": height})
+            IMAGE_UPLOADED,
+            actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
+            workspace_id=str(workspace_id),
+            board_id=str(board_id),
+            image={
+                "id": image_id,
+                "mime_type": mime,
+                "size": len(content),
+                "width": width,
+                "height": height,
+            },
+        )
         return image_id
 
     image_id = await run_in_threadpool(keep)
@@ -255,7 +300,10 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
 
 def _on_board(db: Db, board_id: uuid.UUID, image_id: str) -> bool:
     """Whether the board holds the image; an ID that is not one of an image (IMAGE_ID) holds none."""
-    return IMAGE_ID.fullmatch(image_id) is not None and db.get(BoardImage, (board_id, image_id)) is not None
+    return (
+        IMAGE_ID.fullmatch(image_id) is not None
+        and db.get(BoardImage, (board_id, image_id)) is not None
+    )
 
 
 class ImageCopy(BaseModel):
@@ -274,7 +322,12 @@ def copy_image(board_id: uuid.UUID, image_id: str, body: ImageCopy, db: Db, me: 
     image = db.get(Image, image_id)
     insert_ignore(db, BoardImage, board_id=board_id, image_id=image_id)
     db.commit()
-    return {"imageId": image.id, "mimeType": image.mime_type, "width": image.width, "height": image.height}
+    return {
+        "imageId": image.id,
+        "mimeType": image.mime_type,
+        "width": image.width,
+        "height": image.height,
+    }
 
 
 # An entity tag in If-None-Match (RFC 9110, 8.8.3): optionally weak (W/), then the opaque tag in double quotes
@@ -291,7 +344,9 @@ def _not_modified(if_none_match: list[str], image_id: str) -> bool:
 
 
 @router.get("/boards/{board_id}/images/{image_id}")
-def get_image(board_id: uuid.UUID, image_id: str, request: Request, db: Db, sess: CurrentSession) -> Response:
+def get_image(
+    board_id: uuid.UUID, image_id: str, request: Request, db: Db, sess: CurrentSession
+) -> Response:
     """The content of an image of the board, for members and guests with a read link.
 
     The browser keeps the image but asks again on every use (no-cache), with the entity tag (the image ID) in
@@ -302,12 +357,18 @@ def get_image(board_id: uuid.UUID, image_id: str, request: Request, db: Db, sess
     if not _on_board(db, board_id, image_id):
         raise error(404, "not_found")
     image = db.get(Image, image_id)
-    headers = {"Cache-Control": "private, no-cache", "ETag": f'"{image.id}"', "X-Content-Type-Options": "nosniff"}
+    headers = {
+        "Cache-Control": "private, no-cache",
+        "ETag": f'"{image.id}"',
+        "X-Content-Type-Options": "nosniff",
+    }
     if _not_modified(request.headers.getlist("if-none-match"), image.id):
         return Response(status_code=304, headers=headers)
     name = file_name(image.id, image.mime_type)
     path = store(request).file(name)
-    if path is not None:  # the built-in store: the file as it is, with the entity tag above instead of one of its own
+    if (
+        path is not None
+    ):  # the built-in store: the file as it is, with the entity tag above instead of one of its own
         return FileResponse(path, media_type=image.mime_type, headers=headers)
     content = store(request).load(name)
     if content is None:

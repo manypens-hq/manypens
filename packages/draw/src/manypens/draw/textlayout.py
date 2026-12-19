@@ -40,8 +40,12 @@ log = logging.getLogger(__name__)
 
 FALLBACK_DIR = FONTS_DIR / "fallback"
 # The bundled fallback fonts, in the order they are tried; the emoji font goes last (see fonts())
-FALLBACK_FILES = ("NotoSans-Regular.ttf", "NotoSansSymbols-Regular.ttf", "NotoSansSymbols2-Regular.ttf",
-                  "NotoSansMath-Regular.ttf")
+FALLBACK_FILES = (
+    "NotoSans-Regular.ttf",
+    "NotoSansSymbols-Regular.ttf",
+    "NotoSansSymbols2-Regular.ttf",
+    "NotoSansMath-Regular.ttf",
+)
 EMOJI_FILE = "NotoColorEmoji-Regular.ttf"
 # The bundled font files, Kalam first; render passes them, and the CJK font of the system, to resvg
 FONT_FILES = [str(FONT), *(str(FALLBACK_DIR / name) for name in (*FALLBACK_FILES, EMOJI_FILE))]
@@ -53,35 +57,50 @@ CJK_SAMPLES = ("\u4e2d", "\u3042", "\ud55c")
 # distributions (Noto Sans CJK, WenQuanYi), of macOS, and of Windows
 CJK_LANGUAGES = ("zh-cn", "ja", "ko", "zh-tw")
 CJK_FILES = {
-    "linux": ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-              "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-              "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
-              "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc"),
-    "darwin": ("/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc",
-               "/System/Library/Fonts/AppleSDGothicNeo.ttc", "/System/Library/Fonts/STHeiti Light.ttc"),
+    "linux": (
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        "/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc",
+    ),
+    "darwin": (
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+        "/System/Library/Fonts/STHeiti Light.ttc",
+    ),
     "win32": ("msyh.ttc", "YuGothR.ttc", "msgothic.ttc", "malgun.ttf"),
 }
 
 # Default-ignorable characters (Unicode): variation selectors, joiners, tags and the like. A font that lacks one
 # draws nothing for it, without a width (HarfBuzz and resvg alike); they never make a font miss a character.
-_IGNORABLE = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
-                        "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
-                        "\U000e0000-\U000e0fff]")
+_IGNORABLE = re.compile(
+    "[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U000e0000-\U000e0fff]"
+)
 # Characters that extend the one before them to one cluster (combining marks, variation selectors, skin tones,
 # tags), the second of a pair of regional indicators (a flag), and the joiner of an emoji sequence (with the
 # character after it): a font may draw a cluster as one glyph (a ligature), so it stays in one run.
-_EXTEND = re.compile("[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe00-\ufe0f\ufe20-\ufe2f"
-                     "\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f\U000e0100-\U000e01ef]")
+_EXTEND = re.compile(
+    "[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe00-\ufe0f\ufe20-\ufe2f"
+    "\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f\U000e0100-\U000e01ef]"
+)
 _REGIONAL = re.compile("[\U0001f1e6-\U0001f1ff]")
 # Marks of emoji presentation in a cluster: variation selector 16, the keycap, skin tones, regional indicators,
 # the joiner, tags
-_EMOJI = re.compile("[\ufe0f\u20e3\u200d\U0001f1e6-\U0001f1ff\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]")
+_EMOJI = re.compile(
+    "[\ufe0f\u20e3\u200d\U0001f1e6-\U0001f1ff\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]"
+)
 # Characters with emoji presentation by default (Unicode, Emoji_Presentation): the pictographs from U+1F000, and
 # those of the older blocks of symbols, such as the watch, the coffee, the high voltage sign, and the star
-_PICTOGRAPH = re.compile("[\U0001f000-\U0001faff\u231a\u231b\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615"
-                         "\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be\u26c4\u26c5\u26ce\u26d4\u26ea"
-                         "\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757"
-                         "\u2795-\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55]")
+_PICTOGRAPH = re.compile(
+    "[\U0001f000-\U0001faff\u231a\u231b\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615"
+    "\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be\u26c4\u26c5\u26ce\u26d4\u26ea"
+    "\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757"
+    "\u2795-\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55]"
+)
 # Variation selector 15 asks for the text form of a character
 _TEXT_FORM = "\ufe0e"
 
@@ -119,8 +138,11 @@ def _load(path: str, index: int = 0) -> Font | None:
         return None
     if not face.upem or not face.unicodes:
         return None
-    family = (face.get_name(hb.OTNameIdPredefined.TYPOGRAPHIC_FAMILY)
-              or face.get_name(hb.OTNameIdPredefined.FONT_FAMILY) or "")
+    family = (
+        face.get_name(hb.OTNameIdPredefined.TYPOGRAPHIC_FAMILY)
+        or face.get_name(hb.OTNameIdPredefined.FONT_FAMILY)
+        or ""
+    )
     return Font(path, index, family, frozenset(face.unicodes), hb.Font(face), face.upem)
 
 
@@ -130,8 +152,13 @@ def _fc_match(language: str) -> tuple[str, int] | None:
         return None
     try:
         # A fixed command: fc-match found on the PATH, a format, and a language of CJK_LANGUAGES
-        out = subprocess.run([fc, "-f", "%{file}|%{index}", f":lang={language}"],  # noqa: S603
-                             capture_output=True, text=True, timeout=5, check=False).stdout
+        out = subprocess.run(
+            [fc, "-f", "%{file}|%{index}", f":lang={language}"],  # noqa: S603
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     path, _, index = out.partition("|")
@@ -146,8 +173,12 @@ def cjk_candidates() -> list[tuple[str, int]]:
         windows = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
         found += [(str(windows / name), 0) for name in CJK_FILES["win32"]]
     else:
-        found += [(path, 0) for path in CJK_FILES.get("linux" if sys.platform.startswith("linux") else sys.platform,
-                                                      ())]
+        found += [
+            (path, 0)
+            for path in CJK_FILES.get(
+                "linux" if sys.platform.startswith("linux") else sys.platform, ()
+            )
+        ]
     return found
 
 
@@ -180,8 +211,11 @@ def fonts() -> tuple[Font, ...]:
 def _find_fonts() -> tuple[Font, ...]:
     missing = [path for path in FONT_FILES if _load(path) is None]
     if missing:
-        log.warning("PNG rendering: font files missing or unreadable, characters that need them appear as empty "
-                    "boxes: %s", ", ".join(missing))
+        log.warning(
+            "PNG rendering: font files missing or unreadable, characters that need them appear as empty "
+            "boxes: %s",
+            ", ".join(missing),
+        )
     bundled = [f for path in FONT_FILES if (f := _load(path)) is not None]
     text_fonts, emoji = bundled[:-1], bundled[-1:]
     if not bundled or bundled[-1].path != FONT_FILES[-1]:
@@ -222,8 +256,11 @@ def _font_for(cluster: str, order: tuple[Font, ...]) -> Font:
     wants_emoji = _EMOJI.search(cluster) or _PICTOGRAPH.match(cluster)
     if emoji and wants_emoji and _TEXT_FORM not in cluster and not cluster[0].isspace():
         order = (*emoji, *order[:-1])
-    return (next((f for f in order if all(f.has(c) for c in cluster)), None)
-            or next((f for f in order if f.has(cluster[0])), None) or order[0])
+    return (
+        next((f for f in order if all(f.has(c) for c in cluster)), None)
+        or next((f for f in order if f.has(cluster[0])), None)
+        or order[0]
+    )
 
 
 @dataclass(frozen=True)
@@ -237,27 +274,35 @@ class Run:
 
 
 # The pairs of brackets of rule N0, opening and closing (Bidi_Paired_Bracket)
-_OPENING = dict(zip(
-    "([{\u0f3a\u0f3c\u169b\u2045\u207d\u208d\u2308\u230a\u2329\u2768\u276a\u276c\u276e\u2770\u2772"
-    "\u2774\u27c5\u27e6\u27e8\u27ea\u27ec\u27ee\u2983\u2985\u2987\u2989\u298b\u298d\u298f\u2991\u2993"
-    "\u2995\u2997\u29d8\u29da\u29fc\u2e22\u2e24\u2e26\u2e28\u3008\u300a\u300c\u300e\u3010\u3014\u3016"
-    "\u2e55\u2e57\u2e59\u2e5b\u3018\u301a\ufe59\ufe5b\ufe5d\uff08\uff3b\uff5b\uff5f\uff62",
-    ")]}\u0f3b\u0f3d\u169c\u2046\u207e\u208e\u2309\u230b\u232a\u2769\u276b\u276d\u276f\u2771\u2773"
-    "\u2775\u27c6\u27e7\u27e9\u27eb\u27ed\u27ef\u2984\u2986\u2988\u298a\u298c\u2990\u298e\u2992\u2994"
-    "\u2996\u2998\u29d9\u29db\u29fd\u2e23\u2e25\u2e27\u2e29\u3009\u300b\u300d\u300f\u3011\u3015\u3017"
-    "\u2e56\u2e58\u2e5a\u2e5c\u3019\u301b\ufe5a\ufe5c\ufe5e\uff09\uff3d\uff5d\uff60\uff63", strict=True))
+_OPENING = dict(
+    zip(
+        "([{\u0f3a\u0f3c\u169b\u2045\u207d\u208d\u2308\u230a\u2329\u2768\u276a\u276c\u276e\u2770\u2772"
+        "\u2774\u27c5\u27e6\u27e8\u27ea\u27ec\u27ee\u2983\u2985\u2987\u2989\u298b\u298d\u298f\u2991\u2993"
+        "\u2995\u2997\u29d8\u29da\u29fc\u2e22\u2e24\u2e26\u2e28\u3008\u300a\u300c\u300e\u3010\u3014\u3016"
+        "\u2e55\u2e57\u2e59\u2e5b\u3018\u301a\ufe59\ufe5b\ufe5d\uff08\uff3b\uff5b\uff5f\uff62",
+        ")]}\u0f3b\u0f3d\u169c\u2046\u207e\u208e\u2309\u230b\u232a\u2769\u276b\u276d\u276f\u2771\u2773"
+        "\u2775\u27c6\u27e7\u27e9\u27eb\u27ed\u27ef\u2984\u2986\u2988\u298a\u298c\u2990\u298e\u2992\u2994"
+        "\u2996\u2998\u29d9\u29db\u29fd\u2e23\u2e25\u2e27\u2e29\u3009\u300b\u300d\u300f\u3011\u3015\u3017"
+        "\u2e56\u2e58\u2e5a\u2e5c\u3019\u301b\ufe5a\ufe5c\ufe5e\uff09\uff3d\uff5d\uff60\uff63",
+        strict=True,
+    )
+)
 # Brackets that rule N0 pairs as the same character (canonical equivalents)
 _CANONICAL = {"\u2329": "\u3008", "\u232a": "\u3009"}
 # Pairs of characters that are drawn as each other's mirror image from right to left (Bidi_Mirroring_Glyph): the
 # brackets and the usual comparison, set, and quotation signs
-_PAIRS = [*_OPENING.items(), *zip(
-    "<\u00ab\u2039\u2208\u2209\u220a\u2264\u2266\u2268\u226a\u226e\u2270\u2272\u2276\u227a\u227c"
-    "\u2282\u2284\u2286\u2288\u228a\u228f\u2291\u22a2\u22c9\u22cb\u22d0\u22d6\u22d8\u22da\uff1c"
-    "\u223c\u2243\u22b2\u22b4\u22dc",
-    ">\u00bb\u203a\u220b\u220c\u220d\u2265\u2267\u2269\u226b\u226f\u2271\u2273\u2277\u227b\u227d"
-    "\u2283\u2285\u2287\u2289\u228b\u2290\u2292\u22a3\u22ca\u22cc\u22d1\u22d7\u22d9\u22db\uff1e"
-    "\u223d\u22cd\u22b3\u22b5\u22dd",
-    strict=True)]
+_PAIRS = [
+    *_OPENING.items(),
+    *zip(
+        "<\u00ab\u2039\u2208\u2209\u220a\u2264\u2266\u2268\u226a\u226e\u2270\u2272\u2276\u227a\u227c"
+        "\u2282\u2284\u2286\u2288\u228a\u228f\u2291\u22a2\u22c9\u22cb\u22d0\u22d6\u22d8\u22da\uff1c"
+        "\u223c\u2243\u22b2\u22b4\u22dc",
+        ">\u00bb\u203a\u220b\u220c\u220d\u2265\u2267\u2269\u226b\u226f\u2271\u2273\u2277\u227b\u227d"
+        "\u2283\u2285\u2287\u2289\u228b\u2290\u2292\u22a3\u22ca\u22cc\u22d1\u22d7\u22d9\u22db\uff1e"
+        "\u223d\u22cd\u22b3\u22b5\u22dd",
+        strict=True,
+    ),
+]
 _MIRROR = {**dict(_PAIRS), **{b: a for a, b in _PAIRS}}
 
 
@@ -305,7 +350,9 @@ def bidi_levels(line: str) -> list[int]:
         elif t not in ("EN", "AN"):
             types[i] = "N"
 
-    def direction(k: int) -> str:  # a strong direction for the rules N0 to N2: numbers count as right to left
+    def direction(
+        k: int,
+    ) -> str:  # a strong direction for the rules N0 to N2: numbers count as right to left
         return "L" if types[k] == "L" else "R"
 
     stack: list[tuple[str, int]] = []
@@ -325,7 +372,9 @@ def bidi_levels(line: str) -> list[int]:
             if "L" in inside:
                 pair = "L"
             elif "R" in inside:
-                before = next((direction(k) for k in range(start - 1, -1, -1) if types[k] != "N"), "L")
+                before = next(
+                    (direction(k) for k in range(start - 1, -1, -1) if types[k] != "N"), "L"
+                )
                 pair = "R" if before == "R" else "L"
             else:
                 continue

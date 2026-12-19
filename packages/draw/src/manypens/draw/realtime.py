@@ -114,9 +114,13 @@ SYNC_ANSWER_BURST_BYTES = 1024 * 1024
 # second).
 GUEST_SYNC_BYTES_PER_S = 512 * 1024
 GUEST_SYNC_BURST_BYTES = 64 * 1024 * 1024
-GUEST_SYNC_WAITING = 32  # connections of one address that may wait for their answer at the same time
+GUEST_SYNC_WAITING = (
+    32  # connections of one address that may wait for their answer at the same time
+)
 GUEST_SYNC_MAX_WAIT_S = 60.0  # longest wait for the turn of a connection; then it is closed
-GUEST_SYNC_ADDRESSES = 10_000  # addresses whose allowance is kept; the one used longest ago goes first
+GUEST_SYNC_ADDRESSES = (
+    10_000  # addresses whose allowance is kept; the one used longest ago goes first
+)
 # Close code for a guest whose answer would wait too long: the standard code "try again later"; the editor connects
 # again by itself, as after any connection that ended.
 CLOSE_TRY_AGAIN = 1013
@@ -170,7 +174,11 @@ class GuestAllowances:
                 for key, other in list(self.by_address.items()):
                     if len(self.by_address) <= GUEST_SYNC_ADDRESSES:
                         return allowance
-                    if other is not allowance and other.idle() and (not below_only or other.allowed_at() <= now):
+                    if (
+                        other is not allowance
+                        and other.idle()
+                        and (not below_only or other.allowed_at() <= now)
+                    ):
                         del self.by_address[key]
         return allowance
 
@@ -206,8 +214,10 @@ class Room(foundation.Room):
             return
         if update is not None:
             message = create_update_message(update)
-            if (len(self.following) < WHOLE_FOLLOWING_MESSAGES
-                    and self.following_bytes + len(message) <= len(self.whole) * WHOLE_FOLLOWING_SHARE):
+            if (
+                len(self.following) < WHOLE_FOLLOWING_MESSAGES
+                and self.following_bytes + len(message) <= len(self.whole) * WHOLE_FOLLOWING_SHARE
+            ):
                 self.following.append(message)
                 self.following_bytes += len(message)
                 return
@@ -280,7 +290,9 @@ def stage(shadow: Doc, write, checked: bool = False) -> None:
         nonlocal added
         try:
             for event in events:
-                if not isinstance(event, MapEvent):  # Y.Array, Y.Text, … are not part of the storage layout
+                if not isinstance(
+                    event, MapEvent
+                ):  # Y.Array, Y.Text, … are not part of the storage layout
                     problems.append(type(event).__name__)
                     continue
                 path = list(event.path)
@@ -352,8 +364,11 @@ class Hub(foundation.Hub):
         a cancelled load (the thread keeps running) must not overwrite a room that has been loaded anew in the
         meantime; the assignment only happens in the event loop with `_install`."""
         with self.sessionmaker() as db:
-            rows = db.execute(select(BoardUpdate.id, BoardUpdate.data).where(BoardUpdate.board_id == board_id)
-                              .order_by(BoardUpdate.id)).all()
+            rows = db.execute(
+                select(BoardUpdate.id, BoardUpdate.data)
+                .where(BoardUpdate.board_id == board_id)
+                .order_by(BoardUpdate.id)
+            ).all()
         loaded = Doc()
         for row in rows:
             loaded.apply_update(row.data)
@@ -380,12 +395,19 @@ class Hub(foundation.Hub):
 
     def _append(self, room: Room, data: bytes, touch: bool) -> None:
         with self.sessionmaker() as db, db.begin():
-            room.last_id = db.scalar(insert(BoardUpdate).values(board_id=room.board_id, data=data)
-                                     .returning(BoardUpdate.id))
+            room.last_id = db.scalar(
+                insert(BoardUpdate)
+                .values(board_id=room.board_id, data=data)
+                .returning(BoardUpdate.id)
+            )
             if touch:
-                db.execute(update(Board).where(Board.id == room.board_id).values(updated_at=utcnow()))
+                db.execute(
+                    update(Board).where(Board.id == room.board_id).values(updated_at=utcnow())
+                )
 
-    def _append_parts(self, room: Room, parts: list[bytes], store=None, allowed=None, stored=None) -> None:
+    def _append_parts(
+        self, room: Room, parts: list[bytes], store=None, allowed=None, stored=None
+    ) -> None:
         """Several updates in one transaction: all of them are stored or none. `store(db)` (optional) writes the rows
         that go with them in the same transaction, before them (the board of an import as a new board, the images of
         an import), and returns what to write outside the database (their files) or None. `allowed(db)` (optional)
@@ -396,8 +418,11 @@ class Hub(foundation.Hub):
         with self.sessionmaker() as db, db.begin():
             files = store(db) if store is not None else None
             for data in parts:
-                last = db.scalar(insert(BoardUpdate).values(board_id=room.board_id, data=data)
-                                 .returning(BoardUpdate.id))
+                last = db.scalar(
+                    insert(BoardUpdate)
+                    .values(board_id=room.board_id, data=data)
+                    .returning(BoardUpdate.id)
+                )
             db.execute(update(Board).where(Board.id == room.board_id).values(updated_at=utcnow()))
             if allowed is not None:
                 allowed(db)
@@ -409,7 +434,11 @@ class Hub(foundation.Hub):
 
     def _compact(self, room: Room, state: bytes, upto: int) -> None:
         with self.sessionmaker() as db, db.begin():
-            db.execute(delete(BoardUpdate).where(BoardUpdate.board_id == room.board_id, BoardUpdate.id <= upto))
+            db.execute(
+                delete(BoardUpdate).where(
+                    BoardUpdate.board_id == room.board_id, BoardUpdate.id <= upto
+                )
+            )
             db.execute(insert(BoardUpdate).values(board_id=room.board_id, data=state))
 
     # --- Rooms ------------------------------------------------------------------------------------------------------
@@ -437,8 +466,12 @@ class Hub(foundation.Hub):
                 await self._load(room)
                 room.loaded = True
             room.clients.add(ws)
-            for key_id, agent in self.agents.get(board_id, {}).items():  # newcomers see the active agents too
-                room.presence.put_agent(presence.agent_client_id(key_id), agent.identity, agent.pointer, agent)
+            for key_id, agent in self.agents.get(
+                board_id, {}
+            ).items():  # newcomers see the active agents too
+                room.presence.put_agent(
+                    presence.agent_client_id(key_id), agent.identity, agent.pointer, agent
+                )
         return room
 
     async def disconnect_read_link(self, link_id: uuid.UUID) -> int:
@@ -479,7 +512,9 @@ class Hub(foundation.Hub):
 
     async def compact(self, room: Room) -> None:
         async with room.lock:
-            if self.rooms.get(room.board_id) is not room:  # already removed (and compacted then): write nothing
+            if (
+                self.rooms.get(room.board_id) is not room
+            ):  # already removed (and compacted then): write nothing
                 return
             await self._compact_locked(room)
 
@@ -487,7 +522,9 @@ class Hub(foundation.Hub):
         if room.idle:
             room.idle.cancel()
         loop = asyncio.get_running_loop()
-        room.idle = loop.call_later(COMPACT_AFTER_IDLE_S, lambda: asyncio.ensure_future(self.compact(room)))
+        room.idle = loop.call_later(
+            COMPACT_AFTER_IDLE_S, lambda: asyncio.ensure_future(self.compact(room))
+        )
 
     async def _take_over(self, room: Room, update_bytes: bytes) -> bool:
         """Apply a stored and checked update to the room. If that fails (it must not happen, the shadow copy has
@@ -498,8 +535,10 @@ class Hub(foundation.Hub):
             room.changed(update_bytes)
             return True
         except Exception:
-            log.exception("Update could not be applied to the room, reloading the room (board %s)",
-                          room.board_id)
+            log.exception(
+                "Update could not be applied to the room, reloading the room (board %s)",
+                room.board_id,
+            )
         await self._load(room)
         for client in list(room.clients):
             with contextlib.suppress(Exception):
@@ -545,10 +584,14 @@ class Hub(foundation.Hub):
                 await client.send_bytes(message)
         return True
 
-    async def _apply_locked(self, room: Room, sender: WebSocket, update_bytes: bytes) -> bytes | None:
+    async def _apply_locked(
+        self, room: Room, sender: WebSocket, update_bytes: bytes
+    ) -> bytes | None:
         """Core of `_apply` with the lock of a registered room held. Result: the stored update or None
         (rejected)."""
-        if not getattr(sender.state, "can_edit", False):  # role removed while waiting (role_changed)
+        if not getattr(
+            sender.state, "can_edit", False
+        ):  # role removed while waiting (role_changed)
             return None
         try:
             # In the thread pool: about 0.4 ms per changed element (schema validator), other boards keep running.
@@ -601,12 +644,19 @@ class Hub(foundation.Hub):
                 if locked.loaded:
                     return [locked.doc.get_update()]
                 if not locked.clients and self.rooms.get(board_id) is locked:
-                    del self.rooms[board_id]  # a new room, not loaded: no state of its own, nobody in it
+                    del self.rooms[
+                        board_id
+                    ]  # a new room, not loaded: no state of its own, nobody in it
 
         def stored() -> list[bytes]:
             with self.sessionmaker() as db:
-                return list(db.scalars(select(BoardUpdate.data).where(BoardUpdate.board_id == board_id)
-                                       .order_by(BoardUpdate.id)))
+                return list(
+                    db.scalars(
+                        select(BoardUpdate.data)
+                        .where(BoardUpdate.board_id == board_id)
+                        .order_by(BoardUpdate.id)
+                    )
+                )
 
         return await run_in_threadpool(stored)
 
@@ -657,7 +707,9 @@ class Hub(foundation.Hub):
         """Like `_add`, but it cannot be cancelled."""
         return await _unbroken(self._add(board_id, prepare, admit, allowed, store, stored))
 
-    async def _add(self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None, stored=None):
+    async def _add(
+        self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None, stored=None
+    ):
         """A large change that only adds new elements (the import), without holding the room while it is built and
         checked, and without holding the event loop while it is applied.
 
@@ -697,7 +749,9 @@ class Hub(foundation.Hub):
                 room.shadow = copy
                 applied = []
                 for data in parts:
-                    if not await self._take_over(room, data):  # reloaded from the database, which has every part
+                    if not await self._take_over(
+                        room, data
+                    ):  # reloaded from the database, which has every part
                         break
                     room.since_compaction += 1
                     applied.append(create_update_message(data))
@@ -790,11 +844,18 @@ def _role_for(ws: WebSocket, board_id: uuid.UUID) -> Role | int:
         # its /64 network, which it can fill with addresses of its own (manypens.core.ratelimit.client_key)
         address = ratelimit.client_key(ratelimit.client_ip(ws.scope))
         ws.state.guest_address = address
-        ident = guests.guest_id(settings.secret_key, ws.cookies.get(guests.guest_cookie_name(secure)))
-        ws.state.identity = presence.Identity(id=ident or f"guest:{uuid.uuid4()}", name="Guest", guest=True,
-                                              group=f"link:{link.id}:{address}",
-                                              max_entries=presence.GUEST_MAX_PER_ADDRESS, outer=f"link:{link.id}",
-                                              outer_max=presence.GUEST_MAX_PER_LINK)
+        ident = guests.guest_id(
+            settings.secret_key, ws.cookies.get(guests.guest_cookie_name(secure))
+        )
+        ws.state.identity = presence.Identity(
+            id=ident or f"guest:{uuid.uuid4()}",
+            name="Guest",
+            guest=True,
+            group=f"link:{link.id}:{address}",
+            max_entries=presence.GUEST_MAX_PER_ADDRESS,
+            outer=f"link:{link.id}",
+            outer_max=presence.GUEST_MAX_PER_LINK,
+        )
         return Role.VIEWER
 
 
@@ -832,9 +893,15 @@ class SyncAnswers:
         if self.task is None and now >= self._own_allowed_at() and self._shared_free(now):
             await self._answer(message)
             return
-        if self.task is None and self.shared is not None and self.shared.waiting >= GUEST_SYNC_WAITING:
-            log.info("Too many guests of one address wait for the state, connection closed (board %s)",
-                     self.room.board_id)
+        if (
+            self.task is None
+            and self.shared is not None
+            and self.shared.waiting >= GUEST_SYNC_WAITING
+        ):
+            log.info(
+                "Too many guests of one address wait for the state, connection closed (board %s)",
+                self.room.board_id,
+            )
             await self.ws.close(code=CLOSE_TRY_AGAIN)
             return
         self.pending = message  # answered later, together with those arriving until then
@@ -887,14 +954,19 @@ class SyncAnswers:
         except asyncio.CancelledError:
             raise
         except Exception:  # closed meanwhile: the connection ends in board_channel
-            log.debug("Delayed answer to a request for the state not sent (board %s)", self.room.board_id)
+            log.debug(
+                "Delayed answer to a request for the state not sent (board %s)", self.room.board_id
+            )
         finally:
             if shared is not None:
                 shared.waiting -= 1
             self.task = None
 
     async def _too_late(self) -> None:
-        log.info("A guest waited too long for the state, connection closed (board %s)", self.room.board_id)
+        log.info(
+            "A guest waited too long for the state, connection closed (board %s)",
+            self.room.board_id,
+        )
         self.pending = None
         await self.ws.close(code=CLOSE_TRY_AGAIN)
 
@@ -960,14 +1032,18 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
                 return
         heartbeat = asyncio.ensure_future(_heartbeat(ws))
         address = getattr(ws.state, "guest_address", None)
-        answers = SyncAnswers(ws, room, hub.guest_allowances.get(address) if address is not None else None)
+        answers = SyncAnswers(
+            ws, room, hub.guest_allowances.get(address) if address is not None else None
+        )
         while True:
             frame = await ws.receive()
             if frame["type"] == "websocket.disconnect":
                 break
             message = frame.get("bytes")
             if message is None:  # text instead of binary: the protocol only knows binary frames
-                log.info("Text frame on the realtime channel, connection closed (board %s)", board_id)
+                log.info(
+                    "Text frame on the realtime channel, connection closed (board %s)", board_id
+                )
                 await ws.close(code=CLOSE_INVALID)
                 return
             if not message:
@@ -995,7 +1071,9 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
         # that is already closed; that is a normal end too, not an invalid message.
         pass
     except Exception as exc:  # message cannot be read: one line with the reason, no traceback
-        log.warning("Connection to board %s closed because of an invalid message: %r", board_id, exc)
+        log.warning(
+            "Connection to board %s closed because of an invalid message: %r", board_id, exc
+        )
         with contextlib.suppress(Exception):
             await ws.close(code=CLOSE_INVALID)
     finally:

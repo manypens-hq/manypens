@@ -43,7 +43,9 @@ RESET_LIFETIME = timedelta(hours=1)
 # With another authentication than the password every endpoint here answers 409 password_sign_in_disabled before
 # anything else (manypens.core.auth.require_password_sign_in): a password set here could never sign in, and a reset
 # would end the sessions of the account.
-router = APIRouter(prefix="/api/auth/password-reset", dependencies=[Depends(require_password_sign_in)])
+router = APIRouter(
+    prefix="/api/auth/password-reset", dependencies=[Depends(require_password_sign_in)]
+)
 
 
 def reset_link(request: Request, token: str) -> str:
@@ -110,12 +112,20 @@ class _Later:
         self.due: list[tuple[float, int, Any, tuple]] = []
         self.count = 0
         self.thread: threading.Thread | None = None
-        self.queue: collections.deque[tuple[int, int, Any, tuple]] = collections.deque()  # due, for the workers
+        self.queue: collections.deque[tuple[int, int, Any, tuple]] = (
+            collections.deque()
+        )  # due, for the workers
         self.workers = 0  # worker threads that run
         self.idle = 0  # of them, those waiting for work
-        self.busy: dict[int, int] = {}  # number of a request whose work is queued or runs -> its generation
-        self.generation = 0  # counts the ends of applications: work of an earlier one does not start any more
-        self.deadline: float | None = None  # time.monotonic() until which the work may run, once the stop began
+        self.busy: dict[
+            int, int
+        ] = {}  # number of a request whose work is queued or runs -> its generation
+        self.generation = (
+            0  # counts the ends of applications: work of an earlier one does not start any more
+        )
+        self.deadline: float | None = (
+            None  # time.monotonic() until which the work may run, once the stop began
+        )
 
     def add(self, delay: float, fn: Any, *args: Any) -> None:
         with self.ready:
@@ -133,8 +143,11 @@ class _Later:
         try:
             thread.start()
         except RuntimeError as exc:  # no thread can be started now
-            log.warning("A thread for the work of password reset requests could not be started (%s); the work waits "
-                        "for the next one", exc)
+            log.warning(
+                "A thread for the work of password reset requests could not be started (%s); the work waits "
+                "for the next one",
+                exc,
+            )
             return False
         return True
 
@@ -156,7 +169,9 @@ class _Later:
     def _start_workers(self) -> None:
         """Start worker threads for the queued work, up to SLOTS. Called with `ready` held."""
         while self.workers < self.SLOTS and len(self.queue) > self.idle:
-            if not self._started(threading.Thread(target=self._work, name="reset-work", daemon=True)):
+            if not self._started(
+                threading.Thread(target=self._work, name="reset-work", daemon=True)
+            ):
                 return
             self.workers += 1
             self.idle += 1  # until it takes its first work
@@ -184,7 +199,9 @@ class _Later:
                 self.idle -= 1
 
     def _running(self) -> list[int]:
-        return sorted(number for number, generation in self.busy.items() if generation == self.generation)
+        return sorted(
+            number for number, generation in self.busy.items() if generation == self.generation
+        )
 
     def start_pending(self, deadline: float | None = None) -> None:
         """Start the pending work now (the server stops; `deadline`: until when it may run)."""
@@ -210,16 +227,26 @@ class _Later:
         self.start_pending()
         with self.ready:
             deadline = self.deadline if self.deadline is not None else time.monotonic() + END_WAIT_S
-            self.ready.wait_for(lambda: not self._running(), timeout=max(0.0, deadline - time.monotonic()))
+            self.ready.wait_for(
+                lambda: not self._running(), timeout=max(0.0, deadline - time.monotonic())
+            )
             stopped = self._running()
             self.generation += 1
             self.deadline = None
-            for _, number, _, _ in self.queue:  # waiting work of this application does not start any more
+            for (
+                _,
+                number,
+                _,
+                _,
+            ) in self.queue:  # waiting work of this application does not start any more
                 self.busy.pop(number, None)
             self.queue.clear()
         for number in stopped:
-            log.warning("Password reset request %d stopped because the server stops: its mail may not be sent; it is "
-                        "not done again after the restart, the person can ask again", number)
+            log.warning(
+                "Password reset request %d stopped because the server stops: its mail may not be sent; it is "
+                "not done again after the restart, the person can ask again",
+                number,
+            )
         return stopped
 
 
@@ -283,7 +310,9 @@ def _reset_for(app: Any, email: str, requested_at: datetime) -> None:
     _send(settings, to, subject, text, link)
 
 
-def new_reset(db: Db, account: Account, *, by_admin: bool = False, requested_at: datetime | None = None) -> str:
+def new_reset(
+    db: Db, account: Account, *, by_admin: bool = False, requested_at: datetime | None = None
+) -> str:
     """Store a new reset link for the account and return its token; the caller commits. A new link replaces older
     open ones, which become invalid, with two exceptions for the link of a request "forgot password":
 
@@ -297,11 +326,20 @@ def new_reset(db: Db, account: Account, *, by_admin: bool = False, requested_at:
     links of the account invalid (reset_password)."""
     replaced = [PasswordReset.account_id == account.id, PasswordReset.used_at.is_(None)]
     if not by_admin:
-        replaced += [PasswordReset.by_admin.is_(False), PasswordReset.created_at < (requested_at or utcnow())]
+        replaced += [
+            PasswordReset.by_admin.is_(False),
+            PasswordReset.created_at < (requested_at or utcnow()),
+        ]
     db.execute(delete(PasswordReset).where(*replaced))
     token = security.new_token()
-    db.add(PasswordReset(account_id=account.id, token_hash=security.sha256_hex(token),
-                         expires_at=utcnow() + RESET_LIFETIME, by_admin=by_admin))
+    db.add(
+        PasswordReset(
+            account_id=account.id,
+            token_hash=security.sha256_hex(token),
+            expires_at=utcnow() + RESET_LIFETIME,
+            by_admin=by_admin,
+        )
+    )
     return token
 
 
@@ -360,17 +398,29 @@ async def reset_password(body: ResetIn, request: Request, db: Db) -> dict:
         reset, account = _valid_reset(db, body.token, lock=True)
         account.password_hash = password_hash
         reset.used_at = utcnow()
-        db.execute(delete(PasswordReset).where(PasswordReset.account_id == account.id, PasswordReset.id != reset.id))
+        db.execute(
+            delete(PasswordReset).where(
+                PasswordReset.account_id == account.id, PasswordReset.id != reset.id
+            )
+        )
         db.execute(delete(Session).where(Session.account_id == account.id))
-        revoked = apikeys.revoke_keys_of(db, account.id, None, apikeys.REASON_PASSWORD_RESET,
-                                         account_name=account.name, connections=True)
+        revoked = apikeys.revoke_keys_of(
+            db,
+            account.id,
+            None,
+            apikeys.REASON_PASSWORD_RESET,
+            account_name=account.name,
+            connections=True,
+        )
         keys = apikeys.active_key_count(db, account.id) > 0
         db.commit()
         return account, keys, revoked
 
     account, keys, revoked = await run_in_threadpool(store)
     apikeys.forget_agents(request.app.state.registry, revoked)
-    forget_sessions_of(request, account.id)  # the API limit counts none of its ended sessions any more
+    forget_sessions_of(
+        request, account.id
+    )  # the API limit counts none of its ended sessions any more
     closed = await request.app.state.registry.end_sessions(account.id)
     log.info("Password set through reset link, %d connections closed", closed)
     return {"ok": True, "accessKeysRemainValid": keys, "revokedConnections": len(revoked)}

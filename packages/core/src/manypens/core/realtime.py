@@ -33,9 +33,13 @@ CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_INVALID = 4400  # message cannot be read
 CLOSE_REJECTED = 4422  # update rejected: the editor discards its state and reloads the board
-CLOSE_SESSION_ENDED = 4401  # account disabled: the session is no longer valid, the editor goes to the login
+CLOSE_SESSION_ENDED = (
+    4401  # account disabled: the session is no longer valid, the editor goes to the login
+)
 CLOSE_LINK_REVOKED = 4410  # read link revoked: the view loses access and shows a notice
-CLOSE_ROLE_CHANGED = 4409  # role in the workspace changed: the editor reloads and continues with the new role
+CLOSE_ROLE_CHANGED = (
+    4409  # role in the workspace changed: the editor reloads and continues with the new role
+)
 
 
 class RecentEnds:
@@ -127,8 +131,12 @@ class Hub:
         Without a gap: a connection already in a room is closed here; one whose session was checked before this call
         but that joins only afterward is closed by board_channel after joining (session_ended_since)."""
         self.sessions_ended.add(account_id)
-        affected = [c for room in list(self.rooms.values()) for c in list(room.clients)
-                    if getattr(c.state, "account_id", None) == account_id]
+        affected = [
+            c
+            for room in list(self.rooms.values())
+            for c in list(room.clients)
+            if getattr(c.state, "account_id", None) == account_id
+        ]
         # Before the first await, as in role_changed: an update that already waits for the lock or sits in the
         # receive buffer is rejected afterward.
         for client in affected:
@@ -143,13 +151,19 @@ class Hub:
         ended = self.sessions_ended.at(account_id)
         return ended is not None and ended >= checked_at
 
-    async def role_changed(self, account_id: uuid.UUID, workspace_id: uuid.UUID, role: Role | None) -> int:
+    async def role_changed(
+        self, account_id: uuid.UUID, workspace_id: uuid.UUID, role: Role | None
+    ) -> int:
         """The role of an account in a workspace changed, or its membership was removed (role None). From now on the
         new permission applies to every further update (can_edit, set before the first await); the connections are
         closed: with CLOSE_ROLE_CHANGED (the editor reloads with the new role) or CLOSE_FORBIDDEN (no access)."""
-        affected = [c for room in list(self.rooms.values()) for c in list(room.clients)
-                    if getattr(c.state, "account_id", None) == account_id
-                    and getattr(c.state, "workspace_id", None) == workspace_id]
+        affected = [
+            c
+            for room in list(self.rooms.values())
+            for c in list(room.clients)
+            if getattr(c.state, "account_id", None) == account_id
+            and getattr(c.state, "workspace_id", None) == workspace_id
+        ]
         for client in affected:
             client.state.can_edit = permissions.allowed(role, Action.EDIT_CONTENT)
         for client in affected:
@@ -167,7 +181,9 @@ class Hub:
     def _schedule_presence(self, room: Room, delay: float = presence.FLUSH_INTERVAL_S) -> None:
         if room.presence_flush is None:
             loop = asyncio.get_running_loop()
-            room.presence_flush = loop.call_later(delay, lambda: asyncio.ensure_future(self._flush_presence(room)))
+            room.presence_flush = loop.call_later(
+                delay, lambda: asyncio.ensure_future(self._flush_presence(room))
+            )
 
     async def _flush_presence(self, room: Room) -> None:
         room.presence_flush = None
@@ -191,8 +207,16 @@ class Hub:
 
     # --- Agents as participants ------------------------------------------------------------------------------------
 
-    def agent_active(self, board_id: uuid.UUID, key_id: str, name: str, pointer: dict | None,
-                     agent_id: str | None = None, via: str = "", color: str = "") -> None:
+    def agent_active(
+        self,
+        board_id: uuid.UUID,
+        key_id: str,
+        name: str,
+        pointer: dict | None,
+        agent_id: str | None = None,
+        via: str = "",
+        color: str = "",
+    ) -> None:
         """An API key has worked in the board, on its own or as the agent `agent_id` (manypens.core.agents):
         participant with a name (that of the agent, if it acted as one), pointer at the element it edited last
         (pointer None: the pointer stays where it was). After AGENT_IDLE_S without a further action it disappears.
@@ -205,7 +229,10 @@ class Hub:
         agent = agents.get(participant)
         if agent is None:
             agent = agents[participant] = AgentPresence(
-                presence.Identity(id=f"agent:{participant}", name=name, agent=True, via=via, own_color=color))
+                presence.Identity(
+                    id=f"agent:{participant}", name=name, agent=True, via=via, own_color=color
+                )
+            )
         if pointer is not None:
             agent.pointer = pointer
         if agent.timer:
@@ -214,7 +241,9 @@ class Hub:
         agent.timer = loop.call_later(self.agent_idle_s, self._agent_idle, board_id, participant)
         room = self.rooms.get(board_id)
         if room is not None:
-            room.presence.put_agent(presence.agent_client_id(participant), agent.identity, agent.pointer, agent)
+            room.presence.put_agent(
+                presence.agent_client_id(participant), agent.identity, agent.pointer, agent
+            )
             self._schedule_presence(room, 0)
 
     def _agent_idle(self, board_id: uuid.UUID, participant: str) -> None:
@@ -232,8 +261,11 @@ class Hub:
         come back, not even through a call that was still running at that moment. A key that may act as the agent
         again shows it again once RecentEnds.KEPT_S have passed."""
         self.revoked_keys.add(key_id if agent_id is None else (key_id, agent_id))
-        gone = (lambda p: p.split(":", 1)[0] == key_id) if agent_id is None else (
-            lambda p: p == agent_participant(key_id, agent_id))
+        gone = (
+            (lambda p: p.split(":", 1)[0] == key_id)
+            if agent_id is None
+            else (lambda p: p == agent_participant(key_id, agent_id))
+        )
         for board_id in list(self.agents):
             for participant in [p for p in self.agents.get(board_id, {}) if gone(p)]:
                 agent = self.agents[board_id].get(participant)

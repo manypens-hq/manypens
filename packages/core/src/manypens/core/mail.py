@@ -51,7 +51,9 @@ def smtp_configured(settings: Settings) -> bool:
 def log_unsent_mail(to: str, subject: str, link: str) -> None:
     """Without an SMTP server: the mail is not sent; its recipient, subject, and link go to the log instead. The link
     is the only secret in the line, and it is what an administrator passes on."""
-    log.warning('MAIL (not sent, no SMTP server configured) to=%s subject="%s" link=%s', to, subject, link)
+    log.warning(
+        'MAIL (not sent, no SMTP server configured) to=%s subject="%s" link=%s', to, subject, link
+    )
 
 
 class _Sending:
@@ -63,7 +65,9 @@ class _Sending:
         self.sock: socket.socket | None = None
         self.stopped = False
         self.expired = False  # stopped because its time (smtp_timeout_seconds) was up
-        self.waiting: threading.Event | None = None  # set by stop_sending: the lookup of the host is not awaited
+        self.waiting: threading.Event | None = (
+            None  # set by stop_sending: the lookup of the host is not awaited
+        )
 
     def reach(self, sock: socket.socket) -> None:
         """`sock` is the connection of the mail from now on, before it connects or shakes hands: stop_sending shuts
@@ -110,7 +114,11 @@ _sending_lock = threading.Lock()
 # Mails and what their senders do when one fails (an invitation puts the earlier state back), see `settling`
 _settling = 0
 # connect_ex of a non-blocking socket: the connection is being set up
-_IN_PROGRESS = {errno.EINPROGRESS, errno.EWOULDBLOCK, getattr(errno, "WSAEWOULDBLOCK", errno.EWOULDBLOCK)}
+_IN_PROGRESS = {
+    errno.EINPROGRESS,
+    errno.EWOULDBLOCK,
+    getattr(errno, "WSAEWOULDBLOCK", errno.EWOULDBLOCK),
+}
 
 
 def stop_sending() -> int:
@@ -120,8 +128,10 @@ def stop_sending() -> int:
         # A mail whose time is up (expire) is stopped already: no warning, and not counted
         stopping = [(mail, mail.halt()) for mail in _sending if not mail.stopped]
     for mail, sock in stopping:
-        log.warning("Mail %d stopped because the server stops: it is not sent, and not sent again after the restart",
-                    mail.number)
+        log.warning(
+            "Mail %d stopped because the server stops: it is not sent, and not sent again after the restart",
+            mail.number,
+        )
         _shut_down(sock)
     return len(stopping)
 
@@ -204,7 +214,9 @@ def _resolve(mail: _Sending, host: str, port: int) -> list:
     return _stoppable(mail, socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM)
 
 
-def _connect(mail: _Sending, host: str, port: int, timeout: float, source_address: Any) -> socket.socket:
+def _connect(
+    mail: _Sending, host: str, port: int, timeout: float, source_address: Any
+) -> socket.socket:
     """Like socket.create_connection, but the socket is known to `mail` before it connects (`_Sending.reach`), and
     it connects without blocking, so that it notices a stop that came before the connection was asked for."""
     error: OSError | None = None
@@ -238,7 +250,9 @@ def _connect(mail: _Sending, host: str, port: int, timeout: float, source_addres
     raise error or OSError(f"no address for {host}")
 
 
-def _handshake(mail: _Sending, context: ssl.SSLContext, hostname: str, sock: socket.socket) -> ssl.SSLSocket:
+def _handshake(
+    mail: _Sending, context: ssl.SSLContext, hostname: str, sock: socket.socket
+) -> ssl.SSLSocket:
     """TLS on `sock`, with the certificate checked against `hostname`; known to `mail` before the handshake."""
     tls = context.wrap_socket(sock, server_hostname=hostname, do_handshake_on_connect=False)
     mail.reach(tls)
@@ -287,7 +301,9 @@ def send_mail(settings: Settings, to: str, subject: str, body: str) -> None:
         # host is not in /etc/hosts
         local_hostname = _stoppable(mail, _own_name)
         if settings.smtp_tls == "tls":
-            smtp: smtplib.SMTP = smtplib.SMTP_SSL(timeout=timeout, context=context, local_hostname=local_hostname)
+            smtp: smtplib.SMTP = smtplib.SMTP_SSL(
+                timeout=timeout, context=context, local_hostname=local_hostname
+            )
         else:
             smtp = smtplib.SMTP(timeout=timeout, local_hostname=local_hostname)
         implicit_tls = settings.smtp_tls == "tls"

@@ -49,8 +49,18 @@ MESSAGE_AWARENESS = 1
 
 # Colors for pointers and the participant list. Every identity (account or read link) has a usual color derived
 # from its checksum; on a board, Board.color assigns it only if it is free, otherwise the next free one.
-COLORS = ("#e03131", "#1971c2", "#2f9e44", "#f08c00", "#9c36b5", "#0c8599", "#e8590c", "#5c940d", "#c2255c",
-          "#3b5bdb")
+COLORS = (
+    "#e03131",
+    "#1971c2",
+    "#2f9e44",
+    "#f08c00",
+    "#9c36b5",
+    "#0c8599",
+    "#e8590c",
+    "#5c940d",
+    "#c2255c",
+    "#3b5bdb",
+)
 
 
 def agent_client_id(key_id: str) -> int:
@@ -73,7 +83,9 @@ class Identity:
     group: str = ""  # what the upper limit applies to: account ID or "link:<ID>"; empty = id
     agent: bool = False  # API key working through MCP
     via: str = ""  # an agent: the name of the access key or connected app it works through
-    own_color: str = ""  # an agent: its own color (manypens.core.agents), used instead of one of the palette
+    own_color: str = (
+        ""  # an agent: its own color (manypens.core.agents), used instead of one of the palette
+    )
     max_entries: int = GROUP_MAX_ENTRIES  # upper limit for the group
     outer: str = ""  # second group with its own upper limit (guests: the read link as a whole)
     outer_max: int = 0
@@ -127,8 +139,9 @@ def _bytes(b: bytes) -> bytes:
 
 
 def encode(entries: list[tuple[int, int, str]]) -> bytes:
-    update = _uint(len(entries)) + b"".join(_uint(cid) + _uint(clock) + _bytes(state.encode())
-                                            for cid, clock, state in entries)
+    update = _uint(len(entries)) + b"".join(
+        _uint(cid) + _uint(clock) + _bytes(state.encode()) for cid, clock, state in entries
+    )
     return _uint(MESSAGE_AWARENESS) + _bytes(update)
 
 
@@ -148,12 +161,19 @@ def _pointer(value, limit: float) -> dict | None:
     if not isinstance(value, dict):
         return None
     x, y = value.get("x"), value.get("y")
-    ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and abs(v) <= limit
-             for v in (x, y))
+    ok = all(
+        isinstance(v, (int, float))
+        and not isinstance(v, bool)
+        and math.isfinite(v)
+        and abs(v) <= limit
+        for v in (x, y)
+    )
     return {"x": float(x), "y": float(y)} if ok else None
 
 
-def sanitize(raw: str, who: Identity, color: str | None = None, pointer_limit: float = POINTER_LIMIT) -> str:
+def sanitize(
+    raw: str, who: Identity, color: str | None = None, pointer_limit: float = POINTER_LIMIT
+) -> str:
     """State sent by the client → state the server distributes (color: the one assigned on the board; pointer_limit:
     the largest absolute coordinate of a pointer on it)."""
     if raw == "null":
@@ -190,14 +210,20 @@ class Board:
         # and each connection has to give back what it was counted for
         self.groups: dict[int, str] = {}
         self.outers: dict[int, str] = {}
-        self.people: dict[int, str] = {}  # client ID → person (Identity.id), as long as the entry exists
-        self.colors: dict[str, str] = {}  # person → their color on this board, as long as they have an entry
+        self.people: dict[
+            int, str
+        ] = {}  # client ID → person (Identity.id), as long as the entry exists
+        self.colors: dict[
+            str, str
+        ] = {}  # person → their color on this board, as long as they have an entry
         # How many client IDs each group, read link, and person has in the maps above, so that a new entry is
         # counted in constant time, however many guests a board has
         self.group_counts: collections.Counter[str] = collections.Counter()
         self.outer_counts: collections.Counter[str] = collections.Counter()
         self.person_counts: collections.Counter[str] = collections.Counter()
-        self.color_counts: collections.Counter[str] = collections.Counter()  # color → people who have it
+        self.color_counts: collections.Counter[str] = (
+            collections.Counter()
+        )  # color → people who have it
 
     def color(self, who: Identity) -> str:
         """Color of the person on this board: the own color of an agent; otherwise their usual one if it is free,
@@ -250,7 +276,8 @@ class Board:
                 if raw == "null":
                     continue  # removal of an unknown entry: browsers relay the removals of other clients
                 if self.group_count(who.limit_key) >= who.max_entries or (
-                        who.outer and self.outer_count(who.outer) >= who.outer_max):
+                    who.outer and self.outer_count(who.outer) >= who.outer_max
+                ):
                     continue  # too many pointers of this account or these guests; once there is room, the next counts
                 self.owned[id(owner)] = cid
                 self.groups[id(owner)] = who.limit_key
@@ -262,8 +289,11 @@ class Board:
                 continue
             if raw != "null":
                 self._person(cid, who.id)
-            self.p.entries[cid] = Entry(clock, sanitize(raw, who, self.color(who) if raw != "null" else None,
-                                                          self.pointer_limit), owner)
+            self.p.entries[cid] = Entry(
+                clock,
+                sanitize(raw, who, self.color(who) if raw != "null" else None, self.pointer_limit),
+                owner,
+            )
             self.p.dirty.add(cid)
         return True
 
@@ -271,8 +301,13 @@ class Board:
         """Entry of an agent: set by the server, pointer at the element it edited last."""
         current = self.p.entries.get(cid)
         self._person(cid, who.id)
-        state = json.dumps({"user": who.user_with(self.color(who)), "pointer": _pointer(pointer, self.pointer_limit)},
-                           separators=(",", ":"))
+        state = json.dumps(
+            {
+                "user": who.user_with(self.color(who)),
+                "pointer": _pointer(pointer, self.pointer_limit),
+            },
+            separators=(",", ":"),
+        )
         self.p.entries[cid] = Entry((current.clock + 1) if current else 1, state, owner)
         self.p.dirty.add(cid)
 
@@ -293,7 +328,9 @@ class Board:
 
     def snapshot(self) -> bytes | None:
         """All current entries (for a new participant)."""
-        entries = [(cid, e.clock, e.state) for cid, e in self.p.entries.items() if e.state != "null"]
+        entries = [
+            (cid, e.clock, e.state) for cid, e in self.p.entries.items() if e.state != "null"
+        ]
         return encode(entries) if entries else None
 
     def drop(self, owner) -> bool:

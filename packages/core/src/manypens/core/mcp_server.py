@@ -81,19 +81,25 @@ SCOPE_KEY = "manypens.mcp_key"
 RATE_LIMITED = -32000
 
 # What a key cannot do when its role is below what an action needs, for the message of a refused call.
-_CANNOT = {Action.VIEW: "see this workspace", Action.EDIT_CONTENT: "make changes",
-           Action.DELETE_CONTENT: "delete content", Action.MANAGE: "manage the workspace",
-           Action.MANAGE_AGENTS: "manage agents"}
+_CANNOT = {
+    Action.VIEW: "see this workspace",
+    Action.EDIT_CONTENT: "make changes",
+    Action.DELETE_CONTENT: "delete content",
+    Action.MANAGE: "manage the workspace",
+    Action.MANAGE_AGENTS: "manage agents",
+}
 
 # The schema of the argument with which every call names the session of the agent its key acts as (AGENT_ARGUMENT).
 AGENT_TOKEN_SCHEMA = {
     "type": "string",
     "description": "The agent_token that agent_start returned: the session of the agent this connection acts as. "
-                   "Needed in every call once the connection may act as an agent.",
+    "Needed in every call once the connection may act as an agent.",
 }
 # What a call of a key that has to act as an agent is told without a valid agent_token.
-AGENT_NEEDED = ("This connection acts as an agent: call agent_list to see which ones, agent_start to begin as one, "
-                "and give the agent_token it returns in every call. Nothing changed.")
+AGENT_NEEDED = (
+    "This connection acts as an agent: call agent_list to see which ones, agent_start to begin as one, "
+    "and give the agent_token it returns in every call. Nothing changed."
+)
 
 
 # One marker per tool call: has Tools.run recorded the call already? Otherwise the middleware records it (calls
@@ -104,7 +110,9 @@ _logged: contextvars.ContextVar[dict | None] = contextvars.ContextVar("mcp_logge
 _storing: contextvars.ContextVar[dict | None] = contextvars.ContextVar("mcp_storing", default=None)
 # One per tool call: whether it gave an agent_token, and the token, which the frame took out of its arguments (Audit)
 # for Tools.run. Never logged.
-_agent_call: contextvars.ContextVar[tuple[bool, object] | None] = contextvars.ContextVar("mcp_agent", default=None)
+_agent_call: contextvars.ContextVar[tuple[bool, object] | None] = contextvars.ContextVar(
+    "mcp_agent", default=None
+)
 
 
 class Denied(Exception):
@@ -134,12 +142,29 @@ def key_for(sessionmaker, token: str | None, resource: str | None = None) -> dic
         if key is None:
             return None
         parties = [f"key:{key.id}"]  # worker time is shared fairly per key (mcp_jobs)
-        return {"id": key.id, "workspace_id": key.workspace_id, "name": key.name, "prefix": key.prefix,
-                "role": Role(key.role), "parties": parties, "agent": None, "agents_all": key.agents_all}
+        return {
+            "id": key.id,
+            "workspace_id": key.workspace_id,
+            "name": key.name,
+            "prefix": key.prefix,
+            "role": Role(key.role),
+            "parties": parties,
+            "agent": None,
+            "agents_all": key.agents_all,
+        }
 
 
-def record(app, key: dict, tool: str, action: str, target: tuple | None, target_ref: str | None,
-           ids: list[str], result: str, message: str | None) -> int:
+def record(
+    app,
+    key: dict,
+    tool: str,
+    action: str,
+    target: tuple | None,
+    target_ref: str | None,
+    ids: list[str],
+    result: str,
+    message: str | None,
+) -> int:
     """One entry of the action log: the key acted (as the agent of `key["agent"]`, if it names one), in the tool `tool`
     (core if no tool took the call), with the MCP tool `action`. The target (ID and name, as `Tools.find_target` finds
     it) goes into target_id and target_name; a target that was not found keeps the reference the call gave, if it is an
@@ -158,22 +183,37 @@ def record(app, key: dict, tool: str, action: str, target: tuple | None, target_
             tid = None
     agent = key.get("agent")
     with app.state.sessionmaker() as db, db.begin():
-        entry = AgentAction(workspace_id=key["workspace_id"], actor_kind=ACTOR_AGENT if agent else ACTOR_KEY,
-                            actor_id=str(agent["id"] if agent else key["id"]),
-                            key_id=key["id"], key_name=key["name"], key_prefix=key["prefix"], tool=tool,
-                            action=action[:64], target_id=tid,
-                            target_name=_storable(target[1]) if target else None,
-                            item_ids=[str(i) for i in ids][:1000], result=result,
-                            message=(message or None) and message[:500],
-                            agent_id=agent["id"] if agent else None, agent_name=agent["name"] if agent else None)
+        entry = AgentAction(
+            workspace_id=key["workspace_id"],
+            actor_kind=ACTOR_AGENT if agent else ACTOR_KEY,
+            actor_id=str(agent["id"] if agent else key["id"]),
+            key_id=key["id"],
+            key_name=key["name"],
+            key_prefix=key["prefix"],
+            tool=tool,
+            action=action[:64],
+            target_id=tid,
+            target_name=_storable(target[1]) if target else None,
+            item_ids=[str(i) for i in ids][:1000],
+            result=result,
+            message=(message or None) and message[:500],
+            agent_id=agent["id"] if agent else None,
+            agent_name=agent["name"] if agent else None,
+        )
         db.add(entry)
         db.flush()
         entry_id = entry.id
     acted_as = {"agent": events.ref(agent["id"], agent["name"])} if agent else {}
     app.state.events.emitter("core").emit(
-        events.MCP_CALLED, actor=events.actor(ACTOR_KEY, key["id"], key["name"]),
-        workspace_id=str(key["workspace_id"]), tool=tool, action=action[:64],
-        target=None if tid is None else events.ref(tid, target[1] if target else None), result=result, **acted_as)
+        events.MCP_CALLED,
+        actor=events.actor(ACTOR_KEY, key["id"], key["name"]),
+        workspace_id=str(key["workspace_id"]),
+        tool=tool,
+        action=action[:64],
+        target=None if tid is None else events.ref(tid, target[1] if target else None),
+        result=result,
+        **acted_as,
+    )
     return entry_id
 
 
@@ -202,7 +242,9 @@ class Tools:
     tool: str = CORE_TOOL
     # What an agent should do after an internal error that came once a change had begun to be stored (`storing`):
     # the change may have been saved.
-    check_after_error: str = "Check the current state to see whether it was saved before you try again."
+    check_after_error: str = (
+        "Check the current state to see whether it was saved before you try again."
+    )
     # The MCP tools of the frame that a key which may act as an agent can call without acting as one (agent_start and
     # agent_list); an agent_token they are given that is not valid (any more) is left aside for them.
     agent_optional: frozenset[str] = frozenset()
@@ -231,8 +273,16 @@ class Tools:
         Denied("not_found", …) otherwise. Needed by every tool with a `target_argument`. Runs in the thread pool."""
         raise NotImplementedError
 
-    def _log(self, key: dict, tool: str, target: tuple | None, target_ref: str | None, ids: list[str], result: str,
-             message: str | None) -> None:
+    def _log(
+        self,
+        key: dict,
+        tool: str,
+        target: tuple | None,
+        target_ref: str | None,
+        ids: list[str],
+        result: str,
+        message: str | None,
+    ) -> None:
         record(self.app, key, self.tool, tool, target, target_ref, ids, result, message)
 
     def _as_agent(self, key: dict, tool: str) -> dict:
@@ -248,9 +298,15 @@ class Tools:
                     if tool in self.agent_optional:
                         return key
                     raise Denied("denied", f"{exc} Nothing changed.") from None
-                return {**key, "agent": agents.as_key_agent(agent), "key_role": key["role"],
-                        "role": agents.effective_role(key["role"], agent.role)}
-            if tool not in self.agent_optional and agents.has_grants(db, key["id"], key.get("agents_all", False)):
+                return {
+                    **key,
+                    "agent": agents.as_key_agent(agent),
+                    "key_role": key["role"],
+                    "role": agents.effective_role(key["role"], agent.role),
+                }
+            if tool not in self.agent_optional and agents.has_grants(
+                db, key["id"], key.get("agents_all", False)
+            ):
                 raise Denied("denied", AGENT_NEEDED)
         return key
 
@@ -263,7 +319,9 @@ class Tools:
 
     # --- Frame of every call -----------------------------------------------------------------------------------
 
-    async def run(self, ctx: Context, tool: str, action: Action, target_ref: str | None, work) -> CallToolResult:
+    async def run(
+        self, ctx: Context, tool: str, action: Action, target_ref: str | None, work
+    ) -> CallToolResult:
         """Check the key and its permission, find the target, run `work(key, target)`, record the call.
 
         `work` returns the result and the IDs of the items it touched, and, for a call that creates or renames its
@@ -280,7 +338,9 @@ class Tools:
         try:
             key = await run_in_threadpool(self._as_agent, key, tool)
             if not allowed(key["role"], action):
-                if key.get("agent"):  # the lower of the roles of the agent and the key, either may limit it
+                if key.get(
+                    "agent"
+                ):  # the lower of the roles of the agent and the key, either may limit it
                     who = f'"{key["agent"]["name"]}" works with the {key["role"]} role'
                 else:
                     who = f'"{key["name"]}" has the {key["role"]} role'
@@ -292,19 +352,35 @@ class Tools:
             if len(outcome) > 2:
                 target = outcome[2]
         except Denied as exc:
-            await run_in_threadpool(self._log, key, tool, target, target_ref, ids, exc.result, exc.message)
+            await run_in_threadpool(
+                self._log, key, tool, target, target_ref, ids, exc.result, exc.message
+            )
             return _error(exc.message)
         except self.invalid as exc:
-            await run_in_threadpool(self._log, key, tool, target, target_ref, ids, "invalid", str(exc))
+            await run_in_threadpool(
+                self._log, key, tool, target, target_ref, ids, "invalid", str(exc)
+            )
             return _error(f"Invalid element data, nothing changed: {exc}")
         except Exception:
             log.exception("MCP tool %s failed", tool)
             if storing["storing"]:
-                await run_in_threadpool(self._log, key, tool, target, target_ref, ids, "error",
-                                        "internal error after storing began")
-                return _error("Internal error while or after storing the change: the change may have been saved. "
-                              + self.check_after_error)
-            await run_in_threadpool(self._log, key, tool, target, target_ref, ids, "error", "internal error")
+                await run_in_threadpool(
+                    self._log,
+                    key,
+                    tool,
+                    target,
+                    target_ref,
+                    ids,
+                    "error",
+                    "internal error after storing began",
+                )
+                return _error(
+                    "Internal error while or after storing the change: the change may have been saved. "
+                    + self.check_after_error
+                )
+            await run_in_threadpool(
+                self._log, key, tool, target, target_ref, ids, "error", "internal error"
+            )
             return _error("Internal error, nothing changed")
         finally:
             _storing.reset(token)
@@ -349,7 +425,9 @@ class Audit:
         self.names: frozenset[str] = frozenset()
         # Per access key the window of its last recorded refusal: [start, refusals left out, entry ID, length]
         self.refusals: dict[str, list] = {}
-        self.notes: set[asyncio.Task] = set()  # references to running notes, so that they are not collected
+        self.notes: set[asyncio.Task] = (
+            set()
+        )  # references to running notes, so that they are not collected
 
     async def _refused(self, ctx, key: dict, window_s: float, message: str) -> None:
         # The window is entered before the first await: concurrent refusals of the key then find it and are counted
@@ -374,12 +452,16 @@ class Audit:
         if old is not None:
             await self._note(key_id, old)
         window[2] = await self._log(ctx, key, "rate_limited", message)
-        if window[1] and self.clock() - window[0] >= window_s:  # the window ended while its entry was being written
+        if (
+            window[1] and self.clock() - window[0] >= window_s
+        ):  # the window ended while its entry was being written
             await self._note(key_id, window)
 
     async def _note(self, key_id: str, window: list) -> None:
         """Add the number of refusals left out in the window to its entry (once)."""
-        if window[2] is None:  # its entry is still being written (it adds the number then) or there is none
+        if (
+            window[2] is None
+        ):  # its entry is still being written (it adds the number then) or there is none
             return
         left_out, window[1] = window[1], 0
         if self.refusals.get(key_id) is window and self.clock() - window[0] >= window[3]:
@@ -415,8 +497,9 @@ class Audit:
         if isinstance(scope, dict) and SCOPE_KEY in scope:
             key: dict | None = scope[SCOPE_KEY]
             return key
-        return await run_in_threadpool(key_for, self.app.state.sessionmaker, bearer(_headers(ctx)),
-                                       oauth.resource_of(self.app))
+        return await run_in_threadpool(
+            key_for, self.app.state.sessionmaker, bearer(_headers(ctx)), oauth.resource_of(self.app)
+        )
 
     def _acted_as(self, key: dict, token: object) -> dict:
         """The key with the agent of the token, if the token is valid for it now; the key as it is otherwise."""
@@ -450,13 +533,18 @@ class Audit:
             tool.fn_metadata.validate_arguments(arguments)
         except ValidationError as exc:
             try:
-                return invalid_arguments(name, exc.errors(include_url=False), arguments,
-                                         schema_names(tool.parameters))
+                return invalid_arguments(
+                    name, exc.errors(include_url=False), arguments, schema_names(tool.parameters)
+                )
             except Exception:
-                log.exception("The invalid arguments of a call of %s could not be put in words", name)
+                log.exception(
+                    "The invalid arguments of a call of %s could not be put in words", name
+                )
                 return None
         except Exception:
-            log.warning("The arguments of a call of %s could not be checked again", name, exc_info=True)
+            log.warning(
+                "The arguments of a call of %s could not be checked again", name, exc_info=True
+            )
             return None
         return None
 
@@ -468,7 +556,8 @@ class Audit:
             return None
         return limiter.rule.message or (
             f"Too many requests: at most {limiter.rule.limit} tool calls in "
-            f"{limiter.rule.window_s:g} s per access key. Try again in {retry} s.")
+            f"{limiter.rule.window_s:g} s per access key. Try again in {retry} s."
+        )
 
     async def __call__(self, ctx, call_next):
         method = getattr(ctx, "method", None)
@@ -511,8 +600,9 @@ class Audit:
                 text = _without_values(exc.error.message, params.get("arguments"))
                 if text != exc.error.message:
                     # The data of the error is kept: the SDK puts no arguments of a tool call there.
-                    raise MCPError(exc.error.code, text or f"The call of {name} was refused",
-                                   exc.error.data) from exc
+                    raise MCPError(
+                        exc.error.code, text or f"The call of {name} was refused", exc.error.data
+                    ) from exc
             raise
         finally:
             _logged.reset(token)
@@ -522,28 +612,42 @@ class Audit:
             is_error = getattr(result, "is_error", None)
             if is_error is None and isinstance(result, dict):
                 is_error = result.get("isError")
-            content = getattr(result, "content", None) or (result.get("content") if isinstance(result, dict) else [])
+            content = getattr(result, "content", None) or (
+                result.get("content") if isinstance(result, dict) else []
+            )
             for c in content or []:
-                text += getattr(c, "text", None) or (c.get("text", "") if isinstance(c, dict) else "")
+                text += getattr(c, "text", None) or (
+                    c.get("text", "") if isinstance(c, dict) else ""
+                )
             if not await self._known(name):
                 outcome = "not_found"
             elif is_error:
                 # A known tool whose call failed before Tools.run: its arguments did not fit its schema.
                 outcome = "invalid"
                 arguments = params.get("arguments")
-                message = self._invalid_arguments(name, arguments if isinstance(arguments, dict) else {})
+                message = self._invalid_arguments(
+                    name, arguments if isinstance(arguments, dict) else {}
+                )
                 if message is None:
                     # The text of the SDK names the values it refused: the agent and the log get it without them.
-                    message = (_without_values(text, arguments)
-                               or f"Invalid arguments for {name}, nothing changed.")
+                    message = (
+                        _without_values(text, arguments)
+                        or f"Invalid arguments for {name}, nothing changed."
+                    )
                 result, text = _error(message), message
             else:
                 outcome = "ok"
             await self._log(ctx, key, outcome, text or None, given)
         return result
 
-    async def _log(self, ctx, key: dict | None, result: str, message: str | None,
-                   given: tuple[bool, object] | None = None) -> int | None:
+    async def _log(
+        self,
+        ctx,
+        key: dict | None,
+        result: str,
+        message: str | None,
+        given: tuple[bool, object] | None = None,
+    ) -> int | None:
         """Record the call of `key`; the ID of the entry (None: no valid key). The message without the links to the
         documentation of the argument check (Pydantic) that it may end with: the log keeps what went wrong. `given`:
         the agent_token of the call; a valid one names the agent in the entry (a call refused before the tool ran is
@@ -561,14 +665,18 @@ class Audit:
         # An unknown name belongs to no tool: the platform took the call and refused it (core).
         owner = frame.tool if frame is not None and owned else CORE_TOOL
         argument = frame.target_argument if frame is not None else None
-        target_ref = args.get(argument) if argument and isinstance(args.get(argument), str) else None
+        target_ref = (
+            args.get(argument) if argument and isinstance(args.get(argument), str) else None
+        )
         target = None
         if target_ref:
             try:
                 target = await run_in_threadpool(frame.find_target, key, target_ref)
             except Denied:
                 target = None
-        return await run_in_threadpool(record, self.app, key, owner, tool, target, target_ref, [], result, message)
+        return await run_in_threadpool(
+            record, self.app, key, owner, tool, target, target_ref, [], result, message
+        )
 
 
 def _without_agent_token(ctx) -> tuple[Any, tuple[bool, object]]:
@@ -595,7 +703,11 @@ def _with_agent_token(result):
     if tools is None and isinstance(result, dict):
         tools = result.get("tools")
     for tool in tools or []:
-        schema = (tool.get("inputSchema") if isinstance(tool, dict) else getattr(tool, "input_schema", None)) or {}
+        schema = (
+            tool.get("inputSchema")
+            if isinstance(tool, dict)
+            else getattr(tool, "input_schema", None)
+        ) or {}
         properties = dict(schema.get("properties") or {})
         properties[AGENT_ARGUMENT] = dict(AGENT_TOKEN_SCHEMA)
         schema = {**schema, "properties": properties}
@@ -642,7 +754,9 @@ _RULES = {
 _ERRORS_SHOWN = 5
 
 
-def invalid_arguments(tool: str, errors: list, arguments=None, names: frozenset[str] | None = None) -> str:
+def invalid_arguments(
+    tool: str, errors: list, arguments=None, names: frozenset[str] | None = None
+) -> str:
     """The message for arguments of `tool` that do not fit its schema, from the errors of the argument check
     (Pydantic, `ValidationError.errors()`): per error the field (its path, e.g. `area.width` or `ids[2]`), what its
     value must be, and what kind of value the call gave, e.g. `Invalid arguments for draw_render_png, nothing
@@ -768,12 +882,16 @@ def _without_values(text: str, arguments, *more) -> str | None:
 
 
 # A line of an error of Pydantic that points to its documentation ("For further information visit https://...")
-_DOC_LINK = re.compile(r"^[ \t]*For further information visit https?://\S+[ \t]*(?:\n|$)", re.MULTILINE)
+_DOC_LINK = re.compile(
+    r"^[ \t]*For further information visit https?://\S+[ \t]*(?:\n|$)", re.MULTILINE
+)
 
 
 def tool_result(text: str, structured: dict) -> CallToolResult:
     """The answer of a tool that succeeded: the text for the model and the same content as structured data."""
-    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=structured)
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)], structured_content=structured
+    )
 
 
 def _error(message: str) -> CallToolResult:
@@ -788,9 +906,17 @@ def transport_security(base_url: str) -> TransportSecuritySettings:
     hosts = {host, f"{parts.hostname}:*", "127.0.0.1:*", "localhost:*", "[::1]:*"}
     if parts.port is None:
         hosts.add(parts.hostname or host)
-    origins = {f"{parts.scheme}://{host}", "http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"}
-    return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=sorted(hosts),
-                                     allowed_origins=sorted(origins))
+    origins = {
+        f"{parts.scheme}://{host}",
+        "http://127.0.0.1:*",
+        "http://localhost:*",
+        "http://[::1]:*",
+    }
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=sorted(hosts),
+        allowed_origins=sorted(origins),
+    )
 
 
 # The errors of a lookup that mean the database cannot be reached right now (it is down, a connection broke, or the
@@ -812,7 +938,9 @@ class RecentlyValid:
     SIZE = 10_000
     LIFETIME_S = 600.0
 
-    def __init__(self, size: int = SIZE, lifetime: float = LIFETIME_S, clock=time.monotonic) -> None:
+    def __init__(
+        self, size: int = SIZE, lifetime: float = LIFETIME_S, clock=time.monotonic
+    ) -> None:
         self.size = size
         self.lifetime = lifetime
         self.clock = clock
@@ -914,22 +1042,42 @@ class Endpoint:
         UNAVAILABLE_LOG_INTERVAL at most, with the number of requests answered so since the last one."""
         self.unavailable += 1
         now = self.clock()
-        if self.unavailable_logged is None or now - self.unavailable_logged >= self.UNAVAILABLE_LOG_INTERVAL:
+        if (
+            self.unavailable_logged is None
+            or now - self.unavailable_logged >= self.UNAVAILABLE_LOG_INTERVAL
+        ):
             count = self.unavailable
-            log.warning("/mcp: the database could not be reached for the lookup of an access key (%s); %d %s "
-                        "answered 503 since the last such message", type(exc).__name__, count,
-                        "request was" if count == 1 else "requests were")
+            log.warning(
+                "/mcp: the database could not be reached for the lookup of an access key (%s); %d %s "
+                "answered 503 since the last such message",
+                type(exc).__name__,
+                count,
+                "request was" if count == 1 else "requests were",
+            )
             self.unavailable, self.unavailable_logged = 0, now
-        return JSONResponse({"error": "temporarily_unavailable",
-                             "error_description": "The access key cannot be checked right now. Try again in a few "
-                             "seconds."}, status_code=503, headers={"Retry-After": str(self.RETRY_UNAVAILABLE)})
+        return JSONResponse(
+            {
+                "error": "temporarily_unavailable",
+                "error_description": "The access key cannot be checked right now. Try again in a few "
+                "seconds.",
+            },
+            status_code=503,
+            headers={"Retry-After": str(self.RETRY_UNAVAILABLE)},
+        )
 
     @staticmethod
     def _rate_limited(limiter, retry: int) -> JSONResponse:
         exc = ratelimit.too_many(retry)
-        return JSONResponse({"error": "rate_limited", "error_description": limiter.rule.message
-                             or "Too many requests with an invalid access key from this address",
-                             "retryAfter": retry}, status_code=429, headers=exc.headers)
+        return JSONResponse(
+            {
+                "error": "rate_limited",
+                "error_description": limiter.rule.message
+                or "Too many requests with an invalid access key from this address",
+                "retryAfter": retry,
+            },
+            status_code=429,
+            headers=exc.headers,
+        )
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http":
@@ -937,12 +1085,18 @@ class Endpoint:
         if not self.running_apps:
             # No lifespan of the application runs (it has not started, or it ended): no session manager of the SDK
             # runs either that could take the request.
-            await JSONResponse({"error": "temporarily_unavailable",
-                                "error_description": "The MCP server is not running. Try again in a few seconds."},
-                               status_code=503, headers={"Retry-After": str(self.RETRY_UNAVAILABLE)})(
-                scope, receive, send)
+            await JSONResponse(
+                {
+                    "error": "temporarily_unavailable",
+                    "error_description": "The MCP server is not running. Try again in a few seconds.",
+                },
+                status_code=503,
+                headers={"Retry-After": str(self.RETRY_UNAVAILABLE)},
+            )(scope, receive, send)
             return
-        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        headers = {
+            k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])
+        }
         # One request, one key: with several Authorization headers this check and the frame of the tool (which reads
         # the first) could see different keys. Such a request is malformed (RFC 6750, invalid_request) and is treated
         # like a request with an invalid key; no key of it is looked up.
@@ -959,6 +1113,7 @@ class Endpoint:
         ip = ratelimit.client_key(ratelimit.client_ip(scope))
         refusal: JSONResponse | None = None
         key: dict | None = None
+
         async def checked(throttled: int, queued: bool) -> None:
             """Look the key up (in the queue of throttled lookups if `queued`), and decide the answer."""
             nonlocal key, refusal
@@ -996,7 +1151,10 @@ class Endpoint:
                     # failures. The lookup is one query by the SHA-256 of the key over a unique index, the same below
                     # and at the limit; for throttled addresses only invalid_key_lookups at a time, unless the key was
                     # valid lately.
-                    await checked(throttled, queued=bool(token and throttled and token_hash not in self.recently_valid))
+                    await checked(
+                        throttled,
+                        queued=bool(token and throttled and token_hash not in self.recently_valid),
+                    )
             finally:
                 self.users[ip] -= 1
                 if not self.users[ip]:
@@ -1014,7 +1172,9 @@ class Endpoint:
                 limits.append(await run_in_threadpool(self.request_limit, key))
             return limits[-1]
 
-        bodylimit.allow(scope, None)  # counted here, with the limit of the key and the answer of MCP
+        bodylimit.allow(
+            scope, None
+        )  # counted here, with the limit of the key and the answer of MCP
         messages = await _read_body(scope, receive, larger)
         if messages is None:
             await JSONResponse(too_large(limits[-1]), status_code=413)(scope, receive, send)
@@ -1027,8 +1187,9 @@ class Endpoint:
         scope = dict(scope, path="/", raw_path=b"/", **{SCOPE_KEY: key})
         await self.sdk_app(scope, replay, send)
 
-    def _refusal(self, limiter, ip: str, key: dict | None, token: str | None, throttled: int,
-                 several: bool) -> JSONResponse | None:
+    def _refusal(
+        self, limiter, ip: str, key: dict | None, token: str | None, throttled: int, several: bool
+    ) -> JSONResponse | None:
         """The answer to a request whose key was looked up (None: it goes on to the SDK)."""
         if key is not None:
             return None
@@ -1038,11 +1199,22 @@ class Endpoint:
         if retry := throttled or limiter.record(ip):
             return self._rate_limited(limiter, retry)
         if several:
-            return JSONResponse({"error": "invalid_request", "error_description": "More than one Authorization header"},
-                                status_code=400, headers={"WWW-Authenticate": 'Bearer error="invalid_request"'})
-        return JSONResponse({"error": "invalid_token",
-                             "error_description": "Access key is missing, unknown, expired, or revoked"},
-                            status_code=401, headers={"WWW-Authenticate": oauth.challenge(self.app, token is not None)})
+            return JSONResponse(
+                {
+                    "error": "invalid_request",
+                    "error_description": "More than one Authorization header",
+                },
+                status_code=400,
+                headers={"WWW-Authenticate": 'Bearer error="invalid_request"'},
+            )
+        return JSONResponse(
+            {
+                "error": "invalid_token",
+                "error_description": "Access key is missing, unknown, expired, or revoked",
+            },
+            status_code=401,
+            headers={"WWW-Authenticate": oauth.challenge(self.app, token is not None)},
+        )
 
     def request_limit(self, key: dict) -> int:
         """The size of the largest request the key may send: the largest of every tool, at least REQUEST_BYTES. A
@@ -1088,11 +1260,16 @@ async def _read_body(scope, receive, larger) -> list[dict] | None:
 def too_large(limit: int) -> dict:
     """The answer to a request above the limit: a JSON-RPC error (without the ID of the request, which was not read)
     that an MCP client hands to the agent as the error of its call."""
-    message = (f"The request is larger than {limit / 1_000_000:g} MB, the most this MCP server accepts in one "
-               "request from this access key. Nothing changed. Send less in one call, for example fewer elements, "
-               "or a smaller image.")
-    return {"jsonrpc": "2.0", "id": None,
-            "error": {"code": -32600, "message": message, "data": {"maxRequestBytes": limit}}}
+    message = (
+        f"The request is larger than {limit / 1_000_000:g} MB, the most this MCP server accepts in one "
+        "request from this access key. Nothing changed. Send less in one call, for example fewer elements, "
+        "or a smaller image."
+    )
+    return {
+        "jsonrpc": "2.0",
+        "id": None,
+        "error": {"code": -32600, "message": message, "data": {"maxRequestBytes": limit}},
+    }
 
 
 def new_server(app, tools: Tools | Frames, instructions: str | None) -> MCPServer:
@@ -1100,10 +1277,16 @@ def new_server(app, tools: Tools | Frames, instructions: str | None) -> MCPServe
     is the frame of the only tool, or the list of frames that the registry fills while the tools add their MCP
     tools (manypens.core.registry.Registry.mcp_server)."""
     frames: Frames = [(tools, None)] if isinstance(tools, Tools) else tools
-    app.state.mcp_frames = frames  # the endpoint asks them for the size of a request (Tools.request_bytes)
+    app.state.mcp_frames = (
+        frames  # the endpoint asks them for the size of a request (Tools.request_bytes)
+    )
     audit = Audit(app, frames)
-    server = MCPServer("ManyPens", instructions=instructions, version=app.version, middleware=[audit])
-    audit.server = server  # it knows the tools of the server (MCPServer.list_tools) and their schemas
+    server = MCPServer(
+        "ManyPens", instructions=instructions, version=app.version, middleware=[audit]
+    )
+    audit.server = (
+        server  # it knows the tools of the server (MCPServer.list_tools) and their schemas
+    )
     return server
 
 
@@ -1115,8 +1298,13 @@ def install(app, server: MCPServer) -> None:
     def new_sdk_app():
         # The endpoint limits the body for each key (Endpoint.request_limit) before the SDK reads it, so the fixed
         # limit of the SDK, which would cut it to 4 MiB again, is lifted.
-        return server.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,
-                                          transport_security=security, max_request_body_size=sys.maxsize)
+        return server.streamable_http_app(
+            streamable_http_path="/",
+            stateless_http=True,
+            json_response=True,
+            transport_security=security,
+            max_request_body_size=sys.maxsize,
+        )
 
     endpoint = Endpoint(app, new_sdk_app())
     endpoint.factory = new_sdk_app

@@ -14,8 +14,10 @@ other origins through CORS, such as the metadata of OAuth, stays readable for th
 redirects of OAuth) are not affected.
 """
 
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; "
-       "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; "
+    "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
 
 BASE = {
     b"content-security-policy": CSP.encode(),
@@ -45,7 +47,9 @@ class SecurityHeaders:
 
         async def wrapped(message):
             if message["type"] == "http.response.start":
-                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in self.extra]
+                headers = [
+                    (k, v) for k, v in message.get("headers", []) if k.lower() not in self.extra
+                ]
                 headers.extend(self.extra.items())
                 message = {**message, "headers": headers}
             await send(message)

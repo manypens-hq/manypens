@@ -53,7 +53,9 @@ class UTCDateTime(TypeDecorator[datetime]):
         if value is None:
             return None
         if value.tzinfo is None:
-            raise ValueError("naive datetime: the time zone of a stored point in time must be known")
+            raise ValueError(
+                "naive datetime: the time zone of a stored point in time must be known"
+            )
         value = value.astimezone(UTC)
         return value.replace(tzinfo=None) if dialect.name == "sqlite" else value
 
@@ -82,7 +84,9 @@ class Account(Base):
     language: Mapped[str] = mapped_column(String(5), default=DEFAULT_LANGUAGE, server_default="en")
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class Session(Base):
@@ -91,9 +95,13 @@ class Session(Base):
     __tablename__ = "sessions"
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
     csrf_token: Mapped[str] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
 
 
@@ -117,13 +125,17 @@ class Invitation(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(254), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
-                                                          nullable=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
-    account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
-                                                          nullable=True)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
     # Language of the invitation mail and of the account created from it (server_default: as in the migration)
     language: Mapped[str] = mapped_column(String(5), default=DEFAULT_LANGUAGE, server_default="en")
 
@@ -135,21 +147,29 @@ class Workspace(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class Membership(Base):
     """Role of an account in a workspace: owner, editor, or viewer. Every workspace has at least one owner."""
 
     __tablename__ = "memberships"
-    __table_args__ = (CheckConstraint("role IN ('owner', 'editor', 'viewer')", name="memberships_role"),)
+    __table_args__ = (
+        CheckConstraint("role IN ('owner', 'editor', 'viewer')", name="memberships_role"),
+    )
 
-    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"),
-                                                    primary_key=True)
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True,
-                                                  index=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
     role: Mapped[str] = mapped_column(String(10))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class PasswordReset(Base):
@@ -159,9 +179,13 @@ class PasswordReset(Base):
     __tablename__ = "password_resets"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     by_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -177,8 +201,10 @@ class OAuthClient(Base):
 
     __tablename__ = "api_oauth_clients"
     __table_args__ = (
-        CheckConstraint("auth_method IN ('none', 'client_secret_post', 'client_secret_basic')",
-                        name="api_oauth_clients_auth_method"),
+        CheckConstraint(
+            "auth_method IN ('none', 'client_secret_post', 'client_secret_basic')",
+            name="api_oauth_clients_auth_method",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -187,7 +213,9 @@ class OAuthClient(Base):
     auth_method: Mapped[str] = mapped_column(String(32))
     name: Mapped[str] = mapped_column(String(100))
     redirect_uris: Mapped[list] = mapped_column(JSON, default=list)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     connected_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
@@ -205,21 +233,28 @@ class ApiKey(Base):
     __tablename__ = "api_keys"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
     name: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(10))
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     prefix: Mapped[str] = mapped_column(String(16))
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
-                                                          nullable=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     # The OAuth client of a connection (NULL for an access key, and once the client is removed) and the canonical
     # address of the MCP endpoint its tokens are for (NULL for an access key, so it tells the two apart).
     client_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("api_oauth_clients.id", ondelete="SET NULL", name="api_keys_client_id_fkey"), nullable=True,
-        index=True)
+        ForeignKey("api_oauth_clients.id", ondelete="SET NULL", name="api_keys_client_id_fkey"),
+        nullable=True,
+        index=True,
+    )
     resource: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     # The key may act as every agent of its workspace that a person created (manypens.core.agents); the agents it may
     # act as besides are in agent_keys.
@@ -234,14 +269,18 @@ class OAuthRequest(Base):
     __tablename__ = "api_oauth_requests"
 
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_oauth_clients.id", ondelete="CASCADE"), index=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("api_oauth_clients.id", ondelete="CASCADE"), index=True
+    )
     redirect_uri: Mapped[str] = mapped_column(String(2048))
     state: Mapped[str | None] = mapped_column(String(500), nullable=True)
     code_challenge: Mapped[str] = mapped_column(String(128))
     scope: Mapped[str] = mapped_column(String(100))
     resource: Mapped[str] = mapped_column(String(2048))
     browser_hash: Mapped[str] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
@@ -253,13 +292,19 @@ class OAuthCode(Base):
     __tablename__ = "api_oauth_codes"
 
     code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_oauth_clients.id", ondelete="CASCADE"), index=True)
-    key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), index=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("api_oauth_clients.id", ondelete="CASCADE"), index=True
+    )
+    key_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="CASCADE"), index=True
+    )
     redirect_uri: Mapped[str] = mapped_column(String(2048))
     code_challenge: Mapped[str] = mapped_column(String(128))
     resource: Mapped[str] = mapped_column(String(2048))
     scope: Mapped[str] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
@@ -270,12 +315,18 @@ class OAuthToken(Base):
     is recognized."""
 
     __tablename__ = "api_oauth_tokens"
-    __table_args__ = (CheckConstraint("kind IN ('access', 'refresh')", name="api_oauth_tokens_kind"),)
+    __table_args__ = (
+        CheckConstraint("kind IN ('access', 'refresh')", name="api_oauth_tokens_kind"),
+    )
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     kind: Mapped[str] = mapped_column(String(10))
-    key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), index=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    key_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
@@ -301,7 +352,9 @@ class Agent(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
     handle: Mapped[str] = mapped_column(String(32))
     name: Mapped[str] = mapped_column(String(100))
     color: Mapped[str] = mapped_column(String(7))
@@ -313,8 +366,12 @@ class Agent(Base):
     # No foreign key: the account or agent that created it may be gone, the agent stays.
     created_by_kind: Mapped[str] = mapped_column(String(10))
     created_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class AgentInstruction(Base):
@@ -322,15 +379,23 @@ class AgentInstruction(Base):
     The author is an account or an agent (`author_kind`, its ID, and its name at that time)."""
 
     __tablename__ = "agent_instructions"
-    __table_args__ = (CheckConstraint("author_kind IN ('account', 'agent')", name="agent_instructions_author_kind"),)
+    __table_args__ = (
+        CheckConstraint(
+            "author_kind IN ('account', 'agent')", name="agent_instructions_author_kind"
+        ),
+    )
 
-    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True
+    )
     version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     text: Mapped[str] = mapped_column(Text)
     author_kind: Mapped[str] = mapped_column(String(10))
     author_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     author_name: Mapped[str] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class AgentKey(Base):
@@ -338,10 +403,15 @@ class AgentKey(Base):
 
     __tablename__ = "agent_keys"
 
-    key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), primary_key=True)
-    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True,
-                                                index=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    key_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="CASCADE"), primary_key=True
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class AgentSession(Base):
@@ -352,10 +422,18 @@ class AgentSession(Base):
     __tablename__ = "agent_sessions"
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
-    key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), index=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
-    last_used_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), index=True
+    )
+    key_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+    last_used_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
@@ -391,20 +469,28 @@ class AgentAction(Base):
 
     __tablename__ = "agent_actions"
     __table_args__ = (
-        CheckConstraint(f"actor_kind IN ({', '.join(repr(k) for k in ACTOR_KINDS)})", name="agent_actions_actor_kind"),
+        CheckConstraint(
+            f"actor_kind IN ({', '.join(repr(k) for k in ACTOR_KINDS)})",
+            name="agent_actions_actor_kind",
+        ),
         {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now(), index=True)
-    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now(), index=True
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
     # Who acted: an access key (its ID), an account (its ID), or the platform itself (system, without an ID). No
     # foreign key, so that the entry outlives a deleted key or account.
     actor_kind: Mapped[str] = mapped_column(String(10))
     actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # The access key of the entry: the one that acted, or the one a server entry is about; NULL once it is deleted.
-    key_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True,
-                                                      index=True)
+    key_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     key_name: Mapped[str] = mapped_column(String(100))
     key_prefix: Mapped[str] = mapped_column(String(16))
     # The tool of the platform (manypens.core.registry.Tool.name), `core` for the platform itself, and what was done:
@@ -416,12 +502,19 @@ class AgentAction(Base):
     target_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
     target_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     item_ids: Mapped[list] = mapped_column(JSON, default=list)
-    result: Mapped[str] = mapped_column(String(20))  # ok, denied, invalid, not_found, error, rate_limited, revoked
-    message: Mapped[str | None] = mapped_column(String(500), nullable=True)  # a text, or a code (see above)
+    result: Mapped[str] = mapped_column(
+        String(20)
+    )  # ok, denied, invalid, not_found, error, rate_limited, revoked
+    message: Mapped[str | None] = mapped_column(
+        String(500), nullable=True
+    )  # a text, or a code (see above)
     # The agent the key acted as (actor `agent`), with its name at that time; NULL for every other entry, and the ID
     # once the agent is deleted with its workspace.
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("agents.id", ondelete="SET NULL", name="agent_actions_agent_id_fkey"), nullable=True, index=True)
+        ForeignKey("agents.id", ondelete="SET NULL", name="agent_actions_agent_id_fkey"),
+        nullable=True,
+        index=True,
+    )
     agent_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # Name of the account of an entry, as it was at that time: the account an entry of the platform is about (a key
     # revoked because its account was disabled), or the account that acted (an owner who revoked a key by hand);
@@ -439,12 +532,17 @@ class AdminAction(Base):
 
     __tablename__ = "admin_actions"
     __table_args__ = (
-        CheckConstraint(f"actor_kind IN ({', '.join(repr(k) for k in ACTOR_KINDS)})", name="admin_actions_actor_kind"),
+        CheckConstraint(
+            f"actor_kind IN ({', '.join(repr(k) for k in ACTOR_KINDS)})",
+            name="admin_actions_actor_kind",
+        ),
         {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now(), index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now(), index=True
+    )
     actor_kind: Mapped[str] = mapped_column(String(10))
     actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     actor_name: Mapped[str] = mapped_column(String(100))

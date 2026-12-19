@@ -149,7 +149,9 @@ class _Workers:
             self.incoming.append(job)
             self.arrived.notify()
             if self.starter is None or not self.starter.is_alive():  # started with the first job
-                self.starter = threading.Thread(target=self._hand_over, name=f"mcp-{self.kind}-starter", daemon=True)
+                self.starter = threading.Thread(
+                    target=self._hand_over, name=f"mcp-{self.kind}-starter", daemon=True
+                )
                 self.starter.start()
         return job.outer
 
@@ -170,8 +172,12 @@ class _Workers:
 
     def _new_pool(self) -> ProcessPoolExecutor:
         if self.pool is None:
-            self.pool = ProcessPoolExecutor(max_workers=self.size, mp_context=multiprocessing.get_context("spawn"),
-                                            initializer=_watch_parent, initargs=(os.getpid(),))
+            self.pool = ProcessPoolExecutor(
+                max_workers=self.size,
+                mp_context=multiprocessing.get_context("spawn"),
+                initializer=_watch_parent,
+                initargs=(os.getpid(),),
+            )
         return self.pool
 
     def _start(self) -> None:
@@ -223,7 +229,9 @@ class _Workers:
             if inner.cancelled():
                 _settle(job.outer, exc=CancelledError())
             elif isinstance(exc := inner.exception(), BrokenProcessPool):
-                _let_go_later(job.pool)  # before this callback drops what may be the last reference to the pool
+                _let_go_later(
+                    job.pool
+                )  # before this callback drops what may be the last reference to the pool
                 if self.pool is job.pool:
                     self.pool = None
                 if job.pool in self.stopped and not job.again:
@@ -233,7 +241,9 @@ class _Workers:
                     _settle(job.outer, exc=exc)
             else:
                 _settle(job.outer, inner.result() if exc is None else None, exc)
-            if job.pool in self.stopped and not any(j.pool is job.pool for j in self.running.values()):
+            if job.pool in self.stopped and not any(
+                j.pool is job.pool for j in self.running.values()
+            ):
                 self.stopped.discard(job.pool)  # every job of the stopped pool has its answer
             self._start()
 
@@ -247,7 +257,10 @@ class _Workers:
                 self.pool = None
             if pool is not None and any(j.pool is pool for j in self.running.values()):
                 self.stopped.add(pool)  # jobs of other callers ran in it: they start again once
-            _settle(job.outer, exc=TimedOut(f"The job took longer than {self.time_limit:g} s and was stopped"))
+            _settle(
+                job.outer,
+                exc=TimedOut(f"The job took longer than {self.time_limit:g} s and was stopped"),
+            )
         if pool is not None:
             _stop(pool)
         with self.lock:
@@ -278,7 +291,11 @@ class _Workers:
 _MANAGER_THREAD = getattr(_process, "_ExecutorManagerThread", None)
 # The versions of Python on which that thread can wait for itself for ever when a pool is let go of in it (CPython issue
 # gh-125451, fixed in 3.12.8 and 3.13.1); only on them _let_go_later does anything
-MANAGER_THREAD_CAN_DEADLOCK = (3, 12) <= sys.version_info < (3, 12, 8) or sys.version_info[:3] == (3, 13, 0)
+MANAGER_THREAD_CAN_DEADLOCK = (3, 12) <= sys.version_info < (3, 12, 8) or sys.version_info[:3] == (
+    3,
+    13,
+    0,
+)
 
 
 def _let_go_later(pool: ProcessPoolExecutor | None) -> None:
@@ -293,12 +310,18 @@ def _let_go_later(pool: ProcessPoolExecutor | None) -> None:
     version of Python without that deadlock (MANAGER_THREAD_CAN_DEADLOCK), it does nothing: only the manager thread
     holds that lock while it calls back."""
     caller = threading.current_thread()
-    if (pool is None or not MANAGER_THREAD_CAN_DEADLOCK or _MANAGER_THREAD is None
-            or not isinstance(caller, _MANAGER_THREAD)):
+    if (
+        pool is None
+        or not MANAGER_THREAD_CAN_DEADLOCK
+        or _MANAGER_THREAD is None
+        or not isinstance(caller, _MANAGER_THREAD)
+    ):
         return
     # If no thread can be started (the interpreter is ending), the pool is let go of here, as without this function
     with contextlib.suppress(RuntimeError):
-        threading.Thread(target=_hold_until_end, args=(caller, pool), name="mcp-pool-release", daemon=True).start()
+        threading.Thread(
+            target=_hold_until_end, args=(caller, pool), name="mcp-pool-release", daemon=True
+        ).start()
 
 
 def _hold_until_end(thread: threading.Thread, pool: ProcessPoolExecutor) -> None:
@@ -328,8 +351,11 @@ def _stop(pool: ProcessPoolExecutor, *, wait: bool = False) -> None:
 # Board previews (manypens.draw.previews) have a worker process of their own with a shorter time limit, so that they
 # never take the workers or the PNG slots of agents.
 PREVIEW_TIME_LIMIT_S = 30.0
-_workers = {"read": _Workers("read", READ_WORKERS), "render": _Workers("render", 1),
-            "preview": _Workers("preview", 1, "PREVIEW_TIME_LIMIT_S")}
+_workers = {
+    "read": _Workers("read", READ_WORKERS),
+    "render": _Workers("render", 1),
+    "preview": _Workers("preview", 1, "PREVIEW_TIME_LIMIT_S"),
+}
 
 
 @asynccontextmanager
@@ -366,8 +392,10 @@ async def read(parties: list[str], fn, *args, snapshot=None):
     only when the job's turn has come, so that a waiting call holds no copy of the board."""
     parties = sorted(set(parties))  # fixed order
     if any(_read_queued.get(p, 0) >= READ_QUEUE_PER_KEY for p in parties):
-        raise Busy(f"This access key already has {READ_QUEUE_PER_KEY} read jobs (one running, "
-                   f"{READ_QUEUE_PER_KEY - 1} waiting); wait for their results.")
+        raise Busy(
+            f"This access key already has {READ_QUEUE_PER_KEY} read jobs (one running, "
+            f"{READ_QUEUE_PER_KEY - 1} waiting); wait for their results."
+        )
     for p in parties:
         _read_queued[p] = _read_queued.get(p, 0) + 1
     locks = [_read_locks.setdefault(p, asyncio.Lock()) for p in parties]
@@ -378,7 +406,9 @@ async def read(parties: list[str], fn, *args, snapshot=None):
             lock.release()
         for p in parties:
             _read_queued[p] -= 1
-            if not _read_queued[p]:  # nobody holds or waits for the lock any more: forget it, as for PNG jobs
+            if not _read_queued[
+                p
+            ]:  # nobody holds or waits for the lock any more: forget it, as for PNG jobs
                 del _read_queued[p]
                 _read_locks.pop(p, None)
 
@@ -411,8 +441,10 @@ async def render(parties: list[str], fn, *args):
     global _render_jobs
     parties = sorted(set(parties))
     if any(_render_queued.get(p, 0) >= RENDER_QUEUE_PER_KEY for p in parties):
-        raise Busy(f"This access key already has {RENDER_QUEUE_PER_KEY} PNG jobs (one rendering, "
-                   f"{RENDER_QUEUE_PER_KEY - 1} waiting); wait for their results.")
+        raise Busy(
+            f"This access key already has {RENDER_QUEUE_PER_KEY} PNG jobs (one rendering, "
+            f"{RENDER_QUEUE_PER_KEY - 1} waiting); wait for their results."
+        )
     for p in parties:
         _render_queued[p] = _render_queued.get(p, 0) + 1
     deadline = asyncio.get_running_loop().time() + RENDER_WAIT_S
@@ -423,7 +455,9 @@ async def render(parties: list[str], fn, *args):
             lock.release()
         for p in parties:
             _render_queued[p] -= 1
-            if not _render_queued[p]:  # nobody waits any more: forget the lock, so that the table does not grow
+            if not _render_queued[
+                p
+            ]:  # nobody waits any more: forget the lock, so that the table does not grow
                 del _render_queued[p]
                 _render_locks.pop(p, None)
 
@@ -431,7 +465,9 @@ async def render(parties: list[str], fn, *args):
         for p in parties:  # fixed order, as for reading
             lock = _render_locks.setdefault(p, asyncio.Lock())
             try:
-                await asyncio.wait_for(lock.acquire(), max(0.0, deadline - asyncio.get_running_loop().time()))
+                await asyncio.wait_for(
+                    lock.acquire(), max(0.0, deadline - asyncio.get_running_loop().time())
+                )
             except TimeoutError:
                 raise Busy("PNG rendering is busy; try again in a few seconds.") from None
             held.append(lock)
@@ -439,7 +475,9 @@ async def render(parties: list[str], fn, *args):
             slot = asyncio.get_running_loop().create_future()
             _render_waiters.append(slot)
             try:
-                await asyncio.wait_for(asyncio.shield(slot), max(0.0, deadline - asyncio.get_running_loop().time()))
+                await asyncio.wait_for(
+                    asyncio.shield(slot), max(0.0, deadline - asyncio.get_running_loop().time())
+                )
             except TimeoutError:
                 if slot.done() and not slot.cancelled():
                     _hand_on()  # the slot arrived just now: pass it on
@@ -529,7 +567,11 @@ def export_job(state: list[bytes]) -> tuple[list[dict], int]:
 
 def image_ids_job(state: list[bytes]) -> set[str]:
     """The images the image elements of the board name (the PNG needs their files)."""
-    return {el.get("imageId") for el in _raw(state).values() if isinstance(el, dict) and el.get("type") == "image"}
+    return {
+        el.get("imageId")
+        for el in _raw(state).values()
+        if isinstance(el, dict) and el.get("type") == "image"
+    }
 
 
 def render_job(state: list[bytes], files: dict, area, element_ids, scale: float):
@@ -581,8 +623,13 @@ def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
     kept = [el for el in elements if el["type"] != "image" or el["imageId"] in images]
     skipped += len(elements) - len(kept)
     used = {el["imageId"] for el in kept if el["type"] == "image"}
-    document = len(json.dumps({"format": FORMAT, "name": name, "elements": kept}, ensure_ascii=False,
-                              separators=(",", ":")).encode("utf-8"))
+    document = len(
+        json.dumps(
+            {"format": FORMAT, "name": name, "elements": kept},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
     new, _ = remap(kept, {i: i for i in used}, None)
     doc = Doc()
     doc.get("elements", type=Map)
@@ -592,5 +639,10 @@ def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
             write_elements(d, new)
 
     stage(doc, write, checked=True)
-    return {"update": doc.get_update(), "elements": len(new), "skipped": skipped, "images": used,
-            "document": document}
+    return {
+        "update": doc.get_update(),
+        "elements": len(new),
+        "skipped": skipped,
+        "images": used,
+        "document": document,
+    }

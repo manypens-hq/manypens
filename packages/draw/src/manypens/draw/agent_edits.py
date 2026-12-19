@@ -33,7 +33,14 @@ from pycrdt import Doc, Map
 
 from manypens.core.values import kind_of
 
-from .boardio import DEFAULT_STYLE, STYLE_KEYS, clean_element, deepest_error, element_valid, element_validator
+from .boardio import (
+    DEFAULT_STYLE,
+    STYLE_KEYS,
+    clean_element,
+    deepest_error,
+    element_valid,
+    element_validator,
+)
 from .limits import finite_number, id_pattern, limits, schema, violations
 from .resources import FONT_FILE, fonts_dir
 
@@ -62,7 +69,9 @@ class EditError(Exception):
 class Result:
     ids: list[str] = field(default_factory=list)
     refs: dict[str, str] = field(default_factory=dict)  # reference of the caller → new ID (create)
-    focus: tuple[float, float] | None = None  # center of the element edited last (pointer of the agent)
+    focus: tuple[float, float] | None = (
+        None  # center of the element edited last (pointer of the agent)
+    )
     # Per element its type, stored position, and (update) changed fields; hints about input without effect, so that
     # an agent does not have to render the board to learn what was stored.
     details: list[dict] = field(default_factory=list)
@@ -80,18 +89,29 @@ def _points(pts, kind: str, path: str) -> list:
         raise EditError(f"{path}.points", f"points must be a list of points {POINT_FORMAT[kind]}")
     out = []
     for j, p in enumerate(pts):
-        ok = isinstance(p, list) and all(finite_number(v) for v in p) and (
-            len(p) == 2 or (kind == "freehand" and len(p) == 3 and 0 <= p[2] <= 1))
+        ok = (
+            isinstance(p, list)
+            and all(finite_number(v) for v in p)
+            and (len(p) == 2 or (kind == "freehand" and len(p) == 3 and 0 <= p[2] <= 1))
+        )
         if not ok:
-            raise EditError(f"{path}.points[{j}]", f"expected {POINT_FORMAT[kind]} (coordinates relative to x, y), "
-                            f"got {kind_of(p)}")
+            raise EditError(
+                f"{path}.points[{j}]",
+                f"expected {POINT_FORMAT[kind]} (coordinates relative to x, y), got {kind_of(p)}",
+            )
         out.append([*p, DEFAULT_PRESSURE] if kind == "freehand" and len(p) == 2 else list(p))
     return out
 
 
 def detail(el: dict, changed=None) -> dict:
-    d = {"id": el["id"], "type": el["type"], "x": el.get("x"), "y": el.get("y"), "width": el.get("width"),
-         "height": el.get("height")}
+    d = {
+        "id": el["id"],
+        "type": el["type"],
+        "x": el.get("x"),
+        "y": el.get("y"),
+        "width": el.get("width"),
+        "height": el.get("height"),
+    }
     if changed is not None:
         d["changed"] = sorted(changed)
     return d
@@ -104,8 +124,10 @@ def _really_changed(old: dict, new: dict, fields) -> list[str]:
 
 def _fill_hint(el: dict) -> str | None:
     if el["type"] in NO_FILL and (el.get("style") or {}).get("fill", {}).get("color"):
-        return (f"Element {el['id']} ({el['type']}): fill is not drawn for line and freehand, nor for arrow, text, "
-                "and image (stored, without effect); use rectangle, ellipse, or diamond for filled areas.")
+        return (
+            f"Element {el['id']} ({el['type']}): fill is not drawn for line and freehand, nor for arrow, text, "
+            "and image (stored, without effect); use rectangle, ellipse, or diamond for filled areas."
+        )
     return None
 
 
@@ -114,11 +136,15 @@ def _moved_hint(el: dict, spec: dict) -> str | None:
     if el["type"] not in LINEAR or not isinstance(spec.get("points"), list):
         return None
     gx, gy = spec.get("x", 0), spec.get("y", 0)
-    if not (finite_number(gx) and finite_number(gy)) or (abs(el["x"] - gx) < 0.01 and abs(el["y"] - gy) < 0.01):
+    if not (finite_number(gx) and finite_number(gy)) or (
+        abs(el["x"] - gx) < 0.01 and abs(el["y"] - gy) < 0.01
+    ):
         return None
-    return (f"Element {el['id']} ({el['type']}): stored with x {el['x']:g}, y {el['y']:g} (top left corner of the "
-            f"points, given was {gx:g}, {gy:g}); points are shifted accordingly. Later changes of x, y refer to this "
-            "position.")
+    return (
+        f"Element {el['id']} ({el['type']}): stored with x {el['x']:g}, y {el['y']:g} (top left corner of the "
+        f"points, given was {gx:g}, {gy:g}); points are shifted accordingly. Later changes of x, y refer to this "
+        "position."
+    )
 
 
 # --- Read -------------------------------------------------------------------------------------------------------
@@ -162,8 +188,10 @@ def to_local(el: dict, bx: float, by: float) -> tuple[float, float]:
     cx, cy = el["x"] + el["width"] / 2, el["y"] + el["height"] / 2
     a = -(el.get("angle") or 0)
     dx, dy = bx - cx, by - cy
-    return (dx * math.cos(a) - dy * math.sin(a) + el["width"] / 2,
-            dx * math.sin(a) + dy * math.cos(a) + el["height"] / 2)
+    return (
+        dx * math.cos(a) - dy * math.sin(a) + el["width"] / 2,
+        dx * math.sin(a) + dy * math.cos(a) + el["height"] / 2,
+    )
 
 
 def to_world(el: dict, lx: float, ly: float) -> tuple[float, float]:
@@ -207,8 +235,13 @@ def normalize_points(abs_points: list[list[float]]) -> dict:
     xs = [p[0] for p in abs_points]
     ys = [p[1] for p in abs_points]
     x, y = min(xs), min(ys)
-    return {"x": _r2(x), "y": _r2(y), "width": _r2(max(xs) - x), "height": _r2(max(ys) - y),
-            "points": [[_r2(p[0] - x), _r2(p[1] - y), *p[2:]] for p in abs_points]}
+    return {
+        "x": _r2(x),
+        "y": _r2(y),
+        "width": _r2(max(xs) - x),
+        "height": _r2(max(ys) - y),
+        "points": [[_r2(p[0] - x), _r2(p[1] - y), *p[2:]] for p in abs_points],
+    }
 
 
 def arrow_geometry(abs_points: list[list[float]]) -> dict:
@@ -235,8 +268,13 @@ def follow_arrows(els: dict[str, dict], changed: set[str]) -> dict[str, dict]:
     for el in els.values():
         if el["type"] != "arrow" or len(el.get("points") or []) < 2:
             continue
-        ends = [end for end in ("start", "end")
-                if (b := el.get(f"{end}Binding")) and b["elementId"] in changed and b["elementId"] in els]
+        ends = [
+            end
+            for end in ("start", "end")
+            if (b := el.get(f"{end}Binding"))
+            and b["elementId"] in changed
+            and b["elementId"] in els
+        ]
         if not ends:
             continue
         pts = world_points(el)
@@ -244,8 +282,10 @@ def follow_arrows(els: dict[str, dict], changed: set[str]) -> dict[str, dict]:
             b = el[f"{end}Binding"]
             shape = els[b["elementId"]]
             i = 0 if end == "start" else len(pts) - 1
-            pts[i] = [*to_world(shape, b["anchor"][0] * shape["width"], b["anchor"][1] * shape["height"]),
-                      *pts[i][2:]]
+            pts[i] = [
+                *to_world(shape, b["anchor"][0] * shape["width"], b["anchor"][1] * shape["height"]),
+                *pts[i][2:],
+            ]
         for end in ends:
             b = el[f"{end}Binding"]
             pts = snap_end(els[b["elementId"]], b["anchor"], pts, end)
@@ -281,7 +321,9 @@ def check(el: dict, path: str) -> None:
     found = violations(el)
     if found:  # the first violation is the one reported
         where, what = found[0]
-        if what == "not_finite":  # NaN, infinity, or an integer too large for a float, wherever it is
+        if (
+            what == "not_finite"
+        ):  # NaN, infinity, or an integer too large for a float, wherever it is
             raise EditError(path + _place(where), "numbers must be finite")
         raise EditError(path + _place(where), f"outside the limits of the format ({what})")
     if element_valid(el):
@@ -289,8 +331,12 @@ def check(el: dict, path: str) -> None:
     errors = list(element_validator().iter_errors(el))
     if errors:
         # As in the import: "unevaluated" only follows from the actual error of a part.
-        primary = [e for e in errors if e.validator != "unevaluatedProperties"
-                   and not any(c.validator == "unevaluatedProperties" for c in (e.context or []))] or errors
+        primary = [
+            e
+            for e in errors
+            if e.validator != "unevaluatedProperties"
+            and not any(c.validator == "unevaluatedProperties" for c in (e.context or []))
+        ] or errors
         err = deepest_error(jsonschema.exceptions.best_match(primary))
         where, rule = _schema_rule(err)
         raise EditError(path + _place(where), rule)
@@ -331,13 +377,26 @@ def _place(parts) -> str:
     return out
 
 
-_TYPES = {"string": "a string", "number": "a number", "integer": "an integer", "object": "an object",
-          "array": "a list", "boolean": "true or false", "null": "null"}
+_TYPES = {
+    "string": "a string",
+    "number": "a number",
+    "integer": "an integer",
+    "object": "an object",
+    "array": "a list",
+    "boolean": "true or false",
+    "null": "null",
+}
 # Rules of the schema with a limit, by keyword of the schema
-_LIMITS = {"minimum": "must be at least {}", "maximum": "must be at most {}",
-           "exclusiveMinimum": "must be greater than {}", "exclusiveMaximum": "must be less than {}",
-           "minLength": "must have at least {} characters", "maxLength": "must have at most {} characters",
-           "minItems": "must have at least {} items", "maxItems": "must have at most {} items"}
+_LIMITS = {
+    "minimum": "must be at least {}",
+    "maximum": "must be at most {}",
+    "exclusiveMinimum": "must be greater than {}",
+    "exclusiveMaximum": "must be less than {}",
+    "minLength": "must have at least {} characters",
+    "maxLength": "must have at most {} characters",
+    "minItems": "must have at least {} items",
+    "maxItems": "must have at most {} items",
+}
 
 
 def _schema_rule(err: jsonschema.ValidationError) -> tuple[list, str]:
@@ -349,8 +408,12 @@ def _schema_rule(err: jsonschema.ValidationError) -> tuple[list, str]:
     got = f" (got {kind_of(err.instance)})"
     match err.validator:
         case "required":
-            missing = [n for n in expected if isinstance(err.instance, dict) and n not in err.instance]
-            return (where + missing[:1], "is required") if missing else (where, "a field is missing")
+            missing = [
+                n for n in expected if isinstance(err.instance, dict) and n not in err.instance
+            ]
+            return (
+                (where + missing[:1], "is required") if missing else (where, "a field is missing")
+            )
         case "type":
             kinds = expected if isinstance(expected, list) else [expected]
             return where, "must be " + " or ".join(_TYPES.get(k, str(k)) for k in kinds) + got
@@ -365,13 +428,21 @@ def _schema_rule(err: jsonschema.ValidationError) -> tuple[list, str]:
         case "additionalProperties" | "unevaluatedProperties":
             # A field of the format that does not belong here (for example fontSize on a rectangle) is named: it is
             # a name of the format, not a value of the call. Any other key is not.
-            named = sorted(k for k in err.instance if isinstance(k, str) and k in _field_names()
-                           and repr(k) in err.message) if isinstance(err.instance, dict) else []
+            named = (
+                sorted(
+                    k
+                    for k in err.instance
+                    if isinstance(k, str) and k in _field_names() and repr(k) in err.message
+                )
+                if isinstance(err.instance, dict)
+                else []
+            )
             if named:
                 return where, f"{named[0]} is not allowed here"
             fields = sorted(err.schema.get("properties") or ())
-            return where, "has a field that is not allowed" + (f" (the fields are {', '.join(fields)})" if fields
-                                                                  else "")
+            return where, "has a field that is not allowed" + (
+                f" (the fields are {', '.join(fields)})" if fields else ""
+            )
         case kind if kind in _LIMITS:
             return where, _LIMITS[kind].format(expected) + got
     return where, "is invalid" + got
@@ -384,7 +455,9 @@ def _style(raw, base: dict, path: str) -> dict:
         raise EditError(path, "style must be an object")
     unknown = set(raw) - set(STYLE_KEYS)
     if unknown:
-        raise EditError(path, f"unknown style property (the properties are {', '.join(STYLE_KEYS)})")
+        raise EditError(
+            path, f"unknown style property (the properties are {', '.join(STYLE_KEYS)})"
+        )
     style = {**json.loads(json.dumps(base)), **{k: v for k, v in raw.items() if k != "fill"}}
     if "fill" in raw:
         fill = raw["fill"]
@@ -416,9 +489,29 @@ def _label(raw, path: str):
 # --- Create -----------------------------------------------------------------------------------------------------
 
 
-CREATE_FIELDS = {"id", "type", "x", "y", "width", "height", "angle", "z", "groupIds", "style", "seed", "label",
-                 "text", "fontSize", "textAlign", "points", "startBinding", "endBinding", "startArrowhead",
-                 "endArrowhead", "imageId"}
+CREATE_FIELDS = {
+    "id",
+    "type",
+    "x",
+    "y",
+    "width",
+    "height",
+    "angle",
+    "z",
+    "groupIds",
+    "style",
+    "seed",
+    "label",
+    "text",
+    "fontSize",
+    "textAlign",
+    "points",
+    "startBinding",
+    "endBinding",
+    "startArrowhead",
+    "endArrowhead",
+    "imageId",
+}
 
 
 def _resolve(binding, refs: dict[str, str], path: str):
@@ -441,15 +534,20 @@ def _bind_target(els: dict[str, dict], binding: dict, path: str) -> dict:
     if shape["type"] not in SHAPES:
         raise EditError(f"{path}.elementId", "arrows bind only to a rectangle, ellipse, or diamond")
     a = binding["anchor"]
-    if not (isinstance(a, list) and len(a) == 2 and all(finite_number(v) and 0 <= v <= 1 for v in a)):
+    if not (
+        isinstance(a, list) and len(a) == 2 and all(finite_number(v) and 0 <= v <= 1 for v in a)
+    ):
         raise EditError(f"{path}.anchor", "anchor must be [x, y] with values from 0 to 1")
     return shape
 
 
 def _snap_bound(el: dict, els: dict[str, dict], path: str, ends=("start", "end")) -> dict:
     """Put the bound ends of an arrow on the outline of the shape; without points it runs from shape to shape."""
-    bound = {end: _bind_target(els, el[f"{end}Binding"], f"{path}.{end}Binding")
-             for end in ends if el.get(f"{end}Binding")}
+    bound = {
+        end: _bind_target(els, el[f"{end}Binding"], f"{path}.{end}Binding")
+        for end in ends
+        if el.get(f"{end}Binding")
+    }
     if not bound:
         return el
     if el.get("points") and len(el["points"]) >= 2:
@@ -465,8 +563,9 @@ def _snap_bound(el: dict, els: dict[str, dict], path: str, ends=("start", "end")
     return {**el, **arrow_geometry(pts)}
 
 
-def _complete(spec: dict, els: dict[str, dict], refs: dict[str, str], z: float, images: set[str],
-              path: str) -> dict:
+def _complete(
+    spec: dict, els: dict[str, dict], refs: dict[str, str], z: float, images: set[str], path: str
+) -> dict:
     if not isinstance(spec, dict):
         raise EditError(path, "element must be an object")
     unknown = set(spec) - CREATE_FIELDS
@@ -515,15 +614,21 @@ def _complete(spec: dict, els: dict[str, dict], refs: dict[str, str], z: float, 
             pts = el["points"] = _points(pts, kind, path)
         if not isinstance(pts, list) or not pts:
             if kind != "arrow" or not (el.get("startBinding") or el.get("endBinding")):
-                raise EditError(f"{path}.points", f"points is missing (list of points {POINT_FORMAT[kind]})")
-        elif all(isinstance(p, list) and len(p) >= 2 and all(finite_number(v) for v in p) for p in pts):
+                raise EditError(
+                    f"{path}.points", f"points is missing (list of points {POINT_FORMAT[kind]})"
+                )
+        elif all(
+            isinstance(p, list) and len(p) >= 2 and all(finite_number(v) for v in p) for p in pts
+        ):
             el.setdefault("x", 0)
             el.setdefault("y", 0)
             el.setdefault("width", 0)
             el.setdefault("height", 0)
             el.update(normalize_points(world_points({**el, "angle": 0})))
     if kind == "image" and el.get("imageId") not in images:
-        raise EditError(f"{path}.imageId", "image is not in this board (upload it to the board first)")
+        raise EditError(
+            f"{path}.imageId", "image is not in this board (upload it to the board first)"
+        )
     return el
 
 
@@ -584,7 +689,9 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
     deleted: set[str] = set()
     old_xy: dict[str, tuple] = {}  # position before the change (hint about converted points)
     unbound: list[str] = []  # hints about released bindings
-    before = json.loads(json.dumps(els))  # state before the call: "changed" only names fields with a new value
+    before = json.loads(
+        json.dumps(els)
+    )  # state before the call: "changed" only names fields with a new value
     for i, patch in enumerate(patches):
         path = f"$.elements[{i}]"
         if not isinstance(patch, dict) or not isinstance(patch.get("id"), str):
@@ -597,7 +704,10 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
         seen.add(eid)
         unknown = set(patch) - UPDATE_FIELDS - {"type"}
         if unknown:
-            raise EditError(path, f"unknown field (the fields are {', '.join(sorted(UPDATE_FIELDS | {'type'}))})")
+            raise EditError(
+                path,
+                f"unknown field (the fields are {', '.join(sorted(UPDATE_FIELDS | {'type'}))})",
+            )
         old = els[eid]
         old_xy[eid] = (old.get("x", 0), old.get("y", 0))
         if "type" in patch and patch["type"] != old["type"]:
@@ -637,15 +747,28 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
             el["text"] = fields["text"] = text.replace("\r\n", "\n").replace("\r", "\n")
         # New text or new font size: the bounding box follows from the font. Otherwise a changed fontSize alone would
         # keep the old size, and a rendering limited to this element would cut off the text.
-        if (old["type"] == "text" and ("text" in patch or "fontSize" in patch) and "width" not in patch
-                and finite_number(el.get("fontSize")) and limits().font_size.ok(el["fontSize"])):
+        if (
+            old["type"] == "text"
+            and ("text" in patch or "fontSize" in patch)
+            and "width" not in patch
+            and finite_number(el.get("fontSize"))
+            and limits().font_size.ok(el["fontSize"])
+        ):
             size = measure_text(el["text"], el["fontSize"])
             el.update(size)
             fields.update(size)
         if old["type"] in LINEAR and "points" in patch:
             el["points"] = fields["points"] = _points(patch["points"], old["type"], path)
-        if old["type"] in LINEAR and "points" in patch and isinstance(el.get("points"), list) and el["points"] and all(
-                isinstance(p, list) and len(p) >= 2 and all(finite_number(v) for v in p) for p in el["points"]):
+        if (
+            old["type"] in LINEAR
+            and "points" in patch
+            and isinstance(el.get("points"), list)
+            and el["points"]
+            and all(
+                isinstance(p, list) and len(p) >= 2 and all(finite_number(v) for v in p)
+                for p in el["points"]
+            )
+        ):
             norm = normalize_points(world_points({**el, "angle": 0}))
             el.update(norm)
             fields.update(norm)
@@ -666,9 +789,11 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
             if b and key not in changes[eid] and b["elementId"] not in changed_geometry:
                 el[key] = None
                 changes[eid][key] = None
-                unbound.append(f"Arrow {eid}: {key} released because the arrow was moved without its shape "
-                               f"{b['elementId']} (to keep it, move the shape or set the binding again in the same "
-                               "call).")
+                unbound.append(
+                    f"Arrow {eid}: {key} released because the arrow was moved without its shape "
+                    f"{b['elementId']} (to keep it, move the shape or set the binding again in the same "
+                    "call)."
+                )
     # Newly set bindings: put the ends on the shape.
     for i, patch in enumerate(patches):
         eid = patch["id"]
@@ -682,14 +807,20 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
             changes[eid].update(geo)
     # Bound arrows follow changed shapes.
     shapes_moved = {eid for eid in changed_geometry if els[eid]["type"] in SHAPES}
-    for arrow_id, geo in follow_arrows({k: v for k, v in els.items() if k not in deleted}, shapes_moved).items():
+    for arrow_id, geo in follow_arrows(
+        {k: v for k, v in els.items() if k not in deleted}, shapes_moved
+    ).items():
         els[arrow_id].update(geo)
         changes.setdefault(arrow_id, {}).update(geo)
     for i, patch in enumerate(patches):
         eid = patch["id"]
         if eid not in deleted:
             check(els[eid], f"$.elements[{i}]")
-            if els[eid]["type"] == "image" and "imageId" in patch and els[eid]["imageId"] not in images:
+            if (
+                els[eid]["type"] == "image"
+                and "imageId" in patch
+                and els[eid]["imageId"] not in images
+            ):
                 raise EditError(f"$.elements[{i}].imageId", "image is not in this board")
     for arrow_id in changes:
         if arrow_id not in seen:
@@ -707,18 +838,27 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
         if eid in deleted:
             result.details.append({"id": eid, "type": els[eid]["type"], "deleted": True})
             continue
-        result.details.append(detail(els[eid], _really_changed(before[eid], els[eid], changes[eid])))
+        result.details.append(
+            detail(els[eid], _really_changed(before[eid], els[eid], changes[eid]))
+        )
         if "style" in patch and (hint := _fill_hint(els[eid])):
             result.hints.append(hint)
         if "points" in patch:
-            given = {"x": patch.get("x", old_xy[eid][0]), "y": patch.get("y", old_xy[eid][1]),
-                     "points": patch["points"]}
+            given = {
+                "x": patch.get("x", old_xy[eid][0]),
+                "y": patch.get("y", old_xy[eid][1]),
+                "points": patch["points"],
+            }
             if hint := _moved_hint(els[eid], given):
                 result.hints.append(hint)
     for eid in changes:
         if eid not in seen and eid not in deleted:
-            result.details.append({**detail(els[eid], _really_changed(before[eid], els[eid], changes[eid])),
-                                   "followed": True})
+            result.details.append(
+                {
+                    **detail(els[eid], _really_changed(before[eid], els[eid], changes[eid])),
+                    "followed": True,
+                }
+            )
     last = next((p["id"] for p in reversed(patches) if p["id"] not in deleted), None)
     result.focus = center(els[last]) if last else center(els[patches[-1]["id"]])
     return result

@@ -38,7 +38,9 @@ def parse_networks(entries: Iterable[str]) -> tuple[Network, ...]:
 def normalized(entries: Iterable[str]) -> list[str]:
     """`trusted_proxies` in a canonical spelling (a single address without /32 or /128); raises ValueError like
     parse_networks."""
-    return [str(n.network_address) if n.num_addresses == 1 else str(n) for n in parse_networks(entries)]
+    return [
+        str(n.network_address) if n.num_addresses == 1 else str(n) for n in parse_networks(entries)
+    ]
 
 
 def parse_address(value: str) -> Address | None:
@@ -49,7 +51,7 @@ def parse_address(value: str) -> Address | None:
     value = value.strip()
     if value.startswith("["):
         end = value.find("]")
-        rest = value[end + 1:] if end != -1 else ""
+        rest = value[end + 1 :] if end != -1 else ""
         if end == -1 or (rest and not (rest.startswith(":") and rest[1:].isdigit())):
             return None
         value = value[1:end]
@@ -70,7 +72,9 @@ def trusted(address: Address, networks: tuple[Network, ...]) -> bool:
     return any(address in network for network in networks)
 
 
-def client_address(peer: Address, forwarded_for: list[str], networks: tuple[Network, ...]) -> Address:
+def client_address(
+    peer: Address, forwarded_for: list[str], networks: tuple[Network, ...]
+) -> Address:
     """The client behind a chain of proxies, for a connection from the trusted proxy `peer`.
 
     X-Forwarded-For lists the addresses a request came through, the client first: every proxy appends the address it
@@ -111,7 +115,9 @@ def forward(scope: dict, networks: tuple[Network, ...]) -> None:
         if address != peer:
             scope["client"] = (str(address), 0)
     if proto in ("http", "https"):
-        scope["scheme"] = proto if scope["type"] == "http" else {"http": "ws", "https": "wss"}[proto]
+        scope["scheme"] = (
+            proto if scope["type"] == "http" else {"http": "ws", "https": "wss"}[proto]
+        )
 
 
 class ForwardedHeaders:

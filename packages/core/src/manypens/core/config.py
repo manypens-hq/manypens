@@ -41,7 +41,9 @@ from .resources import static_dir
 SECRETS = ("database_url", "secret_key", "smtp_password")
 PLACEHOLDER = re.compile(r"<[^>]*>|change.?me", re.I)
 SECRET_KEY_MIN = 32
-DEFAULT_DATABASE_FILE = "manypens.sqlite3"  # in the data directory, used when no database URL is given
+DEFAULT_DATABASE_FILE = (
+    "manypens.sqlite3"  # in the data directory, used when no database URL is given
+)
 CONFIG_FILE = "manypens.toml"  # in the data directory
 EMPTY_DATA_DIR = "MP_DATA_DIR is empty (leave it out for the default data directory)"
 APP_NAME = "manypens"  # name of the default data directory
@@ -79,7 +81,9 @@ def default_data_dir() -> Path:
         return Path.home() / "Library" / "Application Support" / APP_NAME
     xdg = os.environ.get("XDG_DATA_HOME")
     # The XDG specification: a relative path is invalid and is ignored.
-    return (Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".local" / "share") / APP_NAME
+    return (
+        Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".local" / "share"
+    ) / APP_NAME
 
 
 def config_file(data_dir: Path | str) -> Path:
@@ -99,8 +103,10 @@ def secret_problems(values: dict) -> list[str]:
     key = values.get("secret_key") or ""
     if not key:
         where = config_file(values.get("data_dir") or default_data_dir())
-        out.append(f"MP_SECRET_KEY is missing (or MP_SECRET_KEY_FILE, or secret_key in {where}); `manypens init` "
-                   "creates the data directory with a configuration file that holds a generated secret")
+        out.append(
+            f"MP_SECRET_KEY is missing (or MP_SECRET_KEY_FILE, or secret_key in {where}); `manypens init` "
+            "creates the data directory with a configuration file that holds a generated secret"
+        )
     else:
         problem = secret_key_problem("MP_SECRET_KEY", key)
         if problem:
@@ -129,28 +135,38 @@ def database_url_problem(name: str, url: str) -> str | None:
     try:
         parsed = make_url(url)
     except ArgumentError:
-        return (f"{name} is not a database URL (examples: sqlite:///path/to/manypens.sqlite3, "
-                "postgresql+psycopg://user:password@host:5432/database)")
+        return (
+            f"{name} is not a database URL (examples: sqlite:///path/to/manypens.sqlite3, "
+            "postgresql+psycopg://user:password@host:5432/database)"
+        )
     if parsed.drivername == "postgres" or parsed.drivername.startswith("postgres+"):
-        return (f"{name} starts with postgres://, which is not a database type SQLAlchemy knows; for PostgreSQL "
-                "the URL starts with postgresql+psycopg://")
+        return (
+            f"{name} starts with postgres://, which is not a database type SQLAlchemy knows; for PostgreSQL "
+            "the URL starts with postgresql+psycopg://"
+        )
     if _missing_postgresql_driver(url):
-        return (f'{name} names a PostgreSQL database, but the PostgreSQL driver is not installed: install ManyPens '
-                'with the extra "manypens[postgres]" (see PostgreSQL in the installation documentation) and use a '
-                "URL that starts with postgresql+psycopg://")
+        return (
+            f"{name} names a PostgreSQL database, but the PostgreSQL driver is not installed: install ManyPens "
+            'with the extra "manypens[postgres]" (see PostgreSQL in the installation documentation) and use a '
+            "URL that starts with postgresql+psycopg://"
+        )
     try:
         dialect = parsed.get_dialect()
     except NoSuchModuleError:
-        return (f"{name} names a database type SQLAlchemy does not know ({parsed.drivername}); ManyPens works with "
-                "sqlite:/// and postgresql+psycopg://")
+        return (
+            f"{name} names a database type SQLAlchemy does not know ({parsed.drivername}); ManyPens works with "
+            "sqlite:/// and postgresql+psycopg://"
+        )
     # A type SQLAlchemy knows, but whose driver is not installed (mysql://, mssql://, ...), would fail only when the
     # database is opened, with a traceback. SQLite and psycopg are looked for above without importing them.
     if parsed.get_backend_name() != "sqlite" and parsed.drivername != "postgresql+psycopg":
         try:
             dialect.import_dbapi()
         except ImportError:
-            return (f"{name} names a database type whose driver is not installed ({parsed.drivername}); ManyPens "
-                    "works with sqlite:/// and postgresql+psycopg://")
+            return (
+                f"{name} names a database type whose driver is not installed ({parsed.drivername}); ManyPens "
+                "works with sqlite:/// and postgresql+psycopg://"
+            )
     return None
 
 
@@ -179,14 +195,18 @@ class _SecretFiles(PydanticBaseSettingsSource):
                 try:
                     out[field] = Path(path).read_text(encoding="utf-8").strip()
                 except OSError as exc:
-                    raise ConfigError(f"{env}_FILE: cannot read file {path} ({exc.strerror})") from None
+                    raise ConfigError(
+                        f"{env}_FILE: cannot read file {path} ({exc.strerror})"
+                    ) from None
         return out
 
 
 class _ConfigFile(PydanticBaseSettingsSource):
     """manypens.toml in the data directory; the data directory comes from the sources before it or is the default."""
 
-    def __init__(self, settings_cls: type[BaseSettings], *before: PydanticBaseSettingsSource) -> None:
+    def __init__(
+        self, settings_cls: type[BaseSettings], *before: PydanticBaseSettingsSource
+    ) -> None:
         super().__init__(settings_cls)
         self.before = before
 
@@ -217,21 +237,33 @@ def read_config_file(path: Path) -> dict[str, Any]:
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from None
     if "data_dir" in values:
-        raise ConfigError(f"{path}: data_dir cannot be set in the configuration file, which is in the data "
-                          "directory itself; use --data-dir or MP_DATA_DIR")
+        raise ConfigError(
+            f"{path}: data_dir cannot be set in the configuration file, which is in the data "
+            "directory itself; use --data-dir or MP_DATA_DIR"
+        )
     unknown = sorted(set(values) - set(Settings.model_fields))
     if unknown:
         known = ", ".join(sorted(set(Settings.model_fields) - {"data_dir"}))
-        raise ConfigError(f"{path}: unknown setting{'s' if len(unknown) > 1 else ''} {', '.join(unknown)} "
-                          f"(known settings: {known})")
+        raise ConfigError(
+            f"{path}: unknown setting{'s' if len(unknown) > 1 else ''} {', '.join(unknown)} "
+            f"(known settings: {known})"
+        )
     name = f"secret_key in {path}"
     key = values.get("secret_key")
-    problem = (f"{name} is not a string" if key is not None and not isinstance(key, str) else
-               secret_key_problem(name, key) if key is not None else None)
+    problem = (
+        f"{name} is not a string"
+        if key is not None and not isinstance(key, str)
+        else secret_key_problem(name, key)
+        if key is not None
+        else None
+    )
     url = values.get("database_url")
     if url is not None:
-        problem = problem or (f"database_url in {path} is not a string" if not isinstance(url, str) else
-                              database_url_problem(f"database_url in {path}", url))
+        problem = problem or (
+            f"database_url in {path} is not a string"
+            if not isinstance(url, str)
+            else database_url_problem(f"database_url in {path}", url)
+        )
     if problem:
         raise ConfigError(f"Configuration incomplete: {problem}")
     return values
@@ -338,21 +370,29 @@ class Settings(BaseSettings):
     # and failed requests to the token and revocation endpoints are limited per client address.
     oauth: bool = True
     oauth_redirect_uris: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: list(DEFAULT_OAUTH_REDIRECT_URIS))
+        default_factory=lambda: list(DEFAULT_OAUTH_REDIRECT_URIS)
+    )
     oauth_register_max: int = Field(10, ge=1)
     oauth_register_window_seconds: float = Field(3600, gt=0)
     oauth_token_max: int = Field(60, ge=1)
     oauth_token_window_seconds: float = Field(60, gt=0)
 
     @classmethod
-    def settings_customise_sources(cls, settings_cls: type[BaseSettings], init_settings: PydanticBaseSettingsSource,
-                                   env_settings: PydanticBaseSettingsSource,
-                                   dotenv_settings: PydanticBaseSettingsSource,
-                                   file_secret_settings: PydanticBaseSettingsSource,
-                                   ) -> tuple[PydanticBaseSettingsSource, ...]:
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
         # The secret files come before the variables, but only give a value where the variable is not set (or empty).
-        return (init_settings, _SecretFiles(settings_cls), env_settings,
-                _ConfigFile(settings_cls, init_settings, env_settings))
+        return (
+            init_settings,
+            _SecretFiles(settings_cls),
+            env_settings,
+            _ConfigFile(settings_cls, init_settings, env_settings),
+        )
 
     @model_validator(mode="before")
     @classmethod
@@ -395,7 +435,9 @@ class Settings(BaseSettings):
                 continue
             problem = redirect_uri_problem(uri)
             if problem:
-                raise ValueError(f"{uri!r} cannot be allowed as a redirect URI: {problem} ({REDIRECT_URI_TEXT})")
+                raise ValueError(
+                    f"{uri!r} cannot be allowed as a redirect URI: {problem} ({REDIRECT_URI_TEXT})"
+                )
             if uri not in uris:
                 uris.append(uri)
         return uris
@@ -419,7 +461,9 @@ class Settings(BaseSettings):
         names = []
         for entry in value:
             if not isinstance(entry, str) or not PROVIDER.fullmatch(entry.strip()):
-                raise ValueError(f"{entry!r} is not the name of a receiver of events ({PROVIDER_TEXT})")
+                raise ValueError(
+                    f"{entry!r} is not the name of a receiver of events ({PROVIDER_TEXT})"
+                )
             if entry.strip() in names:
                 raise ValueError(f"the receiver {entry.strip()} is named twice")
             names.append(entry.strip())
@@ -443,8 +487,10 @@ class Settings(BaseSettings):
         return self
 
 
-REDIRECT_URI_TEXT = ("https://host/path, or http://127.0.0.1/path, http://localhost/path, or http://[::1]/path, "
-                     "with or without a port")
+REDIRECT_URI_TEXT = (
+    "https://host/path, or http://127.0.0.1/path, http://localhost/path, or http://[::1]/path, "
+    "with or without a port"
+)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
@@ -498,9 +544,12 @@ def load_settings(**given: Any) -> Settings:
     try:
         return Settings(**given)
     except ValidationError as exc:
-        parts = [e["msg"].removeprefix("Value error, ") if not e.get("loc") else
-                 f"{_source(str(e['loc'][0]), given)}: {e['msg'].removeprefix('Value error, ')}"
-                 for e in exc.errors()]
+        parts = [
+            e["msg"].removeprefix("Value error, ")
+            if not e.get("loc")
+            else f"{_source(str(e['loc'][0]), given)}: {e['msg'].removeprefix('Value error, ')}"
+            for e in exc.errors()
+        ]
         raise ConfigError("; ".join(parts)) from None
 
 

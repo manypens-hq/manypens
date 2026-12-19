@@ -70,7 +70,9 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
             auth.ensure_setup_key(engine)
         # Ended sessions, reset links, and invitations are removed at the start and then regularly; with another
         # authentication than the password every reset link has ended (manypens.core.cleanup)
-        ended = cleanup.running(app.state.sessionmaker, password_sign_in=settings.auth == auth.BUILT_IN_SIGN_IN)
+        ended = cleanup.running(
+            app.state.sessionmaker, password_sign_in=settings.auth == auth.BUILT_IN_SIGN_IN
+        )
         # The pending work of password reset requests is done before the application stops
         async with mcp_server.running(app), ended, passwords.running():
             yield
@@ -81,16 +83,28 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
         # just stopped put back what they changed for them (an invitation): both within ANSWER_CANCELLED_S
         # Meanwhile the receivers of events get what still waits for them, up to events.DRAIN_S, after a stop signal
         # only until the end of the process (Bus.stop_limit)
-        await asyncio.gather(app.state.connections.answered(), mail.wait_settled(shutdown.ANSWER_CANCELLED_S),
-                             asyncio.to_thread(app.state.events.close))
+        await asyncio.gather(
+            app.state.connections.answered(),
+            mail.wait_settled(shutdown.ANSWER_CANCELLED_S),
+            asyncio.to_thread(app.state.events.close),
+        )
         engine.dispose()
 
-    app = FastAPI(title="ManyPens", version=__version__, docs_url=None, redoc_url=None,
-                  openapi_url=None, lifespan=lifespan)
+    app = FastAPI(
+        title="ManyPens",
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
     # The account of a session cookie, as the API limit remembers it; signing out forgets it (manypens.core.auth)
     app.state.session_accounts = ratelimit.SessionAccounts()
-    app.add_middleware(ratelimit.ApiRateLimit, exempt=registry.exemptions(tools),
-                       accounts=app.state.session_accounts)
+    app.add_middleware(
+        ratelimit.ApiRateLimit,
+        exempt=registry.exemptions(tools),
+        accounts=app.state.session_accounts,
+    )
     app.add_middleware(headers.SecurityHeaders, https=settings.base_url.startswith("https://"))
     app.add_middleware(StripApiSlash)
     app.add_middleware(HeadLikeGet)
@@ -106,8 +120,11 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     app.add_middleware(proxy.ForwardedHeaders, trusted=settings.trusted_proxies)
     app.state.settings = settings
     if not smtp_configured(settings):
-        log.info("No SMTP server is configured (MP_SMTP_HOST, or smtp_host in %s): the links of invitations and "
-                 "password resets are written to this log instead of being mailed", CONFIG_FILE)
+        log.info(
+            "No SMTP server is configured (MP_SMTP_HOST, or smtp_host in %s): the links of invitations and "
+            "password resets are written to this log instead of being mailed",
+            CONFIG_FILE,
+        )
     app.state.auth = chosen.auth
     app.state.images = chosen.images
     app.state.quotas = quotas.Quotas(chosen.quota)
@@ -125,7 +142,9 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     app.state.admin_log = adminlog.AdminLog(app.state.sessionmaker)
     app.state.events = events.Bus(
         (*events.CORE_EVENTS, *(event_type for tool in tools for event_type in tool.event_types)),
-        chosen.sinks, immediate=(app.state.admin_log,))
+        chosen.sinks,
+        immediate=(app.state.admin_log,),
+    )
     # `manypens serve` names the latest time its process ends once it begins to stop
     app.state.on_stop_limit = [app.state.events.stop_limit]
     # The platform (manypens.core) with its tools (manypens.core.registry): what they hold in the answers of the
@@ -154,7 +173,9 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         # Name only the affected fields and never echo the input (it may contain passwords).
         fields = sorted({str(e["loc"][-1]) for e in exc.errors() if e.get("loc")})
-        return JSONResponse({"detail": {"code": "validation_error", "fields": fields}}, status_code=422)
+        return JSONResponse(
+            {"detail": {"code": "validation_error", "fields": fields}}, status_code=422
+        )
 
     @app.get("/api/health")
     def health() -> JSONResponse:
@@ -170,8 +191,14 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
 
     # Also /api itself (and /api/, which StripApiSlash makes /api): a path of the API, never a page of the web
     # client
-    @app.api_route("/api", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
-    @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    @app.api_route(
+        "/api", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False
+    )
+    @app.api_route(
+        "/api/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        include_in_schema=False,
+    )
     def api_not_found(path: str = "") -> None:
         raise auth.error(404, "not_found")
 
@@ -181,8 +208,11 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
         """A realtime channel opened without a WebSocket upgrade (for example through a proxy that drops the Upgrade
         header): 426 with a code, not a page of the web client. The channels themselves are WebSocket routes, which a
         plain HTTP request never reaches. With Upgrade, the connection option `upgrade` as well (RFC 9110, 7.8)."""
-        return JSONResponse({"detail": {"code": "websocket_required"}}, status_code=426,
-                            headers={"Upgrade": "websocket", "Connection": "upgrade"})
+        return JSONResponse(
+            {"detail": {"code": "websocket_required"}},
+            status_code=426,
+            headers={"Upgrade": "websocket", "Connection": "upgrade"},
+        )
 
     @app.get("/.well-known/{path:path}", include_in_schema=False)
     def well_known(path: str) -> None:
@@ -191,14 +221,23 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
         raise HTTPException(status_code=404)
 
     dist = settings.web_dist
-    incomplete = [name for name, there in (("index.html", (dist / "index.html").is_file()),
-                                           ("assets/", (dist / "assets").is_dir())) if not there]
+    incomplete = [
+        name
+        for name, there in (
+            ("index.html", (dist / "index.html").is_file()),
+            ("assets/", (dist / "assets").is_dir()),
+        )
+        if not there
+    ]
     if not dist.is_dir():
         log.warning("The web interface is missing (no directory %s); only the API is served", dist)
     elif incomplete:
         # Without these files the web client cannot load; the API keeps working.
-        log.warning("The web interface in %s is incomplete (missing: %s); only the API is served", dist,
-                    ", ".join(incomplete))
+        log.warning(
+            "The web interface in %s is incomplete (missing: %s); only the API is served",
+            dist,
+            ", ".join(incomplete),
+        )
     elif dist.is_dir():
         app.mount("/assets", HashedFiles(directory=dist / "assets"), name="assets")
         index = dist / "index.html"
@@ -213,13 +252,21 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
             # path fails (500), raises, or finds nothing depending on the system and the version of Python (from
             # 3.14 on, is_file() answers False where it raised before, and the path would become a page of the web
             # client), so it is not found before it is resolved.
-            if ("\0" in path or len(path.encode()) > MAX_PATH_BYTES
-                    or any(len(part.encode()) > 255 for part in path.split("/"))):
+            if (
+                "\0" in path
+                or len(path.encode()) > MAX_PATH_BYTES
+                or any(len(part.encode()) > 255 for part in path.split("/"))
+            ):
                 raise HTTPException(status_code=404)
             try:
                 candidate = (dist / path).resolve()
-                found = bool(path) and candidate.is_file() and candidate.is_relative_to(dist.resolve())
-            except (OSError, ValueError):  # any other path the file system refuses (too long as a whole)
+                found = (
+                    bool(path) and candidate.is_file() and candidate.is_relative_to(dist.resolve())
+                )
+            except (
+                OSError,
+                ValueError,
+            ):  # any other path the file system refuses (too long as a whole)
                 raise HTTPException(status_code=404) from None
             if found:
                 return FileResponse(candidate, headers=NO_CACHE)
@@ -250,7 +297,10 @@ def workspace_pages(app: FastAPI, index: Path) -> None:
     for name in WORKSPACE_PAGES:
         for path in (f"/w/{{workspace_id:uuid}}/{name}", f"/w/{{workspace_id:uuid}}/{name}/"):
             app.add_api_route(path, page, methods=["GET", "HEAD"], include_in_schema=False)
-    for path in ("/w/{workspace_id:uuid}/members/{agent_id:uuid}", "/w/{workspace_id:uuid}/members/{agent_id:uuid}/"):
+    for path in (
+        "/w/{workspace_id:uuid}/members/{agent_id:uuid}",
+        "/w/{workspace_id:uuid}/members/{agent_id:uuid}/",
+    ):
         app.add_api_route(path, page, methods=["GET", "HEAD"], include_in_schema=False)
 
 
@@ -277,7 +327,11 @@ def first_line(exc: BaseException) -> str:
     in the log."""
     orig = getattr(exc, "orig", None)
     lines = str(orig if orig is not None else exc).strip().splitlines()
-    return f"{type(orig if orig is not None else exc).__name__}: {lines[0]}" if lines else type(exc).__name__
+    return (
+        f"{type(orig if orig is not None else exc).__name__}: {lines[0]}"
+        if lines
+        else type(exc).__name__
+    )
 
 
 class HeadLikeGet:
@@ -294,12 +348,18 @@ class HeadLikeGet:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or scope["method"] != "HEAD" or not like_get(scope.get("path", "")):
+        if (
+            scope["type"] != "http"
+            or scope["method"] != "HEAD"
+            or not like_get(scope.get("path", ""))
+        ):
             await self.app(scope, receive, send)
             return
 
         async def headers_only(message) -> None:
-            if message["type"] == "http.response.pathsend":  # a file the server would send by itself
+            if (
+                message["type"] == "http.response.pathsend"
+            ):  # a file the server would send by itself
                 message = {"type": "http.response.body", "body": b""}
             elif message["type"] == "http.response.body":
                 message = {**message, "body": b""}
@@ -331,4 +391,3 @@ class StripApiSlash:
             clean = path.rstrip("/")
             scope = dict(scope, path=clean, raw_path=clean.encode())
         await self.app(scope, receive, send)
-

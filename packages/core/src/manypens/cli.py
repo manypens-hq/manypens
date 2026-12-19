@@ -78,7 +78,9 @@ def data_dir_of(option: str | None) -> Path:
     """The data directory: the option, else MP_DATA_DIR, else the default of the platform. An empty option or an
     empty MP_DATA_DIR is an error: it would put the data in the current directory, away from manypens.toml."""
     if option is not None and not option.strip():
-        raise ConfigError("--data-dir is empty (leave it out for MP_DATA_DIR or the default data directory)")
+        raise ConfigError(
+            "--data-dir is empty (leave it out for MP_DATA_DIR or the default data directory)"
+        )
     env = os.environ.get("MP_DATA_DIR")
     if option is None and env is not None and not env.strip():
         raise ConfigError(EMPTY_DATA_DIR)
@@ -118,8 +120,12 @@ def check_writable(settings: Settings) -> None:
     is writable, and passes. A database given as a URI (sqlite:///file:...?uri=true, which may open it read-only on
     purpose) is left as it is. PostgreSQL refuses a connection without the rights up front."""
     url = make_url(settings.database_url)
-    if (url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:"
-            or url.database.startswith("file:")):
+    if (
+        url.get_backend_name() != "sqlite"
+        or not url.database
+        or url.database == ":memory:"
+        or url.database.startswith("file:")
+    ):
         return
     connection = sqlite3.connect(url.database, timeout=0, isolation_level=None)
     try:
@@ -148,8 +154,10 @@ def unreachable(settings: Settings, exc: OperationalError) -> str:
     if url.get_backend_name() == "sqlite":
         where = f"sqlite, file {url.database}"
     else:
-        where = f"{url.get_backend_name()} at {url.host or 'localhost'}:{url.port or 'default port'}, database " \
-                f"{url.database}"
+        where = (
+            f"{url.get_backend_name()} at {url.host or 'localhost'}:{url.port or 'default port'}, database "
+            f"{url.database}"
+        )
     lines = str(exc.orig if exc.orig is not None else exc).strip().splitlines()
     reason = lines[0] if lines else type(exc).__name__
     for secret in (settings.database_url, url.password):
@@ -167,17 +175,26 @@ def sqlite_owner_hint(settings: Settings, database: Path) -> str:
     write it. SQLite itself says only "unable to open database file" or "attempt to write a readonly database". Empty
     if everything that exists is in reach."""
     directory = database.parent
-    files = [database.with_name(database.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
+    files = [
+        database.with_name(database.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")
+    ]
     blocked = private.out_of_reach([directory, *files])
     if not blocked:
         return ""
     uid, gid = os.getuid(), os.getgid()
-    named = ", ".join(f"{path} (owner: user {owner}, mode {mode:04o})" for path, owner, mode in blocked)
+    named = ", ".join(
+        f"{path} (owner: user {owner}, mode {mode:04o})" for path, owner, mode in blocked
+    )
     hint = f". This process runs as the user {uid} and cannot read and write {named}. "
     if directory.resolve() == settings.data_dir.resolve():
-        return hint + (f"The data directory and everything in it have to belong to that user: "
-                       f"chown -R {uid}:{gid} {directory}")
-    return hint + f"They have to belong to that user: chown {uid}:{gid} {' '.join(str(path) for path, _, _ in blocked)}"
+        return hint + (
+            f"The data directory and everything in it have to belong to that user: "
+            f"chown -R {uid}:{gid} {directory}"
+        )
+    return (
+        hint
+        + f"They have to belong to that user: chown {uid}:{gid} {' '.join(str(path) for path, _, _ in blocked)}"
+    )
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -193,14 +210,22 @@ def cmd_init(args: argparse.Namespace) -> int:
     except OSError as exc:
         # A directory on the way to it that this process may not enter: it can neither see nor create the directory
         user = f" (this process runs as the user {os.getuid()})" if hasattr(os, "getuid") else ""
-        raise ConfigError(f"The data directory {data_dir} cannot be reached ({exc.strerror}). Every directory on the "
-                          f"way to it has to let the user who runs ManyPens enter it{user}.") from None
+        raise ConfigError(
+            f"The data directory {data_dir} cannot be reached ({exc.strerror}). Every directory on the "
+            f"way to it has to let the user who runs ManyPens enter it{user}."
+        ) from None
     if in_the_way:
         raise ConfigError(f"The data directory {data_dir} cannot be created: a file is in the way")
     try:
-        private.make_dir(data_dir)  # for the owner only; a directory that exists keeps its mode (see below)
+        private.make_dir(
+            data_dir
+        )  # for the owner only; a directory that exists keeps its mode (see below)
     except OSError as exc:
-        reason = "a file is in the way" if isinstance(exc, (FileExistsError, NotADirectoryError)) else exc.strerror
+        reason = (
+            "a file is in the way"
+            if isinstance(exc, (FileExistsError, NotADirectoryError))
+            else exc.strerror
+        )
         raise ConfigError(f"The data directory {data_dir} cannot be created ({reason})") from None
     path = config_file(data_dir)
     try:
@@ -209,8 +234,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         # Mostly a data directory of another user, such as one copied into the volume of a container without changing
         # its owner: this process may not look into it.
         user = f" (this process runs as the user {os.getuid()})" if hasattr(os, "getuid") else ""
-        raise ConfigError(f"{path} cannot be created or read ({exc.strerror}). The data directory and everything in "
-                          f"it have to belong to the user who runs ManyPens{user}.") from None
+        raise ConfigError(
+            f"{path} cannot be created or read ({exc.strerror}). The data directory and everything in "
+            f"it have to belong to the user who runs ManyPens{user}."
+        ) from None
     if created:
         print(f"Created {path} with a generated secret (readable only by you).")
     else:
@@ -221,20 +248,29 @@ def cmd_init(args: argparse.Namespace) -> int:
     if note := database_url_note(path):
         print(f"NOTE: {note}", file=sys.stderr)
     migrate_database(settings, print)
-    serve = "manypens serve" + (f" --data-dir {shlex.quote(str(data_dir))}" if args.data_dir else "")
+    serve = "manypens serve" + (
+        f" --data-dir {shlex.quote(str(data_dir))}" if args.data_dir else ""
+    )
     if setup_done(settings):
         # The setup key is gone once the first admin account exists; the server prints none any more.
-        print("\nThe first admin account exists.\n"
-              f"  Start the server ({serve}) and sign in at {settings.base_url.rstrip('/')}/")
+        print(
+            "\nThe first admin account exists.\n"
+            f"  Start the server ({serve}) and sign in at {settings.base_url.rstrip('/')}/"
+        )
         return 0
     # Without a base_url, the address comes from host and port as configured now; `serve --host/--port` may name
     # another one, which init cannot know.
-    elsewhere = "" if settings.base_url_given else \
-        "\n     (if you start the server with --host or --port, at that address instead)"
-    print("\nNext: create the first admin account.\n"
-          f"  1. Start the server: {serve}\n"
-          f"  2. Open {settings.base_url.rstrip('/')}/setup{elsewhere}\n"
-          "  3. Enter the setup key that the server prints at startup.")
+    elsewhere = (
+        ""
+        if settings.base_url_given
+        else "\n     (if you start the server with --host or --port, at that address instead)"
+    )
+    print(
+        "\nNext: create the first admin account.\n"
+        f"  1. Start the server: {serve}\n"
+        f"  2. Open {settings.base_url.rstrip('/')}/setup{elsewhere}\n"
+        "  3. Enter the setup key that the server prints at startup."
+    )
     return 0
 
 
@@ -245,13 +281,20 @@ def database_url_note(path: Path) -> str | None:
     # The settings read MP_DATABASE_URL without regard to case (mp_database_url counts as well), and
     # MP_DATABASE_URL_FILE only as it is written (manypens.core.config)
     direct = any(name.upper() == "MP_DATABASE_URL" and value for name, value in os.environ.items())
-    variable = ("MP_DATABASE_URL" if direct else
-                "MP_DATABASE_URL_FILE" if os.environ.get("MP_DATABASE_URL_FILE") else None)
+    variable = (
+        "MP_DATABASE_URL"
+        if direct
+        else "MP_DATABASE_URL_FILE"
+        if os.environ.get("MP_DATABASE_URL_FILE")
+        else None
+    )
     if variable is None or "database_url" in read_config_file(path):
         return None
-    return (f"The database comes from {variable}, and {path} names none: every later command (manypens migrate, "
-            f"manypens serve) needs {variable} as well, or set database_url in {path}. Without it, they use a new "
-            "SQLite database in the data directory.")
+    return (
+        f"The database comes from {variable}, and {path} names none: every later command (manypens migrate, "
+        f"manypens serve) needs {variable} as well, or set database_url in {path}. Without it, they use a new "
+        "SQLite database in the data directory."
+    )
 
 
 def setup_done(settings: Settings) -> bool:
@@ -333,15 +376,23 @@ def migrate_to(settings: Settings, args: argparse.Namespace) -> int:
                 said = "deletes nothing the earlier revision cannot keep"
             print(f"  {undo.revision}: {said}")
         if chosen.unchecked:
-            raise ConfigError(f"Going back over {', '.join(chosen.unchecked)} is refused: what it would delete "
-                              "cannot be checked. Nothing changed. Restore a backup from before the update instead.")
+            raise ConfigError(
+                f"Going back over {', '.join(chosen.unchecked)} is refused: what it would delete "
+                "cannot be checked. Nothing changed. Restore a backup from before the update instead."
+            )
         if chosen.losses and not args.discard:
-            raise ConfigError("Going back would delete data that the earlier revision cannot keep (listed above). "
-                              "Nothing changed. Restore a backup from before the update instead, or add --discard to "
-                              "delete it.")
-        print(f"Stop the server first and make a backup of the database: {backup_command(settings)}")
-        print("Afterwards, start the version of ManyPens that belongs to the revision: manypens serve and manypens "
-              "migrate of this version would migrate the database forward again.")
+            raise ConfigError(
+                "Going back would delete data that the earlier revision cannot keep (listed above). "
+                "Nothing changed. Restore a backup from before the update instead, or add --discard to "
+                "delete it."
+            )
+        print(
+            f"Stop the server first and make a backup of the database: {backup_command(settings)}"
+        )
+        print(
+            "Afterwards, start the version of ManyPens that belongs to the revision: manypens serve and manypens "
+            "migrate of this version would migrate the database forward again."
+        )
         if not confirmed(chain, args.yes):
             print("Nothing changed.")
             return 1
@@ -362,8 +413,11 @@ def backup_command(settings: Settings) -> str:
         database = str(url.database)
         return f"cp -p {shlex.quote(database)} {shlex.quote(database + '.backup')}"
     # The connection without its password, which pg_dump asks for or takes from ~/.pgpass
-    options = [f"{flag} {shlex.quote(str(value))}" for flag, value in
-               (("-h", url.host), ("-p", url.port), ("-U", url.username)) if value]
+    options = [
+        f"{flag} {shlex.quote(str(value))}"
+        for flag, value in (("-h", url.host), ("-p", url.port), ("-U", url.username))
+        if value
+    ]
     return f"(umask 077; pg_dump -Fc -f manypens.dump {' '.join([*options, shlex.quote(str(url.database))])})"
 
 
@@ -372,8 +426,10 @@ def confirmed(chain: str, yes: bool) -> bool:
     if yes:
         return True
     if not sys.stdin.isatty():
-        raise ConfigError("Going back needs a confirmation: run the command in a terminal, or add --yes. Nothing "
-                          "changed.")
+        raise ConfigError(
+            "Going back needs a confirmation: run the command in a terminal, or add --yes. Nothing "
+            "changed."
+        )
     try:
         answer = input(f"Type the name of the chain ({chain}) to go back: ")
     except EOFError:
@@ -396,10 +452,12 @@ def proxy_warning(settings: Settings) -> str | None:
     header are checked against the base URL."""
     if not settings.trusted_proxies or settings.base_url.startswith("https://"):
         return None
-    return (f"trusted_proxies is set, but the base URL is not https ({settings.base_url}): behind a reverse proxy, "
-            "ManyPens needs https and an https base_url. Browsers run the editor only on pages that came over https "
-            "(or from this machine), and agents that send an Origin header are checked against base_url. Set "
-            "base_url to the https address of the proxy.")
+    return (
+        f"trusted_proxies is set, but the base URL is not https ({settings.base_url}): behind a reverse proxy, "
+        "ManyPens needs https and an https base_url. Browsers run the editor only on pages that came over https "
+        "(or from this machine), and agents that send an Origin header are checked against base_url. Set "
+        "base_url to the https address of the proxy."
+    )
 
 
 def pool_warning(settings: Settings) -> str | None:
@@ -409,13 +467,17 @@ def pool_warning(settings: Settings) -> str | None:
     size = settings.database_pool_size
     if size >= REQUEST_THREADS:
         return None
-    text = (f"database_pool_size is {size}, less than the {REQUEST_THREADS} threads that handle requests: when writers "
-            "that wait for a lock hold every connection, the health check and reads wait behind them until a writer "
-            "is done.")
+    text = (
+        f"database_pool_size is {size}, less than the {REQUEST_THREADS} threads that handle requests: when writers "
+        "that wait for a lock hold every connection, the health check and reads wait behind them until a writer "
+        "is done."
+    )
     if make_url(settings.database_url).get_backend_name() == "sqlite":
         return f"{text} Set database_pool_size to {REQUEST_THREADS} or more; SQLite does not limit its connections."
-    return (f"{text} Give the PostgreSQL server more connections (max_connections), or put a connection pooler between "
-            f"ManyPens and PostgreSQL, and set database_pool_size to {REQUEST_THREADS} or more.")
+    return (
+        f"{text} Give the PostgreSQL server more connections (max_connections), or put a connection pooler between "
+        f"ManyPens and PostgreSQL, and set database_pool_size to {REQUEST_THREADS} or more."
+    )
 
 
 # The longest a stop (SIGINT, SIGTERM) takes, from the signal to the end of the process. Open WebSockets and streams of
@@ -469,8 +531,11 @@ def _server(config):
                     started()
             except Exception as exc:
                 settings = getattr(state, "settings", None)
-                reason = (unreachable(settings, exc) if isinstance(exc, OperationalError) and settings is not None
-                          else f"{type(exc).__name__}: {exc}")
+                reason = (
+                    unreachable(settings, exc)
+                    if isinstance(exc, OperationalError) and settings is not None
+                    else f"{type(exc).__name__}: {exc}"
+                )
                 log.error("The server did not start: %s", reason)
                 self.failed = True
                 self.should_exit = True
@@ -496,8 +561,12 @@ def _server(config):
             # Without an event loop (any more) to write it, the line is left out and the stop goes on as it is.
             with contextlib.suppress(RuntimeError):
                 asyncio.get_running_loop().call_soon_threadsafe(
-                    log.info, "Stop signal %s again: the server is stopping already and ends within %d s of the first "
-                    "one", signal.Signals(sig).name, SHUTDOWN_GRACE_S)
+                    log.info,
+                    "Stop signal %s again: the server is stopping already and ends within %d s of the first "
+                    "one",
+                    signal.Signals(sig).name,
+                    SHUTDOWN_GRACE_S,
+                )
 
         @contextlib.contextmanager
         def capture_signals(self):
@@ -540,7 +609,10 @@ def _server(config):
             if connections is not None:
                 ended = await connections.end()
                 if ended:
-                    log.info("Closed %d open connection(s) of browsers and agents (WebSockets, MCP streams)", ended)
+                    log.info(
+                        "Closed %d open connection(s) of browsers and agents (WebSockets, MCP streams)",
+                        ended,
+                    )
             # The time for running requests ends SHUTDOWN_GRACE_S - SHUTDOWN_END_S after the signal, whatever the stop
             # took until now (the next tick of uvicorn's loop, the closing of the WebSockets, its pause)
             left = began + SHUTDOWN_GRACE_S - SHUTDOWN_END_S - _UVICORN_PAUSE_S - time.monotonic()
@@ -554,8 +626,11 @@ def _server(config):
 def _working_threads() -> list:
     import threading
 
-    return [t for t in threading.enumerate()
-            if t is not threading.main_thread() and not t.daemon and t.is_alive()]
+    return [
+        t
+        for t in threading.enumerate()
+        if t is not threading.main_thread() and not t.daemon and t.is_alive()
+    ]
 
 
 def _end_threads(began: float | None, ignore_after: bool = False) -> None:
@@ -600,9 +675,12 @@ def _end_threads(began: float | None, ignore_after: bool = False) -> None:
             return
         if _noted:
             log.warning("Stop signal SIGINT again: the process ends now")
-        log.warning("The process ends without waiting for %d thread(s) that still work after the application has "
-                    "ended (%s): the work of cancelled requests, which is not done",
-                    len(left), ", ".join(sorted(t.name for t in left)))
+        log.warning(
+            "The process ends without waiting for %d thread(s) that still work after the application has "
+            "ended (%s): the work of cancelled requests, which is not done",
+            len(left),
+            ", ".join(sorted(t.name for t in left)),
+        )
         _exit_now()
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN if ignore_after else previous)
@@ -640,7 +718,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from .app import create_app
     from .core import auth
 
-    settings = load_settings(data_dir=data_dir_option(args.data_dir), host=args.host, port=args.port)
+    settings = load_settings(
+        data_dir=data_dir_option(args.data_dir), host=args.host, port=args.port
+    )
     log_config = configure_logging()
     log.info("Data directory: %s", settings.data_dir)
     warn_about_access(settings, lambda text: log.warning("%s", text))
@@ -654,13 +734,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
     app.state.on_started = [lambda: auth.ensure_setup_key(app.state.engine)]
     migrate_database(settings, log.info)
     if listens_everywhere(settings.host) and not settings.base_url.startswith("https://"):
-        log.warning("The server listens on every address of this machine (host %r), and the base URL is not https "
-                    "(%s): passwords and sessions would cross the network unencrypted. Put a proxy with https in "
-                    "front and set base_url to its https address, or listen on 127.0.0.1 only.",
-                    settings.host, settings.base_url)
+        log.warning(
+            "The server listens on every address of this machine (host %r), and the base URL is not https "
+            "(%s): passwords and sessions would cross the network unencrypted. Put a proxy with https in "
+            "front and set base_url to its https address, or listen on 127.0.0.1 only.",
+            settings.host,
+            settings.base_url,
+        )
     if settings.trusted_proxies:
-        log.info("Trusted proxies (their X-Forwarded-For and X-Forwarded-Proto count): %s",
-                 ", ".join(settings.trusted_proxies))
+        log.info(
+            "Trusted proxies (their X-Forwarded-For and X-Forwarded-Proto count): %s",
+            ", ".join(settings.trusted_proxies),
+        )
     if warning := proxy_warning(settings):
         log.warning("%s", warning)
     if warning := pool_warning(settings):
@@ -669,9 +754,15 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # own handling stays off: it would believe them from this machine, or from the addresses in FORWARDED_ALLOW_IPS.
     # Large messages of the realtime channel go out in fragments, with the event loop free in between
     # (manypens.core.wsframes); uvicorn's own protocol if that is not possible with this version of uvicorn.
-    config = uvicorn.Config(app, host=settings.host, port=settings.port, log_config=log_config, proxy_headers=False,
-                            timeout_graceful_shutdown=SHUTDOWN_GRACE_S - SHUTDOWN_END_S,
-                            ws=wsframes.protocol_class() or "auto")
+    config = uvicorn.Config(
+        app,
+        host=settings.host,
+        port=settings.port,
+        log_config=log_config,
+        proxy_headers=False,
+        timeout_graceful_shutdown=SHUTDOWN_GRACE_S - SHUTDOWN_END_S,
+        ws=wsframes.protocol_class() or "auto",
+    )
     server = _server(config)
     _noted.clear()
     # As uvicorn.run: Ctrl+C ends with 0, and a server that did not start with 3
@@ -687,42 +778,70 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="manypens", description="ManyPens: a self-hosted collaborative whiteboard for people and agents.",
+        prog="manypens",
+        description="ManyPens: a self-hosted collaborative whiteboard for people and agents.",
         epilog="Settings come from the options, then MP_* environment variables, then manypens.toml in the data "
-               "directory, then the defaults.")
+        "directory, then the defaults.",
+    )
     p.add_argument("--version", action="version", version=__version__)
     commands = p.add_subparsers(dest="command", metavar="COMMAND")
     data_dir = argparse.ArgumentParser(add_help=False)
-    data_dir.add_argument("--data-dir", metavar="PATH",
-                          help=f"data directory (default: MP_DATA_DIR, else {default_data_dir()})")
+    data_dir.add_argument(
+        "--data-dir",
+        metavar="PATH",
+        help=f"data directory (default: MP_DATA_DIR, else {default_data_dir()})",
+    )
 
     init = commands.add_parser(
-        "init", parents=[data_dir], help="create the data directory, its configuration, and the database",
+        "init",
+        parents=[data_dir],
+        help="create the data directory, its configuration, and the database",
         description=f"Creates the data directory with {CONFIG_FILE} (with a generated secret) and the database, and "
-                    f"shows how to create the first admin account. An existing {CONFIG_FILE} is kept; the "
-                    "database is migrated.")
+        f"shows how to create the first admin account. An existing {CONFIG_FILE} is kept; the "
+        "database is migrated.",
+    )
     init.set_defaults(func=cmd_init)
 
     serve = commands.add_parser(
-        "serve", parents=[data_dir], help="start the server",
-        description="Runs pending migrations of the database and starts the server.")
-    serve.add_argument("--host", help="address to listen on (default: MP_HOST, else host in manypens.toml, else "
-                                      "127.0.0.1; 0.0.0.0 or :: listen on every address)")
-    serve.add_argument("--port", type=int, help="port (default: MP_PORT, else port in manypens.toml, else 8100)")
+        "serve",
+        parents=[data_dir],
+        help="start the server",
+        description="Runs pending migrations of the database and starts the server.",
+    )
+    serve.add_argument(
+        "--host",
+        help="address to listen on (default: MP_HOST, else host in manypens.toml, else "
+        "127.0.0.1; 0.0.0.0 or :: listen on every address)",
+    )
+    serve.add_argument(
+        "--port", type=int, help="port (default: MP_PORT, else port in manypens.toml, else 8100)"
+    )
     serve.set_defaults(func=cmd_serve)
 
     migrate = commands.add_parser(
-        "migrate", parents=[data_dir], help="migrate the database to the newest version",
+        "migrate",
+        parents=[data_dir],
+        help="migrate the database to the newest version",
         description="Runs pending migrations of the database and says what it did. With --to, takes one chain of "
-                    "migrations (core, draw, or the name of an extension) to the given revision instead, also back "
-                    "to an earlier one.")
-    migrate.add_argument("--to", metavar="REVISION",
-                         help="the revision to go to, also an earlier one; base removes the tables of the chain")
-    migrate.add_argument("--chain", metavar="NAME",
-                         help="the chain of the revision (needed only for base, or if several chains have it)")
+        "migrations (core, draw, or the name of an extension) to the given revision instead, also back "
+        "to an earlier one.",
+    )
+    migrate.add_argument(
+        "--to",
+        metavar="REVISION",
+        help="the revision to go to, also an earlier one; base removes the tables of the chain",
+    )
+    migrate.add_argument(
+        "--chain",
+        metavar="NAME",
+        help="the chain of the revision (needed only for base, or if several chains have it)",
+    )
     migrate.add_argument("--yes", action="store_true", help="go back without asking")
-    migrate.add_argument("--discard", action="store_true",
-                         help="go back even if that deletes data that the earlier revision cannot keep")
+    migrate.add_argument(
+        "--discard",
+        action="store_true",
+        help="go back even if that deletes data that the earlier revision cannot keep",
+    )
     migrate.set_defaults(func=cmd_migrate)
     return p
 

@@ -159,5 +159,7 @@ def _content_length(scope: dict) -> int | None:
 
 
 def _chunked(scope: dict) -> bool:
-    return any(name.lower() == b"transfer-encoding" and b"chunked" in value.lower()
-               for name, value in scope.get("headers", []))
+    return any(
+        name.lower() == b"transfer-encoding" and b"chunked" in value.lower()
+        for name, value in scope.get("headers", [])
+    )

@@ -40,7 +40,9 @@ def make_dir(path: Path) -> None:
                 raise
             continue  # created by someone else in the meantime
         if POSIX:
-            directory.chmod(0o700)  # mkdir applies the umask, which may take the owner's own bits away
+            directory.chmod(
+                0o700
+            )  # mkdir applies the umask, which may take the owner's own bits away
     if not path.is_dir():
         raise NotADirectoryError(str(path))
 
@@ -84,7 +86,8 @@ def open_to_others(paths: list[Path]) -> list[str]:
             close = f"chmod {wanted} {shlex.quote(str(path))}"
             warnings.append(
                 f"The {kind} {path} can be accessed by other users of this machine (mode {mode:04o}). It holds "
-                f"password hashes and the content of the boards, or leads to them. Close it: {close}")
+                f"password hashes and the content of the boards, or leads to them. Close it: {close}"
+            )
     return warnings
 
 

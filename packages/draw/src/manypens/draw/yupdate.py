@@ -60,7 +60,9 @@ class _Item:
     length: int
     origin: tuple[int, int] | None
     right: tuple[int, int] | None
-    keyed: bool | None  # True: map item, False: list content, None: to be determined through the origin
+    keyed: (
+        bool | None
+    )  # True: map item, False: list content, None: to be determined through the origin
 
 
 @dataclass
@@ -74,7 +76,9 @@ def parse(update: bytes) -> Parsed:
     r = Reader(update)
     out = Parsed()
     items: dict[int, list[_Item]] = {}
-    multi: list[tuple[int, int, int]] = []  # (client, clock, length) of JSON content with several values
+    multi: list[
+        tuple[int, int, int]
+    ] = []  # (client, clock, length) of JSON content with several values
     for _ in range(r.uint()):
         count, client, clock = r.uint(), r.uint(), r.uint()
         for _ in range(count):
@@ -163,7 +167,9 @@ def parse(update: bytes) -> Parsed:
         # The beginnings of the ranges of each client, built once for all the checks of this update
         starts = {client: [a for a, _ in spans] for client, spans in deleted.items()}
         for client, clock, length in multi:
-            if not _covered(deleted.get(client, []), starts.get(client, []), clock, clock + length - 1):
+            if not _covered(
+                deleted.get(client, []), starts.get(client, []), clock, clock + length - 1
+            ):
                 raise Invalid("item with several values")
     return out
 

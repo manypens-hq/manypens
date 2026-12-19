@@ -13,7 +13,14 @@ from starlette.concurrency import run_in_threadpool
 
 from . import apikeys, events, passwords
 from .adminlog import entry_json
-from .auth import Db, error, forget_sessions_of, require_admin, require_csrf, require_password_sign_in
+from .auth import (
+    Db,
+    error,
+    forget_sessions_of,
+    require_admin,
+    require_csrf,
+    require_password_sign_in,
+)
 from .mail import smtp_configured
 from .models import ACTOR_ACCOUNT, Account, AdminAction, Membership, Session, Workspace
 from .registry import Tool
@@ -32,13 +39,23 @@ def acting(account: Account) -> dict:
 
 
 def admin_account_json(a: Account) -> dict:
-    return {"id": str(a.id), "name": a.name, "email": a.email, "isAdmin": a.is_admin, "disabled": a.disabled,
-            "createdAt": a.created_at.isoformat()}
+    return {
+        "id": str(a.id),
+        "name": a.name,
+        "email": a.email,
+        "isAdmin": a.is_admin,
+        "disabled": a.disabled,
+        "createdAt": a.created_at.isoformat(),
+    }
 
 
 def tool_title(tool: Tool) -> dict[str, str]:
     """The display name of a tool per language, as GET /api/tools gives it; its name for a tool without pages."""
-    return dict(tool.interface.title) if tool.interface is not None and tool.interface.title else {"en": tool.name}
+    return (
+        dict(tool.interface.title)
+        if tool.interface is not None and tool.interface.title
+        else {"en": tool.name}
+    )
 
 
 @router.get("/workspaces")
@@ -51,21 +68,48 @@ def list_all_workspaces(request: Request, db: Db, admin: Admin) -> dict:
     counts = request.app.state.registry.tool_counts(db)
     rows = db.scalars(select(Workspace).order_by(Workspace.name, Workspace.created_at)).all()
     members = members_of(db)
-    return {"workspaces": [{"id": str(w.id), "name": w.name, "createdAt": w.created_at.isoformat(),
-                            **{field: per_workspace.get(w.id, 0) for _, field, per_workspace in counts},
-                            "counts": [{"tool": tool.name, "title": tool_title(tool),
-                                        "count": per_workspace.get(w.id, 0)} for tool, _, per_workspace in counts],
-                            "members": members.get(w.id, [])} for w in rows]}
+    return {
+        "workspaces": [
+            {
+                "id": str(w.id),
+                "name": w.name,
+                "createdAt": w.created_at.isoformat(),
+                **{field: per_workspace.get(w.id, 0) for _, field, per_workspace in counts},
+                "counts": [
+                    {
+                        "tool": tool.name,
+                        "title": tool_title(tool),
+                        "count": per_workspace.get(w.id, 0),
+                    }
+                    for tool, _, per_workspace in counts
+                ],
+                "members": members.get(w.id, []),
+            }
+            for w in rows
+        ]
+    }
 
 
 @router.get("/accounts")
 def list_accounts(db: Db, admin: Admin) -> dict:
-    memberships = dict(db.execute(select(Membership.account_id, func.count()).group_by(Membership.account_id)).all())
+    memberships = dict(
+        db.execute(
+            select(Membership.account_id, func.count()).group_by(Membership.account_id)
+        ).all()
+    )
     rows = db.scalars(select(Account).order_by(Account.name, Account.email)).all()
     active = apikeys.active_counts(db)
-    return {"accounts": [{**admin_account_json(a), "workspaceCount": memberships.get(a.id, 0),
-                          "activeKeys": active.keys(a.id),
-                          "activeConnections": active.connections(a.id)} for a in rows]}
+    return {
+        "accounts": [
+            {
+                **admin_account_json(a),
+                "workspaceCount": memberships.get(a.id, 0),
+                "activeKeys": active.keys(a.id),
+                "activeConnections": active.connections(a.id),
+            }
+            for a in rows
+        ]
+    }
 
 
 class AccountPatch(BaseModel):
@@ -73,7 +117,9 @@ class AccountPatch(BaseModel):
 
 
 @router.patch("/accounts/{account_id}", dependencies=[Depends(require_csrf)])
-async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Request, db: Db, admin: Admin) -> dict:
+async def set_disabled(
+    account_id: uuid.UUID, body: AccountPatch, request: Request, db: Db, admin: Admin
+) -> dict:
     """Disable or enable an account. Disabled: all sessions are deleted, its realtime connections end at once, and
     login is rejected. Administrators cannot disable themselves, so there is always an administrator left.
 
@@ -93,19 +139,35 @@ async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Reque
         if body.disabled:
             db.execute(delete(Session).where(Session.account_id == account.id))
             # Counted apart: the answer and the admin log name the access keys and the OAuth connections each.
-            keys = apikeys.revoke_keys_of(db, account.id, None, apikeys.REASON_ACCOUNT_DISABLED,
-                                          account_name=account.name, connections=False)
-            connections = apikeys.revoke_keys_of(db, account.id, None, apikeys.REASON_ACCOUNT_DISABLED,
-                                                 account_name=account.name, connections=True)
+            keys = apikeys.revoke_keys_of(
+                db,
+                account.id,
+                None,
+                apikeys.REASON_ACCOUNT_DISABLED,
+                account_name=account.name,
+                connections=False,
+            )
+            connections = apikeys.revoke_keys_of(
+                db,
+                account.id,
+                None,
+                apikeys.REASON_ACCOUNT_DISABLED,
+                account_name=account.name,
+                connections=True,
+            )
         db.commit()
         return account, keys, connections, changed
 
     account, keys, connections, changed = await run_in_threadpool(store)
     revoked = keys + connections
-    tools = request.app.state.registry  # the realtime channels of every tool (manypens.core.registry)
+    tools = (
+        request.app.state.registry
+    )  # the realtime channels of every tool (manypens.core.registry)
     apikeys.forget_agents(tools, revoked)
     if body.disabled:
-        forget_sessions_of(request, account_id)  # the API limit counts none of its ended sessions any more
+        forget_sessions_of(
+            request, account_id
+        )  # the API limit counts none of its ended sessions any more
         closed = await tools.disconnect_account(account_id)
         log.info("Account %s disabled, %d connections closed", account_id, closed)
     else:
@@ -116,18 +178,28 @@ async def set_disabled(account_id: uuid.UUID, body: AccountPatch, request: Reque
         if body.disabled:
             # An optional field is left out where it does not apply: revoked_connections only if there were any.
             extra = {"revoked_connections": len(connections)} if connections else {}
-            await emitter.publish(events.ACCOUNT_DISABLED, actor=acting(admin), account=target,
-                                  revoked_keys=len(keys), **extra)
+            await emitter.publish(
+                events.ACCOUNT_DISABLED,
+                actor=acting(admin),
+                account=target,
+                revoked_keys=len(keys),
+                **extra,
+            )
         else:
             await emitter.publish(events.ACCOUNT_ENABLED, actor=acting(admin), account=target)
 
     def answer() -> dict:
-        memberships = db.scalar(select(func.count()).select_from(Membership)
-                                .where(Membership.account_id == account_id))
-        return {**admin_account_json(account), "workspaceCount": memberships,
-                "activeKeys": apikeys.active_key_count(db, account_id),
-                "activeConnections": apikeys.active_connections(db, account_id),
-                "revokedKeys": len(keys), "revokedConnections": len(connections)}
+        memberships = db.scalar(
+            select(func.count()).select_from(Membership).where(Membership.account_id == account_id)
+        )
+        return {
+            **admin_account_json(account),
+            "workspaceCount": memberships,
+            "activeKeys": apikeys.active_key_count(db, account_id),
+            "activeConnections": apikeys.active_connections(db, account_id),
+            "revokedKeys": len(keys),
+            "revokedConnections": len(connections),
+        }
 
     return await run_in_threadpool(answer)
 
@@ -154,10 +226,15 @@ def create_reset_link(account_id: uuid.UUID, request: Request, db: Db, admin: Ad
     token = passwords.new_reset(db, account, by_admin=True)
     db.commit()
     link = passwords.reset_link(request, token)
-    log.warning("RESET LINK (created by an administrator, no SMTP server configured) by=%s account=%s link=%s",
-                admin.id, account.email, link)
-    request.app.state.events.emitter("core").emit(events.RESET_LINK_CREATED, actor=acting(admin),
-                                                  account=events.ref(account.id, account.name))
+    log.warning(
+        "RESET LINK (created by an administrator, no SMTP server configured) by=%s account=%s link=%s",
+        admin.id,
+        account.email,
+        link,
+    )
+    request.app.state.events.emitter("core").emit(
+        events.RESET_LINK_CREATED, actor=acting(admin), account=events.ref(account.id, account.name)
+    )
     return {"link": link}
 
 
@@ -166,7 +243,12 @@ def list_admin_actions(request: Request, db: Db, admin: Admin) -> dict:
     """The admin log, newest first (the newest LOG_ENTRIES entries): what administrators did to accounts and every
     change of a role in a workspace (manypens.core.adminlog); `missedEntries`: the entries that could not be written
     since the start of the server ({count, lastAt})."""
-    rows = db.scalars(select(AdminAction).order_by(AdminAction.created_at.desc(), AdminAction.id.desc())
-                      .limit(LOG_ENTRIES)).all()
-    return {"actions": [entry_json(entry) for entry in rows],
-            "missedEntries": request.app.state.admin_log.missed_json()}
+    rows = db.scalars(
+        select(AdminAction)
+        .order_by(AdminAction.created_at.desc(), AdminAction.id.desc())
+        .limit(LOG_ENTRIES)
+    ).all()
+    return {
+        "actions": [entry_json(entry) for entry in rows],
+        "missedEntries": request.app.state.admin_log.missed_json(),
+    }

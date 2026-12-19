@@ -58,7 +58,9 @@ log = logging.getLogger("manypens")
 class Rule:
     limit: int
     window_s: float
-    message: str | None = None  # of the quota policy, for the answer above the limit (None: the built-in one)
+    message: str | None = (
+        None  # of the quota policy, for the answer above the limit (None: the built-in one)
+    )
 
 
 class Limiter:
@@ -86,7 +88,9 @@ class Limiter:
     SWEEP_EVERY_S = 1.0
     WARN_EVERY_S = 60.0
 
-    def __init__(self, rule: Rule, clock=time.monotonic, *, name: str = "", evict_at_limit: bool = False) -> None:
+    def __init__(
+        self, rule: Rule, clock=time.monotonic, *, name: str = "", evict_at_limit: bool = False
+    ) -> None:
         self.rule = rule
         self.clock = clock
         self.name = name
@@ -175,10 +179,14 @@ class Limiter:
                 del self.events[key]
         if len(self.events) >= self.MAX_KEYS and self.evict_at_limit:
             self._evict(now)
-        elif len(self.events) >= self.MAX_KEYS:  # every key is at its limit: none before the first window ends
+        elif (
+            len(self.events) >= self.MAX_KEYS
+        ):  # every key is at its limit: none before the first window ends
             self.full_until = min(q[0] for q in self.events.values()) + self.rule.window_s
             return max(1, math.ceil(self.full_until - now))
-        self.full_until = now + self.SWEEP_EVERY_S  # full again before then: no new key until the next sweep
+        self.full_until = (
+            now + self.SWEEP_EVERY_S
+        )  # full again before then: no new key until the next sweep
         return 0
 
     def _evict(self, now: float) -> None:
@@ -188,8 +196,13 @@ class Limiter:
             del self.events[key]
         if self.warned_at is None or now - self.warned_at >= self.WARN_EVERY_S:
             self.warned_at = now
-            log.warning("Rate limit %s: the table is full (%d keys at their limit); the oldest %d were dropped, "
-                        "their limit starts again", self.name or "?", self.MAX_KEYS, max(excess, 0))
+            log.warning(
+                "Rate limit %s: the table is full (%d keys at their limit); the oldest %d were dropped, "
+                "their limit starts again",
+                self.name or "?",
+                self.MAX_KEYS,
+                max(excess, 0),
+            )
 
 
 class Limits:
@@ -208,32 +221,67 @@ class Limits:
             try:
                 found = quotas.limit(quota, limit)
             except Exception as exc:
-                raise ConfigError(f"{policy} did not start: on the quota {quota}: {type(exc).__name__}: {exc}"
-                                  ) from None
+                raise ConfigError(
+                    f"{policy} did not start: on the quota {quota}: {type(exc).__name__}: {exc}"
+                ) from None
             if found.value < 1:
-                raise ConfigError(f"{policy} gives the quota {quota} the limit {found.value}; it has to be at least 1")
+                raise ConfigError(
+                    f"{policy} gives the quota {quota} the limit {found.value}; it has to be at least 1"
+                )
             return Rule(found.value, window_s, found.message)
 
-        self.login = Limiter(rule("core.login_failures", settings.login_max_failures, settings.login_window_seconds),
-                             clock)
-        self.api = Limiter(rule("core.api_requests", settings.api_rate_limit, settings.api_rate_window_seconds), clock)
-        self.mcp = Limiter(rule("core.mcp_calls", settings.mcp_rate_limit, settings.mcp_rate_window_seconds), clock)
-        self.invalid_key = Limiter(rule("core.invalid_keys", settings.invalid_key_max,
-                                        settings.invalid_key_window_seconds), clock)
+        self.login = Limiter(
+            rule("core.login_failures", settings.login_max_failures, settings.login_window_seconds),
+            clock,
+        )
+        self.api = Limiter(
+            rule("core.api_requests", settings.api_rate_limit, settings.api_rate_window_seconds),
+            clock,
+        )
+        self.mcp = Limiter(
+            rule("core.mcp_calls", settings.mcp_rate_limit, settings.mcp_rate_window_seconds), clock
+        )
+        self.invalid_key = Limiter(
+            rule(
+                "core.invalid_keys", settings.invalid_key_max, settings.invalid_key_window_seconds
+            ),
+            clock,
+        )
         # A full table drops the oldest addresses rather than refusing every new one (see Limiter)
-        self.reset = Limiter(rule("core.reset_requests", settings.reset_request_max,
-                                  settings.reset_request_window_seconds), clock, name="reset requests per email "
-                             "address", evict_at_limit=True)
+        self.reset = Limiter(
+            rule(
+                "core.reset_requests",
+                settings.reset_request_max,
+                settings.reset_request_window_seconds,
+            ),
+            clock,
+            name="reset requests per email address",
+            evict_at_limit=True,
+        )
         # Per client address, for sign-in and reset requests (keys "signin|<address>", "reset|<address>"; an IPv6
         # address counts per /64, client_key)
-        self.client = Limiter(Rule(settings.signin_ip_rate_limit, settings.signin_ip_rate_window_seconds), clock)
+        self.client = Limiter(
+            Rule(settings.signin_ip_rate_limit, settings.signin_ip_rate_window_seconds), clock
+        )
         # OAuth per client address (an IPv6 address per /64, client_key): registrations of clients, and failed
         # requests to the token and revocation endpoints (keys "token|<address>") as well as authorization requests
         # (keys "authorize|<address>"), each counted on their own (manypens.core.oauth)
-        self.oauth_register = Limiter(rule("core.oauth_registrations", settings.oauth_register_max,
-                                           settings.oauth_register_window_seconds), clock)
-        self.oauth_token = Limiter(rule("core.oauth_token_requests", settings.oauth_token_max,
-                                        settings.oauth_token_window_seconds), clock)
+        self.oauth_register = Limiter(
+            rule(
+                "core.oauth_registrations",
+                settings.oauth_register_max,
+                settings.oauth_register_window_seconds,
+            ),
+            clock,
+        )
+        self.oauth_token = Limiter(
+            rule(
+                "core.oauth_token_requests",
+                settings.oauth_token_max,
+                settings.oauth_token_window_seconds,
+            ),
+            clock,
+        )
 
 
 def too_many(retry_after: int, message: str | None = None) -> HTTPException:
@@ -291,7 +339,9 @@ class SessionAccounts:
         self.clock = clock
         self.lock = threading.Lock()
         # cookie -> (account or None for no valid session, valid until); the order of last use, oldest first
-        self.entries: collections.OrderedDict[str, tuple[str | None, float]] = collections.OrderedDict()
+        self.entries: collections.OrderedDict[str, tuple[str | None, float]] = (
+            collections.OrderedDict()
+        )
         self.generation = 0  # grows with every forget and forget_account
 
     def get(self, token: str) -> tuple[bool, str | None]:
@@ -340,9 +390,13 @@ class ApiRateLimit:
     not count, for example the images of a board, which the editor loads one by one. The account of a session cookie
     comes from `accounts` (SessionAccounts, app.state.session_accounts)."""
 
-    def __init__(self, app, exempt: Sequence[str] = (), accounts: SessionAccounts | None = None) -> None:
+    def __init__(
+        self, app, exempt: Sequence[str] = (), accounts: SessionAccounts | None = None
+    ) -> None:
         self.app = app
-        self.exempt = re.compile("|".join(f"(?:{pattern})" for pattern in exempt)) if exempt else None
+        self.exempt = (
+            re.compile("|".join(f"(?:{pattern})" for pattern in exempt)) if exempt else None
+        )
         self.accounts = accounts if accounts is not None else SessionAccounts()
 
     def _account(self, state, token: str) -> str | None:
@@ -351,7 +405,9 @@ class ApiRateLimit:
         known, account = self.accounts.get(token)
         if known:
             return account
-        generation = self.accounts.generation  # before the lookup: a session ended meanwhile is not remembered
+        generation = (
+            self.accounts.generation
+        )  # before the lookup: a session ended meanwhile is not remembered
         with state.sessionmaker() as db:
             sess = auth.session_for_token(db, token)
             account = str(sess.account_id) if sess else None
@@ -360,8 +416,13 @@ class ApiRateLimit:
 
     async def __call__(self, scope, receive, send) -> None:
         path = scope.get("path", "")
-        if scope["type"] != "http" or not path.startswith("/api/") or (
-                scope.get("method") == "GET" and self.exempt is not None and self.exempt.match(path)):
+        if (
+            scope["type"] != "http"
+            or not path.startswith("/api/")
+            or (
+                scope.get("method") == "GET" and self.exempt is not None and self.exempt.match(path)
+            )
+        ):
             await self.app(scope, receive, send)
             return
         app = scope["app"]
@@ -380,7 +441,9 @@ class ApiRateLimit:
                 retry = app.state.limits.api.hit(account)
                 if retry:
                     exc = too_many(retry, app.state.limits.api.rule.message)
-                    response = JSONResponse({"detail": exc.detail}, status_code=429, headers=exc.headers)
+                    response = JSONResponse(
+                        {"detail": exc.detail}, status_code=429, headers=exc.headers
+                    )
                     await response(scope, receive, send)
                     return
         await self.app(scope, receive, send)

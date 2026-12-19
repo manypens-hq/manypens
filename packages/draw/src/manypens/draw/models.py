@@ -15,12 +15,19 @@ class Board(Base):
     __tablename__ = "draw_boards"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
     name: Mapped[str] = mapped_column(String(100))
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
-                                                          nullable=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class BoardUpdate(Base):
@@ -30,9 +37,13 @@ class BoardUpdate(Base):
     __table_args__ = {"sqlite_autoincrement": True}  # noqa: RUF012 (SQLAlchemy reads it from the class)
 
     id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
-    board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), index=True)
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("draw_boards.id", ondelete="CASCADE"), index=True
+    )
     data: Mapped[bytes] = mapped_column(LargeBinary)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class Image(Base):
@@ -45,7 +56,9 @@ class Image(Base):
     width: Mapped[int] = mapped_column(Integer)
     height: Mapped[int] = mapped_column(Integer)
     size: Mapped[int] = mapped_column(Integer)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
 
 
 class BoardImage(Base):
@@ -53,8 +66,12 @@ class BoardImage(Base):
 
     __tablename__ = "draw_board_images"
 
-    board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), primary_key=True)
-    image_id: Mapped[str] = mapped_column(ForeignKey("draw_images.id", ondelete="CASCADE"), primary_key=True)
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("draw_boards.id", ondelete="CASCADE"), primary_key=True
+    )
+    image_id: Mapped[str] = mapped_column(
+        ForeignKey("draw_images.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 class ReadLink(Base):
@@ -65,12 +82,17 @@ class ReadLink(Base):
     __tablename__ = "draw_read_links"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), index=True)
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("draw_boards.id", ondelete="CASCADE"), index=True
+    )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     prefix: Mapped[str] = mapped_column(String(8))
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"),
-                                                          nullable=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
@@ -82,8 +104,12 @@ class BoardPreview(Base):
 
     __tablename__ = "draw_board_previews"
 
-    board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), primary_key=True)
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("draw_boards.id", ondelete="CASCADE"), primary_key=True
+    )
     drawn_from: Mapped[datetime] = mapped_column(UTCDateTime())
     state: Mapped[str] = mapped_column(String(16))
     png: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )

@@ -44,7 +44,10 @@ Easing = Callable[[float], float]
 _PI = math.pi
 _FIXED_PI = _PI + 1e-4  # t in the JS source
 _DEFAULT_PRESSURE = 0.5  # n in the JS source
-_UNIT_OFFSET = [1.0, 1.0]  # r in the JS source (vector of the first point, and the offset for a single point)
+_UNIT_OFFSET = [
+    1.0,
+    1.0,
+]  # r in the JS source (vector of the first point, and the offset for a single point)
 
 
 def _div(a: float, b: float) -> float:
@@ -78,6 +81,7 @@ def js_hypot(a: float, b: float) -> float:
 
 
 # --- vec.ts ----------------------------------------------------------------------------------------------------------
+
 
 def _neg(a: Vec) -> Vec:
     return [-a[0], -a[1]]
@@ -149,6 +153,7 @@ def _prj(a: Vec, b: Vec, c: float) -> Vec:
 
 # --- getStrokeRadius, simulatePressure -------------------------------------------------------------------------------
 
+
 def _stroke_radius(size: float, thinning: float, pressure: float, easing: Easing) -> float:
     return size * easing(0.5 - thinning * (0.5 - pressure))
 
@@ -177,6 +182,7 @@ def _initial_pressure(pts: list[dict], simulate: bool, size: float) -> float:
 
 
 # --- Caps ------------------------------------------------------------------------------------------------------------
+
 
 def _dot(point: Vec, radius: float) -> list[Vec]:
     start = _prj(point, _uni(_per(_sub(point, _add(point, [1, 1])))), -radius)
@@ -241,12 +247,14 @@ def _identity(t: float) -> float:
 
 # --- getStrokePoints -------------------------------------------------------------------------------------------------
 
+
 def _has_pressure(p: list[float]) -> bool:
     return len(p) > 2 and p[2] is not None and p[2] >= 0
 
 
-def get_stroke_points(points: list[list[float]], streamline: float = 0.5, size: float = 16,
-                      last: bool = False) -> list[dict]:
+def get_stroke_points(
+    points: list[list[float]], streamline: float = 0.5, size: float = 16, last: bool = False
+) -> list[dict]:
     if len(points) == 0:
         return []
     t = 0.15 + (1 - streamline) * 0.85
@@ -255,16 +263,20 @@ def get_stroke_points(points: list[list[float]], streamline: float = 0.5, size: 
         end = pts[1]
         pts = pts[:-1]
         for i in range(1, 5):
-            pts.append(_lrp(pts[0], end, i / 4))  # x and y only: the pressure is dropped here as in the JS source
+            pts.append(
+                _lrp(pts[0], end, i / 4)
+            )  # x and y only: the pressure is dropped here as in the JS source
     if len(pts) == 1:
         pts = [*pts, [*_add(pts[0], _UNIT_OFFSET), *pts[0][2:]]]
-    out = [{
-        "point": [pts[0][0], pts[0][1]],
-        "pressure": pts[0][2] if _has_pressure(pts[0]) else 0.25,
-        "vector": list(_UNIT_OFFSET),
-        "distance": 0,
-        "runningLength": 0,
-    }]
+    out = [
+        {
+            "point": [pts[0][0], pts[0][1]],
+            "pressure": pts[0][2] if _has_pressure(pts[0]) else 0.25,
+            "vector": list(_UNIT_OFFSET),
+            "distance": 0,
+            "runningLength": 0,
+        }
+    ]
     has_reached_min = False
     running = 0.0
     prev = out[0]
@@ -294,12 +306,22 @@ def get_stroke_points(points: list[list[float]], streamline: float = 0.5, size: 
 
 # --- getStrokeOutlinePoints ------------------------------------------------------------------------------------------
 
-def get_stroke_outline_points(points: list[dict], size: float = 16, thinning: float = 0.5, smoothing: float = 0.5,
-                              simulate_pressure: bool = True, easing: Easing = _identity,
-                              start_taper: float | bool | None = None, start_cap: bool = True,
-                              start_easing: Easing = _ease_start, end_taper: float | bool | None = None,
-                              end_cap: bool = True, end_easing: Easing = _ease_end,
-                              last: bool = False) -> list[Vec]:
+
+def get_stroke_outline_points(
+    points: list[dict],
+    size: float = 16,
+    thinning: float = 0.5,
+    smoothing: float = 0.5,
+    simulate_pressure: bool = True,
+    easing: Easing = _identity,
+    start_taper: float | bool | None = None,
+    start_cap: bool = True,
+    start_easing: Easing = _ease_start,
+    end_taper: float | bool | None = None,
+    end_cap: bool = True,
+    end_easing: Easing = _ease_end,
+    last: bool = False,
+) -> list[Vec]:
     if len(points) == 0 or size <= 0:
         return []
     total = points[-1]["runningLength"]
@@ -382,8 +404,11 @@ def get_stroke_outline_points(points: list[dict], size: float = 16, thinning: fl
         prev_vector = vector
 
     first_point = [points[0]["point"][0], points[0]["point"][1]]
-    last_point = ([points[-1]["point"][0], points[-1]["point"][1]] if len(points) > 1
-                  else _add(points[0]["point"], [1, 1]))
+    last_point = (
+        [points[-1]["point"][0], points[-1]["point"][1]]
+        if len(points) > 1
+        else _add(points[0]["point"], [1, 1])
+    )
     start_cap_pts: list[Vec] = []
     end_cap_pts: list[Vec] = []
 
@@ -407,17 +432,37 @@ def get_stroke_outline_points(points: list[dict], size: float = 16, thinning: fl
     return left + end_cap_pts + right[::-1] + start_cap_pts
 
 
-def get_stroke(points: list[list[float]], size: float = 16, thinning: float = 0.6, smoothing: float = 0.5,
-               streamline: float = 0.5, simulate_pressure: bool = False, easing: Easing = _identity,
-               start_taper: float | bool | None = None, start_cap: bool = True, start_easing: Easing = _ease_start,
-               end_taper: float | bool | None = None, end_cap: bool = True, end_easing: Easing = _ease_end,
-               last: bool = False) -> list[Vec]:
+def get_stroke(
+    points: list[list[float]],
+    size: float = 16,
+    thinning: float = 0.6,
+    smoothing: float = 0.5,
+    streamline: float = 0.5,
+    simulate_pressure: bool = False,
+    easing: Easing = _identity,
+    start_taper: float | bool | None = None,
+    start_cap: bool = True,
+    start_easing: Easing = _ease_start,
+    end_taper: float | bool | None = None,
+    end_cap: bool = True,
+    end_easing: Easing = _ease_end,
+    last: bool = False,
+) -> list[Vec]:
     """getStroke(points, options). Points as [x, y] or [x, y, pressure]."""
     return get_stroke_outline_points(
         get_stroke_points(points, streamline=streamline, size=size, last=last),
-        size=size, thinning=thinning, smoothing=smoothing, simulate_pressure=simulate_pressure, easing=easing,
-        start_taper=start_taper, start_cap=start_cap, start_easing=start_easing, end_taper=end_taper,
-        end_cap=end_cap, end_easing=end_easing, last=last,
+        size=size,
+        thinning=thinning,
+        smoothing=smoothing,
+        simulate_pressure=simulate_pressure,
+        easing=easing,
+        start_taper=start_taper,
+        start_cap=start_cap,
+        start_easing=start_easing,
+        end_taper=end_taper,
+        end_cap=end_cap,
+        end_easing=end_easing,
+        last=last,
     )
 
 
@@ -452,7 +497,12 @@ def densify(pts: list[list[float]]) -> list[list[float]]:
     steps = []
     for a, b in itertools.pairwise(pts):
         dx, dy = b[0] - a[0], b[1] - a[1]
-        steps.append(min(FREEHAND_MAX_SEGMENT, max(1, math.ceil(math.sqrt(dx * dx + dy * dy) / FREEHAND_STEP))))
+        steps.append(
+            min(
+                FREEHAND_MAX_SEGMENT,
+                max(1, math.ceil(math.sqrt(dx * dx + dy * dy) / FREEHAND_STEP)),
+            )
+        )
     if 1 + sum(steps) > FREEHAND_MAX_POINTS:
         return pts
     out = [pts[0]]
@@ -467,6 +517,18 @@ def densify(pts: list[list[float]]) -> list[list[float]]:
 def stroke_path(points: list[list[float | None]], stroke_width: float) -> str:
     """SVG path of a freehand stroke, exactly as shapes.ts builds it (case "freehand")."""
     pts = densify([[p[0], p[1], p[2] if len(p) > 2 and p[2] is not None else 0.5] for p in points])
-    outline = get_stroke(pts, size=4 + 2 * stroke_width, thinning=0.6, smoothing=0.5, streamline=0.5,
-                         simulate_pressure=False)
-    return "".join(f"{'L' if i else 'M'}{js_to_fixed2(x)} {js_to_fixed2(y)}" for i, (x, y) in enumerate(outline)) + "Z"
+    outline = get_stroke(
+        pts,
+        size=4 + 2 * stroke_width,
+        thinning=0.6,
+        smoothing=0.5,
+        streamline=0.5,
+        simulate_pressure=False,
+    )
+    return (
+        "".join(
+            f"{'L' if i else 'M'}{js_to_fixed2(x)} {js_to_fixed2(y)}"
+            for i, (x, y) in enumerate(outline)
+        )
+        + "Z"
+    )

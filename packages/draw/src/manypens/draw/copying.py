@@ -61,25 +61,49 @@ def images_of(db: Session, board_id: uuid.UUID) -> set[str]:
     return set(db.scalars(select(BoardImage.image_id).where(BoardImage.board_id == board_id)).all())
 
 
-def _within_import_quotas(app: Any, workspace_id: uuid.UUID, account_id: uuid.UUID | None, document: int,
-                          shown: list[Image]) -> None:
+def _within_import_quotas(
+    app: Any,
+    workspace_id: uuid.UUID,
+    account_id: uuid.UUID | None,
+    document: int,
+    shown: list[Image],
+) -> None:
     """A copy counts like the import of the board as a file: the file without its images against the quota
     draw.import_document_bytes, the file with its images (embedded as base64) against draw.import_bytes."""
     settings = app.state.settings
-    whole = document + sum(len(json.dumps({i.id: {"mimeType": i.mime_type, "width": i.width,
-                                                   "height": i.height, "data": ""}}, separators=(",", ":")))
-                           + 4 * math.ceil(i.size / 3) for i in shown)
+    whole = document + sum(
+        len(
+            json.dumps(
+                {i.id: {"mimeType": i.mime_type, "width": i.width, "height": i.height, "data": ""}},
+                separators=(",", ":"),
+            )
+        )
+        + 4 * math.ceil(i.size / 3)
+        for i in shown
+    )
     for what, quota, built_in, size in (
-            ("document", boardio.DOCUMENT_QUOTA, settings.import_document_max_bytes, document),
-            ("whole", boardio.IMPORT_QUOTA, settings.import_max_bytes, whole)):
-        limit = app.state.quotas.limit(quota, built_in, workspace_id=workspace_id, account_id=account_id)
+        ("document", boardio.DOCUMENT_QUOTA, settings.import_document_max_bytes, document),
+        ("whole", boardio.IMPORT_QUOTA, settings.import_max_bytes, whole),
+    ):
+        limit = app.state.quotas.limit(
+            quota, built_in, workspace_id=workspace_id, account_id=account_id
+        )
         if size > limit.value:
             raise TooLargeToCopy(what, size, limit)
 
 
-async def copy_board(app: Any, *, source: uuid.UUID, source_images: set[str], workspace_id: uuid.UUID, name: str,
-                     parties: list[str], actor: dict, account_id: uuid.UUID | None,
-                     storing: Callable[[], None] = lambda: None) -> Copied:
+async def copy_board(
+    app: Any,
+    *,
+    source: uuid.UUID,
+    source_images: set[str],
+    workspace_id: uuid.UUID,
+    name: str,
+    parties: list[str],
+    actor: dict,
+    account_id: uuid.UUID | None,
+    storing: Callable[[], None] = lambda: None,
+) -> Copied:
     """Copy the board `source` (with the images `source_images`) to a new board named `name` (already checked) in its
     workspace. `parties` share the computing time of the copy (manypens.draw.mcp_jobs.read), `actor` is the actor of
     the event, `account_id` the account that copies (None for an access key): the quotas are those of the workspace
@@ -99,8 +123,13 @@ async def copy_board(app: Any, *, source: uuid.UUID, source_images: set[str], wo
     await run_in_threadpool(room)
     # As for an export: in the event loop only the state of the board, taken when the job's turn has come; the copy is
     # built and checked in a worker process
-    copy = await mcp_jobs.read(parties, mcp_jobs.copy_job, name, source_images,
-                               snapshot=lambda: app.state.hub.snapshot(source))
+    copy = await mcp_jobs.read(
+        parties,
+        mcp_jobs.copy_job,
+        name,
+        source_images,
+        snapshot=lambda: app.state.hub.snapshot(source),
+    )
 
     def store() -> Board:
         with sessionmaker() as db:
@@ -129,8 +158,11 @@ async def copy_board(app: Any, *, source: uuid.UUID, source_images: set[str], wo
 
 
 def copy_busy() -> HTTPException:
-    return HTTPException(status_code=503, detail={"code": "copy_busy"},
-                         headers={"Retry-After": str(boardio.BUSY_RETRY_AFTER_S)})
+    return HTTPException(
+        status_code=503,
+        detail={"code": "copy_busy"},
+        headers={"Retry-After": str(boardio.BUSY_RETRY_AFTER_S)},
+    )
 
 
 @router.post("/boards/{board_id}/copy", status_code=201, dependencies=[Depends(require_csrf)])
@@ -147,9 +179,16 @@ async def copy(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: 
 
     board, source_images, name = await run_in_threadpool(check)
     try:
-        copied = await copy_board(request.app, source=board.id, source_images=source_images,
-                                  workspace_id=board.workspace_id, name=name, parties=[f"account:{me.id}"],
-                                  actor=events.actor(ACTOR_ACCOUNT, me.id, me.name), account_id=me.id)
+        copied = await copy_board(
+            request.app,
+            source=board.id,
+            source_images=source_images,
+            workspace_id=board.workspace_id,
+            name=name,
+            parties=[f"account:{me.id}"],
+            actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
+            account_id=me.id,
+        )
     except boards.TooManyBoards as exc:
         raise boards.too_many_boards(exc.limit) from None
     except TooLargeToCopy as exc:
@@ -159,5 +198,9 @@ async def copy(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: 
         raise copy_busy() from None
     except mcp_jobs.TimedOut:
         raise HTTPException(status_code=503, detail={"code": "copy_timeout"}) from None
-    return {**boards.board_json(copied.board), "elements": copied.elements, "images": copied.images,
-            "skipped": copied.skipped}
+    return {
+        **boards.board_json(copied.board),
+        "elements": copied.elements,
+        "images": copied.images,
+        "skipped": copied.skipped,
+    }

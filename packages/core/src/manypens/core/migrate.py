@@ -54,7 +54,9 @@ class Chain:
 
 
 def core_chain() -> Chain:
-    return Chain(CORE, Path(__file__).with_name("migrations") / "versions", VERSION_TABLE, models.__name__)
+    return Chain(
+        CORE, Path(__file__).with_name("migrations") / "versions", VERSION_TABLE, models.__name__
+    )
 
 
 def version_table(tool: str) -> str:
@@ -66,9 +68,15 @@ def chains(tools: tuple[registry.Tool, ...] | None = None) -> list[Chain]:
     """The chain of the platform, then those of the tools (the installed ones without `tools`) in their order."""
     tools = registry.installed() if tools is None else tools
     return [core_chain()] + [
-        Chain(tool.name, Path(tool.files) / tool.migrations, version_table(tool.name),
-              tool.models.__name__ if tool.models is not None else "")
-        for tool in tools if tool.migrations is not None]
+        Chain(
+            tool.name,
+            Path(tool.files) / tool.migrations,
+            version_table(tool.name),
+            tool.models.__name__ if tool.models is not None else "",
+        )
+        for tool in tools
+        if tool.migrations is not None
+    ]
 
 
 def chain_of(config: Config) -> Chain:
@@ -81,8 +89,10 @@ def chain_of(config: Config) -> Chain:
     for found in chains():
         if found.name == name:
             return found
-    raise ConfigError(f"There is no chain of migrations named {name} (installed: "
-                      f"{', '.join(c.name for c in chains())})")
+    raise ConfigError(
+        f"There is no chain of migrations named {name} (installed: "
+        f"{', '.join(c.name for c in chains())})"
+    )
 
 
 def tables_of(chain: Chain) -> set[str]:
@@ -138,12 +148,16 @@ def check_known(settings: Settings, chain: Chain) -> str | None:
     script = ScriptDirectory.from_config(alembic_config(chain=chain))
     if revision in {r.revision for r in script.walk_revisions()}:
         return revision
-    message = (f"The database has the revision {revision} in its table {chain.version_table}, which this version of "
-               "ManyPens does not know.")
+    message = (
+        f"The database has the revision {revision} in its table {chain.version_table}, which this version of "
+        "ManyPens does not know."
+    )
     if chain.name == CORE and revision in FORMER_REVISIONS:
-        message += (f" It was created by a development version of ManyPens from {FORMER_REVISIONS[revision]}, and it "
-                    "cannot be migrated. Start with a new database (a new data directory, or an empty database in "
-                    "MP_DATABASE_URL).")
+        message += (
+            f" It was created by a development version of ManyPens from {FORMER_REVISIONS[revision]}, and it "
+            "cannot be migrated. Start with a new database (a new data directory, or an empty database in "
+            "MP_DATABASE_URL)."
+        )
     else:
         message += " Use the version of ManyPens that migrated it last, or a new database."
     raise ConfigError(message)
@@ -157,7 +171,9 @@ class Step:
     before: str | None  # revision before, None for tables that did not exist yet
     after: str | None
     applied: int  # number of migrations that ran
-    notes: list[str] = field(default_factory=list)  # what the migrations said about the data (NOTES)
+    notes: list[str] = field(
+        default_factory=list
+    )  # what the migrations said about the data (NOTES)
 
     def summary(self) -> str:
         return "\n".join([self._done(), *(f"  {note}" for note in self.notes)])
@@ -173,8 +189,10 @@ class Step:
             return f"The tables of the tool {self.chain} are up to date (revision {self.after})."
         if self.before is None:
             return f"The tables of the tool {self.chain} were created at revision {self.after} ({count})."
-        return (f"The tables of the tool {self.chain} were migrated from revision {self.before} to revision "
-                f"{self.after} ({count}).")
+        return (
+            f"The tables of the tool {self.chain} were migrated from revision {self.before} to revision "
+            f"{self.after} ({count})."
+        )
 
 
 @dataclass
@@ -193,22 +211,30 @@ def reason_of(settings: Settings, exc: Exception) -> str:
     """The type and the first line of an error, without the URL of the database and its password."""
     orig = getattr(exc, "orig", None)
     lines = str(orig if orig is not None else exc).strip().splitlines()
-    reason = f"{type(orig if orig is not None else exc).__name__}: {lines[0] if lines else ''}".rstrip(": .")
+    reason = (
+        f"{type(orig if orig is not None else exc).__name__}: {lines[0] if lines else ''}".rstrip(
+            ": ."
+        )
+    )
     for secret in (settings.database_url, make_url(settings.database_url).password):
         if secret:
             reason = reason.replace(str(secret), "***")
     return reason
 
 
-def failed(settings: Settings, chain: Chain, revision: str | None, exc: Exception, alone: bool = False) -> str:
+def failed(
+    settings: Settings, chain: Chain, revision: str | None, exc: Exception, alone: bool = False
+) -> str:
     """Message for a chain whose migrations failed although the database could be reached: which chain, from which
     revision, and the first line of the reason, without the URL and its password. `alone`: only this chain ran."""
     what = "the platform" if chain.name == CORE else f"the tool {chain.name}"
     reason = reason_of(settings, exc)
     start = f"revision {revision}" if revision else "no tables yet"
     earlier = " The chains before it are migrated." if chain.name != CORE and not alone else ""
-    return (f"The migrations of {what} failed (chain {chain.name}, version table {chain.version_table}, at "
-            f"{start}): {reason}.{earlier}")
+    return (
+        f"The migrations of {what} failed (chain {chain.name}, version table {chain.version_table}, at "
+        f"{start}): {reason}.{earlier}"
+    )
 
 
 def _upgrade(settings: Settings, chain: Chain) -> Step:
@@ -225,7 +251,9 @@ def _upgrade(settings: Settings, chain: Chain) -> Step:
     after = current_revision(settings, chain)
     script = ScriptDirectory.from_config(alembic_config(chain=chain))
     applied = 0 if before == after else len(list(script.iterate_revisions(after, before)))
-    return Step(chain=chain.name, before=before, after=after, applied=applied, notes=notes_of(config))
+    return Step(
+        chain=chain.name, before=before, after=after, applied=applied, notes=notes_of(config)
+    )
 
 
 def check_all(settings: Settings, found: list[Chain]) -> None:
@@ -299,7 +327,11 @@ class Plan:
 
     def summary(self) -> str:
         """One line about what was done, once it was."""
-        what = "The database" if self.chain.name == CORE else f"The tables of the tool {self.chain.name}"
+        what = (
+            "The database"
+            if self.chain.name == CORE
+            else f"The tables of the tool {self.chain.name}"
+        )
         start = f"revision {self.current}" if self.current else "no tables"
         end = f"revision {self.target}" if self.target else "no tables (base)"
         count = len(self.up) or len(self.down)
@@ -318,14 +350,20 @@ def find_chain(target: str, name: str | None, found: list[Chain]) -> Chain:
                 return chain
         raise ConfigError(f"There is no chain of migrations named {name} (chains: {names})")
     if target == BASE:
-        raise ConfigError(f"--to {BASE} needs --chain with the name of the chain whose tables go (chains: {names})")
+        raise ConfigError(
+            f"--to {BASE} needs --chain with the name of the chain whose tables go (chains: {names})"
+        )
     having = [c for c in found if target in revisions_of(c)]
     if len(having) == 1:
         return having[0]
     if not having:
-        raise ConfigError(f"No chain of migrations has the revision {target} ({revision_list(found)})")
-    raise ConfigError(f"The revision {target} is in the chains {', '.join(c.name for c in having)}: name one with "
-                      "--chain")
+        raise ConfigError(
+            f"No chain of migrations has the revision {target} ({revision_list(found)})"
+        )
+    raise ConfigError(
+        f"The revision {target} is in the chains {', '.join(c.name for c in having)}: name one with "
+        "--chain"
+    )
 
 
 def revisions_of(chain: Chain) -> list[str]:
@@ -338,7 +376,9 @@ def revision_list(found: list[Chain]) -> str:
     return "; ".join(f"{c.name}: {', '.join(revisions_of(c))}" for c in found)
 
 
-def downgrade_loses(settings: Settings, chain: Chain, revision: str, connection) -> list[str] | None:
+def downgrade_loses(
+    settings: Settings, chain: Chain, revision: str, connection
+) -> list[str] | None:
     """What the downgrade of a migration would delete from the database as it is, with the newest schema of its
     chain (`downgrade_loses` of its module), or None if the migration does not say. Raises ConfigError if the check
     fails."""
@@ -350,8 +390,10 @@ def downgrade_loses(settings: Settings, chain: Chain, revision: str, connection)
         return [str(item) for item in check(connection)]
     except Exception as exc:
         log.debug("downgrade_loses of %s failed", revision, exc_info=True)
-        raise ConfigError(f"The migration {revision} of the chain {chain.name} could not say what its downgrade "
-                          f"deletes ({reason_of(settings, exc)}). Nothing changed.") from None
+        raise ConfigError(
+            f"The migration {revision} of the chain {chain.name} could not say what its downgrade "
+            f"deletes ({reason_of(settings, exc)}). Nothing changed."
+        ) from None
 
 
 def requires_core(chain: Chain, revision: str) -> str | None:
@@ -363,9 +405,11 @@ def requires_core(chain: Chain, revision: str) -> str | None:
 
 def _core_position(needed: str, chain: Chain, revision: str, core_order: list[str]) -> int:
     if needed not in core_order:
-        raise ConfigError(f"The migration {revision} of the chain {chain.name} needs the revision {needed} of the "
-                          f"platform, which this version of ManyPens does not know (revisions: "
-                          f"{', '.join(core_order)}). Nothing changed.")
+        raise ConfigError(
+            f"The migration {revision} of the chain {chain.name} needs the revision {needed} of the "
+            f"platform, which this version of ManyPens does not know (revisions: "
+            f"{', '.join(core_order)}). Nothing changed."
+        )
     return core_order.index(needed)
 
 
@@ -381,13 +425,15 @@ def check_core_below(settings: Settings, found: list[Chain], goal: str | None) -
         if current is None:
             continue
         order = revisions_of(chain)
-        for position, revision in enumerate(order[:order.index(current) + 1]):
+        for position, revision in enumerate(order[: order.index(current) + 1]):
             needed = requires_core(chain, revision)
             if needed is not None and _core_position(needed, chain, revision, core_order) > at:
                 before = order[position - 1] if position else BASE
-                raise ConfigError(f"The migration {revision} of the tool {chain.name} needs the revision {needed} of "
-                                  f"the platform: take the chain {chain.name} back to {before} first (manypens "
-                                  f"migrate --chain {chain.name} --to {before}). Nothing changed.")
+                raise ConfigError(
+                    f"The migration {revision} of the tool {chain.name} needs the revision {needed} of "
+                    f"the platform: take the chain {chain.name} back to {before} first (manypens "
+                    f"migrate --chain {chain.name} --to {before}). Nothing changed."
+                )
 
 
 def check_core_reached(settings: Settings, chain: Chain, up: list[str]) -> None:
@@ -398,9 +444,11 @@ def check_core_reached(settings: Settings, chain: Chain, up: list[str]) -> None:
     for revision in up:
         needed = requires_core(chain, revision)
         if needed is not None and _core_position(needed, chain, revision, core_order) > at:
-            raise ConfigError(f"The migration {revision} of the tool {chain.name} needs the revision {needed} of the "
-                              f"platform, which is at {f'revision {core}' if core else 'no tables'}: migrate the "
-                              "platform first (manypens migrate). Nothing changed.")
+            raise ConfigError(
+                f"The migration {revision} of the tool {chain.name} needs the revision {needed} of the "
+                f"platform, which is at {f'revision {core}' if core else 'no tables'}: migrate the "
+                "platform first (manypens migrate). Nothing changed."
+            )
 
 
 def later_chains(settings: Settings, found: list[Chain]) -> list[str]:
@@ -411,7 +459,11 @@ def later_chains(settings: Settings, found: list[Chain]) -> list[str]:
         with engine.connect() as connection:
             names = inspect(connection).get_table_names()
             tables = [n for n in names if n.endswith(f"_{VERSION_TABLE}")]
-            having = [t for t in tables if connection.execute(select(func.count()).select_from(table(t))).scalar()]
+            having = [
+                t
+                for t in tables
+                if connection.execute(select(func.count()).select_from(table(t))).scalar()
+            ]
     finally:
         engine.dispose()
     known = {c.version_table: c.name for c in found}
@@ -429,30 +481,38 @@ def plan(settings: Settings, target: str, chain_name: str | None = None) -> Plan
     order = revisions_of(chain)
     goal = None if target == BASE else target
     if goal is not None and goal not in order:
-        raise ConfigError(f"The chain {chain.name} has no revision {target} (revisions: {', '.join(order)}, or "
-                          f"{BASE})")
+        raise ConfigError(
+            f"The chain {chain.name} has no revision {target} (revisions: {', '.join(order)}, or "
+            f"{BASE})"
+        )
     current = current_revision(settings, chain)
     at, to = (order.index(current) if current else -1), (order.index(goal) if goal else -1)
     if to >= at:
         if to > at and chain.name != CORE and current_revision(settings, core_chain()) is None:
-            raise ConfigError(f"The tables of the tool {chain.name} refer to those of the platform, which has none: "
-                              "migrate the platform first (manypens migrate). Nothing changed.")
-        up = order[at + 1:to + 1]
+            raise ConfigError(
+                f"The tables of the tool {chain.name} refer to those of the platform, which has none: "
+                "migrate the platform first (manypens migrate). Nothing changed."
+            )
+        up = order[at + 1 : to + 1]
         if chain.name != CORE:
             check_core_reached(settings, chain, up)
         return Plan(chain, current, goal, up=up, down=[])
     if goal is None and chain.name == CORE:
         others = later_chains(settings, found)
         if others:
-            raise ConfigError(f"The tables of the tools refer to those of the platform: take the chain of "
-                              f"{', '.join(others)} to {BASE} first. Nothing changed.")
+            raise ConfigError(
+                f"The tables of the tools refer to those of the platform: take the chain of "
+                f"{', '.join(others)} to {BASE} first. Nothing changed."
+            )
     if chain.name == CORE:
         check_core_below(settings, found, goal)
     engine = make_engine(settings.database_url, poolclass=NullPool)
     try:
         with engine.connect() as connection:
-            down = [Undo(revision, downgrade_loses(settings, chain, revision, connection))
-                    for revision in reversed(order[to + 1:at + 1])]
+            down = [
+                Undo(revision, downgrade_loses(settings, chain, revision, connection))
+                for revision in reversed(order[to + 1 : at + 1])
+            ]
     finally:
         engine.dispose()
     return Plan(chain, current, goal, up=[], down=down)

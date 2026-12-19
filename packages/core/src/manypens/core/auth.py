@@ -54,7 +54,10 @@ def secure_cookies(conn: HTTPConnection) -> bool:
     """Whether the cookies of this request (or realtime connection) are secure: under an https base URL, or when it
     came over https through a trusted reverse proxy (X-Forwarded-Proto, manypens.core.proxy). Every place that sets or
     reads a cookie asks this, so that name and flag match: a cookie set over https is read under the same name."""
-    return conn.app.state.settings.base_url.startswith("https://") or conn.scope.get("scheme") in ("https", "wss")
+    return conn.app.state.settings.base_url.startswith("https://") or conn.scope.get("scheme") in (
+        "https",
+        "wss",
+    )
 
 
 def session_cookie_name(conn: HTTPConnection) -> str:
@@ -66,17 +69,28 @@ def csrf_cookie_name(conn: HTTPConnection) -> str:
     return "__Host-mp_csrf" if secure_cookies(conn) else "mp_csrf"
 
 
-def set_cookie(request: Request, response: Response, name: str, value: str, max_age: int | None) -> None:
+def set_cookie(
+    request: Request, response: Response, name: str, value: str, max_age: int | None
+) -> None:
     """Set a cookie of the application: for the whole site, not readable by scripts, Secure where the request
     allows it (secure_cookies), and sent along on top-level navigation from other sites (SameSite=Lax)."""
-    response.set_cookie(name, value, max_age=max_age, path="/", httponly=True, secure=secure_cookies(request),
-                        samesite="lax")
+    response.set_cookie(
+        name,
+        value,
+        max_age=max_age,
+        path="/",
+        httponly=True,
+        secure=secure_cookies(request),
+        samesite="lax",
+    )
 
 
 def delete_cookie(request: Request, response: Response, name: str) -> None:
     """Delete a cookie with the attributes it was set with: a browser ignores the deletion of a __Host- cookie
     without Secure."""
-    response.delete_cookie(name, path="/", httponly=True, secure=secure_cookies(request), samesite="lax")
+    response.delete_cookie(
+        name, path="/", httponly=True, secure=secure_cookies(request), samesite="lax"
+    )
 
 
 def current_session(request: Request, db: Db) -> Session | None:
@@ -126,8 +140,11 @@ def require_csrf(request: Request, sess: CurrentSession) -> None:
     a valid session is checked as before, and with a CSRF cookie (the sign-in page has fetched GET /api/session) the
     double submit applies, so signing in again works with the old session cookie still in the browser. Like the other
     answers 401, it leaves the cookie as it is; the next sign-in replaces it."""
-    if sess is None and request.cookies.get(session_cookie_name(request)) and not request.cookies.get(
-            csrf_cookie_name(request)):
+    if (
+        sess is None
+        and request.cookies.get(session_cookie_name(request))
+        and not request.cookies.get(csrf_cookie_name(request))
+    ):
         raise error(401, "not_authenticated")
     sent = request.headers.get(CSRF_HEADER, "")
     expected = sess.csrf_token if sess else request.cookies.get(csrf_cookie_name(request), "")
@@ -182,10 +199,16 @@ def session_lifetime(conn: HTTPConnection) -> timedelta:
 def start_session(request: Request, response: Response, db: DbSession, account: Account) -> Session:
     token = security.new_token()
     lifetime = session_lifetime(request)
-    sess = Session(token_hash=security.sha256_hex(token), account_id=account.id, csrf_token=security.new_token(),
-                   expires_at=utcnow() + lifetime)
+    sess = Session(
+        token_hash=security.sha256_hex(token),
+        account_id=account.id,
+        csrf_token=security.new_token(),
+        expires_at=utcnow() + lifetime,
+    )
     db.add(sess)
-    set_cookie(request, response, session_cookie_name(request), token, int(lifetime.total_seconds()))
+    set_cookie(
+        request, response, session_cookie_name(request), token, int(lifetime.total_seconds())
+    )
     delete_cookie(request, response, csrf_cookie_name(request))
     return sess
 
@@ -195,7 +218,9 @@ def start_session(request: Request, response: Response, db: DbSession, account: 
 
 def setup_required(db: DbSession) -> bool:
     state = db.get(SetupState, 1)
-    return (state is None or state.used_at is None) and not db.scalar(select(func.count()).select_from(Account))
+    return (state is None or state.used_at is None) and not db.scalar(
+        select(func.count()).select_from(Account)
+    )
 
 
 def ensure_setup_key(engine: Engine) -> str | None:
@@ -228,8 +253,13 @@ def account_names(db: DbSession, ids: Iterable[uuid.UUID | None]) -> dict[uuid.U
 
 
 def account_json(account: Account) -> dict:
-    return {"id": str(account.id), "email": account.email, "name": account.name, "language": account.language,
-            "isAdmin": account.is_admin}
+    return {
+        "id": str(account.id),
+        "email": account.email,
+        "name": account.name,
+        "language": account.language,
+        "isAdmin": account.is_admin,
+    }
 
 
 @router.get("/session")
@@ -241,11 +271,20 @@ def get_session(request: Request, response: Response, db: Db, sess: CurrentSessi
     sign_in = sign_in_name(request)
     account = db.get(Account, sess.account_id) if sess is not None else None
     if sess is not None and account is not None and not account.disabled:
-        return {"setupRequired": False, "account": account_json(account), "csrfToken": sess.csrf_token,
-                "signIn": sign_in}
+        return {
+            "setupRequired": False,
+            "account": account_json(account),
+            "csrfToken": sess.csrf_token,
+            "signIn": sign_in,
+        }
     csrf = request.cookies.get(csrf_cookie_name(request)) or security.new_token()
     set_cookie(request, response, csrf_cookie_name(request), csrf, None)
-    return {"setupRequired": setup_required(db), "account": None, "csrfToken": csrf, "signIn": sign_in}
+    return {
+        "setupRequired": setup_required(db),
+        "account": None,
+        "csrfToken": csrf,
+        "signIn": sign_in,
+    }
 
 
 class SetupIn(BaseModel):
@@ -304,9 +343,15 @@ def _check_setup(db: DbSession, key: str, *, lock: bool = False) -> SetupState:
     """The setup row if the setup is open and `key` is its key; with `lock` the row stays locked until the commit."""
     query = select(SetupState).where(SetupState.id == 1)
     state = db.scalar(query.with_for_update() if lock else query)
-    if state is None or state.used_at is not None or db.scalar(select(func.count()).select_from(Account)):
+    if (
+        state is None
+        or state.used_at is not None
+        or db.scalar(select(func.count()).select_from(Account))
+    ):
         raise error(409, "setup_closed")
-    if not state.key_hash or not security.constant_time_equal(state.key_hash, security.setup_key_hash(key)):
+    if not state.key_hash or not security.constant_time_equal(
+        state.key_hash, security.setup_key_hash(key)
+    ):
         raise error(403, "setup_key_invalid")
     return state
 
@@ -326,8 +371,13 @@ def setup(body: SetupIn, request: Request, response: Response, db: Db) -> dict:
     db.rollback()  # no transaction and no connection while hashing
     password_hash = password_hash_of(password)
     state = _check_setup(db, body.setupKey, lock=True)
-    account = Account(email=email, name=body.name.strip(), password_hash=password_hash, is_admin=True,
-                      language=body.language)
+    account = Account(
+        email=email,
+        name=body.name.strip(),
+        password_hash=password_hash,
+        is_admin=True,
+        language=body.language,
+    )
     db.add(account)
     state.used_at = utcnow()
     state.key_hash = None
@@ -354,7 +404,9 @@ class AccountPatch(BaseModel):
 
 
 @account_router.patch("/account", dependencies=[Depends(require_csrf)])
-def update_account(body: AccountPatch, db: Db, account: Annotated[Account, Depends(require_account)]) -> dict:
+def update_account(
+    body: AccountPatch, db: Db, account: Annotated[Account, Depends(require_account)]
+) -> dict:
     """Change the settings of the signed-in account: the language of the web client and of the mails."""
     account.language = body.language
     db.commit()
@@ -365,7 +417,10 @@ def update_account(body: AccountPatch, db: Db, account: Annotated[Account, Depen
 def admin_status(request: Request, account: Annotated[Account, Depends(require_admin)]) -> dict:
     """For the administration area: the signed-in administrator, and whether mail is sent (an SMTP server is
     configured; no setting itself leaves the server)."""
-    return {"admin": account_json(account), "mailConfigured": smtp_configured(request.app.state.settings)}
+    return {
+        "admin": account_json(account),
+        "mailConfigured": smtp_configured(request.app.state.settings),
+    }
 
 
 def install(app: FastAPI, engine: Engine) -> None:

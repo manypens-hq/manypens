@@ -14,13 +14,15 @@ MAILS_EN: dict[str, str] = {
     "invitation.body": (
         "Hello,\n\n{inviter} has invited you to ManyPens.\n\n"
         "Use this link to create your account (valid for 14 days, can be used once):\n{link}\n\n"
-        "If you did not expect this invitation, you can ignore this email.\n"),
+        "If you did not expect this invitation, you can ignore this email.\n"
+    ),
     "reset.subject": "Reset your ManyPens password",
     "reset.body": (
         "Hello,\n\nA new password was requested for your ManyPens account.\n\n"
         "Use this link to set a new password (valid for 1 hour, can be used once):\n{link}\n\n"
         "If you did not request a new password, you can ignore this email. "
-        "Your current password will remain valid.\n"),
+        "Your current password will remain valid.\n"
+    ),
 }
 
 MAILS: dict[Language, dict[str, str]] = {"en": MAILS_EN, "de": MAILS_DE}

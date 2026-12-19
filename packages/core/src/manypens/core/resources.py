@@ -26,8 +26,12 @@ def _checkout(package: Path) -> Path | None:
     (packages/<name>/src/manypens, not installed)."""
     src = package.parent
     directory = src.parent
-    if (src.name == "src" and (directory / "pyproject.toml").is_file() and directory.parent.name == "packages"
-            and (directory.parent.parent / "pyproject.toml").is_file()):
+    if (
+        src.name == "src"
+        and (directory / "pyproject.toml").is_file()
+        and directory.parent.name == "packages"
+        and (directory.parent.parent / "pyproject.toml").is_file()
+    ):
         return directory.parent.parent
     return None
 
@@ -43,7 +47,9 @@ def find_resource(in_package: str, in_checkout: str, package: Path | None = None
     checkout = _checkout(package)
     if checkout is not None and (checkout / in_checkout).exists():
         return checkout / in_checkout
-    raise RuntimeError(f"ManyPens is incomplete: {in_package} is missing in the package ({package})")
+    raise RuntimeError(
+        f"ManyPens is incomplete: {in_package} is missing in the package ({package})"
+    )
 
 
 def static_dir() -> Path:

@@ -50,11 +50,16 @@ def workspace_role(db: Db, me: Account, workspace_id: uuid.UUID, action: Action)
         raise error(403, "forbidden") from None
 
 
-def members_of(db: Db, workspace_ids: Sequence[uuid.UUID] | None = None) -> dict[uuid.UUID, list[dict]]:
+def members_of(
+    db: Db, workspace_ids: Sequence[uuid.UUID] | None = None
+) -> dict[uuid.UUID, list[dict]]:
     """The members of the given workspaces (None: of all), each with the valid keys and connections they created
     there: two queries however many workspaces and members there are."""
-    q = (select(Membership.workspace_id, Account, Membership.role).join(Membership, Membership.account_id == Account.id)
-         .order_by(Account.name, Account.email))
+    q = (
+        select(Membership.workspace_id, Account, Membership.role)
+        .join(Membership, Membership.account_id == Account.id)
+        .order_by(Account.name, Account.email)
+    )
     if workspace_ids is not None:
         q = q.where(Membership.workspace_id.in_(workspace_ids))
     rows = db.execute(q).all()
@@ -62,9 +67,15 @@ def members_of(db: Db, workspace_ids: Sequence[uuid.UUID] | None = None) -> dict
     members: dict[uuid.UUID, list[dict]] = {w: [] for w in workspace_ids or ()}
     for workspace_id, a, role in rows:
         members.setdefault(workspace_id, []).append(
-            {"accountId": str(a.id), "name": a.name, "email": a.email, "role": role,
-             "activeKeys": counts.keys(a.id, workspace_id),
-             "activeConnections": counts.connections(a.id, workspace_id)})
+            {
+                "accountId": str(a.id),
+                "name": a.name,
+                "email": a.email,
+                "role": role,
+                "activeKeys": counts.keys(a.id, workspace_id),
+                "activeConnections": counts.connections(a.id, workspace_id),
+            }
+        )
     return members
 
 
@@ -81,8 +92,12 @@ class NameIn(BaseModel):
 
 @router.get("/workspaces")
 def list_workspaces(db: Db, me: Me) -> dict:
-    rows = db.execute(select(Workspace, Membership.role).join(Membership, Membership.workspace_id == Workspace.id)
-                      .where(Membership.account_id == me.id).order_by(Workspace.name)).all()
+    rows = db.execute(
+        select(Workspace, Membership.role)
+        .join(Membership, Membership.workspace_id == Workspace.id)
+        .where(Membership.account_id == me.id)
+        .order_by(Workspace.name)
+    ).all()
     return {"workspaces": [{"id": str(w.id), "name": w.name, "role": role} for w, role in rows]}
 
 
@@ -101,7 +116,13 @@ def get_workspace(workspace_id: uuid.UUID, request: Request, db: Db, me: Me) -> 
     role = workspace_role(db, me, workspace_id, Action.VIEW)
     ws = db.get(Workspace, workspace_id)
     content = request.app.state.registry.listing(db, workspace_id)  # what the tools hold in it
-    return {"id": str(ws.id), "name": ws.name, "role": role, "members": members_json(db, workspace_id), **content}
+    return {
+        "id": str(ws.id),
+        "name": ws.name,
+        "role": role,
+        "members": members_json(db, workspace_id),
+        **content,
+    }
 
 
 # --- Members -----------------------------------------------------------------------------------------------------
@@ -119,7 +140,9 @@ class RoleIn(BaseModel):
 def _lock_owners(db: Db, workspace_id: uuid.UUID) -> int:
     """Lock the memberships of the workspace until the commit and count the owners, so that no concurrent change
     can remove the last owner."""
-    rows = db.scalars(select(Membership).where(Membership.workspace_id == workspace_id).with_for_update()).all()
+    rows = db.scalars(
+        select(Membership).where(Membership.workspace_id == workspace_id).with_for_update()
+    ).all()
     return sum(1 for m in rows if m.role == Role.OWNER)
 
 
@@ -136,12 +159,19 @@ def addable_account(db: Db, me: Account, email: str) -> Account | None:
     query = select(Account).where(Account.email == email, Account.disabled.is_(False))
     if not me.is_admin:
         theirs, mine = aliased(Membership), aliased(Membership)
-        query = query.where(exists().where(theirs.account_id == Account.id, mine.account_id == me.id,
-                                           mine.workspace_id == theirs.workspace_id))
+        query = query.where(
+            exists().where(
+                theirs.account_id == Account.id,
+                mine.account_id == me.id,
+                mine.workspace_id == theirs.workspace_id,
+            )
+        )
     return db.scalar(query)
 
 
-@router.post("/workspaces/{workspace_id}/members", status_code=201, dependencies=[Depends(require_csrf)])
+@router.post(
+    "/workspaces/{workspace_id}/members", status_code=201, dependencies=[Depends(require_csrf)]
+)
 def add_member(workspace_id: uuid.UUID, body: MemberIn, request: Request, db: Db, me: Me) -> dict:
     """Add an account by its email address. Whether an account exists for an address is not revealed: an address
     without an account, a disabled account, and one that `me` may not add (addable_account) all get the same answer,
@@ -170,9 +200,12 @@ def add_member(workspace_id: uuid.UUID, body: MemberIn, request: Request, db: Db
             raise error(409, "already_member") from None
         raise
     request.app.state.events.emitter("core").emit(
-        events.MEMBER_ADDED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
-        workspace=_workspace_ref(db, workspace_id), account=events.ref(account.id, account.name),
-        role=str(body.role))
+        events.MEMBER_ADDED,
+        actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
+        workspace=_workspace_ref(db, workspace_id),
+        account=events.ref(account.id, account.name),
+        role=str(body.role),
+    )
     return {"members": members_json(db, workspace_id)}
 
 
@@ -183,9 +216,12 @@ def _membership(db: Db, workspace_id: uuid.UUID, account_id: uuid.UUID) -> Membe
     return m
 
 
-@router.patch("/workspaces/{workspace_id}/members/{account_id}", dependencies=[Depends(require_csrf)])
-async def change_role(workspace_id: uuid.UUID, account_id: uuid.UUID, body: RoleIn, request: Request, db: Db,
-                      me: Me) -> dict:
+@router.patch(
+    "/workspaces/{workspace_id}/members/{account_id}", dependencies=[Depends(require_csrf)]
+)
+async def change_role(
+    workspace_id: uuid.UUID, account_id: uuid.UUID, body: RoleIn, request: Request, db: Db, me: Me
+) -> dict:
     # The database work runs in the thread pool: it waits for the lock of the memberships (on SQLite the write lock
     # of the database), and in the event loop that would stop every realtime channel meanwhile. The realtime
     # channels of the tools are told from the event loop after the commit.
@@ -198,8 +234,9 @@ async def change_role(workspace_id: uuid.UUID, account_id: uuid.UUID, body: Role
         before = m.role
         revoked: list[str] = []
         if m.role == Role.OWNER and body.role != Role.OWNER:  # only owners manage keys
-            revoked = apikeys.revoke_keys_of(db, account_id, workspace_id, apikeys.REASON_OWNER_ROLE_REMOVED,
-                                             connections=False)
+            revoked = apikeys.revoke_keys_of(
+                db, account_id, workspace_id, apikeys.REASON_OWNER_ROLE_REMOVED, connections=False
+            )
         # An OAuth connection never has more rights than its account: those above the new role go
         revoked += apikeys.revoke_connections_above(db, account_id, workspace_id, Role(body.role))
         m.role = body.role
@@ -214,17 +251,28 @@ async def change_role(workspace_id: uuid.UUID, account_id: uuid.UUID, body: Role
 
         def reported() -> tuple[dict, dict]:
             member = db.get(Account, account_id)
-            return _workspace_ref(db, workspace_id), events.ref(account_id, member.name if member else None)
+            return _workspace_ref(db, workspace_id), events.ref(
+                account_id, member.name if member else None
+            )
 
         workspace, member = await run_in_threadpool(reported)
         await request.app.state.events.emitter("core").publish(
-            events.ROLE_CHANGED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name), workspace=workspace,
-            account=member, role_before=str(Role(before)), role=str(body.role))
+            events.ROLE_CHANGED,
+            actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
+            workspace=workspace,
+            account=member,
+            role_before=str(Role(before)),
+            role=str(body.role),
+        )
     return {"members": await run_in_threadpool(members_json, db, workspace_id)}
 
 
-@router.delete("/workspaces/{workspace_id}/members/{account_id}", dependencies=[Depends(require_csrf)])
-async def remove_member(workspace_id: uuid.UUID, account_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
+@router.delete(
+    "/workspaces/{workspace_id}/members/{account_id}", dependencies=[Depends(require_csrf)]
+)
+async def remove_member(
+    workspace_id: uuid.UUID, account_id: uuid.UUID, request: Request, db: Db, me: Me
+) -> dict:
     # Database work in the thread pool, the realtime channel is told from the event loop (as in change_role).
     def store() -> tuple[Role, list[str], dict, dict]:
         workspace_role(db, me, workspace_id, Action.MANAGE)
@@ -235,16 +283,27 @@ async def remove_member(workspace_id: uuid.UUID, account_id: uuid.UUID, request:
         before = Role(m.role)
         member = db.get(Account, account_id)
         # The names as they are at the removal, for the event
-        reported = _workspace_ref(db, workspace_id), events.ref(account_id, member.name if member else None)
-        revoked = apikeys.revoke_keys_of(db, account_id, workspace_id, apikeys.REASON_REMOVED_FROM_WORKSPACE)
+        reported = (
+            _workspace_ref(db, workspace_id),
+            events.ref(account_id, member.name if member else None),
+        )
+        revoked = apikeys.revoke_keys_of(
+            db, account_id, workspace_id, apikeys.REASON_REMOVED_FROM_WORKSPACE
+        )
         db.delete(m)
         db.commit()
         return before, revoked, *reported
 
     before, revoked, workspace, member = await run_in_threadpool(store)
     apikeys.forget_agents(request.app.state.registry, revoked)
-    await request.app.state.registry.role_changed(account_id, workspace_id, None)  # access ends at once
+    await request.app.state.registry.role_changed(
+        account_id, workspace_id, None
+    )  # access ends at once
     await request.app.state.events.emitter("core").publish(
-        events.MEMBER_REMOVED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name), workspace=workspace,
-        account=member, role_before=str(before))
+        events.MEMBER_REMOVED,
+        actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
+        workspace=workspace,
+        account=member,
+        role_before=str(before),
+    )
     return {"members": await run_in_threadpool(members_json, db, workspace_id)}

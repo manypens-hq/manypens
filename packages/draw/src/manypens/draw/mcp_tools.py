@@ -46,7 +46,8 @@ from .models import Board, BoardImage, Image
 from .summary import counted
 from .tool import board_url
 
-INSTRUCTIONS = """ManyPens is a whiteboard. This server gives access to the boards of one workspace: the one the
+INSTRUCTIONS = (
+    """ManyPens is a whiteboard. This server gives access to the boards of one workspace: the one the
 access key is bound to. A key with the viewer role can read (draw_list_boards, draw_read_board, draw_render_png,
 draw_get_guide) but not change.
 Coordinates are in board units (1 unit = 1 px at 100% zoom); x grows to the right, y grows downward.
@@ -65,7 +66,9 @@ draw_render_png and draw_delete_elements return none). When the person asks wher
 draw_list_boards. Only if none of these answers had a url, the server has no base_url set: then give the name of the
 board.
 
-""" + guide.SHORT
+"""
+    + guide.SHORT
+)
 
 
 class BoardTools(Tools):
@@ -75,7 +78,9 @@ class BoardTools(Tools):
     # change
     invalid = (agent_edits.EditError, yupdate.Invalid)
     target_argument = "board_id"
-    check_after_error = "Read the board with draw_read_board to see whether it was saved before you try again."
+    check_after_error = (
+        "Read the board with draw_read_board to see whether it was saved before you try again."
+    )
 
     @property
     def hub(self):
@@ -95,7 +100,9 @@ class BoardTools(Tools):
             board = db.get(Board, bid)
             if board is None or board.workspace_id != key["workspace_id"]:
                 raise Denied("not_found", f"Board {board_id} not found")
-            images = set(db.scalars(select(BoardImage.image_id).where(BoardImage.board_id == bid)).all())
+            images = set(
+                db.scalars(select(BoardImage.image_id).where(BoardImage.board_id == bid)).all()
+            )
             return bid, board.name, images
 
     def presence(self, key: dict, board, focus) -> None:
@@ -106,8 +113,15 @@ class BoardTools(Tools):
         if agent is None:
             self.hub.agent_active(board[0], str(key["id"]), key["name"], pointer)
         else:  # a key acting as an agent shows the agent
-            self.hub.agent_active(board[0], str(key["id"]), agent["name"], pointer, str(agent["id"]),
-                                  via=key["name"], color=agent.get("color", ""))
+            self.hub.agent_active(
+                board[0],
+                str(key["id"]),
+                agent["name"],
+                pointer,
+                str(agent["id"]),
+                via=key["name"],
+                color=agent.get("color", ""),
+            )
 
     def link(self, board_id: uuid.UUID | str) -> str | None:
         """The address of the page of a board in the browser, for the answers of the board tools; None if no base URL
@@ -123,15 +137,24 @@ class BoardTools(Tools):
         async def work(key, _):
             def query():
                 with self.sessionmaker() as db:
-                    rows = db.scalars(select(Board).where(Board.workspace_id == key["workspace_id"])
-                                      .order_by(Board.name, Board.created_at)).all()
-                    return [{"id": str(b.id), "name": b.name, "updatedAt": b.updated_at.isoformat()} for b in rows]
+                    rows = db.scalars(
+                        select(Board)
+                        .where(Board.workspace_id == key["workspace_id"])
+                        .order_by(Board.name, Board.created_at)
+                    ).all()
+                    return [
+                        {"id": str(b.id), "name": b.name, "updatedAt": b.updated_at.isoformat()}
+                        for b in rows
+                    ]
 
             boards = await run_in_threadpool(query)
             for b in boards:
                 b.update(_url(self.link(b["id"])))
-            lines = [f"- {b['name']} (id {b['id']}, changed {b['updatedAt']})" + (f": {b['url']}" if "url" in b else "")
-                     for b in boards] or ["(no boards)"]
+            lines = [
+                f"- {b['name']} (id {b['id']}, changed {b['updatedAt']})"
+                + (f": {b['url']}" if "url" in b else "")
+                for b in boards
+            ] or ["(no boards)"]
             text = f"{counted(len(boards), 'board')} in the workspace:\n" + "\n".join(lines)
             if any("url" not in b for b in boards):
                 text += "\n" + NO_LINKS
@@ -142,6 +165,7 @@ class BoardTools(Tools):
     async def get_guide(self, ctx: Context) -> CallToolResult:
         """The drawing guide, the same text as the prompt draw_guide. Like every call in the frame: the key is checked
         and the call recorded; no target, no quota."""
+
         async def work(_key, _):
             return CallToolResult(content=[TextContent(type="text", text=guide.guide())]), []
 
@@ -152,13 +176,20 @@ class BoardTools(Tools):
             # In the event loop only the state of the board (Hub.snapshot), taken when the job's turn has come;
             # reading, checking, and the JSON of the elements in a worker process
             try:
-                elements, text, board_json = await mcp_jobs.read(key["parties"], mcp_jobs.read_job, board[1],
-                                                                 snapshot=lambda: self.hub.snapshot(board[0]))
+                elements, text, board_json = await mcp_jobs.read(
+                    key["parties"],
+                    mcp_jobs.read_job,
+                    board[1],
+                    snapshot=lambda: self.hub.snapshot(board[0]),
+                )
             except mcp_jobs.Busy as exc:
                 raise Denied("rate_limited", str(exc)) from None
             except mcp_jobs.TimedOut:
-                raise Denied("error", f"Reading the board took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was "
-                             "stopped; nothing changed. Try again later.") from None
+                raise Denied(
+                    "error",
+                    f"Reading the board took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was "
+                    "stopped; nothing changed. Try again later.",
+                ) from None
             doc = {"format": FORMAT, "name": board[1], "elements": elements}
             shown: dict[str, list[str]] = {}  # per image the image elements that show it
             for e in elements:
@@ -169,7 +200,9 @@ class BoardTools(Tools):
             url = self.link(board[0])
             structured = {"board": doc, "images": images, "summary": text} | _url(url)
             where = _where("the board", board[1], url)
-            return tool_result(f"{text}\n\n{where}\n\nBoard as manypens-board/v1:\n{board_json}", structured), []
+            return tool_result(
+                f"{text}\n\n{where}\n\nBoard as manypens-board/v1:\n{board_json}", structured
+            ), []
 
         return await self.run(ctx, "draw_read_board", Action.VIEW, board_id, work)
 
@@ -181,19 +214,33 @@ class BoardTools(Tools):
         if not shown:
             return {}
         with self.sessionmaker() as db:
-            rows = db.scalars(select(Image).join(BoardImage, BoardImage.image_id == Image.id)
-                              .where(BoardImage.board_id == board_id, Image.id.in_(shown))).all()
-            return {i.id: {"mimeType": i.mime_type, "width": i.width, "height": i.height, "elementIds": shown[i.id]}
-                    for i in rows}
+            rows = db.scalars(
+                select(Image)
+                .join(BoardImage, BoardImage.image_id == Image.id)
+                .where(BoardImage.board_id == board_id, Image.id.in_(shown))
+            ).all()
+            return {
+                i.id: {
+                    "mimeType": i.mime_type,
+                    "width": i.width,
+                    "height": i.height,
+                    "elementIds": shown[i.id],
+                }
+                for i in rows
+            }
 
-    async def _edit(self, ctx, tool: str, board_id: str, fn, elements: list | None = None,
-                    linked: bool = False) -> CallToolResult:
+    async def _edit(
+        self, ctx, tool: str, board_id: str, fn, elements: list | None = None, linked: bool = False
+    ) -> CallToolResult:
         """A change of elements as one call; `linked`: the answer names the address of the board (after creating and
         changing, where the person may want to look; not after deleting)."""
+
         async def work(key, board):
             if elements is not None:
                 _within_call(elements)
-            res: agent_edits.Result = await self.hub.change(board[0], lambda doc: fn(doc, board[2]), self.storing)
+            res: agent_edits.Result = await self.hub.change(
+                board[0], lambda doc: fn(doc, board[2]), self.storing
+            )
             self.presence(key, board, res.focus)
             data = {"ids": res.ids}
             if res.refs:
@@ -202,14 +249,19 @@ class BoardTools(Tools):
                 data["elements"] = res.details
             if res.hints:
                 data["hints"] = res.hints
-            verb = {"draw_create_elements": "created", "draw_update_elements": "changed",
-                    "draw_delete_elements": "deleted"}[tool]
+            verb = {
+                "draw_create_elements": "created",
+                "draw_update_elements": "changed",
+                "draw_delete_elements": "deleted",
+            }[tool]
             text = f"{counted(len(res.ids), 'element')} {verb}: " + ", ".join(res.ids)
             if res.refs:
                 text += "\nReferences: " + ", ".join(f"{k} → {v}" for k, v in res.refs.items())
             if res.details:
                 names = {v: k for k, v in res.refs.items()}
-                text += "\nStored:\n" + "\n".join(_describe(d, names.get(d["id"])) for d in res.details)
+                text += "\nStored:\n" + "\n".join(
+                    _describe(d, names.get(d["id"])) for d in res.details
+                )
             if res.hints:
                 text += "\nHints:\n" + "\n".join(f"- {h}" for h in res.hints)
             if linked:
@@ -220,20 +272,43 @@ class BoardTools(Tools):
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, board_id, work)
 
-    async def create_elements(self, ctx: Context, board_id: str, elements: list[dict[str, Any]]) -> CallToolResult:
-        return await self._edit(ctx, "draw_create_elements", board_id,
-                                lambda doc, images: agent_edits.create(doc, elements, images), elements, linked=True)
+    async def create_elements(
+        self, ctx: Context, board_id: str, elements: list[dict[str, Any]]
+    ) -> CallToolResult:
+        return await self._edit(
+            ctx,
+            "draw_create_elements",
+            board_id,
+            lambda doc, images: agent_edits.create(doc, elements, images),
+            elements,
+            linked=True,
+        )
 
-    async def update_elements(self, ctx: Context, board_id: str, elements: list[dict[str, Any]]) -> CallToolResult:
-        return await self._edit(ctx, "draw_update_elements", board_id,
-                                lambda doc, images: agent_edits.update(doc, elements, images), elements, linked=True)
+    async def update_elements(
+        self, ctx: Context, board_id: str, elements: list[dict[str, Any]]
+    ) -> CallToolResult:
+        return await self._edit(
+            ctx,
+            "draw_update_elements",
+            board_id,
+            lambda doc, images: agent_edits.update(doc, elements, images),
+            elements,
+            linked=True,
+        )
 
     async def delete_elements(self, ctx: Context, board_id: str, ids: list[str]) -> CallToolResult:
-        return await self._edit(ctx, "draw_delete_elements", board_id,
-                                lambda doc, images: agent_edits.delete(doc, ids))
+        return await self._edit(
+            ctx, "draw_delete_elements", board_id, lambda doc, images: agent_edits.delete(doc, ids)
+        )
 
-    async def render_png(self, ctx: Context, board_id: str, area: dict[str, float] | None,
-                         element_ids: list[str] | None, scale: float) -> CallToolResult:
+    async def render_png(
+        self,
+        ctx: Context,
+        board_id: str,
+        area: dict[str, float] | None,
+        element_ids: list[str] | None,
+        scale: float,
+    ) -> CallToolResult:
         async def work(key, board):
             # As for reading: in the event loop only the state of the board, taken when the read job's turn has come;
             # the PNG job uses the same state
@@ -244,22 +319,30 @@ class BoardTools(Tools):
                 return taken[0]
 
             try:
-                wanted = await mcp_jobs.read(key["parties"], mcp_jobs.image_ids_job, snapshot=snapshot)
+                wanted = await mcp_jobs.read(
+                    key["parties"], mcp_jobs.image_ids_job, snapshot=snapshot
+                )
                 state = taken[0]
                 files = await run_in_threadpool(self._image_files, board[0], wanted)
-                status, result = await mcp_jobs.render(key["parties"], mcp_jobs.render_job, state, files, area,
-                                                       element_ids, scale)
+                status, result = await mcp_jobs.render(
+                    key["parties"], mcp_jobs.render_job, state, files, area, element_ids, scale
+                )
             except mcp_jobs.Busy as exc:
                 raise Denied("rate_limited", str(exc)) from None
             except mcp_jobs.TimedOut:
-                raise Denied("error", f"The PNG took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was stopped. "
-                             "Render a smaller area or use a lower scale.") from None
+                raise Denied(
+                    "error",
+                    f"The PNG took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was stopped. "
+                    "Render a smaller area or use a lower scale.",
+                ) from None
             if status != "ok":
                 raise Denied("invalid", result)
             png, info = result
             self.presence(key, board, None)
-            content = [ImageContent(type="image", data=png, mime_type="image/png"),
-                       TextContent(type="text", text=info["text"])]
+            content = [
+                ImageContent(type="image", data=png, mime_type="image/png"),
+                TextContent(type="text", text=info["text"]),
+            ]
             return CallToolResult(content=content), list(element_ids or [])
 
         return await self.run(ctx, "draw_render_png", Action.VIEW, board_id, work)
@@ -293,9 +376,14 @@ class BoardTools(Tools):
 
     @staticmethod
     def _too_many_boards(limit: Limit) -> Denied:
-        return Denied("invalid", limit.message or (
-            f"The workspace has {counted(limit.value, 'board')}, the most it may have; no board was created. "
-            "Nothing changed."))
+        return Denied(
+            "invalid",
+            limit.message
+            or (
+                f"The workspace has {counted(limit.value, 'board')}, the most it may have; no board was created. "
+                "Nothing changed."
+            ),
+        )
 
     def _make_room(self, db: DbSession, key: dict, limit: Limit) -> None:
         """In the transaction that creates the board: room for one more under the lock of the workspace
@@ -323,8 +411,10 @@ class BoardTools(Tools):
 
             board = await run_in_threadpool(create)
             url = self.link(board.id)
-            text = (f'Board "{board.name}" created (id {board.id}). It is empty; add elements with '
-                    f'draw_create_elements. {_where("the board", board.name, url)}')
+            text = (
+                f'Board "{board.name}" created (id {board.id}). It is empty; add elements with '
+                f"draw_create_elements. {_where('the board', board.name, url)}"
+            )
             structured = {"id": str(board.id), "name": board.name} | _url(url)
             return tool_result(text, structured), [str(board.id)], (board.id, board.name)
 
@@ -371,7 +461,9 @@ class BoardTools(Tools):
                 text = f'Board {board[0]} renamed from "{before}" to "{clean}".'
             url = self.link(board[0])
             text += " " + _where("the board", clean, url)
-            structured = {"id": str(board[0]), "name": clean, "changed": before is not None} | _url(url)
+            structured = {"id": str(board[0]), "name": clean, "changed": before is not None} | _url(
+                url
+            )
             return tool_result(text, structured), [], (board[0], clean)
 
         return await self.run(ctx, "draw_rename_board", Action.EDIT_CONTENT, board_id, work)
@@ -381,43 +473,73 @@ class BoardTools(Tools):
             clean = _board_name(name)
             try:
                 copied = await copying.copy_board(
-                    self.app, source=board[0], source_images=board[2], workspace_id=key["workspace_id"], name=clean,
-                    parties=key["parties"], actor=self._actor(key), account_id=None, storing=self.storing)
+                    self.app,
+                    source=board[0],
+                    source_images=board[2],
+                    workspace_id=key["workspace_id"],
+                    name=clean,
+                    parties=key["parties"],
+                    actor=self._actor(key),
+                    account_id=None,
+                    storing=self.storing,
+                )
             except boards.TooManyBoards as exc:
                 raise self._too_many_boards(exc.limit) from None
             except copying.TooLargeToCopy as exc:
                 what = "without its images" if exc.what == "document" else "with its images"
-                raise Denied("invalid", exc.limit.message or (
-                    f"The board is too large to copy: as a file {what} it takes {_mb(exc.size)}, at most "
-                    f"{_mb(exc.limit.value)} are allowed (as for an import). Nothing changed.")) from None
+                raise Denied(
+                    "invalid",
+                    exc.limit.message
+                    or (
+                        f"The board is too large to copy: as a file {what} it takes {_mb(exc.size)}, at most "
+                        f"{_mb(exc.limit.value)} are allowed (as for an import). Nothing changed."
+                    ),
+                ) from None
             except mcp_jobs.Busy as exc:
                 raise Denied("rate_limited", str(exc)) from None
             except mcp_jobs.TimedOut:
-                raise Denied("error", f"Copying the board took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was "
-                             "stopped; nothing changed. Try again later.") from None
+                raise Denied(
+                    "error",
+                    f"Copying the board took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was "
+                    "stopped; nothing changed. Try again later.",
+                ) from None
             new = copied.board
             count = copied.elements
-            text = (f'Board "{board[1]}" copied to the new board "{new.name}" (id {new.id}): '
-                    f'{counted(count, "element")}, {counted(copied.images, "image")}.')
+            text = (
+                f'Board "{board[1]}" copied to the new board "{new.name}" (id {new.id}): '
+                f"{counted(count, 'element')}, {counted(copied.images, 'image')}."
+            )
             if copied.skipped:
                 skipped = counted(copied.skipped, "invalid element was", "invalid elements were")
                 text += f" {skipped} left out, as in an export."
             text += " The copy has new element ids; read it with draw_read_board."
             url = self.link(new.id)
             text += " " + _where("the copy", new.name, url)
-            structured = {"id": str(new.id), "name": new.name, "source": {"id": str(board[0]), "name": board[1]},
-                          "elements": count, "images": copied.images, "skipped": copied.skipped} | _url(url)
+            structured = {
+                "id": str(new.id),
+                "name": new.name,
+                "source": {"id": str(board[0]), "name": board[1]},
+                "elements": count,
+                "images": copied.images,
+                "skipped": copied.skipped,
+            } | _url(url)
             return tool_result(text, structured), [str(new.id)]
 
         return await self.run(ctx, "draw_copy_board", Action.EDIT_CONTENT, board_id, work)
 
-    async def upload_image(self, ctx: Context, board_id: str, data: str, mime_type: str | None) -> CallToolResult:
+    async def upload_image(
+        self, ctx: Context, board_id: str, data: str, mime_type: str | None
+    ) -> CallToolResult:
         async def work(key, board):
             declared, encoded = _declared_type(data, mime_type)
             limit = await run_in_threadpool(self._quota, images.QUOTA, images.MAX_BYTES, key)
-            too_large = limit.message or (f"The image is larger than {_mb(limit.value)}, the most an image may "
-                                          "have. Nothing changed.")
-            if len(encoded) > 4 * math.ceil(limit.value / 3) + 4:  # longer than the base64 of the limit
+            too_large = limit.message or (
+                f"The image is larger than {_mb(limit.value)}, the most an image may "
+                "have. Nothing changed."
+            )
+            if (
+                len(encoded) > 4 * math.ceil(limit.value / 3) + 4
+            ):  # longer than the base64 of the limit
                 raise Denied("invalid", too_large)
             try:
                 raw = base64.b64decode(encoded, validate=True)
@@ -428,15 +550,24 @@ class BoardTools(Tools):
             try:
                 content, mime, width, height = await images.reencode_limited(raw)
             except images.ImageTooLarge:
-                raise Denied("invalid", "The image stays too large for the board format even after it was "
-                             "compressed again. Use a smaller image. Nothing changed.") from None
+                raise Denied(
+                    "invalid",
+                    "The image stays too large for the board format even after it was "
+                    "compressed again. Use a smaller image. Nothing changed.",
+                ) from None
             except images.ImageInvalid:
-                raise Denied("invalid", "The data is not a PNG, JPEG, or WebP image, or it is damaged, or larger "
-                             f"than {images.MAX_PIXELS // 1_000_000} million pixels or {limits().image_side} pixels "
-                             "per side. Nothing changed.") from None
+                raise Denied(
+                    "invalid",
+                    "The data is not a PNG, JPEG, or WebP image, or it is damaged, or larger "
+                    f"than {images.MAX_PIXELS // 1_000_000} million pixels or {limits().image_side} pixels "
+                    "per side. Nothing changed.",
+                ) from None
             if declared is not None and declared != mime:
                 # Both are among the allowed types (_declared_type refuses any other): no value of the call is quoted
-                raise Denied("invalid", f"The data is an image of the type {mime}, not {declared}. Nothing changed.")
+                raise Denied(
+                    "invalid",
+                    f"The data is an image of the type {mime}, not {declared}. Nothing changed.",
+                )
 
             def keep() -> str:
                 image_id = hashlib.sha256(content).hexdigest()
@@ -449,18 +580,34 @@ class BoardTools(Tools):
                     self.app.state.images.save(images.file_name(image_id, mime), content)
                     db.commit()
                 self.app.state.events.emitter("draw").emit(
-                    IMAGE_UPLOADED, actor=self._actor(key), workspace_id=str(key["workspace_id"]),
-                    board_id=str(board[0]), image={"id": image_id, "mime_type": mime, "size": len(content),
-                                                   "width": width, "height": height})
+                    IMAGE_UPLOADED,
+                    actor=self._actor(key),
+                    workspace_id=str(key["workspace_id"]),
+                    board_id=str(board[0]),
+                    image={
+                        "id": image_id,
+                        "mime_type": mime,
+                        "size": len(content),
+                        "width": width,
+                        "height": height,
+                    },
+                )
                 return image_id
 
             image_id = await run_in_threadpool(keep)
-            text = (f"Image uploaded to the board: imageId {image_id}, {mime}, "
-                    f"{width} × {height} px. Show it with "  # noqa: RUF001 (the multiplication sign of the text)
-                    f'draw_create_elements: {{"type": "image", "imageId": "{image_id}", "x": …, "y": …, "width": '
-                    f'{width}, "height": {height}}} (scale width and height alike to keep its proportions).')
-            structured = {"imageId": image_id, "mimeType": mime, "width": width, "height": height,
-                          "size": len(content)}
+            text = (
+                f"Image uploaded to the board: imageId {image_id}, {mime}, "
+                f"{width} × {height} px. Show it with "  # noqa: RUF001 (the multiplication sign of the text)
+                f'draw_create_elements: {{"type": "image", "imageId": "{image_id}", "x": …, "y": …, "width": '
+                f'{width}, "height": {height}}} (scale width and height alike to keep its proportions).'
+            )
+            structured = {
+                "imageId": image_id,
+                "mimeType": mime,
+                "width": width,
+                "height": height,
+                "size": len(content),
+            }
             return tool_result(text, structured), [image_id]
 
         return await self.run(ctx, "draw_upload_image", Action.EDIT_CONTENT, board_id, work)
@@ -474,10 +621,18 @@ class BoardTools(Tools):
 # Without a configured base URL the answers name no address: the text says so, how the server gets links, and where
 # a person finds a board.
 SETTING = "MP_BASE_URL or base_url in manypens.toml"
-NO_LINK = ("There is no link to {what}: the server has no base_url set (" + SETTING + " gives links). People find it "
-           "by its name \"{name}\" in the list of boards of the workspace.")
-NO_LINKS = ("There are no links to the boards: the server has no base_url set (" + SETTING + " gives links). People "
-            "find a board by its name in the list of boards of the workspace.")
+NO_LINK = (
+    "There is no link to {what}: the server has no base_url set ("
+    + SETTING
+    + " gives links). People find it "
+    'by its name "{name}" in the list of boards of the workspace.'
+)
+NO_LINKS = (
+    "There are no links to the boards: the server has no base_url set ("
+    + SETTING
+    + " gives links). People "
+    "find a board by its name in the list of boards of the workspace."
+)
 
 
 def _where(what: str, name: str, url: str | None) -> str:
@@ -500,11 +655,17 @@ def _board_name(name: str) -> str:
         return checked_name(name if isinstance(name, str) else "")
     except HTTPException as exc:
         if getattr(exc, "detail", None) == {"code": "name_control_characters"}:
-            raise Denied("invalid", "The name of a board is one line of text without control characters (such as "
-                         "line breaks, tabs, NUL, or controls that change the direction of the text). Nothing "
-                         "changed.") from None
-        raise Denied("invalid", f"The name of a board has 1 to {NAME_MAX} characters (without leading and trailing "
-                     "spaces). Nothing changed.") from None
+            raise Denied(
+                "invalid",
+                "The name of a board is one line of text without control characters (such as "
+                "line breaks, tabs, NUL, or controls that change the direction of the text). Nothing "
+                "changed.",
+            ) from None
+        raise Denied(
+            "invalid",
+            f"The name of a board has 1 to {NAME_MAX} characters (without leading and trailing "
+            "spaces). Nothing changed.",
+        ) from None
 
 
 # The most element data one call of draw_create_elements or draw_update_elements takes, as compact JSON: the 4 MiB
@@ -517,9 +678,12 @@ ELEMENTS_BYTES = REQUEST_BYTES
 def _within_call(elements: list) -> None:
     size = len(json.dumps(elements, separators=(",", ":"), ensure_ascii=False).encode())
     if size > ELEMENTS_BYTES:
-        raise Denied("invalid", f"The elements of one call are at most {ELEMENTS_BYTES:,} bytes "
-                     f"({ELEMENTS_BYTES / 2**20:g} MiB) as JSON, these have {size:,}. Nothing changed. Send them in "
-                     "several calls.")
+        raise Denied(
+            "invalid",
+            f"The elements of one call are at most {ELEMENTS_BYTES:,} bytes "
+            f"({ELEMENTS_BYTES / 2**20:g} MiB) as JSON, these have {size:,}. Nothing changed. Send them in "
+            "several calls.",
+        )
 
 
 def _mb(size: int) -> str:
@@ -539,16 +703,24 @@ def _declared_type(data: str, mime_type: str | None) -> tuple[str | None, str]:
         head, comma, data = data.partition(",")
         match = re.fullmatch(r"data:([a-z/+.-]+);base64", head.strip().lower())
         if not comma or match is None:
-            raise Denied("invalid", "data is a data: URL without base64 content; give the base64 text alone or "
-                         "data:<type>;base64,<base64>. Nothing changed.")
+            raise Denied(
+                "invalid",
+                "data is a data: URL without base64 content; give the base64 text alone or "
+                "data:<type>;base64,<base64>. Nothing changed.",
+            )
         if declared is not None and declared != match.group(1):
-            raise Denied("invalid", "mime_type and the type of the data: URL differ. Nothing changed.")
+            raise Denied(
+                "invalid", "mime_type and the type of the data: URL differ. Nothing changed."
+            )
         declared = match.group(1)
     if declared is not None and declared not in images.EXTENSIONS:
         # The type given is not quoted (only its kind): the message is stored in the action log, and a value given in
         # the wrong place may be a secret
-        raise Denied("invalid", f"The type of the image is not allowed (got {kind_of(declared)}): an image is "
-                     "image/png, image/jpeg, or image/webp. Nothing changed.")
+        raise Denied(
+            "invalid",
+            f"The type of the image is not allowed (got {kind_of(declared)}): an image is "
+            "image/png, image/jpeg, or image/webp. Nothing changed.",
+        )
     return declared, "".join(data.split())
 
 
@@ -566,46 +738,70 @@ def _describe(d: dict, ref: str | None) -> str:
 
 
 # What the descriptions of the tools that answer with the address of a board say about it (BoardTools.link).
-URL_FIELD = ("url is the address of the board in the browser, there only if the server has a base_url set "
-             "(MP_BASE_URL). It opens the board for signed-in members of the workspace; it is not a read link for "
-             "people without an account. No tool shows or creates read links; people create them in the web "
-             "interface.")
-TELL_LINK = ("Tell the person the link (or the name of the board if there is no url) once at the end of a change, "
-             "not after every call.")
+URL_FIELD = (
+    "url is the address of the board in the browser, there only if the server has a base_url set "
+    "(MP_BASE_URL). It opens the board for signed-in members of the workspace; it is not a read link for "
+    "people without an account. No tool shows or creates read links; people create them in the web "
+    "interface."
+)
+TELL_LINK = (
+    "Tell the person the link (or the name of the board if there is no url) once at the end of a change, "
+    "not after every call."
+)
 
-BoardId = Annotated[str, Field(description="ID of the board (a UUID, as returned by draw_list_boards).")]
-BoardName = Annotated[str, Field(description=(
-    f"Name of the board: 1 to {NAME_MAX} characters after leading and trailing spaces are removed (they are), one "
-    "line without control characters. Names need not be unique."))]
+BoardId = Annotated[
+    str, Field(description="ID of the board (a UUID, as returned by draw_list_boards).")
+]
+BoardName = Annotated[
+    str,
+    Field(
+        description=(
+            f"Name of the board: 1 to {NAME_MAX} characters after leading and trailing spaces are removed (they are), one "
+            "line without control characters. Names need not be unique."
+        )
+    ),
+]
 
-ElementList = Annotated[list[dict[str, Any]], Field(description=(
-    "Elements in the manypens-board/v1 format, at least one. Required: type (rectangle, ellipse, diamond, line, "
-    "arrow, freehand, text, image) and, depending on the type, x, y, width, height, or points, or text. points are "
-    "relative to x, y: for line and arrow each point is [x, y], for freehand [x, y] or "
-    "[x, y, pressure 0–1] "  # noqa: RUF001 (the en dash of the text)
-    "(pressure 0.5 if left out). After storing, x, y of a line, arrow, or freehand element is the top left corner "
-    "of its points (the response gives the stored position). An arrow with startBinding and endBinding needs no "
-    "points and runs from shape to shape; with one binding it needs points. A text element is sized from its text "
-    "unless width and height are given. Optional: id (a UUID or your own reference, valid only in this call), style "
-    "{strokeColor '#rrggbb', fill {color '#rrggbb' or null, pattern solid|hachure|cross-hatch|dots} (drawn only for "
-    "rectangle, ellipse, diamond; without effect for line and freehand), strokeWidth 1|2|4, strokeStyle "
-    f"solid|dashed|dotted, opacity {_range(limits().opacity)} (applies to the whole element and blends with what "
-    "lies beneath it; for strong colors use opacity 1 and a lighter color)}, "
-    f"fontSize {_range(limits().font_size)} for text (default {agent_edits.TEXT_FONT_SIZE}), label (a string or "
-    "{text, fontSize}) for shapes and arrows (in the color of strokeColor; on an arrow it sits centered on the line "
-    "and covers its middle: label the arrow instead of adding a separate text, and leave at least 120 units between "
-    "shapes for an arrow with a label, see draw_get_guide), startBinding/endBinding "
-    "{elementId, anchor [0..1, 0..1]} for arrows, angle, z, groupIds, seed. One call takes at most "
-    f"{ELEMENTS_BYTES:,} bytes ({ELEMENTS_BYTES / 2**20:g} MiB) of elements as JSON; send more in several calls."))]
-UpdateList = Annotated[list[dict[str, Any]], Field(description=(
-    "Per element its id (the UUID; your own references are valid only while creating) and the fields to change, "
-    "for example {\"id\": …, \"x\": 100, \"label\": \"New\", \"style\": {\"strokeColor\": \"#e03131\"}}. Fields not "
-    "given keep their value; style is changed partially; type cannot be changed. label null or \"\" removes the "
-    f"label; text \"\" deletes a text element; fontSize {_range(limits().font_size)} changes the text size. x, y "
-    "of a line, arrow, or "
-    "freehand element is the top left corner of its points (as in draw_read_board). Bound arrows follow a moved "
-    "shape; an arrow that is moved without its shape loses the binding. One call takes at most "
-    f"{ELEMENTS_BYTES:,} bytes ({ELEMENTS_BYTES / 2**20:g} MiB) of elements as JSON."))]
+ElementList = Annotated[
+    list[dict[str, Any]],
+    Field(
+        description=(
+            "Elements in the manypens-board/v1 format, at least one. Required: type (rectangle, ellipse, diamond, line, "
+            "arrow, freehand, text, image) and, depending on the type, x, y, width, height, or points, or text. points are "
+            "relative to x, y: for line and arrow each point is [x, y], for freehand [x, y] or "
+            "[x, y, pressure 0–1] "  # noqa: RUF001 (the en dash of the text)
+            "(pressure 0.5 if left out). After storing, x, y of a line, arrow, or freehand element is the top left corner "
+            "of its points (the response gives the stored position). An arrow with startBinding and endBinding needs no "
+            "points and runs from shape to shape; with one binding it needs points. A text element is sized from its text "
+            "unless width and height are given. Optional: id (a UUID or your own reference, valid only in this call), style "
+            "{strokeColor '#rrggbb', fill {color '#rrggbb' or null, pattern solid|hachure|cross-hatch|dots} (drawn only for "
+            "rectangle, ellipse, diamond; without effect for line and freehand), strokeWidth 1|2|4, strokeStyle "
+            f"solid|dashed|dotted, opacity {_range(limits().opacity)} (applies to the whole element and blends with what "
+            "lies beneath it; for strong colors use opacity 1 and a lighter color)}, "
+            f"fontSize {_range(limits().font_size)} for text (default {agent_edits.TEXT_FONT_SIZE}), label (a string or "
+            "{text, fontSize}) for shapes and arrows (in the color of strokeColor; on an arrow it sits centered on the line "
+            "and covers its middle: label the arrow instead of adding a separate text, and leave at least 120 units between "
+            "shapes for an arrow with a label, see draw_get_guide), startBinding/endBinding "
+            "{elementId, anchor [0..1, 0..1]} for arrows, angle, z, groupIds, seed. One call takes at most "
+            f"{ELEMENTS_BYTES:,} bytes ({ELEMENTS_BYTES / 2**20:g} MiB) of elements as JSON; send more in several calls."
+        )
+    ),
+]
+UpdateList = Annotated[
+    list[dict[str, Any]],
+    Field(
+        description=(
+            "Per element its id (the UUID; your own references are valid only while creating) and the fields to change, "
+            'for example {"id": …, "x": 100, "label": "New", "style": {"strokeColor": "#e03131"}}. Fields not '
+            'given keep their value; style is changed partially; type cannot be changed. label null or "" removes the '
+            f'label; text "" deletes a text element; fontSize {_range(limits().font_size)} changes the text size. x, y '
+            "of a line, arrow, or "
+            "freehand element is the top left corner of its points (as in draw_read_board). Bound arrows follow a moved "
+            "shape; an arrow that is moved without its shape loses the binding. One call takes at most "
+            f"{ELEMENTS_BYTES:,} bytes ({ELEMENTS_BYTES / 2**20:g} MiB) of elements as JSON."
+        )
+    ),
+]
 
 
 def build(app) -> MCPServer:
@@ -642,154 +838,255 @@ def add_tools(server, tools: BoardTools) -> None:
     read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False)
 
     # First in the list: the tool an agent should call before it draws
-    @server.tool(name=guide.TOOL, description=guide.TOOL_DESCRIPTION,
-                 annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True),
-                 structured_output=False)
+    @server.tool(
+        name=guide.TOOL,
+        description=guide.TOOL_DESCRIPTION,
+        annotations=ToolAnnotations(
+            read_only_hint=True, destructive_hint=False, idempotent_hint=True
+        ),
+        structured_output=False,
+    )
     async def get_guide(ctx: Context) -> CallToolResult:
         return await tools.get_guide(ctx)
 
-    @server.tool(name="draw_list_boards",
-                 description="List the boards of the workspace the access key is bound to. Returns for every board "
-                 "its id, name, time of the last change (updatedAt, ISO 8601), and address in the browser (url), "
-                 "sorted by name, as text and as structured content {boards: [{id, name, updatedAt, url}]}. "
-                 + URL_FIELD + " Use an id as board_id of the other tools.",
-                 annotations=read_only, structured_output=False)
+    @server.tool(
+        name="draw_list_boards",
+        description="List the boards of the workspace the access key is bound to. Returns for every board "
+        "its id, name, time of the last change (updatedAt, ISO 8601), and address in the browser (url), "
+        "sorted by name, as text and as structured content {boards: [{id, name, updatedAt, url}]}. "
+        + URL_FIELD
+        + " Use an id as board_id of the other tools.",
+        annotations=read_only,
+        structured_output=False,
+    )
     async def list_boards(ctx: Context) -> CallToolResult:
         return await tools.list_boards(ctx)
 
-    @server.tool(name="draw_read_board",
-                 description="Read a board. Returns a short description as text (number of elements per type, "
-                 "texts of labeled shapes, text elements, and labeled arrows, arrow connections between shapes; "
-                 "truncated for large boards), followed by the complete board as manypens-board/v1 JSON. Structured "
-                 "content: {board: {format, name, elements}, images: {imageId: {mimeType, width, height, "
-                 "elementIds}}, summary, url}. " + URL_FIELD + " Images are given as references, not as data: to "
-                 "see one, render its "
-                 "image elements (elementIds) with draw_render_png and element_ids. Fails if the board does not "
-                 "exist in the workspace of the access key.", annotations=read_only, structured_output=False)
+    @server.tool(
+        name="draw_read_board",
+        description="Read a board. Returns a short description as text (number of elements per type, "
+        "texts of labeled shapes, text elements, and labeled arrows, arrow connections between shapes; "
+        "truncated for large boards), followed by the complete board as manypens-board/v1 JSON. Structured "
+        "content: {board: {format, name, elements}, images: {imageId: {mimeType, width, height, "
+        "elementIds}}, summary, url}. "
+        + URL_FIELD
+        + " Images are given as references, not as data: to "
+        "see one, render its "
+        "image elements (elementIds) with draw_render_png and element_ids. Fails if the board does not "
+        "exist in the workspace of the access key.",
+        annotations=read_only,
+        structured_output=False,
+    )
     async def read_board(board_id: BoardId, ctx: Context) -> CallToolResult:
         return await tools.read_board(ctx, board_id)
 
-    @server.tool(name="draw_create_elements",
-                 description="Create elements on a board, as one change that everyone viewing the board sees at "
-                 "once. Returns the new ids in the order of the input, per element its type and stored position (x, "
-                 "y, width, height), hints about input that has no effect, and the address of the board. Structured "
-                 "content: {ids, elements, refs (your own reference → new id), hints, url}; refs and hints only if "
-                 "there are any. " + URL_FIELD + " " + TELL_LINK + " If one element "
-                 "is invalid, nothing is created and the error names the place, e.g. $.elements[0].points[0]. Needs "
-                 "an access key with the editor role. Before you draw for the first time, read the drawing guide "
-                 "with draw_get_guide: it shows how to lay out a clear diagram with these elements.",
-                 annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False),
-                 structured_output=False)
-    async def create_elements(board_id: BoardId, elements: ElementList, ctx: Context) -> CallToolResult:
+    @server.tool(
+        name="draw_create_elements",
+        description="Create elements on a board, as one change that everyone viewing the board sees at "
+        "once. Returns the new ids in the order of the input, per element its type and stored position (x, "
+        "y, width, height), hints about input that has no effect, and the address of the board. Structured "
+        "content: {ids, elements, refs (your own reference → new id), hints, url}; refs and hints only if "
+        "there are any. " + URL_FIELD + " " + TELL_LINK + " If one element "
+        "is invalid, nothing is created and the error names the place, e.g. $.elements[0].points[0]. Needs "
+        "an access key with the editor role. Before you draw for the first time, read the drawing guide "
+        "with draw_get_guide: it shows how to lay out a clear diagram with these elements.",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False),
+        structured_output=False,
+    )
+    async def create_elements(
+        board_id: BoardId, elements: ElementList, ctx: Context
+    ) -> CallToolResult:
         return await tools.create_elements(ctx, board_id, elements)
 
-    @server.tool(name="draw_update_elements",
-                 description="Change existing elements (text, position, size, style, bindings), as one change. "
-                 "Returns per element its type, stored position, and the fields whose value changed, also for bound "
-                 "arrows that moved along (marked followed: true). A text element deleted by text \"\" comes back as "
-                 "{id, type, deleted: true}, without position. Structured content: {ids (in the order of the "
-                 "input), elements, hints (only if there are any), url}. " + URL_FIELD + " " + TELL_LINK
-                 + " If one entry is invalid or its id does not "
-                 "exist in the board, nothing is changed and the error names the place. Needs an access key with "
-                 "the editor role.",
-                 annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
-                 structured_output=False)
-    async def update_elements(board_id: BoardId, elements: UpdateList, ctx: Context) -> CallToolResult:
+    @server.tool(
+        name="draw_update_elements",
+        description="Change existing elements (text, position, size, style, bindings), as one change. "
+        "Returns per element its type, stored position, and the fields whose value changed, also for bound "
+        'arrows that moved along (marked followed: true). A text element deleted by text "" comes back as '
+        "{id, type, deleted: true}, without position. Structured content: {ids (in the order of the "
+        "input), elements, hints (only if there are any), url}. "
+        + URL_FIELD
+        + " "
+        + TELL_LINK
+        + " If one entry is invalid or its id does not "
+        "exist in the board, nothing is changed and the error names the place. Needs an access key with "
+        "the editor role.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=True
+        ),
+        structured_output=False,
+    )
+    async def update_elements(
+        board_id: BoardId, elements: UpdateList, ctx: Context
+    ) -> CallToolResult:
         return await tools.update_elements(ctx, board_id, elements)
 
-    @server.tool(name="draw_delete_elements",
-                 description="Delete elements. Arrows bound to a deleted element stay but lose that binding. "
-                 "Returns the deleted ids, each once, as text and as structured content {ids}. If one id does not "
-                 "exist in the board, nothing is deleted. Needs an access key with the editor role.",
-                 annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True), structured_output=False)
-    async def delete_elements(board_id: BoardId,
-                              ids: Annotated[list[str], Field(
-                                  description="IDs (UUIDs) of the elements to delete, at least one.")],
-                              ctx: Context) -> CallToolResult:
+    @server.tool(
+        name="draw_delete_elements",
+        description="Delete elements. Arrows bound to a deleted element stay but lose that binding. "
+        "Returns the deleted ids, each once, as text and as structured content {ids}. If one id does not "
+        "exist in the board, nothing is deleted. Needs an access key with the editor role.",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True),
+        structured_output=False,
+    )
+    async def delete_elements(
+        board_id: BoardId,
+        ids: Annotated[
+            list[str], Field(description="IDs (UUIDs) of the elements to delete, at least one.")
+        ],
+        ctx: Context,
+    ) -> CallToolResult:
         return await tools.delete_elements(ctx, board_id, ids)
 
-    @server.tool(name="draw_render_png",
-                 description="Render a board or a part of it as a PNG image: the whole board (default), a rectangle "
-                 "in board coordinates (area), or the region of certain elements including their labels "
-                 "(element_ids). The whole board and the region of elements get a margin of 40 board units; every "
-                 "element that intersects the region is drawn. Returns the image and one line of text with the "
-                 "size in pixels, the region in board units, the scale used, and the number of elements drawn. "
-                 "Fails if area and element_ids are both given, if an element does not exist, or if the whole of an "
-                 "empty board is asked for. Several calls of the same access key at the same time run one after "
-                 f"another (at most {mcp_jobs.RENDER_QUEUE_PER_KEY} per key at once: one rendering, the others "
-                 "waiting; one more is refused). A call that gets no free renderer within "
-                 f"{mcp_jobs.RENDER_WAIT_S:g} s is refused; try again later.",
-                 annotations=read_only, structured_output=False)
-    async def render_png(board_id: BoardId, ctx: Context,
-                         area: Annotated[dict[str, float] | None, Field(
-                             description="Region {x, y, width, height} in board coordinates; width and height "
-                             "greater than 0. Not together with element_ids.")] = None,
-                         element_ids: Annotated[list[str] | None, Field(
-                             description="Render only the region of these elements (their IDs). Not together "
-                             "with area.")] = None,
-                         scale: Annotated[float, Field(ge=0.1, le=4, description=(
-                             "The scale in pixels per board unit, 1 = 100%. Large regions are limited to 8192 px per "
-                             "edge and 32 million pixels in total; the response then says that the image was "
-                             "scaled down."))] = 1.0,
-                         ) -> CallToolResult:
+    @server.tool(
+        name="draw_render_png",
+        description="Render a board or a part of it as a PNG image: the whole board (default), a rectangle "
+        "in board coordinates (area), or the region of certain elements including their labels "
+        "(element_ids). The whole board and the region of elements get a margin of 40 board units; every "
+        "element that intersects the region is drawn. Returns the image and one line of text with the "
+        "size in pixels, the region in board units, the scale used, and the number of elements drawn. "
+        "Fails if area and element_ids are both given, if an element does not exist, or if the whole of an "
+        "empty board is asked for. Several calls of the same access key at the same time run one after "
+        f"another (at most {mcp_jobs.RENDER_QUEUE_PER_KEY} per key at once: one rendering, the others "
+        "waiting; one more is refused). A call that gets no free renderer within "
+        f"{mcp_jobs.RENDER_WAIT_S:g} s is refused; try again later.",
+        annotations=read_only,
+        structured_output=False,
+    )
+    async def render_png(
+        board_id: BoardId,
+        ctx: Context,
+        area: Annotated[
+            dict[str, float] | None,
+            Field(
+                description="Region {x, y, width, height} in board coordinates; width and height "
+                "greater than 0. Not together with element_ids."
+            ),
+        ] = None,
+        element_ids: Annotated[
+            list[str] | None,
+            Field(
+                description="Render only the region of these elements (their IDs). Not together "
+                "with area."
+            ),
+        ] = None,
+        scale: Annotated[
+            float,
+            Field(
+                ge=0.1,
+                le=4,
+                description=(
+                    "The scale in pixels per board unit, 1 = 100%. Large regions are limited to 8192 px per "
+                    "edge and 32 million pixels in total; the response then says that the image was "
+                    "scaled down."
+                ),
+            ),
+        ] = 1.0,
+    ) -> CallToolResult:
         return await tools.render_png(ctx, board_id, area, element_ids, scale)
 
-    @server.tool(name="draw_create_board",
-                 description="Create an empty board in the workspace the access key is bound to. Returns its id, "
-                 "name, and address in the browser as text and as structured content {id, name, url}; use the id "
-                 "as board_id of the other tools. " + URL_FIELD + " " + TELL_LINK + " Every call creates a new "
-                 "board, also for a name that exists already. The workspace may have a limit of boards; at that "
-                 "limit no board is created. Needs an access key with the editor role.",
-                 annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False),
-                 structured_output=False)
+    @server.tool(
+        name="draw_create_board",
+        description="Create an empty board in the workspace the access key is bound to. Returns its id, "
+        "name, and address in the browser as text and as structured content {id, name, url}; use the id "
+        "as board_id of the other tools. "
+        + URL_FIELD
+        + " "
+        + TELL_LINK
+        + " Every call creates a new "
+        "board, also for a name that exists already. The workspace may have a limit of boards; at that "
+        "limit no board is created. Needs an access key with the editor role.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=False
+        ),
+        structured_output=False,
+    )
     async def create_board(name: BoardName, ctx: Context) -> CallToolResult:
         return await tools.create_board(ctx, name)
 
-    @server.tool(name="draw_rename_board",
-                 description="Rename a board. Returns its id, the name it has now, and its address in the browser "
-                 "as text and as structured content {id, name, changed, url}; changed is false if the board had "
-                 "that name already (then nothing is stored). " + URL_FIELD + " " + TELL_LINK + " Fails if the "
-                 "board does not exist in the workspace of the access key. Needs an access key with the editor role.",
-                 annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
-                 structured_output=False)
+    @server.tool(
+        name="draw_rename_board",
+        description="Rename a board. Returns its id, the name it has now, and its address in the browser "
+        "as text and as structured content {id, name, changed, url}; changed is false if the board had "
+        "that name already (then nothing is stored). "
+        + URL_FIELD
+        + " "
+        + TELL_LINK
+        + " Fails if the "
+        "board does not exist in the workspace of the access key. Needs an access key with the editor role.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=True
+        ),
+        structured_output=False,
+    )
     async def rename_board(board_id: BoardId, name: BoardName, ctx: Context) -> CallToolResult:
         return await tools.rename_board(ctx, board_id, name)
 
-    @server.tool(name="draw_copy_board",
-                 description="Copy a board into a new board of the same workspace, with a name of its own: every "
-                 "element (with new ids; groups and arrow bindings kept) and the images they show. The copy is "
-                 "independent: later changes to one board do not reach the other, and the images stay available "
-                 "in the copy if the original is deleted. Elements that are invalid in the original are left out, "
-                 "as in an export, and counted. Returns as text and as structured content {id, name, source {id, "
-                 "name}, elements, images, skipped, url}; id, name, and url are those of the copy. " + URL_FIELD
-                 + " " + TELL_LINK + " A board counts like the import of a file: a board too large "
-                 "to import is refused, and so is a copy in a workspace at its limit of boards. Needs an access "
-                 "key with the editor role.",
-                 annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False),
-                 structured_output=False)
-    async def copy_board(board_id: Annotated[str, Field(description=(
-                             "ID of the board to copy (a UUID, as returned by draw_list_boards)."))],
-                         name: BoardName, ctx: Context) -> CallToolResult:
+    @server.tool(
+        name="draw_copy_board",
+        description="Copy a board into a new board of the same workspace, with a name of its own: every "
+        "element (with new ids; groups and arrow bindings kept) and the images they show. The copy is "
+        "independent: later changes to one board do not reach the other, and the images stay available "
+        "in the copy if the original is deleted. Elements that are invalid in the original are left out, "
+        "as in an export, and counted. Returns as text and as structured content {id, name, source {id, "
+        "name}, elements, images, skipped, url}; id, name, and url are those of the copy. "
+        + URL_FIELD
+        + " "
+        + TELL_LINK
+        + " A board counts like the import of a file: a board too large "
+        "to import is refused, and so is a copy in a workspace at its limit of boards. Needs an access "
+        "key with the editor role.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=False
+        ),
+        structured_output=False,
+    )
+    async def copy_board(
+        board_id: Annotated[
+            str,
+            Field(
+                description=("ID of the board to copy (a UUID, as returned by draw_list_boards).")
+            ),
+        ],
+        name: BoardName,
+        ctx: Context,
+    ) -> CallToolResult:
         return await tools.copy_board(ctx, board_id, name)
 
-    @server.tool(name="draw_upload_image",
-                 description="Upload an image to a board, so that image elements can show it. PNG, JPEG, and WebP "
-                 f"up to {images.MAX_BYTES // 1_000_000} MB (the workspace may have another limit), at most "
-                 f"{images.MAX_PIXELS // 1_000_000} million pixels; the type is "
-                 "taken from the content, and the image is stored again without its metadata (EXIF, location). "
-                 "Returns the imageId with type and size in pixels, as text and as structured content {imageId, "
-                 "mimeType, width, height, size}; then create an element {type: image, imageId, x, y, width, "
-                 "height} with draw_create_elements. The same image uploaded again gets the same imageId. Needs "
-                 "an access key with the editor role.",
-                 annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
-                 structured_output=False)
-    async def upload_image(board_id: BoardId,
-                           data: Annotated[str, Field(description=(
-                               "The image file as base64 text, or as a data: URL (data:image/png;base64,...)."))],
-                           ctx: Context,
-                           mime_type: Annotated[Literal["image/png", "image/jpeg", "image/webp"] | None, Field(
-                               description=(
-                               "The type you expect: image/png, image/jpeg, or image/webp. Optional; if given, "
-                               "the content has to be of this type."))] = None,
-                           ) -> CallToolResult:
+    @server.tool(
+        name="draw_upload_image",
+        description="Upload an image to a board, so that image elements can show it. PNG, JPEG, and WebP "
+        f"up to {images.MAX_BYTES // 1_000_000} MB (the workspace may have another limit), at most "
+        f"{images.MAX_PIXELS // 1_000_000} million pixels; the type is "
+        "taken from the content, and the image is stored again without its metadata (EXIF, location). "
+        "Returns the imageId with type and size in pixels, as text and as structured content {imageId, "
+        "mimeType, width, height, size}; then create an element {type: image, imageId, x, y, width, "
+        "height} with draw_create_elements. The same image uploaded again gets the same imageId. Needs "
+        "an access key with the editor role.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=True
+        ),
+        structured_output=False,
+    )
+    async def upload_image(
+        board_id: BoardId,
+        data: Annotated[
+            str,
+            Field(
+                description=(
+                    "The image file as base64 text, or as a data: URL (data:image/png;base64,...)."
+                )
+            ),
+        ],
+        ctx: Context,
+        mime_type: Annotated[
+            Literal["image/png", "image/jpeg", "image/webp"] | None,
+            Field(
+                description=(
+                    "The type you expect: image/png, image/jpeg, or image/webp. Optional; if given, "
+                    "the content has to be of this type."
+                )
+            ),
+        ] = None,
+    ) -> CallToolResult:
         return await tools.upload_image(ctx, board_id, data, mime_type)

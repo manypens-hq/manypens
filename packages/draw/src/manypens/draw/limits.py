@@ -217,4 +217,3 @@ def violations(el: dict) -> list[tuple[Position, str]]:
             for j, v in enumerate(b["anchor"][:2]):
                 rng((key, "anchor", j), v, lim.anchor)
     return out
-

@@ -9,8 +9,14 @@ grow beyond 8,000 characters, is cut short and says "truncated: n more …". The
 from __future__ import annotations
 
 TYPE_NAMES = {
-    "rectangle": "Rectangle", "ellipse": "Ellipse", "diamond": "Diamond", "line": "Line", "arrow": "Arrow",
-    "freehand": "Freehand", "text": "Text", "image": "Image",
+    "rectangle": "Rectangle",
+    "ellipse": "Ellipse",
+    "diamond": "Diamond",
+    "line": "Line",
+    "arrow": "Arrow",
+    "freehand": "Freehand",
+    "text": "Text",
+    "image": "Image",
 }
 ORDER = ("rectangle", "ellipse", "diamond", "line", "arrow", "freehand", "text", "image")
 SHAPES = ("rectangle", "ellipse", "diamond")
@@ -40,17 +46,27 @@ def describe(board_name: str, elements: list[dict]) -> str:
     for el in elements:
         counts[el["type"]] = counts.get(el["type"], 0) + 1
     parts = [f"{TYPE_NAMES[t]} {n}" for t, n in counts.items() if n]
-    head = [f'Board "{_one_line(board_name)}" with {counted(len(elements), "element")}'
-            + (": " + ", ".join(parts) + "." if parts else "."),
-            "Elements by type: " + ", ".join(f"{TYPE_NAMES[t]} {counts[t]}" for t in ORDER) + "."]
+    head = [
+        f'Board "{_one_line(board_name)}" with {counted(len(elements), "element")}'
+        + (": " + ", ".join(parts) + "." if parts else "."),
+        "Elements by type: " + ", ".join(f"{TYPE_NAMES[t]} {counts[t]}" for t in ORDER) + ".",
+    ]
 
     by_id = {el["id"]: el for el in elements}
     shapes = [el for el in elements if el["type"] in SHAPES]
-    labeled = [f"- {TYPE_NAMES[el['type']]} {_name(el)} (id {el['id']})" for el in shapes
-               if (el.get("label") or {}).get("text", "").strip()]
-    texts = [f"- \"{_one_line(el['text'])}\" (id {el['id']})" for el in elements if el["type"] == "text"]
-    arrow_labels = [f"- Arrow \"{_one_line(el['label']['text'])}\" (id {el['id']})" for el in elements
-                    if el["type"] == "arrow" and (el.get("label") or {}).get("text", "").strip()]
+    labeled = [
+        f"- {TYPE_NAMES[el['type']]} {_name(el)} (id {el['id']})"
+        for el in shapes
+        if (el.get("label") or {}).get("text", "").strip()
+    ]
+    texts = [
+        f'- "{_one_line(el["text"])}" (id {el["id"]})' for el in elements if el["type"] == "text"
+    ]
+    arrow_labels = [
+        f'- Arrow "{_one_line(el["label"]["text"])}" (id {el["id"]})'
+        for el in elements
+        if el["type"] == "arrow" and (el.get("label") or {}).get("text", "").strip()
+    ]
     connections = []
     for el in elements:
         if el["type"] != "arrow":
@@ -67,9 +83,12 @@ def describe(board_name: str, elements: list[dict]) -> str:
     out = list(head)
     used = sum(len(x) + 1 for x in out)
     truncated = False
-    for title, one, items in (("Labeled shapes", "labeled shape", labeled), ("Text elements", "text element", texts),
-                              ("Labeled arrows", "labeled arrow", arrow_labels),
-                              ("Arrow connections", "arrow connection", connections)):
+    for title, one, items in (
+        ("Labeled shapes", "labeled shape", labeled),
+        ("Text elements", "text element", texts),
+        ("Labeled arrows", "labeled arrow", arrow_labels),
+        ("Arrow connections", "arrow connection", connections),
+    ):
         if not items:
             continue
         out.append(f"{title} ({len(items)}):")
@@ -86,6 +105,8 @@ def describe(board_name: str, elements: list[dict]) -> str:
             used += len(out[-1]) + 1
             truncated = True
     if truncated:
-        out.append(f"Note: this description is truncated (at most {MAX_ITEMS} entries per list and {MAX_CHARS} "
-                   "characters); the data in the manypens-board/v1 format is complete.")
+        out.append(
+            f"Note: this description is truncated (at most {MAX_ITEMS} entries per list and {MAX_CHARS} "
+            "characters); the data in the manypens-board/v1 format is complete."
+        )
     return "\n".join(out)

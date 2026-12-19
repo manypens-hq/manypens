@@ -107,15 +107,38 @@ def members(db: DbSession, workspace_id: uuid.UUID) -> list[dict[str, Any]]:
     """The members of a workspace, accounts and agents (disabled agents left out): kind, id, handle (None for an
     account), name, color, and the reference (`member_ref`). Accounts first, each kind by name."""
     found: list[dict[str, Any]] = []
-    accounts = db.execute(select(Account.id, Account.name).join(Membership, Membership.account_id == Account.id)
-                          .where(Membership.workspace_id == workspace_id).order_by(Account.name, Account.id)).all()
+    accounts = db.execute(
+        select(Account.id, Account.name)
+        .join(Membership, Membership.account_id == Account.id)
+        .where(Membership.workspace_id == workspace_id)
+        .order_by(Account.name, Account.id)
+    ).all()
     for account_id, name in accounts:
-        found.append({"kind": ACTOR_ACCOUNT, "id": str(account_id), "handle": None, "name": name,
-                      "color": presence.color_for(str(account_id)), "ref": member_ref(ACTOR_ACCOUNT, account_id)})
-    for agent in db.scalars(select(Agent).where(Agent.workspace_id == workspace_id, Agent.disabled_at.is_(None))
-                            .order_by(Agent.name, Agent.handle)):
-        found.append({"kind": ACTOR_AGENT, "id": str(agent.id), "handle": agent.handle, "name": agent.name,
-                      "color": agent.color, "ref": member_ref(ACTOR_AGENT, agent.id)})
+        found.append(
+            {
+                "kind": ACTOR_ACCOUNT,
+                "id": str(account_id),
+                "handle": None,
+                "name": name,
+                "color": presence.color_for(str(account_id)),
+                "ref": member_ref(ACTOR_ACCOUNT, account_id),
+            }
+        )
+    for agent in db.scalars(
+        select(Agent)
+        .where(Agent.workspace_id == workspace_id, Agent.disabled_at.is_(None))
+        .order_by(Agent.name, Agent.handle)
+    ):
+        found.append(
+            {
+                "kind": ACTOR_AGENT,
+                "id": str(agent.id),
+                "handle": agent.handle,
+                "name": agent.name,
+                "color": agent.color,
+                "ref": member_ref(ACTOR_AGENT, agent.id),
+            }
+        )
     return found
 
 
@@ -125,8 +148,11 @@ def members(db: DbSession, workspace_id: uuid.UUID) -> list[dict[str, Any]]:
 def checked_handle(value: str) -> str:
     handle = value.strip()
     if not HANDLE.fullmatch(handle):
-        raise AgentError("handle_invalid", "The handle has to be 1 to 32 lower case letters, digits, and hyphens, "
-                         "starting with a letter.")
+        raise AgentError(
+            "handle_invalid",
+            "The handle has to be 1 to 32 lower case letters, digits, and hyphens, "
+            "starting with a letter.",
+        )
     return handle
 
 
@@ -151,7 +177,9 @@ def checked_role(value: str, highest: Role = Role.EDITOR) -> Role:
         raise AgentError("role_invalid", "The role of an agent is editor or viewer.")
     role = Role(value)
     if RANK[role] > RANK[highest]:
-        raise AgentError("role_too_high", f"The role {role} is above the role {highest} this call works with.")
+        raise AgentError(
+            "role_too_high", f"The role {role} is above the role {highest} this call works with."
+        )
     return role
 
 
@@ -161,13 +189,19 @@ def checked_instructions(value: str) -> str:
     try:
         size = len(value.encode("utf-8"))
     except UnicodeEncodeError:
-        raise AgentError("instructions_invalid", "The instructions cannot hold unpaired surrogates.") from None
+        raise AgentError(
+            "instructions_invalid", "The instructions cannot hold unpaired surrogates."
+        ) from None
     if any((c < " " or "\x7f" <= c <= "\x9f") and c not in INSTRUCTIONS_CONTROLS for c in value):
-        raise AgentError("instructions_invalid",
-                         "The instructions cannot hold control characters other than tabs and line breaks.")
+        raise AgentError(
+            "instructions_invalid",
+            "The instructions cannot hold control characters other than tabs and line breaks.",
+        )
     if size > INSTRUCTIONS_MAX_BYTES:
-        raise AgentError("instructions_too_long",
-                         f"The instructions have {size:,} bytes, more than the {INSTRUCTIONS_MAX_BYTES:,} allowed.")
+        raise AgentError(
+            "instructions_too_long",
+            f"The instructions have {size:,} bytes, more than the {INSTRUCTIONS_MAX_BYTES:,} allowed.",
+        )
     return value
 
 
@@ -190,22 +224,53 @@ def current_instructions(db: DbSession, agent: Agent) -> AgentInstruction | None
     return db.get(AgentInstruction, (agent.id, agent.instructions_version))
 
 
-def create(db: DbSession, workspace_id: uuid.UUID, author: Author, *, handle: str, name: str, role: str,
-           color: str | None = None, instructions: str = "", may_manage_agents: bool = False,
-           mcp_managed: bool = False) -> Agent:
+def create(
+    db: DbSession,
+    workspace_id: uuid.UUID,
+    author: Author,
+    *,
+    handle: str,
+    name: str,
+    role: str,
+    color: str | None = None,
+    instructions: str = "",
+    may_manage_agents: bool = False,
+    mcp_managed: bool = False,
+) -> Agent:
     """A new agent with the first version of its instructions (flushed, not committed). AgentError for invalid
     fields, `handle_taken` when the workspace has an agent of this handle."""
-    agent = Agent(id=uuid.uuid4(), workspace_id=workspace_id, handle=checked_handle(handle), name=checked_name(name),
-                  role=str(checked_role(role)), may_manage_agents=may_manage_agents, mcp_managed=mcp_managed,
-                  instructions_version=1, created_by_kind=author.kind, created_by_id=str(author.id))
+    agent = Agent(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        handle=checked_handle(handle),
+        name=checked_name(name),
+        role=str(checked_role(role)),
+        may_manage_agents=may_manage_agents,
+        mcp_managed=mcp_managed,
+        instructions_version=1,
+        created_by_kind=author.kind,
+        created_by_id=str(author.id),
+    )
     agent.color = checked_color(color) if color else color_of(agent.id)
     text = checked_instructions(instructions)
-    if db.scalar(select(exists().where(Agent.workspace_id == workspace_id, Agent.handle == agent.handle))):
-        raise AgentError("handle_taken", f"The workspace has an agent with the handle {agent.handle} already.")
+    if db.scalar(
+        select(exists().where(Agent.workspace_id == workspace_id, Agent.handle == agent.handle))
+    ):
+        raise AgentError(
+            "handle_taken", f"The workspace has an agent with the handle {agent.handle} already."
+        )
     db.add(agent)
     db.flush()
-    db.add(AgentInstruction(agent_id=agent.id, version=1, text=text, author_kind=author.kind,
-                            author_id=str(author.id), author_name=author.name[:NAME_MAX]))
+    db.add(
+        AgentInstruction(
+            agent_id=agent.id,
+            version=1,
+            text=text,
+            author_kind=author.kind,
+            author_id=str(author.id),
+            author_name=author.name[:NAME_MAX],
+        )
+    )
     db.flush()
     return agent
 
@@ -217,13 +282,23 @@ def set_instructions(db: DbSession, agent: Agent, text: str, author: Author) -> 
     if current is not None and current.text == text:
         return False
     agent.instructions_version += 1
-    db.add(AgentInstruction(agent_id=agent.id, version=agent.instructions_version, text=text,
-                            author_kind=author.kind, author_id=str(author.id), author_name=author.name[:NAME_MAX]))
+    db.add(
+        AgentInstruction(
+            agent_id=agent.id,
+            version=agent.instructions_version,
+            text=text,
+            author_kind=author.kind,
+            author_id=str(author.id),
+            author_name=author.name[:NAME_MAX],
+        )
+    )
     agent.updated_at = utcnow()
     return True
 
 
-def end_sessions(db: DbSession, *, agent_id: uuid.UUID | None = None, key_id: uuid.UUID | None = None) -> list[str]:
+def end_sessions(
+    db: DbSession, *, agent_id: uuid.UUID | None = None, key_id: uuid.UUID | None = None
+) -> list[str]:
     """End the open sessions of an agent, of a key, or of the agent with the key (not committed). The IDs of the keys
     whose sessions ended, for the realtime channels (`Registry.agent_gone`)."""
     query = select(AgentSession).where(AgentSession.ended_at.is_(None))
@@ -276,12 +351,19 @@ def may_act_as(db: DbSession, key: ApiKey, agent: Agent) -> bool:
 
 def selectable(db: DbSession, key: ApiKey) -> Sequence[Agent]:
     """The agents the key may act as now, by handle."""
-    return db.scalars(select(Agent).where(Agent.workspace_id == key.workspace_id, Agent.disabled_at.is_(None),
-                                          _granted(key)).order_by(Agent.handle)).all()
+    return db.scalars(
+        select(Agent)
+        .where(Agent.workspace_id == key.workspace_id, Agent.disabled_at.is_(None), _granted(key))
+        .order_by(Agent.handle)
+    ).all()
 
 
 def by_handle(db: DbSession, workspace_id: uuid.UUID, handle: str) -> Agent | None:
-    return db.scalar(select(Agent).where(Agent.workspace_id == workspace_id, Agent.handle == handle.strip().lower()))
+    return db.scalar(
+        select(Agent).where(
+            Agent.workspace_id == workspace_id, Agent.handle == handle.strip().lower()
+        )
+    )
 
 
 def start_session(db: DbSession, key: ApiKey, agent: Agent) -> str:
@@ -307,7 +389,9 @@ def session_agent(db: DbSession, key_id: uuid.UUID, token: object, *, touch: boo
     if session is None or session.key_id != key_id or session.ended_at is not None:
         raise refused
     if now - session.last_used_at >= IDLE:
-        raise SessionRefused("The agent_token has ended after a day without a call: call agent_start again.")
+        raise SessionRefused(
+            "The agent_token has ended after a day without a call: call agent_start again."
+        )
     agent = db.get(Agent, session.agent_id)
     key = db.get(ApiKey, key_id)
     if agent is None or key is None:
@@ -317,16 +401,25 @@ def session_agent(db: DbSession, key_id: uuid.UUID, token: object, *, touch: boo
     if not may_act_as(db, key, agent):
         raise SessionRefused(f"This connection may no longer act as the agent {agent.handle}.")
     if touch and now - session.last_used_at >= TOUCH_EVERY:
-        db.execute(update(AgentSession).where(AgentSession.token_hash == session.token_hash)
-                   .values(last_used_at=now))
+        db.execute(
+            update(AgentSession)
+            .where(AgentSession.token_hash == session.token_hash)
+            .values(last_used_at=now)
+        )
         db.commit()
     return agent
 
 
 def as_key_agent(agent: Agent) -> dict[str, Any]:
     """The agent as the frame of the MCP tools hands it to a tool (the key dict, `agent`)."""
-    return {"id": agent.id, "handle": agent.handle, "name": agent.name, "color": agent.color, "role": Role(agent.role),
-            "may_manage_agents": agent.may_manage_agents}
+    return {
+        "id": agent.id,
+        "handle": agent.handle,
+        "name": agent.name,
+        "color": agent.color,
+        "role": Role(agent.role),
+        "may_manage_agents": agent.may_manage_agents,
+    }
 
 
 # --- Changes over MCP ------------------------------------------------------------------------------------------------
@@ -342,7 +435,9 @@ def refusal(manager: Agent, effective: Role, target: Agent) -> str | None:
     if target.may_manage_agents:
         return f"The agent {target.handle} may manage agents itself; only a person changes it."
     if RANK[Role(target.role)] > RANK[effective]:
-        return f"The agent {target.handle} has a role above the role {effective} this call works with."
+        return (
+            f"The agent {target.handle} has a role above the role {effective} this call works with."
+        )
     if target.created_by_kind == ACTOR_AGENT:
         if target.created_by_id != str(manager.id):
             return f"The agent {target.handle} was created by another agent."
@@ -355,18 +450,29 @@ def refusal(manager: Agent, effective: Role, target: Agent) -> str | None:
 
 
 def agent_json(agent: Agent) -> dict[str, Any]:
-    return {"id": str(agent.id), "handle": agent.handle, "name": agent.name, "color": agent.color, "role": agent.role,
-            "mayManageAgents": agent.may_manage_agents, "mcpManaged": agent.mcp_managed,
-            "instructionsVersion": agent.instructions_version,
-            "disabledAt": agent.disabled_at.isoformat() if agent.disabled_at else None,
-            "createdBy": {"kind": agent.created_by_kind, "id": agent.created_by_id},
-            "createdAt": agent.created_at.isoformat(), "updatedAt": agent.updated_at.isoformat()}
+    return {
+        "id": str(agent.id),
+        "handle": agent.handle,
+        "name": agent.name,
+        "color": agent.color,
+        "role": agent.role,
+        "mayManageAgents": agent.may_manage_agents,
+        "mcpManaged": agent.mcp_managed,
+        "instructionsVersion": agent.instructions_version,
+        "disabledAt": agent.disabled_at.isoformat() if agent.disabled_at else None,
+        "createdBy": {"kind": agent.created_by_kind, "id": agent.created_by_id},
+        "createdAt": agent.created_at.isoformat(),
+        "updatedAt": agent.updated_at.isoformat(),
+    }
 
 
 def instruction_json(entry: AgentInstruction) -> dict[str, Any]:
-    return {"version": entry.version, "text": entry.text,
-            "author": {"kind": entry.author_kind, "id": entry.author_id, "name": entry.author_name},
-            "createdAt": entry.created_at.isoformat()}
+    return {
+        "version": entry.version,
+        "text": entry.text,
+        "author": {"kind": entry.author_kind, "id": entry.author_id, "name": entry.author_name},
+        "createdAt": entry.created_at.isoformat(),
+    }
 
 
 def grants_json(db: DbSession, key: ApiKey) -> dict[str, Any]:
@@ -383,10 +489,17 @@ def workspace_ref(db: DbSession, workspace_id: uuid.UUID) -> dict[str, Any]:
     return events.ref(workspace_id, ws.name if ws is not None else None)
 
 
-def report(app, event_type: events.EventType, author: Author, workspace: dict, agent: Agent, **data: Any) -> None:
+def report(
+    app, event_type: events.EventType, author: Author, workspace: dict, agent: Agent, **data: Any
+) -> None:
     """Report an event about an agent (from the thread pool)."""
-    app.state.events.emitter("core").emit(event_type, actor=author.actor(), workspace=workspace,
-                                          agent=events.ref(agent.id, agent.name), **data)
+    app.state.events.emitter("core").emit(
+        event_type,
+        actor=author.actor(),
+        workspace=workspace,
+        agent=events.ref(agent.id, agent.name),
+        **data,
+    )
 
 
 # --- REST ------------------------------------------------------------------------------------------------------------
@@ -401,7 +514,9 @@ def _role(db: DbSession, me: Account, workspace_id: uuid.UUID, action: Action) -
         raise error(403, "forbidden") from None
 
 
-def _agent(db: DbSession, workspace_id: uuid.UUID, agent_id: uuid.UUID, lock: bool = False) -> Agent:
+def _agent(
+    db: DbSession, workspace_id: uuid.UUID, agent_id: uuid.UUID, lock: bool = False
+) -> Agent:
     agent = db.get(Agent, agent_id, with_for_update=lock, populate_existing=lock)
     if agent is None or agent.workspace_id != workspace_id:
         raise error(404, "not_found")
@@ -416,7 +531,9 @@ def _unprocessable(exc: AgentError):
 def list_agents(workspace_id: uuid.UUID, db: Db, me: Me) -> dict:
     """The agents of the workspace, disabled ones too (every member sees them)."""
     _role(db, me, workspace_id, Action.VIEW)
-    agents = db.scalars(select(Agent).where(Agent.workspace_id == workspace_id).order_by(Agent.name, Agent.handle))
+    agents = db.scalars(
+        select(Agent).where(Agent.workspace_id == workspace_id).order_by(Agent.name, Agent.handle)
+    )
     return {"agents": [agent_json(a) for a in agents]}
 
 
@@ -425,8 +542,11 @@ def get_agent(workspace_id: uuid.UUID, agent_id: uuid.UUID, db: Db, me: Me) -> d
     """An agent with every version of its instructions, the newest first (owners and editors)."""
     _role(db, me, workspace_id, Action.MANAGE_AGENTS)
     agent = _agent(db, workspace_id, agent_id)
-    versions = db.scalars(select(AgentInstruction).where(AgentInstruction.agent_id == agent.id)
-                          .order_by(AgentInstruction.version.desc())).all()
+    versions = db.scalars(
+        select(AgentInstruction)
+        .where(AgentInstruction.agent_id == agent.id)
+        .order_by(AgentInstruction.version.desc())
+    ).all()
     return {**agent_json(agent), "instructions": [instruction_json(v) for v in versions]}
 
 
@@ -446,15 +566,26 @@ def _owner_switches(role: Role, may_manage: bool | None, mcp_managed: bool | Non
         raise error(403, "forbidden")
 
 
-@router.post("/workspaces/{workspace_id}/agents", status_code=201, dependencies=[Depends(require_csrf)])
+@router.post(
+    "/workspaces/{workspace_id}/agents", status_code=201, dependencies=[Depends(require_csrf)]
+)
 def create_agent(workspace_id: uuid.UUID, body: AgentIn, request: Request, db: Db, me: Me) -> dict:
     role = _role(db, me, workspace_id, Action.MANAGE_AGENTS)
     _owner_switches(role, body.mayManageAgents, body.mcpManaged)
     author = Author(ACTOR_ACCOUNT, me.id, me.name)
     try:
-        agent = create(db, workspace_id, author, handle=body.handle, name=body.name, role=body.role,
-                       color=body.color, instructions=body.instructions, may_manage_agents=body.mayManageAgents,
-                       mcp_managed=body.mcpManaged)
+        agent = create(
+            db,
+            workspace_id,
+            author,
+            handle=body.handle,
+            name=body.name,
+            role=body.role,
+            color=body.color,
+            instructions=body.instructions,
+            may_manage_agents=body.mayManageAgents,
+            mcp_managed=body.mcpManaged,
+        )
         db.commit()
     except AgentError as exc:
         db.rollback()
@@ -462,7 +593,14 @@ def create_agent(workspace_id: uuid.UUID, body: AgentIn, request: Request, db: D
     except IntegrityError:
         db.rollback()  # another request created an agent of this handle meanwhile
         raise error(409, "handle_taken") from None
-    report(request.app, events.AGENT_CREATED, author, workspace_ref(db, workspace_id), agent, role=agent.role)
+    report(
+        request.app,
+        events.AGENT_CREATED,
+        author,
+        workspace_ref(db, workspace_id),
+        agent,
+        role=agent.role,
+    )
     return agent_json(agent)
 
 
@@ -487,15 +625,29 @@ class Changed:
     ended: list[str] | None = None
 
 
-def change(db: DbSession, agent: Agent, author: Author, *, name: str | None = None, color: str | None = None,
-           role: str | None = None, instructions: str | None = None, may_manage_agents: bool | None = None,
-           mcp_managed: bool | None = None, disabled: bool | None = None, highest: Role = Role.EDITOR) -> Changed:
+def change(
+    db: DbSession,
+    agent: Agent,
+    author: Author,
+    *,
+    name: str | None = None,
+    color: str | None = None,
+    role: str | None = None,
+    instructions: str | None = None,
+    may_manage_agents: bool | None = None,
+    mcp_managed: bool | None = None,
+    disabled: bool | None = None,
+    highest: Role = Role.EDITOR,
+) -> Changed:
     """Change an agent (locked by the caller; not committed). AgentError for an invalid field."""
     fields: list[str] = []
-    new = {"name": checked_name(name) if name is not None else None,
-           "color": checked_color(color) if color is not None else None,
-           "role": str(checked_role(role, highest)) if role is not None else None,
-           "may_manage_agents": may_manage_agents, "mcp_managed": mcp_managed}
+    new = {
+        "name": checked_name(name) if name is not None else None,
+        "color": checked_color(color) if color is not None else None,
+        "role": str(checked_role(role, highest)) if role is not None else None,
+        "may_manage_agents": may_manage_agents,
+        "mcp_managed": mcp_managed,
+    }
     for field, value in new.items():
         if value is not None and getattr(agent, field) != value:
             setattr(agent, field, value)
@@ -520,31 +672,55 @@ def reported(app, author: Author, workspace: dict, agent: Agent, changed: Change
     if changed.fields:
         report(app, events.AGENT_UPDATED, author, workspace, agent, changed=list(changed.fields))
     if changed.instructions:
-        report(app, events.AGENT_INSTRUCTIONS_CHANGED, author, workspace, agent,
-               version=agent.instructions_version)
+        report(
+            app,
+            events.AGENT_INSTRUCTIONS_CHANGED,
+            author,
+            workspace,
+            agent,
+            version=agent.instructions_version,
+        )
     if changed.disabled:
         report(app, events.AGENT_DISABLED, author, workspace, agent)
 
 
 @router.patch("/workspaces/{workspace_id}/agents/{agent_id}", dependencies=[Depends(require_csrf)])
-def change_agent(workspace_id: uuid.UUID, agent_id: uuid.UUID, body: AgentChange, request: Request, db: Db,
-                 me: Me) -> dict:
+def change_agent(
+    workspace_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    body: AgentChange,
+    request: Request,
+    db: Db,
+    me: Me,
+) -> dict:
     """Change an agent (owners and editors; the switches only owners). Disabling it ends its sessions at once."""
     role = _role(db, me, workspace_id, Action.MANAGE_AGENTS)
     _owner_switches(role, body.mayManageAgents is not None, body.mcpManaged is not None)
     agent = _agent(db, workspace_id, agent_id, lock=True)
     author = Author(ACTOR_ACCOUNT, me.id, me.name)
     try:
-        changed = change(db, agent, author, name=body.name, color=body.color, role=body.role,
-                         instructions=body.instructions, may_manage_agents=body.mayManageAgents,
-                         mcp_managed=body.mcpManaged, disabled=body.disabled)
+        changed = change(
+            db,
+            agent,
+            author,
+            name=body.name,
+            color=body.color,
+            role=body.role,
+            instructions=body.instructions,
+            may_manage_agents=body.mayManageAgents,
+            mcp_managed=body.mcpManaged,
+            disabled=body.disabled,
+        )
         db.commit()
     except AgentError as exc:
         db.rollback()
         raise _unprocessable(exc) from None
     if changed.ended:
-        from_thread.run_sync(agent_gone, getattr(request.app.state, "registry", None),
-                             [(key_id, str(agent.id)) for key_id in changed.ended])
+        from_thread.run_sync(
+            agent_gone,
+            getattr(request.app.state, "registry", None),
+            [(key_id, str(agent.id)) for key_id in changed.ended],
+        )
     reported(request.app, author, workspace_ref(db, workspace_id), agent, changed)
     return agent_json(agent)
 
@@ -575,15 +751,20 @@ class GrantsIn(BaseModel):
 
 
 @router.put("/workspaces/{workspace_id}/keys/{key_id}/agents", dependencies=[Depends(require_csrf)])
-def set_key_agents(workspace_id: uuid.UUID, key_id: uuid.UUID, body: GrantsIn, request: Request, db: Db,
-                   me: Me) -> dict:
+def set_key_agents(
+    workspace_id: uuid.UUID, key_id: uuid.UUID, body: GrantsIn, request: Request, db: Db, me: Me
+) -> dict:
     """Which agents a key may act as (owners). An agent it may no longer act as ends its sessions with the key at
     once; it leaves the realtime channels at once too."""
     _role(db, me, workspace_id, Action.MANAGE)
     key = _key(db, workspace_id, key_id, lock=True)
     wanted = set(body.agents)
     if wanted:
-        found = set(db.scalars(select(Agent.id).where(Agent.workspace_id == workspace_id, Agent.id.in_(wanted))))
+        found = set(
+            db.scalars(
+                select(Agent.id).where(Agent.workspace_id == workspace_id, Agent.id.in_(wanted))
+            )
+        )
         if found != wanted:
             raise error(422, "agent_unknown")
     before = {a.id for a in selectable(db, key)}
@@ -599,8 +780,11 @@ def set_key_agents(workspace_id: uuid.UUID, key_id: uuid.UUID, body: GrantsIn, r
         end_sessions(db, agent_id=agent_id, key_id=key.id)
     db.commit()
     if gone:
-        from_thread.run_sync(agent_gone, getattr(request.app.state, "registry", None),
-                             [(str(key.id), str(agent_id)) for agent_id in gone])
+        from_thread.run_sync(
+            agent_gone,
+            getattr(request.app.state, "registry", None),
+            [(str(key.id), str(agent_id)) for agent_id in gone],
+        )
     return grants_json(db, key)
 
 
@@ -608,8 +792,8 @@ def keys_grants(db: DbSession, keys: Sequence[ApiKey]) -> dict[uuid.UUID, list[s
     """The agents granted by name to each of the keys (one query)."""
     found: dict[uuid.UUID, list[str]] = {key.id: [] for key in keys}
     if keys:
-        for key_id, agent_id in db.execute(select(AgentKey.key_id, AgentKey.agent_id)
-                                           .where(AgentKey.key_id.in_(list(found)))):
+        for key_id, agent_id in db.execute(
+            select(AgentKey.key_id, AgentKey.agent_id).where(AgentKey.key_id.in_(list(found)))
+        ):
             found[key_id].append(str(agent_id))
     return {key_id: sorted(ids) for key_id, ids in found.items()}
-

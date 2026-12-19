@@ -43,9 +43,15 @@ def invitation_json(inv: Invitation) -> dict:
         status = "expired"
     else:
         status = "open"
-    return {"id": str(inv.id), "email": inv.email, "createdAt": inv.created_at.isoformat(),
-            "expiresAt": inv.expires_at.isoformat(), "usedAt": inv.used_at.isoformat() if inv.used_at else None,
-            "status": status, "language": inv.language}
+    return {
+        "id": str(inv.id),
+        "email": inv.email,
+        "createdAt": inv.created_at.isoformat(),
+        "expiresAt": inv.expires_at.isoformat(),
+        "usedAt": inv.used_at.isoformat() if inv.used_at else None,
+        "status": status,
+        "language": inv.language,
+    }
 
 
 def invitation_link(request: Request, token: str) -> str:
@@ -54,8 +60,10 @@ def invitation_link(request: Request, token: str) -> str:
 
 
 def invitation_mail(inviter: Account, link: str, language: str) -> tuple[str, str]:
-    return (mail_text("invitation.subject", language),
-            mail_text("invitation.body", language, inviter=inviter.name, link=link))
+    return (
+        mail_text("invitation.subject", language),
+        mail_text("invitation.body", language, inviter=inviter.name, link=link),
+    )
 
 
 class InvitationIn(BaseModel):
@@ -87,10 +95,18 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
     email = body.email.strip().lower()
     check_email(email)
     token = security.new_token()
-    inv = Invitation(email=email, token_hash=security.sha256_hex(token), created_by=admin.id,
-                     expires_at=utcnow() + INVITATION_LIFETIME, language=body.language or admin.language)
-    older = db.scalars(select(Invitation).where(Invitation.email == email, Invitation.used_at.is_(None))
-                       .with_for_update()).all()
+    inv = Invitation(
+        email=email,
+        token_hash=security.sha256_hex(token),
+        created_by=admin.id,
+        expires_at=utcnow() + INVITATION_LIFETIME,
+        language=body.language or admin.language,
+    )
+    older = db.scalars(
+        select(Invitation)
+        .where(Invitation.email == email, Invitation.used_at.is_(None))
+        .with_for_update()
+    ).all()
     # Checked under the lock: a registration that has finished in the meantime counts, no open invitation is created
     # for an existing account.
     if db.scalar(select(Account).where(Account.email == email)):
@@ -126,7 +142,9 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
     return {**invitation_json(inv), "link": link, "mailSent": mail_sent}
 
 
-def _put_back(sessionmaker: Callable[[], Session], new_id: uuid.UUID, replaced: list[dict[str, Any]]) -> None:
+def _put_back(
+    sessionmaker: Callable[[], Session], new_id: uuid.UUID, replaced: list[dict[str, Any]]
+) -> None:
     """Delete the invitation whose mail failed and put the ones it replaced back as they were, in a session of its
     own. Not in the session of the request: when the server stops, it cancels a request whose mail still waits, and
     the end of the cancelled request closes that session in another thread while this one may still use it."""
@@ -185,7 +203,9 @@ def register(body: RegisterIn, request: Request, response: Response, db: Db) -> 
     inv = _valid_invitation(db, body.token, lock=True)
     if db.scalar(select(Account).where(Account.email == inv.email)):
         raise error(403, "invitation_invalid")
-    account = Account(email=inv.email, name=body.name.strip(), password_hash=password_hash, language=inv.language)
+    account = Account(
+        email=inv.email, name=body.name.strip(), password_hash=password_hash, language=inv.language
+    )
     db.add(account)
     db.flush()
     inv.used_at = utcnow()

@@ -47,7 +47,9 @@ PREFIX_LEN = 6
 # Links one browser keeps open at a time: the cookie stays below 1 KB (tokens of 43 characters). Opening one more
 # drops the one opened longest ago; a view of it loses access when its connection is opened again.
 COOKIE_LINKS = 20
-TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,200}")  # security.new_token; "." separates the tokens in the cookie
+TOKEN_RE = re.compile(
+    r"[A-Za-z0-9_-]{1,200}"
+)  # security.new_token; "." separates the tokens in the cookie
 SEPARATOR = "."
 
 
@@ -73,7 +75,9 @@ def cookie_tokens(cookies, secure: bool) -> list[str]:
 
 def has_cookie(cookies, secure: bool) -> bool:
     """Whether the request carries read links: the cookie with the tokens or a former cookie of one board."""
-    return bool(cookie_tokens(cookies, secure)) or any(FORMER_COOKIE_RE.fullmatch(name) for name in cookies)
+    return bool(cookie_tokens(cookies, secure)) or any(
+        FORMER_COOKIE_RE.fullmatch(name) for name in cookies
+    )
 
 
 def _valid_links(db: DbSession, tokens: list[str]) -> dict[str, ReadLink]:
@@ -81,16 +85,24 @@ def _valid_links(db: DbSession, tokens: list[str]) -> dict[str, ReadLink]:
     if not tokens:
         return {}
     by_hash = {security.sha256_hex(t): t for t in tokens}
-    links = db.scalars(select(ReadLink).where(ReadLink.token_hash.in_(by_hash), ReadLink.revoked_at.is_(None)))
+    links = db.scalars(
+        select(ReadLink).where(ReadLink.token_hash.in_(by_hash), ReadLink.revoked_at.is_(None))
+    )
     return {by_hash[link.token_hash]: link for link in links}
 
 
-def valid_link(db: DbSession, token: str | None, board_id: uuid.UUID | None = None) -> ReadLink | None:
+def valid_link(
+    db: DbSession, token: str | None, board_id: uuid.UUID | None = None
+) -> ReadLink | None:
     """Valid (not revoked) read link for the token, optionally only for this board."""
     if not token or len(token) > 200:
         return None
     link = db.scalar(select(ReadLink).where(ReadLink.token_hash == security.sha256_hex(token)))
-    if link is None or link.revoked_at is not None or (board_id is not None and link.board_id != board_id):
+    if (
+        link is None
+        or link.revoked_at is not None
+        or (board_id is not None and link.board_id != board_id)
+    ):
         return None
     return link
 
@@ -140,15 +152,25 @@ def links_json(db: DbSession, links: Sequence[ReadLink]) -> list[dict]:
     """The links as link_json gives them; the names of their creators come with one query, however many links there
     are."""
     creators = account_names(db, (link.created_by for link in links))
-    return [{"id": str(link.id), "prefix": link.prefix, "createdAt": link.created_at.isoformat(),
-             "createdBy": creators.get(link.created_by) if link.created_by else None} for link in links]
+    return [
+        {
+            "id": str(link.id),
+            "prefix": link.prefix,
+            "createdAt": link.created_at.isoformat(),
+            "createdBy": creators.get(link.created_by) if link.created_by else None,
+        }
+        for link in links
+    ]
 
 
 @router.get("/boards/{board_id}/read-links")
 def list_links(board_id: uuid.UUID, db: Db, me: Me) -> dict:
     _owner(db, me, board_id)
-    links = db.scalars(select(ReadLink).where(ReadLink.board_id == board_id, ReadLink.revoked_at.is_(None))
-                       .order_by(ReadLink.created_at)).all()
+    links = db.scalars(
+        select(ReadLink)
+        .where(ReadLink.board_id == board_id, ReadLink.revoked_at.is_(None))
+        .order_by(ReadLink.created_at)
+    ).all()
     return {"links": links_json(db, links)}
 
 
@@ -157,8 +179,12 @@ def create_link(board_id: uuid.UUID, db: Db, me: Me) -> dict:
     """New read link. The token is only in this response."""
     _owner(db, me, board_id)
     token = security.new_token()
-    link = ReadLink(board_id=board_id, token_hash=security.sha256_hex(token), prefix=token[:PREFIX_LEN],
-                    created_by=me.id)
+    link = ReadLink(
+        board_id=board_id,
+        token_hash=security.sha256_hex(token),
+        prefix=token[:PREFIX_LEN],
+        created_by=me.id,
+    )
     db.add(link)
     db.commit()
     db.refresh(link)
@@ -166,7 +192,9 @@ def create_link(board_id: uuid.UUID, db: Db, me: Me) -> dict:
 
 
 @router.delete("/boards/{board_id}/read-links/{link_id}", dependencies=[Depends(require_csrf)])
-async def revoke_link(board_id: uuid.UUID, link_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
+async def revoke_link(
+    board_id: uuid.UUID, link_id: uuid.UUID, request: Request, db: Db, me: Me
+) -> dict:
     # The database work in the thread pool (it may wait for the write lock, see manypens.core.db), closing the
     # connections in the event loop after the commit.
     def store() -> None:
@@ -196,8 +224,12 @@ def open_link(body: OpenIn, request: Request, response: Response, db: Db) -> dic
     secure = secure_cookies(request)
     # The tokens kept: this one first, then those of the cookie and of the cookies per board of earlier versions that
     # are still valid, one per board, at most COOKIE_LINKS.
-    former = {name: value for name, value in request.cookies.items() if FORMER_COOKIE_RE.fullmatch(name)}
-    candidates = cookie_tokens(request.cookies, secure) + [t for t in former.values() if TOKEN_RE.fullmatch(t)]
+    former = {
+        name: value for name, value in request.cookies.items() if FORMER_COOKIE_RE.fullmatch(name)
+    }
+    candidates = cookie_tokens(request.cookies, secure) + [
+        t for t in former.values() if TOKEN_RE.fullmatch(t)
+    ]
     valid = _valid_links(db, candidates)
     kept, boards_kept = [body.token], {board.id}
     for token in dict.fromkeys(candidates):
@@ -216,5 +248,8 @@ def open_link(body: OpenIn, request: Request, response: Response, db: Db) -> dic
     if guest is None or not GUEST_COOKIE_RE.fullmatch(guest):
         guest = secrets.token_urlsafe(16)
         set_cookie(request, response, guest_cookie_name(secure), guest, None)
-    return {"boardId": str(board.id), "name": board.name,
-            "guestId": guest_id(request.app.state.settings.secret_key, guest)}
+    return {
+        "boardId": str(board.id),
+        "name": board.name,
+        "guestId": guest_id(request.app.state.settings.secret_key, guest),
+    }

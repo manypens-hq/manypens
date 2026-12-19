@@ -43,7 +43,9 @@ def _cgroup_quota(folder: Path) -> float | None:
     return None
 
 
-def _cgroup_cpus(root: Path = Path("/sys/fs/cgroup"), own: Path = Path("/proc/self/cgroup")) -> float | None:
+def _cgroup_cpus(
+    root: Path = Path("/sys/fs/cgroup"), own: Path = Path("/proc/self/cgroup")
+) -> float | None:
     """The CPUs the cgroup quota allows this process (a container with --cpus, systemd's CPUQuota), or None without
     one: the smallest quota of its cgroup in the hierarchy of the cpu controller and of the cgroups above it, as far as
     they can be read. `own` has one line per hierarchy, "id:controllers:/path": for v1 the line with the controller

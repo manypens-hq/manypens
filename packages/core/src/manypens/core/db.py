@@ -123,9 +123,14 @@ def make_engine(url: str, *, pool_size: int = POOL_SIZE, **kwargs: Any) -> Engin
         try:
             private.make_dir(directory)
         except OSError as exc:
-            reason = "a file is in the way" if isinstance(exc, (FileExistsError, NotADirectoryError)) else exc.strerror
-            raise ConfigError(f"The directory of the SQLite database, {directory}, cannot be created "
-                              f"({reason})") from None
+            reason = (
+                "a file is in the way"
+                if isinstance(exc, (FileExistsError, NotADirectoryError))
+                else exc.strerror
+            )
+            raise ConfigError(
+                f"The directory of the SQLite database, {directory}, cannot be created ({reason})"
+            ) from None
         # A new database file is created here, for its owner only: SQLite would create it with the umask of the
         # process (usually readable by everyone) and gives its write-ahead log and shared memory file the mode of
         # the database file. A file that cannot be created is reported by the first connection, as before.
@@ -155,7 +160,8 @@ def _require_utf8(engine: Engine) -> None:
         raise ConfigError(
             f"The PostgreSQL database {database} has the encoding {encoding}; ManyPens needs {SERVER_ENCODING}, so "
             f"that it can store every character. Create a database with it (CREATE DATABASE ... ENCODING 'UTF8' "
-            f"TEMPLATE template0, or createdb -E UTF8 -T template0) and use that one.")
+            f"TEMPLATE template0, or createdb -E UTF8 -T template0) and use that one."
+        )
 
     # Before the first connect of SQLAlchemy, which asks for the version of the server
     event.listen(engine, "connect", check, insert=True)
@@ -165,13 +171,21 @@ def _is_file_database(url: str) -> bool:
     """Whether SQLAlchemy gives the SQLite database a pool of connections (QueuePool): a database file, not one in
     memory (that gets one connection per thread)."""
     parsed = make_url(url)
-    return bool(parsed.database) and parsed.database != ":memory:" and parsed.query.get("mode") != "memory"
+    return (
+        bool(parsed.database)
+        and parsed.database != ":memory:"
+        and parsed.query.get("mode") != "memory"
+    )
 
 
 def write_lock(url: str) -> threading.Lock:
     """The write lock of the process for one SQLite database file."""
     database = make_url(url).database or ""
-    key = str(Path(database).resolve()) if database and database != ":memory:" else f"{url}#{id(object())}"
+    key = (
+        str(Path(database).resolve())
+        if database and database != ":memory:"
+        else f"{url}#{id(object())}"
+    )
     with _write_locks_guard:
         return _write_locks.setdefault(key, threading.Lock())
 
@@ -208,7 +222,9 @@ def _set_up_sqlite(engine: Engine) -> None:
         if dbapi_connection is None or dbapi_connection.in_transaction:
             return  # already in the writing transaction
         if not lock.acquire(timeout=timeout):
-            raise OperationalError("BEGIN IMMEDIATE", None, sqlite3.OperationalError("database is locked"))
+            raise OperationalError(
+                "BEGIN IMMEDIATE", None, sqlite3.OperationalError("database is locked")
+            )
         try:
             dbapi_connection.execute("BEGIN IMMEDIATE").close()
         except BaseException:
@@ -245,7 +261,9 @@ def _set_up_sqlite(engine: Engine) -> None:
         end(conn.connection.dbapi_connection, conn.connection.info, "rollback")
 
     @event.listens_for(engine.pool, "reset")
-    def reset(dbapi_connection, record, _state) -> None:  # returned to the pool without commit or rollback
+    def reset(
+        dbapi_connection, record, _state
+    ) -> None:  # returned to the pool without commit or rollback
         end(dbapi_connection, record.info, "rollback")
 
     @event.listens_for(engine.pool, "invalidate")
