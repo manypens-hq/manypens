@@ -131,14 +131,13 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   first and gives `agent_token` in every call, also to the tools of Draw.
   Going back gives each access a key again.
   [Accesses move to agents](docs/projects.md#accesses-move-to-agents-projects_0015)
-  describes each rule. A long task description (up to 20,000 characters) that
-  such an installation could refuse with 413 `body_too_large`, when many of its
-  characters take several bytes in JSON, is now accepted: the routes with long
-  texts read their body themselves, after the session and the CSRF token are
-  checked, with a limit of their own that holds the longest texts their fields
-  allow. The focus ring of the checkboxes in the backlog is drawn in Firefox
-  as well, and the backlog shows the source ID of a task on a phone, below its
-  title, where the column of its own does not fit.
+  describes each rule.
+- Projects accepts a long task description (up to 20,000 characters) that an
+  earlier installation could refuse with 413 `body_too_large`, when many of
+  its characters take several bytes in JSON: the routes with long texts read
+  their body themselves, after the session and the CSRF token are checked,
+  with a limit of their own that holds the longest texts their fields allow.
+  The focus ring of the checkboxes in the backlog is drawn in Firefox as well.
 
 ### Fixed
 
@@ -157,6 +156,8 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   they load.
 - Pages that cannot be shown (no access, a failed load) say so in their
   heading, in the shell, the admin area, Draw, and Projects.
+- Projects: the backlog shows the source ID of a task on a phone, below its
+  title, where the column of its own does not fit.
 - The admin list of workspaces counts the items of every tool ("Draw 3 ·
   Projects 1") instead of boards alone; the old count fields stay. The texts
   Copy and Copied are shared by the shell and Draw.
