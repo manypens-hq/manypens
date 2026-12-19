@@ -36,6 +36,10 @@ log = logging.getLogger("manypens")
 BOARD_PATH = "/draw/b"
 # The longest title of an element: the start of its text
 TITLE_MAX = 80
+# The largest stored state of a board (bytes) whose texts the index reads in its own thread; a
+# larger board is read in a worker process (manypens.draw.mcp_jobs). A board of this size takes a
+# few milliseconds, and a small instance starts no worker process for the search.
+IN_THREAD_BYTES = 256 * 1024
 # Shapes and arrows with a label of their own
 LABELED = ("rectangle", "ellipse", "diamond", "arrow")
 # The events after which the documents of a board are read again (or dropped)
@@ -72,9 +76,9 @@ def _number(value: object) -> int | float:
 
 def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
     """The valid elements of a board that can carry a text, as the database holds them (the format
-    of the export, with what the search keeps). The board is put together and checked in a worker
-    process (manypens.draw.mcp_jobs): for a large board that takes seconds, which in the thread of
-    the index would hold the GIL, and with it the realtime channel of every board."""
+    of the export, with what the search keeps). A large board is put together and checked in a
+    worker process (manypens.draw.mcp_jobs): that takes seconds, which in the thread of the index
+    would hold the GIL, and with it the realtime channel of every board."""
     state = list(
         db.scalars(
             select(BoardUpdate.data)
@@ -82,6 +86,8 @@ def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
             .order_by(BoardUpdate.id)
         )
     )
+    if sum(len(update) for update in state) <= IN_THREAD_BYTES:
+        return mcp_jobs.texts_job(state)
     return mcp_jobs.wait(mcp_jobs.texts_job, state, kind="search")
 
 

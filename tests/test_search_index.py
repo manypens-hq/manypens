@@ -422,6 +422,29 @@ def test_a_board_that_cannot_be_read_is_found_by_its_name_in_a_rebuild(
         list(DrawSearch().documents(db, workspace_id))
 
 
+def test_only_a_large_board_is_read_in_a_worker_process(
+    team: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A small board is read in the thread of the index, so that an instance with small boards
+    starts no worker process for the search; a large one in a worker process."""
+    read: list[str] = []
+    wait = mcp_jobs.wait
+
+    def recorded(fn: Any, *args: Any, kind: str) -> Any:
+        read.append(kind)
+        return wait(fn, *args, kind=kind)
+
+    monkeypatch.setattr(mcp_jobs, "wait", recorded)
+    board_id = uuid.UUID(team.board_id)
+    with team.client.app.state.sessionmaker() as db:
+        small = draw_search.elements_of(db, board_id)
+        assert read == []
+        monkeypatch.setattr(draw_search, "IN_THREAD_BYTES", 0)
+        assert draw_search.elements_of(db, board_id) == small
+        assert read == ["search"]
+    assert {el["type"] for el in small} == {"rectangle", "text"}
+
+
 def test_after_the_end_of_the_workers_the_search_reads_in_its_own_thread() -> None:
     """The index of the platform closes after the workers of Draw: the boards changed last are
     read without starting new workers in a process that is ending."""
