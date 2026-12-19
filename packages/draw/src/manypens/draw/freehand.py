@@ -1,12 +1,11 @@
 # Python port of perfect-freehand 1.2.3 (MIT, Copyright (c) Steve Ruiz)
 #
-# The source is web/node_modules/perfect-freehand/dist/esm/index.mjs
-# (getStroke = getStrokePoints + getStrokeOutlinePoints).
-# The goal is the same outline as in the browser, character by character in the SVG path
-# (tests/unit/test_freehand_port.py against tests/unit/fixtures/freehand_strokes.json). The order of the arithmetic
-# steps follows the JS source exactly; do not reorder. Math.sin/Math.cos come from rough.py with the precision of V8,
-# Math.hypot is rebuilt as in V8 (scaling by the maximum, Kahan summation), and numbers in the path are formatted
-# like Number.prototype.toFixed(2).
+# The source is web/node_modules/perfect-freehand/dist/esm/index.mjs (getStroke = getStrokePoints +
+# getStrokeOutlinePoints). The goal is the same outline as in the browser, character by character in
+# the SVG path (tests/unit/test_freehand_port.py against tests/unit/fixtures/freehand_strokes.json).
+# The order of the arithmetic steps follows the JS source exactly; do not reorder. Math.sin/Math.cos
+# come from rough.py with the precision of V8, Math.hypot is rebuilt as in V8 (scaling by the
+# maximum, Kahan summation), and numbers in the path are formatted like Number.prototype.toFixed(2).
 #
 # MIT License
 #
@@ -80,7 +79,8 @@ def js_hypot(a: float, b: float) -> float:
     return math.sqrt(total) * mx
 
 
-# --- vec.ts ----------------------------------------------------------------------------------------------------------
+# --- vec.ts
+# --------------------------------------------------------------------------------------------------
 
 
 def _neg(a: Vec) -> Vec:
@@ -151,7 +151,8 @@ def _prj(a: Vec, b: Vec, c: float) -> Vec:
     return _add(a, _mul(b, c))
 
 
-# --- getStrokeRadius, simulatePressure -------------------------------------------------------------------------------
+# --- getStrokeRadius, simulatePressure
+# -------------------------------------------------------------------------------
 
 
 def _stroke_radius(size: float, thinning: float, pressure: float, easing: Easing) -> float:
@@ -181,7 +182,8 @@ def _initial_pressure(pts: list[dict], simulate: bool, size: float) -> float:
     return acc
 
 
-# --- Caps ------------------------------------------------------------------------------------------------------------
+# --- Caps
+# --------------------------------------------------------------------------------------------------
 
 
 def _dot(point: Vec, radius: float) -> list[Vec]:
@@ -245,7 +247,8 @@ def _identity(t: float) -> float:
     return t
 
 
-# --- getStrokePoints -------------------------------------------------------------------------------------------------
+# --- getStrokePoints
+# -------------------------------------------------------------------------------------------------
 
 
 def _has_pressure(p: list[float]) -> bool:
@@ -304,7 +307,8 @@ def get_stroke_points(
     return out
 
 
-# --- getStrokeOutlinePoints ------------------------------------------------------------------------------------------
+# --- getStrokeOutlinePoints
+# ------------------------------------------------------------------------------------------
 
 
 def get_stroke_outline_points(
@@ -466,13 +470,15 @@ def get_stroke(
     )
 
 
-# --- Path as in web/draw/board/shapes.ts ----------------------------------------------------------------------------
+# --- Path as in web/draw/board/shapes.ts
+# ----------------------------------------------------------------------------
 
 _CENT = Decimal("0.01")
 
 
 def js_to_fixed2(x: float) -> str:
-    """Number.prototype.toFixed(2): exact decimal value of the double, halves round away from zero."""
+    """Number.prototype.toFixed(2): exact decimal value of the double, halves round away from
+    zero."""
     if math.isnan(x):
         return "NaN"
     if abs(x) >= 1e21:
@@ -489,9 +495,10 @@ FREEHAND_MAX_POINTS = 20000
 
 
 def densify(pts: list[list[float]]) -> list[list[float]]:
-    """Like densify in shapes.ts: fills segments longer than FREEHAND_STEP with intermediate points, at most
-    FREEHAND_MAX_SEGMENT per segment; if filling would yield more than FREEHAND_MAX_POINTS points, the stroke is left
-    as it is. The same arithmetic steps in the same order (basic operations and sqrt as in JS)."""
+    """Like densify in shapes.ts: fills segments longer than FREEHAND_STEP with intermediate points,
+    at most FREEHAND_MAX_SEGMENT per segment; if filling would yield more than FREEHAND_MAX_POINTS
+    points, the stroke is left as it is. The same arithmetic steps in the same order (basic
+    operations and sqrt as in JS)."""
     if len(pts) < 2:
         return pts
     steps = []

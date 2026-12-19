@@ -1,5 +1,5 @@
-"""Data model of the whiteboard: boards and their content, images, read links, and previews. Like every table of a tool,
-its tables start with the name of the tool (draw_)."""
+"""Data model of the whiteboard: boards and their content, images, read links, and previews. Like
+every table of a tool, its tables start with the name of the tool (draw_)."""
 
 import uuid
 from datetime import datetime
@@ -31,10 +31,12 @@ class Board(Base):
 
 
 class BoardUpdate(Base):
-    """Content of a board as a sequence of Yjs updates; compaction replaces them with a single snapshot."""
+    """Content of a board as a sequence of Yjs updates; compaction replaces them with a single
+    snapshot."""
 
     __tablename__ = "draw_board_updates"
-    __table_args__ = {"sqlite_autoincrement": True}  # noqa: RUF012 (SQLAlchemy reads it from the class)
+    # SQLAlchemy reads it from the class
+    __table_args__ = {"sqlite_autoincrement": True}  # noqa: RUF012
 
     id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
     board_id: Mapped[uuid.UUID] = mapped_column(
@@ -47,7 +49,8 @@ class BoardUpdate(Base):
 
 
 class Image(Base):
-    """Checked and re-encoded image. id is the SHA-256 of the stored content; the file is in data_dir/images/."""
+    """Checked and re-encoded image. id is the SHA-256 of the stored content; the file is in
+    data_dir/images/."""
 
     __tablename__ = "draw_images"
 
@@ -75,9 +78,9 @@ class BoardImage(Base):
 
 
 class ReadLink(Base):
-    """Read link of a board: live read-only access without an account. The link holds the token; only its SHA-256 and
-    its first characters (for recognizing it) are stored here. A link is revoked when revoked_at is set; existing
-    connections end immediately."""
+    """Read link of a board: live read-only access without an account. The link holds the token;
+    only its SHA-256 and its first characters (for recognizing it) are stored here. A link is
+    revoked when revoked_at is set; existing connections end immediately."""
 
     __tablename__ = "draw_read_links"
 
@@ -97,10 +100,11 @@ class ReadLink(Base):
 
 
 class BoardPreview(Base):
-    """The preview of a board (manypens.draw.previews): one small PNG per board and the updatedAt of the board it was
-    drawn from (`drawn_from`). `state` is "ok" with the PNG, or "empty" or "too_large" without one: a board without
-    elements, or one whose drawing ran out of time or failed (until the board changes). The row goes with its board
-    (ON DELETE CASCADE), and with that with the workspace of the board."""
+    """The preview of a board (manypens.draw.previews): one small PNG per board and the updatedAt of
+    the board it was drawn from (`drawn_from`). `state` is "ok" with the PNG, or "empty" or
+    "too_large" without one: a board without elements, or one whose drawing ran out of time or
+    failed (until the board changes). The row goes with its board (ON DELETE CASCADE), and with that
+    with the workspace of the board."""
 
     __tablename__ = "draw_board_previews"
 

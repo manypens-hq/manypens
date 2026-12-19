@@ -1,6 +1,7 @@
-"""Reader for the lib0 encoding of Yjs (variable-length integers, strings, and lib0 `readAny` values), as far as the
-realtime channels need it: for the updates of a document (manypens.draw.yupdate) and for awareness messages
-(manypens.core.presence). Anything that cannot be read raises Invalid.
+"""Reader for the lib0 encoding of Yjs (variable-length integers, strings, and lib0 `readAny`
+values), as far as the realtime channels need it: for the updates of a document
+(manypens.draw.yupdate) and for awareness messages (manypens.core.presence). Anything that cannot be
+read raises Invalid.
 """
 
 

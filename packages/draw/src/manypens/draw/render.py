@@ -1,16 +1,17 @@
-"""PNG of a board or of an area of it, rendered on the server: the SVG is built here from the element model and
-rasterized with resvg, using the bundled Kalam font. No browser is involved, so rendering stays light on CPU and
-memory.
+"""PNG of a board or of an area of it, rendered on the server: the SVG is built here from the
+element model and rasterized with resvg, using the bundled Kalam font. No browser is involved, so
+rendering stays light on CPU and memory.
 
-Same geometry as in the browser (web/draw/board/shapes.ts, export.ts): same frames, rotation around the center,
-points, arrowheads (length 14 + 3 · stroke width, ±π/7), stroke style, opacity, text placement (line height 1.25 ·
-font size, label centered, for arrows on the middle segment of the shaft on a white background). The hand-drawn look
-is produced as in the browser with Rough.js (Python port `rough.py`, same paths from the seed of the element), and
-freehand strokes get the outline of perfect-freehand (Python port `freehand.py`).
+Same geometry as in the browser (web/draw/board/shapes.ts, export.ts): same frames, rotation around
+the center, points, arrowheads (length 14 + 3 · stroke width, ±π/7), stroke style, opacity, text
+placement (line height 1.25 · font size, label centered, for arrows on the middle segment of the
+shaft on a white background). The hand-drawn look is produced as in the browser with Rough.js
+(Python port `rough.py`, same paths from the seed of the element), and freehand strokes get the
+outline of perfect-freehand (Python port `freehand.py`).
 
-The SVG is built as text, never from markup of the board: every text and every attribute value goes through `esc`,
-there are no script elements, event attributes, or references to the outside; images come as data: URLs from the
-image store.
+The SVG is built as text, never from markup of the board: every text and every attribute value goes
+through `esc`, there are no script elements, event attributes, or references to the outside; images
+come as data: URLs from the image store.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from .agent_edits import measure_text
 from .summary import counted
 
 PADDING = 40
-MAX_EDGE = 8192  # smaller than in the browser export (16,384): the raster is held in the memory of the server
+# smaller than in the browser export (16,384): the raster is held in the memory of the server
+MAX_EDGE = 8192
 MAX_AREA = 32_000_000  # pixels, a raster of about 128 MB
 SIMPLIFY_BELOW = 0.3
 DOTS_MAX_AREA = 60_000
@@ -37,7 +39,8 @@ _CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 _ESC = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}
 
 
-# The bundled fonts, Kalam first (textlayout); resvg gets them and a CJK font of the system, if there is one
+# The bundled fonts, Kalam first (textlayout); resvg gets them and a CJK font of the system, if
+# there is one
 FONT_FILES = textlayout.FONT_FILES
 
 
@@ -56,7 +59,8 @@ def num(v, places: int = 2) -> str:
     return str(int(r)) if float(r).is_integer() else str(r)
 
 
-# --- Frames -----------------------------------------------------------------------------------------------------
+# --- Frames
+# --------------------------------------------------------------------------------------------------
 
 
 def element_box(el: dict) -> tuple[float, float, float, float]:
@@ -83,8 +87,9 @@ def union(els: list[dict]) -> tuple[float, float, float, float] | None:
 
 
 def label_box(el: dict) -> tuple[float, float, float, float] | None:
-    """Frame of the label of a shape or an arrow (center as when drawing, size measured with the font). Used for
-    the area chosen with element_ids: otherwise long arrow labels would be cut off in the PNG."""
+    """Frame of the label of a shape or an arrow (center as when drawing, size measured with the
+    font). Used for the area chosen with element_ids: otherwise long arrow labels would be cut off
+    in the PNG."""
     label = el.get("label")
     if not (isinstance(label, dict) and label.get("text")):
         return None
@@ -111,7 +116,8 @@ def padded(box) -> dict:
     }
 
 
-# --- Elements ---------------------------------------------------------------------------------------------------
+# --- Elements
+# --------------------------------------------------------------------------------------------------
 
 
 def dash(style: dict) -> str:
@@ -129,15 +135,17 @@ def line_width(line: str, font_size: float) -> float:
 
 
 def label_background(text: str, cx: float, cy: float, font_size: float) -> str:
-    """The white area behind the label of an arrow, over its shaft: the measured width of the widest line plus 4 on
-    each side, from 0.7 font sizes above the middle of the first line to 0.7 below that of the last (as
-    textBackground in web/draw/board/shapes.ts, measured by the browser there)."""
+    """The white area behind the label of an arrow, over its shaft: the measured width of the widest
+    line plus 4 on each side, from 0.7 font sizes above the middle of the first line to 0.7 below
+    that of the last (as textBackground in web/draw/board/shapes.ts, measured by the browser
+    there)."""
     lines = str(text).split("\n")
     width = max(line_width(line, font_size) for line in lines) + 8
     height = (len(lines) - 1) * font_size * 1.25 + font_size * 1.4
     top = cy - (len(lines) - 1) * font_size * 1.25 / 2 - font_size * 0.7
     return (
-        f'<rect x="{num(cx - width / 2)}" y="{num(top)}" width="{num(width)}" height="{num(height)}" '
+        f'<rect x="{num(cx - width / 2)}" y="{num(top)}" width="{num(width)}" '
+        f'height="{num(height)}" '
         'fill="#ffffff"/>'
     )
 
@@ -156,22 +164,23 @@ def _text(
     anchor: str,
     font: textlayout.Font,
 ) -> str:
-    """One run of text. x to 4 places: the runs of a line meet without gaps or overlaps that a rounding would leave
-    (resvg places glyphs to a fraction of a pixel)."""
+    """One run of text. x to 4 places: the runs of a line meet without gaps or overlaps that a
+    rounding would leave (resvg places glyphs to a fraction of a pixel)."""
     family = (
         "" if font is textlayout.fonts()[0] else f' font-family="{esc(css_string(font.family))}"'
     )
     return (
-        f'<text x="{num(x, 4)}" y="{num(y)}" font-size="{num(font_size)}"{family} fill="{esc(color)}" '
+        f'<text x="{num(x, 4)}" y="{num(y)}" font-size="{num(font_size)}"{family} '
+        f'fill="{esc(color)}" '
         f'text-anchor="{anchor}" xml:space="preserve">{esc(content)}</text>'
     )
 
 
 def text_svg(text: str, cx: float, cy: float, font_size: float, color: str, anchor: str) -> str:
-    """The lines of a text around (cx, cy), 1.25 font sizes apart, all on the baseline of Kalam. A line in one font
-    is one <text> with the anchor; a line in several fonts or directions is one <text> per run, placed from left to
-    right in the order of the bidirectional algorithm from the measured widths, so that resvg never has to pick a
-    fallback font itself (textlayout)."""
+    """The lines of a text around (cx, cy), 1.25 font sizes apart, all on the baseline of Kalam. A
+    line in one font is one <text> with the anchor; a line in several fonts or directions is one
+    <text> per run, placed from left to right in the order of the bidirectional algorithm from the
+    measured widths, so that resvg never has to pick a fallback font itself (textlayout)."""
     lines = str(text).split("\n")
     lh = font_size * 1.25
     y0 = cy - (len(lines) - 1) * lh / 2 + textlayout.baseline_shift(font_size)
@@ -201,8 +210,9 @@ def text_svg(text: str, cx: float, cy: float, font_size: float, color: str, anch
 
 
 def simplified_fill(el: dict, factor: float) -> bool:
-    """Fill pattern drawn as a plain area: below a scale of 30 % as in the browser, and for large dot fills, which
-    would otherwise take seconds per element to generate with Rough.js (a PNG for agents does not need the dots)."""
+    """Fill pattern drawn as a plain area: below a scale of 30 % as in the browser, and for large
+    dot fills, which would otherwise take seconds per element to generate with Rough.js (a PNG for
+    agents does not need the dots)."""
     pattern = el["style"]["fill"]["pattern"]
     if pattern == "solid" or not el["style"]["fill"]["color"]:
         return False
@@ -236,8 +246,9 @@ def rough_options(el: dict, fill: bool = True, simple: bool = False) -> dict:
 def rough_paths(
     kind: str, args: list, o: dict, style: dict, math_random, fill_opacity: float = 1
 ) -> str:
-    """Paths from Rough.js (paths in shapes.ts): the stroke style applies to the outline only, not to fill strokes.
-    math_random: the random source of the element (rough.mulberry32 of its seed)."""
+    """Paths from Rough.js (paths in shapes.ts): the stroke style applies to the outline only, not
+    to fill strokes. math_random: the random source of the element (rough.mulberry32 of its
+    seed)."""
     dash_attr = dash(style)
     out = []
     for p in rough.generate(kind, args, o, math_random):
@@ -252,7 +263,8 @@ def rough_paths(
         )
         faded = f' fill-opacity="{num(fill_opacity)}"' if fill and fill_opacity < 1 else ""
         out.append(
-            f'<path d="{esc(p["d"])}"{stroke_attr} fill="{esc(fill) if fill else "none"}"{faded}{dashed}'
+            f'<path d="{esc(p["d"])}"{stroke_attr} '
+            f'fill="{esc(fill) if fill else "none"}"{faded}{dashed}'
             ' stroke-linecap="round"/>'
         )
     return "".join(out)
@@ -290,14 +302,16 @@ def rough_arrowhead(kind: str | None, tip, origin, el: dict, math_random) -> str
 
 
 def element_svg(el: dict, images: dict[str, str], factor: float = 1) -> str:
-    """One element with the hand-drawn look as in the browser (build in shapes.ts, randomness from the seed)."""
+    """One element with the hand-drawn look as in the browser (build in shapes.ts, randomness from
+    the seed)."""
     w, h, s = el["width"], el["height"], el["style"]
     t = el["type"]
     parts: list[str] = []
     simple = simplified_fill(el, factor)
     shape_o = rough_options(el, simple=simple)
     fo = 0.5 if simple else 1
-    # One random source per element, shared by all its shapes in this order (seeded() around build in shapes.ts)
+    # One random source per element, shared by all its shapes in this order (seeded() around build
+    # in shapes.ts)
     rnd = rough.mulberry32(el["seed"])
     if t == "rectangle":
         parts.append(rough_paths("rectangle", [0, 0, w, h], shape_o, s, rnd, fo))
@@ -358,14 +372,17 @@ def element_svg(el: dict, images: dict[str, str], factor: float = 1) -> str:
 
 
 def to_svg(els: list[dict], frame: dict, images: dict[str, str], factor: float = 1) -> str:
-    """SVG of the elements in the frame (board coordinates), white background; factor = scale of the PNG."""
+    """SVG of the elements in the frame (board coordinates), white background; factor = scale of the
+    PNG."""
     body = "".join(element_svg(el, images, factor) for el in els)
     f = frame
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{num(f["width"])}" height="{num(f["height"])}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{num(f["width"])}" '
+        f'height="{num(f["height"])}" '
         f'viewBox="{num(f["x"])} {num(f["y"])} {num(f["width"])} {num(f["height"])}">'
-        + f'<rect x="{num(f["x"])}" y="{num(f["y"])}" width="{num(f["width"])}" height="{num(f["height"])}" '
+        + f'<rect x="{num(f["x"])}" y="{num(f["y"])}" width="{num(f["width"])}" '
+        f'height="{num(f["height"])}" '
         'fill="#ffffff"/><g font-family="Kalam">' + body + "</g></svg>\n"
     )
 
@@ -393,9 +410,9 @@ def board_png(
     element_ids: list | None,
     scale: float = 1.0,
 ) -> tuple[str, dict]:
-    """PNG (Base64) and information about it. area: rectangle in board coordinates; element_ids: the area of these
-    elements (with a margin of 40 units); otherwise the whole board (like the export in the browser). All elements
-    that intersect the area are drawn."""
+    """PNG (Base64) and information about it. area: rectangle in board coordinates; element_ids: the
+    area of these elements (with a margin of 40 units); otherwise the whole board (like the export
+    in the browser). All elements that intersect the area are drawn."""
     # The scale first, before any work on the area; true and false are no numbers here
     if isinstance(scale, bool) or not (isinstance(scale, (int, float)) and 0.1 <= scale <= 4):
         raise RenderError("scale must be between 0.1 and 4")
@@ -414,8 +431,8 @@ def board_png(
             raise RenderError("give either area or element_ids, not both")
     elif element_ids:
         by_id = {el["id"]: el for el in els}
-        # The place of the first unknown ID, not the ID itself: the message is stored in the action log, and a value
-        # given in the wrong place may be a secret
+        # The place of the first unknown ID, not the ID itself: the message is stored in the action
+        # log, and a value given in the wrong place may be a secret
         missing = [n for n, i in enumerate(element_ids) if i not in by_id]
         if missing:
             raise RenderError(
@@ -465,12 +482,13 @@ def board_png(
         cursive_family="Kalam",
     )
     info = {
-        "text": f"PNG {width}×{height} px, area x={num(frame['x'])}, y={num(frame['y'])}, "  # noqa: RUF001 (the multiplication sign of the text)
-        f"width {num(frame['width'])}, height {num(frame['height'])} (board units), scale "
-        f"{num(factor)}, {counted(len(visible), 'element')}"
+        # the multiplication sign of the text
+        "text": f"PNG {width}×{height} px, area x={num(frame['x'])}, "  # noqa: RUF001
+        f"y={num(frame['y'])}, width {num(frame['width'])}, height {num(frame['height'])} "
+        f"(board units), scale {num(factor)}, {counted(len(visible), 'element')}"
         + (
-            f"; scaled down: scale {num(scale)} was requested, the PNG is limited to {MAX_EDGE} px per edge "
-            "and to the maximum area (choose a smaller area with area)"
+            f"; scaled down: scale {num(scale)} was requested, the PNG is limited to {MAX_EDGE} px "
+            "per edge and to the maximum area (choose a smaller area with area)"
             if factor < scale - 1e-9
             else ""
         ),
@@ -485,9 +503,9 @@ def board_png(
 def preview_png(
     els: list[dict], images: dict[str, tuple[Path | bytes, str]], max_width: int, max_height: int
 ) -> tuple[bytes, int, int]:
-    """PNG of the whole board, scaled down to fit into max_width x max_height pixels (never scaled up), on white;
-    the PNG, its width and its height. Unlike board_png the scale has no lower bound, so that a board of any extent
-    fits into a small picture. RenderError if the board is empty."""
+    """PNG of the whole board, scaled down to fit into max_width x max_height pixels (never scaled
+    up), on white; the PNG, its width and its height. Unlike board_png the scale has no lower bound,
+    so that a board of any extent fits into a small picture. RenderError if the board is empty."""
     box = union(els)
     if box is None:
         raise RenderError("the board is empty")

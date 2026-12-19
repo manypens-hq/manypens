@@ -1,8 +1,9 @@
-"""Data model of the platform: accounts and sessions, the setup key, invitations, workspaces and their members,
-password resets, access keys and OAuth connections, the OAuth clients with their pending requests, codes, and tokens,
-the agents of a workspace with their instructions, the connections that may act as them, and their sessions, the
-action log of the agents, and the admin log. The tables of a tool come with the
-tool (its `models`, manypens.core.registry.Tool); none of the tables here refers to one of them."""
+"""Data model of the platform: accounts and sessions, the setup key, invitations, workspaces and
+their members, password resets, access keys and OAuth connections, the OAuth clients with their
+pending requests, codes, and tokens, the agents of a workspace with their instructions, the
+connections that may act as them, and their sessions, the action log of the agents, and the admin
+log. The tables of a tool come with the tool (its `models`, manypens.core.registry.Tool); none of
+the tables here refers to one of them."""
 
 import uuid
 from datetime import UTC, datetime
@@ -36,15 +37,16 @@ def utcnow() -> datetime:
 class UTCDateTime(TypeDecorator[datetime]):
     """Point in time that is always read back as an aware datetime in UTC.
 
-    PostgreSQL stores it as `timestamp with time zone`. SQLite has no time zone type: SQLAlchemy stores the text of
-    the value and returns naive datetimes, also for values written by a server default (CURRENT_TIMESTAMP, which is
-    UTC). So every value is converted to UTC before it is written, and every value read is marked as UTC; comparisons
-    with utcnow() then work the same on both databases. Naive values are rejected when written, because their time
-    zone is unknown.
+    PostgreSQL stores it as `timestamp with time zone`. SQLite has no time zone type: SQLAlchemy
+    stores the text of the value and returns naive datetimes, also for values written by a server
+    default (CURRENT_TIMESTAMP, which is UTC). So every value is converted to UTC before it is
+    written, and every value read is marked as UTC; comparisons with utcnow() then work the same on
+    both databases. Naive values are rejected when written, because their time zone is unknown.
 
-    The `created_at` and `updated_at` columns get their value from utcnow() when the application writes a row, and
-    from the server default only when a row is written without it. On SQLite CURRENT_TIMESTAMP has whole seconds only:
-    rows created within the same second would have the same time and no order ("newest first")."""
+    The `created_at` and `updated_at` columns get their value from utcnow() when the application
+    writes a row, and from the server default only when a row is written without it. On SQLite
+    CURRENT_TIMESTAMP has whole seconds only: rows created within the same second would have the
+    same time and no order ("newest first")."""
 
     impl = DateTime(timezone=True)
     cache_ok = True
@@ -65,9 +67,10 @@ class UTCDateTime(TypeDecorator[datetime]):
         return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-# Primary key that counts up by itself: bigint with a sequence on PostgreSQL. On SQLite only a column of type
-# INTEGER becomes the row id and counts up; the tables with this key also set sqlite_autoincrement, so that SQLite,
-# like a sequence, never hands out the id of a deleted row again.
+# Primary key that counts up by itself: bigint with a sequence on PostgreSQL. On SQLite only a
+# column of type INTEGER becomes the row id and counts up; the tables with this key also set
+# sqlite_autoincrement, so that SQLite, like a sequence, never hands out the id of a deleted row
+# again.
 ROW_ID = BigInteger().with_variant(Integer(), "sqlite")
 
 
@@ -77,8 +80,9 @@ class Account(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(254), unique=True)  # always stored in lower case
     name: Mapped[str] = mapped_column(String(100))
-    # None (NULL) for an account without a password, created with another authentication than the password: no
-    # password signs it in (manypens.core.security.verify_password) until one is set through a reset link
+    # None (NULL) for an account without a password, created with another authentication than the
+    # password: no password signs it in (manypens.core.security.verify_password) until one is set
+    # through a reset link
     password_hash: Mapped[str | None] = mapped_column(String(255))
     # server_default as the migration created the column; default for new rows from the code
     language: Mapped[str] = mapped_column(String(5), default=DEFAULT_LANGUAGE, server_default="en")
@@ -118,7 +122,8 @@ class SetupState(Base):
 
 
 class Invitation(Base):
-    """Invitation to the instance: allows exactly one registration. Only the SHA-256 of the token is stored."""
+    """Invitation to the instance: allows exactly one registration. Only the SHA-256 of the token is
+    stored."""
 
     __tablename__ = "invitations"
 
@@ -136,12 +141,14 @@ class Invitation(Base):
     account_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
-    # Language of the invitation mail and of the account created from it (server_default: as in the migration)
+    # Language of the invitation mail and of the account created from it (server_default: as in the
+    # migration)
     language: Mapped[str] = mapped_column(String(5), default=DEFAULT_LANGUAGE, server_default="en")
 
 
 class Workspace(Base):
-    """Workspace: what the tools hold belongs to exactly one workspace, and each member has a role in it."""
+    """Workspace: what the tools hold belongs to exactly one workspace, and each member has a role
+    in it."""
 
     __tablename__ = "workspaces"
 
@@ -153,7 +160,8 @@ class Workspace(Base):
 
 
 class Membership(Base):
-    """Role of an account in a workspace: owner, editor, or viewer. Every workspace has at least one owner."""
+    """Role of an account in a workspace: owner, editor, or viewer. Every workspace has at least one
+    owner."""
 
     __tablename__ = "memberships"
     __table_args__ = (
@@ -173,8 +181,8 @@ class Membership(Base):
 
 
 class PasswordReset(Base):
-    """Link from a "forgot password" request or, without an SMTP server, created by an administrator (`by_admin`):
-    single use, limited in time. Only the SHA-256 of the token is stored."""
+    """Link from a "forgot password" request or, without an SMTP server, created by an administrator
+    (`by_admin`): single use, limited in time. Only the SHA-256 of the token is stored."""
 
     __tablename__ = "password_resets"
 
@@ -192,12 +200,14 @@ class PasswordReset(Base):
 
 
 class OAuthClient(Base):
-    """An OAuth client that registered itself (RFC 7591, manypens.core.oauth): its client ID, the SHA-256 of its secret
-    (only for a confidential client), how it authenticates at the token endpoint, the name it gave itself, and its
-    redirect URIs. `connected_at` is the first time a person connected it, `last_used_at` the last time it used the
-    token endpoint or was connected; the removal of unused clients goes by them (manypens.core.cleanup).
-    The tables of OAuth take the prefix of api_keys, whose rows are its connections: a table of the platform takes a
-    reserved prefix, so that no tool can have a table of the same name (manypens.core.registry.RESERVED_NAMES)."""
+    """An OAuth client that registered itself (RFC 7591, manypens.core.oauth): its client ID, the
+    SHA-256 of its secret (only for a confidential client), how it authenticates at the token
+    endpoint, the name it gave itself, and its redirect URIs. `connected_at` is the first time a
+    person connected it, `last_used_at` the last time it used the token endpoint or was connected;
+    the removal of unused clients goes by them (manypens.core.cleanup). The tables of OAuth take the
+    prefix of api_keys, whose rows are its connections: a table of the platform takes a reserved
+    prefix, so that no tool can have a table of the same name
+    (manypens.core.registry.RESERVED_NAMES)."""
 
     __tablename__ = "api_oauth_clients"
     __table_args__ = (
@@ -221,14 +231,15 @@ class OAuthClient(Base):
 
 
 class ApiKey(Base):
-    """Access key for MCP: bound to one workspace and one role (editor or viewer), with an expiry time and
-    revocation. Only the SHA-256 of the key and a prefix for recognizing it are stored; the plain key appears only in
-    the response that creates it.
+    """Access key for MCP: bound to one workspace and one role (editor or viewer), with an expiry
+    time and revocation. Only the SHA-256 of the key and a prefix for recognizing it are stored; the
+    plain key appears only in the response that creates it.
 
-    An OAuth connection is a row of this table as well (manypens.core.oauth): a person connected an OAuth client
-    (`client_id`) to a workspace with a role, and the client's access tokens act as this key. It has the canonical
-    address of the MCP endpoint its tokens are for in `resource` (NULL for an access key), the name of the client as
-    its name, `oauth` as its prefix, and the SHA-256 of a random value that was never handed out as its key."""
+    An OAuth connection is a row of this table as well (manypens.core.oauth): a person connected an
+    OAuth client (`client_id`) to a workspace with a role, and the client's access tokens act as
+    this key. It has the canonical address of the MCP endpoint its tokens are for in `resource`
+    (NULL for an access key), the name of the client as its name, `oauth` as its prefix, and the
+    SHA-256 of a random value that was never handed out as its key."""
 
     __tablename__ = "api_keys"
 
@@ -248,23 +259,25 @@ class ApiKey(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
-    # The OAuth client of a connection (NULL for an access key, and once the client is removed) and the canonical
-    # address of the MCP endpoint its tokens are for (NULL for an access key, so it tells the two apart).
+    # The OAuth client of a connection (NULL for an access key, and once the client is removed) and
+    # the canonical address of the MCP endpoint its tokens are for (NULL for an access key, so it
+    # tells the two apart).
     client_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("api_oauth_clients.id", ondelete="SET NULL", name="api_keys_client_id_fkey"),
         nullable=True,
         index=True,
     )
     resource: Mapped[str | None] = mapped_column(String(2048), nullable=True)
-    # The key may act as every agent of its workspace that a person created (manypens.core.agents); the agents it may
-    # act as besides are in agent_keys.
+    # The key may act as every agent of its workspace that a person created (manypens.core.agents);
+    # the agents it may act as besides are in agent_keys.
     agents_all: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class OAuthRequest(Base):
-    """A pending authorization request (manypens.core.oauth): what the client asked for, until a person decides on
-    the consent page or it expires. Only the SHA-256 of its handle (in the address of the consent page) and of the
-    value of the cookie that binds it to the browser that made it are stored."""
+    """A pending authorization request (manypens.core.oauth): what the client asked for, until a
+    person decides on the consent page or it expires. Only the SHA-256 of its handle (in the address
+    of the consent page) and of the value of the cookie that binds it to the browser that made it
+    are stored."""
 
     __tablename__ = "api_oauth_requests"
 
@@ -286,8 +299,9 @@ class OAuthRequest(Base):
 
 
 class OAuthCode(Base):
-    """An authorization code: single use and short-lived, for the connection (`key_id`) a person just approved, with
-    what the token request has to match. Only the SHA-256 of the code is stored."""
+    """An authorization code: single use and short-lived, for the connection (`key_id`) a person
+    just approved, with what the token request has to match. Only the SHA-256 of the code is
+    stored."""
 
     __tablename__ = "api_oauth_codes"
 
@@ -310,9 +324,9 @@ class OAuthCode(Base):
 
 
 class OAuthToken(Base):
-    """An access or refresh token of an OAuth connection (`key_id`). Only its SHA-256 is stored. A refresh token is
-    used once (`used_at`): the refresh gives a new pair, and the used one stays until it expires, so that a second use
-    is recognized."""
+    """An access or refresh token of an OAuth connection (`key_id`). Only its SHA-256 is stored. A
+    refresh token is used once (`used_at`): the refresh gives a new pair, and the used one stays
+    until it expires, so that a second use is recognized."""
 
     __tablename__ = "api_oauth_tokens"
     __table_args__ = (
@@ -332,17 +346,17 @@ class OAuthToken(Base):
 
 
 class Agent(Base):
-    """An agent of a workspace: a member without an account, which no one signs in as. An access key or an OAuth
-    connection of the workspace acts as it once it may (AgentKey, ApiKey.agents_all) and has started a session as it
-    (AgentSession, manypens.core.agents). Its role (editor or viewer) limits every call: a call works with the lower
-    of the role of the key and the role of the agent.
+    """An agent of a workspace: a member without an account, which no one signs in as. An access key
+    or an OAuth connection of the workspace acts as it once it may (AgentKey, ApiKey.agents_all) and
+    has started a session as it (AgentSession, manypens.core.agents). Its role (editor or viewer)
+    limits every call: a call works with the lower of the role of the key and the role of the agent.
 
-    `handle` is unique in its workspace (lower case letters, digits, and hyphens, starting with a letter).
-    `may_manage_agents` lets it create agents and change those it created over MCP; `mcp_managed` lets an agent with
-    that right change this one although a person created it. Only an owner sets either. Who created it is
-    `created_by_kind` (account or agent) with its ID; an agent is never deleted, only disabled (`disabled_at`), so
-    that the log keeps naming it. `instructions_version` is the number of its current instructions
-    (AgentInstruction)."""
+    `handle` is unique in its workspace (lower case letters, digits, and hyphens, starting with a
+    letter). `may_manage_agents` lets it create agents and change those it created over MCP;
+    `mcp_managed` lets an agent with that right change this one although a person created it. Only
+    an owner sets either. Who created it is `created_by_kind` (account or agent) with its ID; an
+    agent is never deleted, only disabled (`disabled_at`), so that the log keeps naming it.
+    `instructions_version` is the number of its current instructions (AgentInstruction)."""
 
     __tablename__ = "agents"
     __table_args__ = (
@@ -375,8 +389,9 @@ class Agent(Base):
 
 
 class AgentInstruction(Base):
-    """A version of the instructions of an agent (Markdown): every change adds a version, none is changed afterward.
-    The author is an account or an agent (`author_kind`, its ID, and its name at that time)."""
+    """A version of the instructions of an agent (Markdown): every change adds a version, none is
+    changed afterward. The author is an account or an agent (`author_kind`, its ID, and its name at
+    that time)."""
 
     __tablename__ = "agent_instructions"
     __table_args__ = (
@@ -399,7 +414,8 @@ class AgentInstruction(Base):
 
 
 class AgentKey(Base):
-    """An agent that an access key or an OAuth connection may act as (besides those of ApiKey.agents_all)."""
+    """An agent that an access key or an OAuth connection may act as (besides those of
+    ApiKey.agents_all)."""
 
     __tablename__ = "agent_keys"
 
@@ -415,9 +431,10 @@ class AgentKey(Base):
 
 
 class AgentSession(Base):
-    """A session of a key as an agent, which agent_start begins: only the SHA-256 of its token is stored. The token
-    is valid only together with the key that started it, while the key may act as the agent, the agent is not
-    disabled, and it was used within the idle time (manypens.core.agents.IDLE); `ended_at` ends it for good."""
+    """A session of a key as an agent, which agent_start begins: only the SHA-256 of its token is
+    stored. The token is valid only together with the key that started it, while the key may act as
+    the agent, the agent is not disabled, and it was used within the idle time
+    (manypens.core.agents.IDLE); `ended_at` ends it for good."""
 
     __tablename__ = "agent_sessions"
 
@@ -437,35 +454,40 @@ class AgentSession(Base):
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
-# Who can act in the action log of the agents (AgentAction.actor_kind) and in the admin log: an access key, an
-# account, the platform, an agent (a key that acts as one of the agents of its workspace).
+# Who can act in the action log of the agents (AgentAction.actor_kind) and in the admin log: an
+# access key, an account, the platform, an agent (a key that acts as one of the agents of its
+# workspace).
 ACTOR_KEY = "key"
 ACTOR_ACCOUNT = "account"
 ACTOR_SYSTEM = "system"
 ACTOR_AGENT = "agent"
 ACTOR_KINDS = (ACTOR_KEY, ACTOR_ACCOUNT, ACTOR_SYSTEM, ACTOR_AGENT)
-# The tool of the entries of the platform itself (AgentAction.tool); no tool of the platform has this name
-# (manypens.core.registry.RESERVED_NAMES).
+# The tool of the entries of the platform itself (AgentAction.tool); no tool of the platform has
+# this name (manypens.core.registry.RESERVED_NAMES).
 CORE_TOOL = "core"
 
 
 class AgentAction(Base):
-    """Action log: every call of an MCP tool, including rejected calls, with its time, who acted (the access key, with
-    its name and prefix at that time), the tool of the platform and what was called, the target with its name, the
-    affected items, and the result. Entries the platform writes itself (a key revoked because of a change of roles)
-    have the tool `core` and the actor `system`; a key an owner revokes by hand has the tool `core` and that account as
-    its actor. A call of a key that acts as an agent has the agent as its actor (`agent`, its ID, and `agent_name`),
-    and the key as its connection. The key itself is never stored, nor the token of a session as an agent.
+    """Action log: every call of an MCP tool, including rejected calls, with its time, who acted
+    (the access key, with its name and prefix at that time), the tool of the platform and what was
+    called, the target with its name, the affected items, and the result. Entries the platform
+    writes itself (a key revoked because of a change of roles) have the tool `core` and the actor
+    `system`; a key an owner revokes by hand has the tool `core` and that account as its actor. A
+    call of a key that acts as an agent has the agent as its actor (`agent`, its ID, and
+    `agent_name`), and the key as its connection. The key itself is never stored, nor the token of a
+    session as an agent.
 
-    `message` of a call of an MCP tool is a text for people (why a call was refused or failed). An entry of the
-    platform carries a code there instead, which the web client translates (manypens.core.apikeys): its `action` is
-    `key_revoked` and its `message` the reason, `owner_role_removed` (the account of the key is no longer an owner of
-    the workspace), `removed_from_workspace` (it was removed from the workspace), `account_disabled` (an administrator
-    disabled it), or `by_hand` (an owner revoked the key, or a person disconnected an OAuth connection). For an OAuth
-    connection there are four more: `role_lowered` (the role of its account in the workspace is now below the role of
-    the connection), `password_reset` (the password of its account was reset), `token_reused` (a code or a refresh
-    token of it was used a second time), each with the platform as its actor, and `by_client` (the OAuth client
-    revoked it itself, RFC 7009), with the connection as its actor (`key`)."""
+    `message` of a call of an MCP tool is a text for people (why a call was refused or failed). An
+    entry of the platform carries a code there instead, which the web client translates
+    (manypens.core.apikeys): its `action` is `key_revoked` and its `message` the reason,
+    `owner_role_removed` (the account of the key is no longer an owner of the workspace),
+    `removed_from_workspace` (it was removed from the workspace), `account_disabled` (an
+    administrator disabled it), or `by_hand` (an owner revoked the key, or a person disconnected an
+    OAuth connection). For an OAuth connection there are four more: `role_lowered` (the role of its
+    account in the workspace is now below the role of the connection), `password_reset` (the
+    password of its account was reset), `token_reused` (a code or a refresh token of it was used a
+    second time), each with the platform as its actor, and `by_client` (the OAuth client revoked it
+    itself, RFC 7009), with the connection as its actor (`key`)."""
 
     __tablename__ = "agent_actions"
     __table_args__ = (
@@ -483,22 +505,23 @@ class AgentAction(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
-    # Who acted: an access key (its ID), an account (its ID), or the platform itself (system, without an ID). No
-    # foreign key, so that the entry outlives a deleted key or account.
+    # Who acted: an access key (its ID), an account (its ID), or the platform itself (system,
+    # without an ID). No foreign key, so that the entry outlives a deleted key or account.
     actor_kind: Mapped[str] = mapped_column(String(10))
     actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # The access key of the entry: the one that acted, or the one a server entry is about; NULL once it is deleted.
+    # The access key of the entry: the one that acted, or the one a server entry is about; NULL once
+    # it is deleted.
     key_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True, index=True
     )
     key_name: Mapped[str] = mapped_column(String(100))
     key_prefix: Mapped[str] = mapped_column(String(16))
-    # The tool of the platform (manypens.core.registry.Tool.name), `core` for the platform itself, and what was done:
-    # the name of the MCP tool, or the code of a server entry (key_revoked).
+    # The tool of the platform (manypens.core.registry.Tool.name), `core` for the platform itself,
+    # and what was done: the name of the MCP tool, or the code of a server entry (key_revoked).
     tool: Mapped[str] = mapped_column(String(40))
     action: Mapped[str] = mapped_column(String(64))
-    # The target as the tool of the call found it. No foreign key: the id may name a deleted target or one of another
-    # workspace.
+    # The target as the tool of the call found it. No foreign key: the id may name a deleted target
+    # or one of another workspace.
     target_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
     target_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     item_ids: Mapped[list] = mapped_column(JSON, default=list)
@@ -508,26 +531,27 @@ class AgentAction(Base):
     message: Mapped[str | None] = mapped_column(
         String(500), nullable=True
     )  # a text, or a code (see above)
-    # The agent the key acted as (actor `agent`), with its name at that time; NULL for every other entry, and the ID
-    # once the agent is deleted with its workspace.
+    # The agent the key acted as (actor `agent`), with its name at that time; NULL for every other
+    # entry, and the ID once the agent is deleted with its workspace.
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agents.id", ondelete="SET NULL", name="agent_actions_agent_id_fkey"),
         nullable=True,
         index=True,
     )
     agent_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    # Name of the account of an entry, as it was at that time: the account an entry of the platform is about (a key
-    # revoked because its account was disabled), or the account that acted (an owner who revoked a key by hand);
-    # empty for every other entry.
+    # Name of the account of an entry, as it was at that time: the account an entry of the platform
+    # is about (a key revoked because its account was disabled), or the account that acted (an owner
+    # who revoked a key by hand); empty for every other entry.
     account_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
 
 class AdminAction(Base):
-    """Admin log: what administrators did to accounts (a reset link created, an account disabled or enabled) and every
-    change of a role in a workspace, with its time, who acted (kind, ID, and name at that time), the event of the
-    action (manypens.core.events.ADMIN_EVENTS), and the account it was about with its name at that time. The entries
-    come from the events of the platform (manypens.core.adminlog); `details` holds the other fields of the event (the
-    workspace and the roles of a change of roles, the number of revoked keys). No foreign keys: an entry outlives the
+    """Admin log: what administrators did to accounts (a reset link created, an account disabled or
+    enabled) and every change of a role in a workspace, with its time, who acted (kind, ID, and name
+    at that time), the event of the action (manypens.core.events.ADMIN_EVENTS), and the account it
+    was about with its name at that time. The entries come from the events of the platform
+    (manypens.core.adminlog); `details` holds the other fields of the event (the workspace and the
+    roles of a change of roles, the number of revoked keys). No foreign keys: an entry outlives the
     accounts it names."""
 
     __tablename__ = "admin_actions"

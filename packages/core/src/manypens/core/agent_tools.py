@@ -1,13 +1,15 @@
 """The MCP tools of the platform itself: the agents of the workspace (manypens.core.agents).
 
 - agent_list: the agents this connection may act as.
-- agent_start: begin a session as one of them: its instructions (text, version, author, time of the change), the role
-  the session works with, and the agent_token that every further call gives.
-- agent_create and agent_update: for an agent that may manage agents, within the rules of `agents.refusal`.
+- agent_start: begin a session as one of them: its instructions (text, version, author, time of the
+  change), the role the session works with, and the agent_token that every further call gives.
+- agent_create and agent_update: for an agent that may manage agents, within the rules of
+  `agents.refusal`.
 
-Their names take the prefix agent_, a name no tool can have (manypens.core.registry.RESERVED_NAMES); their entries in
-the action log name the platform (`core`) as their tool and the agent as their target. The registry adds them to the
-MCP server of the application before the MCP tools of the tools (Registry.mcp_server).
+Their names take the prefix agent_, a name no tool can have (manypens.core.registry.RESERVED_NAMES);
+their entries in the action log name the platform (`core`) as their tool and the agent as their
+target. The registry adds them to the MCP server of the application before the MCP tools of the
+tools (Registry.mcp_server).
 """
 
 from __future__ import annotations
@@ -28,41 +30,47 @@ from .permissions import Action, Role
 
 PREFIX = "agent"
 
-INSTRUCTIONS = """Agents: a connection may act as one of the agents of its workspace, members with a name, a role, and \
-instructions of their own. agent_list names the agents this connection may act as; agent_start begins a session as \
-one of them and returns its instructions, which you follow, and an agent_token. Give that agent_token in every \
-further call, of every tool: once a connection may act as an agent, calls without it are refused. A call works with \
-the lower of the roles of the connection and the agent. A connection that may act as no agent works as before."""
+INSTRUCTIONS = """Agents: a connection may act as one of the agents of its workspace, members with \
+a name, a role, and instructions of their own. agent_list names the agents this connection may act \
+as; agent_start begins a session as one of them and returns its instructions, which you follow, \
+and an agent_token. Give that agent_token in every further call, of every tool: once a connection \
+may act as an agent, calls without it are refused. A call works with the lower of the roles of the \
+connection and the agent. A connection that may act as no agent works as before."""
 
 START_DESCRIPTION = (
-    "Begin a session as an agent of the workspace (agent: its handle, as agent_list names it). Returns the "
-    "instructions of the agent (text, version, author, and time of the last change), which you follow, the role "
-    "the session works with (the lower of the roles of the connection and of the agent), and the agent_token: give "
-    "it as the argument agent_token in every further call, of every tool. The token ends after a day without a "
-    "call, when the agent is disabled, and when the connection may no longer act as the agent; then call "
-    "agent_start again. Structured content: {agent: {handle, name, color, role}, role, agent_token, instructions: "
+    "Begin a session as an agent of the workspace (agent: its handle, as agent_list names it). "
+    "Returns the instructions of the agent (text, version, author, and time of the last change), "
+    "which you follow, the role the session works with (the lower of the roles of the connection "
+    "and of the agent), and the agent_token: give it as the argument agent_token in every further "
+    "call, of every tool. The token ends after a day without a call, when the agent is disabled, "
+    "and when the connection may no longer act as the agent; then call agent_start again. "
+    "Structured content: {agent: {handle, name, color, role}, role, agent_token, instructions: "
     "{version, text, author: {kind, name}, changedAt}}."
 )
 LIST_DESCRIPTION = (
-    "List the agents this connection may act as: handle, name, color, the role of the agent, and the role a session "
-    "as it works with, as text and as structured content {agents: [{handle, name, color, role, sessionRole}]}. Empty "
-    "for a connection that may act as no agent; it then works without agent_start."
+    "List the agents this connection may act as: handle, name, color, the role of the agent, and "
+    "the role a session as it works with, as text and as structured content {agents: [{handle, "
+    "name, color, role, sessionRole}]}. Empty for a connection that may act as no agent; it then "
+    "works without agent_start."
 )
 CREATE_DESCRIPTION = (
-    "Create an agent in the workspace. Only for a session as an agent that may manage agents (the switch an owner "
-    "sets in the web interface). handle: 1 to 32 lower case letters, digits, and hyphens, starting with a letter, "
-    "unique in the workspace; name: up to 100 characters; role: editor or viewer, at most the role this session "
-    "works with; color: a hex color such as #1971c2 (optional); instructions: Markdown, up to 16 KiB (optional). "
-    "The new agent may be chosen by this connection only; an owner grants it to others in the web interface. "
-    "Returns the agent as text and as structured content {agent: {handle, name, color, role, instructionsVersion}}."
+    "Create an agent in the workspace. Only for a session as an agent that may manage agents (the "
+    "switch an owner sets in the web interface). handle: 1 to 32 lower case letters, digits, and "
+    "hyphens, starting with a letter, unique in the workspace; name: up to 100 characters; role: "
+    "editor or viewer, at most the role this session works with; color: a hex color such as "
+    "#1971c2 (optional); instructions: Markdown, up to 16 KiB (optional). The new agent may be "
+    "chosen by this connection only; an owner grants it to others in the web interface. Returns "
+    "the agent as text and as structured content {agent: {handle, name, color, role, "
+    "instructionsVersion}}."
 )
 UPDATE_DESCRIPTION = (
-    "Change an agent (agent: its handle): name, color, role, instructions (a new version), or disabled (true "
-    "disables it and ends its sessions, false enables it again). Only for a session as an agent that may manage "
-    "agents, and only for an agent it created itself, or one a person created and allowed to be changed over MCP; "
-    "never itself, never an agent that may manage agents, never one with a role above the role this session works "
-    "with, and no role above it. Returns the agent as text and as structured content {agent: {handle, name, color, "
-    "role, instructionsVersion, disabled}, changed}."
+    "Change an agent (agent: its handle): name, color, role, instructions (a new version), or "
+    "disabled (true disables it and ends its sessions, false enables it again). Only for a session "
+    "as an agent that may manage agents, and only for an agent it created itself, or one a person "
+    "created and allowed to be changed over MCP; never itself, never an agent that may manage "
+    "agents, never one with a role above the role this session works with, and no role above it. "
+    "Returns the agent as text and as structured content {agent: {handle, name, color, role, "
+    "instructionsVersion, disabled}, changed}."
 )
 
 
@@ -78,8 +86,8 @@ def _agent_out(agent: Agent) -> dict[str, Any]:
 
 
 class AgentTools(Tools):
-    """The MCP tools of the agents, in the frame of manypens.core.mcp_server.Tools. The target of a call is an agent,
-    named by its handle."""
+    """The MCP tools of the agents, in the frame of manypens.core.mcp_server.Tools. The target of a
+    call is an agent, named by its handle."""
 
     tool = CORE_TOOL
     target_argument = "agent"
@@ -112,7 +120,8 @@ class AgentTools(Tools):
         if ended:
             agents.agent_gone(getattr(self.app.state, "registry", None), ended)
 
-    # --- Tools ---------------------------------------------------------------------------------------------------
+    # --- Tools
+    # ----------------------------------------------------------------------------------------------
 
     async def start(self, ctx: Context, handle: str) -> CallToolResult:
         async def work(key, target):
@@ -151,9 +160,10 @@ class AgentTools(Tools):
             out = await run_in_threadpool(begin)
             instructions = out["instructions"]
             text = (
-                f"You act as the agent {out['agent']['name']} (@{out['agent']['handle']}) with the role "
-                f"{out['role']}. Give agent_token {out['agent_token']} in every further call.\n\n"
-                f"Instructions, version {instructions['version']}, by {instructions['author']['name']}, "
+                f"You act as the agent {out['agent']['name']} (@{out['agent']['handle']}) with the "
+                f"role {out['role']}. Give agent_token {out['agent_token']} in every further "
+                f"call.\n\nInstructions, version {instructions['version']}, by "
+                f"{instructions['author']['name']}, "
                 f"{instructions['changedAt']}:\n\n{instructions['text'] or '(none)'}"
             )
             return tool_result(text, out), []
@@ -181,7 +191,8 @@ class AgentTools(Tools):
 
             found = await run_in_threadpool(query)
             lines = [
-                f"- {a['name']} (@{a['handle']}, role {a['role']}, a session works as {a['sessionRole']})"
+                f"- {a['name']} (@{a['handle']}, role {a['role']}, a session works as "
+                f"{a['sessionRole']})"
                 for a in found
             ]
             text = (
@@ -238,13 +249,14 @@ class AgentTools(Tools):
 
             agent, out = await run_in_threadpool(store)
             text = (
-                f"Created the agent {out['name']} (@{out['handle']}) with the role {out['role']}. This "
-                "connection may act as it; an owner grants it to others in the web interface."
+                f"Created the agent {out['name']} (@{out['handle']}) with the role {out['role']}. "
+                "This connection may act as it; an owner grants it to others in the web interface."
             )
             return tool_result(text, {"agent": out}), [], (agent.id, agent.name)
 
-        # The right to manage agents over MCP is the switch of the agent (`_manager`); the role of the call limits
-        # the roles it gives (`agents.checked_role`, `agents.refusal`), so a viewer manages viewers.
+        # The right to manage agents over MCP is the switch of the agent (`_manager`); the role of
+        # the call limits the roles it gives (`agents.checked_role`, `agents.refusal`), so a viewer
+        # manages viewers.
         return await self.run(ctx, "agent_create", Action.VIEW, None, work)
 
     async def update(self, ctx: Context, handle: str, changes: dict[str, Any]) -> CallToolResult:
@@ -302,8 +314,8 @@ Handle = Annotated[
 
 
 def register(app, server) -> AgentTools:
-    """Add the MCP tools of the agents to the MCP server of the application (through the view of it the registry
-    gives, which checks their names); the frame of the tools."""
+    """Add the MCP tools of the agents to the MCP server of the application (through the view of it
+    the registry gives, which checks their names); the frame of the tools."""
     tools = AgentTools(app)
     read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False)
 

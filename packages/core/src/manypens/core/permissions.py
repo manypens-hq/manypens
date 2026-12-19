@@ -1,8 +1,8 @@
-"""Permission checks in one place. REST, the realtime channel, and MCP ask here for role and permission; a tool
-checks its own items on top of check_workspace.
+"""Permission checks in one place. REST, the realtime channel, and MCP ask here for role and
+permission; a tool checks its own items on top of check_workspace.
 
-An account without a membership does not learn whether a workspace or an item of a tool in it exists (response 404).
-A member who lacks the permission gets 403.
+An account without a membership does not learn whether a workspace or an item of a tool in it exists
+(response 404). A member who lacks the permission gets 403.
 """
 
 import uuid
@@ -52,9 +52,10 @@ class Forbidden(Exception):
 def role_in(
     db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID, lock: bool = False
 ) -> Role | None:
-    """The role of the account in the workspace, None without a membership. `lock`: the membership read is held until
-    the end of the transaction (PostgreSQL: SELECT ... FOR SHARE), so that a change of the role or the end of the
-    membership waits for its commit; SQLite has one writer at a time anyway."""
+    """The role of the account in the workspace, None without a membership. `lock`: the membership
+    read is held until the end of the transaction (PostgreSQL: SELECT ... FOR SHARE), so that a
+    change of the role or the end of the membership waits for its commit; SQLite has one writer at a
+    time anyway."""
     query = select(Membership.role).where(
         Membership.workspace_id == workspace_id, Membership.account_id == account_id
     )
@@ -73,8 +74,8 @@ def check_workspace(
     action: Action,
     lock: bool = False,
 ) -> Role:
-    """The role of the account, if it allows the action; NotFound without a membership, Forbidden otherwise. `lock` as
-    in role_in."""
+    """The role of the account, if it allows the action; NotFound without a membership, Forbidden
+    otherwise. `lock` as in role_in."""
     role = role_in(db, account_id, workspace_id, lock)
     if role is None:
         raise NotFound

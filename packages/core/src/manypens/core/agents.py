@@ -1,26 +1,32 @@
-"""Agents: members of a workspace without an account, which access keys and OAuth connections act as.
+"""Agents: members of a workspace without an account, which access keys and OAuth connections act
+as.
 
-- An agent has a handle (unique in its workspace), a name, a color, a role (editor or viewer), and instructions in
-  Markdown, of which every change is a new version (AgentInstruction). No one signs in as an agent; it is never deleted,
-  only disabled.
-- A key may act as the agents it is granted (AgentKey) and, with `agents_all`, as every agent of its workspace that a
-  person created. A key with any such grant has to act as an agent in every call but agent_start and agent_list
-  (manypens.core.mcp_server); a key without one works as before, with its own role.
-- agent_start begins a session of the key as the agent and gives its token (`mpa_` + 256 bits of randomness), which
-  the agent sends with every call as the argument `agent_token`. Only its SHA-256 is stored. A token is valid only
-  with the key that started it; it ends when the key is revoked or expires, when the key may no longer act as the
-  agent, when the agent is disabled, and after IDLE without a call. It is never written to a log.
-- A call as an agent works with the lower of the two roles, of the key and of the agent, checked again on every call.
-- In the web interface owners and editors manage agents (Action.MANAGE_AGENTS); which agents a key may act as is up to
-  the owners, like the keys themselves (Action.MANAGE), and so are the switches `may_manage_agents` and
-  `mcp_managed`. Over MCP an agent with `may_manage_agents` creates agents and changes those it created, and those a
-  person created that an owner marked `mcp_managed`; never itself, never an agent that may manage agents, never one
-  with a role above its own, and it gives no role above its own (`refusal`).
+- An agent has a handle (unique in its workspace), a name, a color, a role (editor or viewer), and
+  instructions in Markdown, of which every change is a new version (AgentInstruction). No one signs
+  in as an agent; it is never deleted, only disabled.
+- A key may act as the agents it is granted (AgentKey) and, with `agents_all`, as every agent of its
+  workspace that a person created. A key with any such grant has to act as an agent in every call
+  but agent_start and agent_list (manypens.core.mcp_server); a key without one works as before, with
+  its own role.
+- agent_start begins a session of the key as the agent and gives its token (`mpa_` + 256 bits of
+  randomness), which the agent sends with every call as the argument `agent_token`. Only its SHA-256
+  is stored. A token is valid only with the key that started it; it ends when the key is revoked or
+  expires, when the key may no longer act as the agent, when the agent is disabled, and after IDLE
+  without a call. It is never written to a log.
+- A call as an agent works with the lower of the two roles, of the key and of the agent, checked
+  again on every call.
+- In the web interface owners and editors manage agents (Action.MANAGE_AGENTS); which agents a key
+  may act as is up to the owners, like the keys themselves (Action.MANAGE), and so are the switches
+  `may_manage_agents` and `mcp_managed`. Over MCP an agent with `may_manage_agents` creates agents
+  and changes those it created, and those a person created that an owner marked `mcp_managed`; never
+  itself, never an agent that may manage agents, never one with a role above its own, and it gives
+  no role above its own (`refusal`).
 
-Every change of an agent is reported as an event (core.agent.created, .updated, .disabled, .instructions_changed),
-which the admin log keeps.
+Every change of an agent is reported as an event (core.agent.created, .updated, .disabled,
+.instructions_changed), which the admin log keeps.
 
-The members of a workspace are its accounts and its agents (`members`); `member_ref` names one of either kind.
+The members of a workspace are its accounts and its agents (`members`); `member_ref` names one of
+either kind.
 """
 
 from __future__ import annotations
@@ -63,18 +69,19 @@ TOKEN_PREFIX = "mpa_"  # noqa: S105  (the visible start of every agent token, no
 # The handle of an agent: what @-mentions and the tools name it by, unique in its workspace.
 HANDLE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 NAME_MAX = 100
-# The instructions of an agent, at most this many bytes in UTF-8: with every character escaped in JSON (at most three
-# times its size, `\u00e9` for the two bytes of "é") they still fit in the body of a request of the API
-# (manypens.core.bodylimit.BODY_BYTES, 64 KiB).
+# The instructions of an agent, at most this many bytes in UTF-8: with every character escaped in
+# JSON (at most three times its size, `\u00e9` for the two bytes of "é") they still fit in the body
+# of a request of the API (manypens.core.bodylimit.BODY_BYTES, 64 KiB).
 INSTRUCTIONS_MAX_BYTES = 16 * 1024
-# Control characters the instructions may hold: tab and line breaks (others would take six bytes each in JSON)
+# Control characters the instructions may hold: tab and line breaks (others would take six bytes
+# each in JSON)
 INSTRUCTIONS_CONTROLS = frozenset("\t\n\r")
 COLOR = re.compile(r"#[0-9a-f]{6}")
 AGENT_ROLES = (Role.EDITOR, Role.VIEWER)
 # A session as an agent ends after this long without a call.
 IDLE = timedelta(hours=24)
-# The time of the last call of a session is written at most this often: a call of an agent does not write to the
-# database each time only to say that it is still there.
+# The time of the last call of a session is written at most this often: a call of an agent does not
+# write to the database each time only to say that it is still there.
 TOUCH_EVERY = timedelta(minutes=1)
 
 
@@ -94,7 +101,8 @@ def effective_role(key_role: Role | str, agent_role: Role | str) -> Role:
 
 
 def color_of(agent_id: uuid.UUID | str) -> str:
-    """The color an agent gets when none is given: the one the realtime channels give its identity."""
+    """The color an agent gets when none is given: the one the realtime channels give its
+    identity."""
     return presence.color_for(f"agent:{agent_id}")
 
 
@@ -104,8 +112,9 @@ def member_ref(kind: str, member_id: uuid.UUID | str) -> str:
 
 
 def members(db: DbSession, workspace_id: uuid.UUID) -> list[dict[str, Any]]:
-    """The members of a workspace, accounts and agents (disabled agents left out): kind, id, handle (None for an
-    account), name, color, and the reference (`member_ref`). Accounts first, each kind by name."""
+    """The members of a workspace, accounts and agents (disabled agents left out): kind, id, handle
+    (None for an account), name, color, and the reference (`member_ref`). Accounts first, each kind
+    by name."""
     found: list[dict[str, Any]] = []
     accounts = db.execute(
         select(Account.id, Account.name)
@@ -142,7 +151,8 @@ def members(db: DbSession, workspace_id: uuid.UUID) -> list[dict[str, Any]]:
     return found
 
 
-# --- Checks of the fields --------------------------------------------------------------------------------------------
+# --- Checks of the fields
+# --------------------------------------------------------------------------------------------
 
 
 def checked_handle(value: str) -> str:
@@ -184,8 +194,9 @@ def checked_role(value: str, highest: Role = Role.EDITOR) -> Role:
 
 
 def checked_instructions(value: str) -> str:
-    """Instructions in Markdown: line breaks and tabs are fine, but no other control character (NUL, which PostgreSQL
-    does not store, included) and no unpaired surrogate; at most INSTRUCTIONS_MAX_BYTES in UTF-8."""
+    """Instructions in Markdown: line breaks and tabs are fine, but no other control character (NUL,
+    which PostgreSQL does not store, included) and no unpaired surrogate; at most
+    INSTRUCTIONS_MAX_BYTES in UTF-8."""
     try:
         size = len(value.encode("utf-8"))
     except UnicodeEncodeError:
@@ -200,12 +211,14 @@ def checked_instructions(value: str) -> str:
     if size > INSTRUCTIONS_MAX_BYTES:
         raise AgentError(
             "instructions_too_long",
-            f"The instructions have {size:,} bytes, more than the {INSTRUCTIONS_MAX_BYTES:,} allowed.",
+            f"The instructions have {size:,} bytes, more than the {INSTRUCTIONS_MAX_BYTES:,} "
+            "allowed.",
         )
     return value
 
 
-# --- Agents and their instructions -----------------------------------------------------------------------------------
+# --- Agents and their instructions
+# -----------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -237,8 +250,8 @@ def create(
     may_manage_agents: bool = False,
     mcp_managed: bool = False,
 ) -> Agent:
-    """A new agent with the first version of its instructions (flushed, not committed). AgentError for invalid
-    fields, `handle_taken` when the workspace has an agent of this handle."""
+    """A new agent with the first version of its instructions (flushed, not committed). AgentError
+    for invalid fields, `handle_taken` when the workspace has an agent of this handle."""
     agent = Agent(
         id=uuid.uuid4(),
         workspace_id=workspace_id,
@@ -299,8 +312,8 @@ def set_instructions(db: DbSession, agent: Agent, text: str, author: Author) -> 
 def end_sessions(
     db: DbSession, *, agent_id: uuid.UUID | None = None, key_id: uuid.UUID | None = None
 ) -> list[str]:
-    """End the open sessions of an agent, of a key, or of the agent with the key (not committed). The IDs of the keys
-    whose sessions ended, for the realtime channels (`Registry.agent_gone`)."""
+    """End the open sessions of an agent, of a key, or of the agent with the key (not committed).
+    The IDs of the keys whose sessions ended, for the realtime channels (`Registry.agent_gone`)."""
     query = select(AgentSession).where(AgentSession.ended_at.is_(None))
     if agent_id is not None:
         query = query.where(AgentSession.agent_id == agent_id)
@@ -315,15 +328,16 @@ def end_sessions(
 
 
 def agent_gone(tools, pairs: Iterable[tuple[str, str | None]]) -> None:
-    """Tell the realtime channels of every tool that the keys no longer act as the agents (None: as any agent);
-    `tools` is the registry of the application. Called in the event loop."""
+    """Tell the realtime channels of every tool that the keys no longer act as the agents (None: as
+    any agent); `tools` is the registry of the application. Called in the event loop."""
     if tools is None:
         return
     for key_id, agent_id in pairs:
         tools.agent_gone(key_id, agent_id)
 
 
-# --- Which agents a key may act as ------------------------------------------------------------------------------------
+# --- Which agents a key may act as
+# ------------------------------------------------------------------------------------
 
 
 def _granted(key: ApiKey):
@@ -335,8 +349,8 @@ def _granted(key: ApiKey):
 
 
 def has_grants(db: DbSession, key_id: uuid.UUID, agents_all: bool) -> bool:
-    """Whether the key may act as any agent (`agents_all`, as the key was looked up, or agents granted by name): then
-    it has to act as one."""
+    """Whether the key may act as any agent (`agents_all`, as the key was looked up, or agents
+    granted by name): then it has to act as one."""
     return agents_all or bool(db.scalar(select(exists().where(AgentKey.key_id == key_id))))
 
 
@@ -367,20 +381,22 @@ def by_handle(db: DbSession, workspace_id: uuid.UUID, handle: str) -> Agent | No
 
 
 def start_session(db: DbSession, key: ApiKey, agent: Agent) -> str:
-    """A new session of the key as the agent (not committed); the plain token, which only this returns."""
+    """A new session of the key as the agent (not committed); the plain token, which only this
+    returns."""
     token = TOKEN_PREFIX + security.new_token()
     db.add(AgentSession(token_hash=security.sha256_hex(token), agent_id=agent.id, key_id=key.id))
     return token
 
 
 class SessionRefused(Exception):
-    """A token that does not make the key act as an agent; the message says why, without the token."""
+    """A token that does not make the key act as an agent; the message says why, without the
+    token."""
 
 
 def session_agent(db: DbSession, key_id: uuid.UUID, token: object, *, touch: bool = True) -> Agent:
-    """The agent of a session token of the key: a token of this key, not ended, used within IDLE, of an agent that is
-    not disabled and that the key may still act as. Raises SessionRefused otherwise. `touch` notes the call (at most
-    every TOUCH_EVERY) and commits it."""
+    """The agent of a session token of the key: a token of this key, not ended, used within IDLE, of
+    an agent that is not disabled and that the key may still act as. Raises SessionRefused
+    otherwise. `touch` notes the call (at most every TOUCH_EVERY) and commits it."""
     refused = SessionRefused("The agent_token is invalid or has ended: call agent_start again.")
     if not isinstance(token, str) or not token.startswith(TOKEN_PREFIX) or len(token) > 200:
         raise refused
@@ -422,12 +438,13 @@ def as_key_agent(agent: Agent) -> dict[str, Any]:
     }
 
 
-# --- Changes over MCP ------------------------------------------------------------------------------------------------
+# --- Changes over MCP
+# ------------------------------------------------------------------------------------------------
 
 
 def refusal(manager: Agent, effective: Role, target: Agent) -> str | None:
-    """Why the agent `manager` (a call that works with the role `effective`) may not change the agent `target` over
-    MCP, or None if it may."""
+    """Why the agent `manager` (a call that works with the role `effective`) may not change the
+    agent `target` over MCP, or None if it may."""
     if not manager.may_manage_agents:
         return f"The agent {manager.handle} may not manage agents."
     if target.id == manager.id:
@@ -442,11 +459,15 @@ def refusal(manager: Agent, effective: Role, target: Agent) -> str | None:
         if target.created_by_id != str(manager.id):
             return f"The agent {target.handle} was created by another agent."
     elif not target.mcp_managed:
-        return f"The agent {target.handle} was created by a person, who did not allow changes over MCP."
+        return (
+            f"The agent {target.handle} was created by a person, who did not allow changes over "
+            "MCP."
+        )
     return None
 
 
-# --- JSON for the API ------------------------------------------------------------------------------------------------
+# --- JSON for the API
+# ------------------------------------------------------------------------------------------------
 
 
 def agent_json(agent: Agent) -> dict[str, Any]:
@@ -476,12 +497,14 @@ def instruction_json(entry: AgentInstruction) -> dict[str, Any]:
 
 
 def grants_json(db: DbSession, key: ApiKey) -> dict[str, Any]:
-    """Which agents a key may act as: `all` (every agent a person created) and the agents granted by name."""
+    """Which agents a key may act as: `all` (every agent a person created) and the agents granted by
+    name."""
     ids = db.scalars(select(AgentKey.agent_id).where(AgentKey.key_id == key.id)).all()
     return {"all": key.agents_all, "agents": sorted(str(i) for i in ids)}
 
 
-# --- Events ----------------------------------------------------------------------------------------------------------
+# --- Events
+# --------------------------------------------------------------------------------------------------
 
 
 def workspace_ref(db: DbSession, workspace_id: uuid.UUID) -> dict[str, Any]:
@@ -502,7 +525,8 @@ def report(
     )
 
 
-# --- REST ------------------------------------------------------------------------------------------------------------
+# --- REST
+# --------------------------------------------------------------------------------------------------
 
 
 def _role(db: DbSession, me: Account, workspace_id: uuid.UUID, action: Action) -> Role:
@@ -616,8 +640,8 @@ class AgentChange(BaseModel):
 
 @dataclass
 class Changed:
-    """What a change of an agent changed: the names of its fields, whether its instructions got a new version,
-    whether it was disabled, and the keys whose sessions as it ended."""
+    """What a change of an agent changed: the names of its fields, whether its instructions got a
+    new version, whether it was disabled, and the keys whose sessions as it ended."""
 
     fields: list[str]
     instructions: bool = False
@@ -693,7 +717,8 @@ def change_agent(
     db: Db,
     me: Me,
 ) -> dict:
-    """Change an agent (owners and editors; the switches only owners). Disabling it ends its sessions at once."""
+    """Change an agent (owners and editors; the switches only owners). Disabling it ends its
+    sessions at once."""
     role = _role(db, me, workspace_id, Action.MANAGE_AGENTS)
     _owner_switches(role, body.mayManageAgents is not None, body.mcpManaged is not None)
     agent = _agent(db, workspace_id, agent_id, lock=True)
@@ -725,7 +750,8 @@ def change_agent(
     return agent_json(agent)
 
 
-# --- Which agents a key may act as (owners) -------------------------------------------------------------------------
+# --- Which agents a key may act as (owners)
+# -------------------------------------------------------------------------
 
 
 def _key(db: DbSession, workspace_id: uuid.UUID, key_id: uuid.UUID, lock: bool = False) -> ApiKey:
@@ -754,8 +780,8 @@ class GrantsIn(BaseModel):
 def set_key_agents(
     workspace_id: uuid.UUID, key_id: uuid.UUID, body: GrantsIn, request: Request, db: Db, me: Me
 ) -> dict:
-    """Which agents a key may act as (owners). An agent it may no longer act as ends its sessions with the key at
-    once; it leaves the realtime channels at once too."""
+    """Which agents a key may act as (owners). An agent it may no longer act as ends its sessions
+    with the key at once; it leaves the realtime channels at once too."""
     _role(db, me, workspace_id, Action.MANAGE)
     key = _key(db, workspace_id, key_id, lock=True)
     wanted = set(body.agents)

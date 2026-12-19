@@ -1,7 +1,8 @@
-"""A copy of a board as a new board in the same workspace: the valid elements of the original with new ids (groups
-and bindings rewritten), and the same images, which the copy shows as well (no new content). The copy counts like a
-new board (quota draw.boards) and like the import of the board as a file (draw.import_document_bytes and
-draw.import_bytes); the event draw.board.created names the original (copied_from).
+"""A copy of a board as a new board in the same workspace: the valid elements of the original with
+new ids (groups and bindings rewritten), and the same images, which the copy shows as well (no new
+content). The copy counts like a new board (quota draw.boards) and like the import of the board as a
+file (draw.import_document_bytes and draw.import_bytes); the event draw.board.created names the
+original (copied_from).
 
 Shared by the web interface (POST /api/boards/{id}/copy, here) and the MCP tool draw_copy_board
 (manypens.draw.mcp_tools), which answer the same refusals in their own form."""
@@ -35,8 +36,8 @@ router = APIRouter(prefix="/api")
 
 
 class TooLargeToCopy(Exception):
-    """The board is larger than an import may be: as a file without its images (`what` "document") or with them
-    ("whole"), `size` bytes against `limit`."""
+    """The board is larger than an import may be: as a file without its images (`what` "document")
+    or with them ("whole"), `size` bytes against `limit`."""
 
     def __init__(self, what: str, size: int, limit: Limit) -> None:
         super().__init__(f"{size} bytes, at most {limit.value}")
@@ -47,8 +48,8 @@ class TooLargeToCopy(Exception):
 
 @dataclass(frozen=True)
 class Copied:
-    """The new board and what it took over: elements, images, and the elements left out (invalid ones, and image
-    elements whose image does not belong to the original, as in an export)."""
+    """The new board and what it took over: elements, images, and the elements left out (invalid
+    ones, and image elements whose image does not belong to the original, as in an export)."""
 
     board: Board
     elements: int
@@ -68,8 +69,9 @@ def _within_import_quotas(
     document: int,
     shown: list[Image],
 ) -> None:
-    """A copy counts like the import of the board as a file: the file without its images against the quota
-    draw.import_document_bytes, the file with its images (embedded as base64) against draw.import_bytes."""
+    """A copy counts like the import of the board as a file: the file without its images against the
+    quota draw.import_document_bytes, the file with its images (embedded as base64) against
+    draw.import_bytes."""
     settings = app.state.settings
     whole = document + sum(
         len(
@@ -104,15 +106,15 @@ async def copy_board(
     account_id: uuid.UUID | None,
     storing: Callable[[], None] = lambda: None,
 ) -> Copied:
-    """Copy the board `source` (with the images `source_images`) to a new board named `name` (already checked) in its
-    workspace. `parties` share the computing time of the copy (manypens.draw.mcp_jobs.read), `actor` is the actor of
-    the event, `account_id` the account that copies (None for an access key): the quotas are those of the workspace
-    and that account, and the account is the creator of the new board. `storing` is called right before the copy is
-    stored.
+    """Copy the board `source` (with the images `source_images`) to a new board named `name`
+    (already checked) in its workspace. `parties` share the computing time of the copy
+    (manypens.draw.mcp_jobs.read), `actor` is the actor of the event, `account_id` the account that
+    copies (None for an access key): the quotas are those of the workspace and that account, and the
+    account is the creator of the new board. `storing` is called right before the copy is stored.
 
-    Raises boards.TooManyBoards (before the copy is built, without a lock, and again in the transaction that stores
-    it, under the lock of the workspace), TooLargeToCopy, mcp_jobs.Busy, and mcp_jobs.TimedOut; nothing is stored
-    then."""
+    Raises boards.TooManyBoards (before the copy is built, without a lock, and again in the
+    transaction that stores it, under the lock of the workspace), TooLargeToCopy, mcp_jobs.Busy, and
+    mcp_jobs.TimedOut; nothing is stored then."""
     sessionmaker = app.state.sessionmaker
     limit = await run_in_threadpool(boards.boards_limit, app, workspace_id, account_id)
 
@@ -121,8 +123,8 @@ async def copy_board(
             boards.check_room(db, workspace_id, limit)
 
     await run_in_threadpool(room)
-    # As for an export: in the event loop only the state of the board, taken when the job's turn has come; the copy is
-    # built and checked in a worker process
+    # As for an export: in the event loop only the state of the board, taken when the job's turn has
+    # come; the copy is built and checked in a worker process
     copy = await mcp_jobs.read(
         parties,
         mcp_jobs.copy_job,
@@ -154,7 +156,8 @@ async def copy_board(
     return Copied(new, copy["elements"], len(copy["images"]), copy["skipped"])
 
 
-# --- The web interface ---------------------------------------------------------------------------------------------
+# --- The web interface
+# ---------------------------------------------------------------------------------------------
 
 
 def copy_busy() -> HTTPException:
@@ -167,11 +170,12 @@ def copy_busy() -> HTTPException:
 
 @router.post("/boards/{board_id}/copy", status_code=201, dependencies=[Depends(require_csrf)])
 async def copy(board_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: Me) -> dict:
-    """A copy of the board as a new board of the same workspace, named `name`; for whoever may change its content
-    (editors and owners). The answer is the new board as in the list of boards, with the number of the elements and
-    images it took over and of the elements left out. Refused with 409 too_many_boards at the quota draw.boards, 422
-    copy_too_large or copy_document_too_large where an import of the board as a file would be too large, and 503
-    copy_busy (one copy at a time per account, a few waiting) or copy_timeout; nothing is created then."""
+    """A copy of the board as a new board of the same workspace, named `name`; for whoever may
+    change its content (editors and owners). The answer is the new board as in the list of boards,
+    with the number of the elements and images it took over and of the elements left out. Refused
+    with 409 too_many_boards at the quota draw.boards, 422 copy_too_large or copy_document_too_large
+    where an import of the board as a file would be too large, and 503 copy_busy (one copy at a time
+    per account, a few waiting) or copy_timeout; nothing is created then."""
 
     def check() -> tuple[Board, set[str], str]:
         board, _ = boards.board_for(db, me, board_id, Action.EDIT_CONTENT)

@@ -55,7 +55,8 @@ def invitation_json(inv: Invitation) -> dict:
 
 
 def invitation_link(request: Request, token: str) -> str:
-    # The token is in the fragment, so it reaches neither server logs nor proxy logs nor the Referer header.
+    # The token is in the fragment, so it reaches neither server logs nor proxy logs nor the Referer
+    # header.
     return f"{request.app.state.settings.base_url.rstrip('/')}/register#token={token}"
 
 
@@ -81,17 +82,19 @@ def list_invitations(db: Db, admin: Admin) -> dict:
 def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin) -> dict:
     """A new invitation replaces older open ones for the same address; their links become invalid.
 
-    The answer holds the invitation link (`link`), for administrators only, which this endpoint is limited to: they
-    can pass it on themselves, for example when the mail ends up in spam. `mailSent` tells whether a mail went out.
-    Without an SMTP server no mail is sent and the link is written to the log instead (manypens.core.mail).
+    The answer holds the invitation link (`link`), for administrators only, which this endpoint is
+    limited to: they can pass it on themselves, for example when the mail ends up in spam.
+    `mailSent` tells whether a mail went out. Without an SMTP server no mail is sent and the link is
+    written to the log instead (manypens.core.mail).
 
-    The mail is sent between two short transactions, never inside one: no writing transaction (on SQLite the write
-    lock of the whole database, the realtime channel included) waits for the mail server.
-    1. Store the new invitation and delete the older open ones, then commit. Only a stored link is mailed, and an
-       older link no longer registers while the mail is on its way.
+    The mail is sent between two short transactions, never inside one: no writing transaction (on
+    SQLite the write lock of the whole database, the realtime channel included) waits for the mail
+    server.
+    1. Store the new invitation and delete the older open ones, then commit. Only a stored link is
+       mailed, and an older link no longer registers while the mail is on its way.
     2. Send the mail.
-    3. If the mail fails: delete the new invitation and put the older ones back as they were, answer 502. The state
-       is then the same as before the request."""
+    3. If the mail fails: delete the new invitation and put the older ones back as they were, answer
+       502. The state is then the same as before the request."""
     email = body.email.strip().lower()
     check_email(email)
     token = security.new_token()
@@ -107,8 +110,8 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
         .where(Invitation.email == email, Invitation.used_at.is_(None))
         .with_for_update()
     ).all()
-    # Checked under the lock: a registration that has finished in the meantime counts, no open invitation is created
-    # for an existing account.
+    # Checked under the lock: a registration that has finished in the meantime counts, no open
+    # invitation is created for an existing account.
     if db.scalar(select(Account).where(Account.email == email)):
         db.rollback()
         raise error(409, "account_exists")
@@ -116,9 +119,9 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
     db.execute(delete(Invitation).where(Invitation.id.in_([old.id for old in older])))
     db.add(inv)
     db.commit()
-    # Read back before the mail, and end the reading transaction: no transaction stays open while the mail waits,
-    # and once it waits, a stop may cancel the request and close this session in another thread, so nothing after
-    # the mail uses it
+    # Read back before the mail, and end the reading transaction: no transaction stays open while
+    # the mail waits, and once it waits, a stop may cancel the request and close this session in
+    # another thread, so nothing after the mail uses it
     db.refresh(inv)
     db.commit()
     link = invitation_link(request, token)
@@ -129,8 +132,9 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
         log_unsent_mail(email, subject, link)
     else:
         new_id = inv.id
-        # When the server stops, the mail is stopped and the end of the application waits until the earlier state is
-        # back (manypens.core.mail.settling), also for a request it cancelled already
+        # When the server stops, the mail is stopped and the end of the application waits until the
+        # earlier state is back (manypens.core.mail.settling), also for a request it cancelled
+        # already
         with settling():
             try:
                 send_mail(settings, email, subject, text)
@@ -145,9 +149,10 @@ def create_invitation(body: InvitationIn, request: Request, db: Db, admin: Admin
 def _put_back(
     sessionmaker: Callable[[], Session], new_id: uuid.UUID, replaced: list[dict[str, Any]]
 ) -> None:
-    """Delete the invitation whose mail failed and put the ones it replaced back as they were, in a session of its
-    own. Not in the session of the request: when the server stops, it cancels a request whose mail still waits, and
-    the end of the cancelled request closes that session in another thread while this one may still use it."""
+    """Delete the invitation whose mail failed and put the ones it replaced back as they were, in a
+    session of its own. Not in the session of the request: when the server stops, it cancels a
+    request whose mail still waits, and the end of the cancelled request closes that session in
+    another thread while this one may still use it."""
     with sessionmaker() as db:
         db.execute(delete(Invitation).where(Invitation.id == new_id))
         for row in replaced:
@@ -176,21 +181,23 @@ def check_invitation(body: TokenIn, db: Db) -> dict:
 class RegisterIn(BaseModel):
     token: security.Token | None = None
     name: security.Name = ""
-    # Required with the built-in authentication; with another one there is none (refused if given). Missing, null, and
-    # empty are the same: no password (manypens.core.auth.new_password).
+    # Required with the built-in authentication; with another one there is none (refused if given).
+    # Missing, null, and empty are the same: no password (manypens.core.auth.new_password).
     password: security.Password | None = None
 
 
 @router.post("/auth/register", dependencies=[Depends(require_csrf)])
 def register(body: RegisterIn, request: Request, response: Response, db: Db) -> dict:
-    """Registration only with a valid, unused invitation. With another authentication than the password the account
-    gets no password (manypens.core.auth.new_password): the authentication signs it in.
+    """Registration only with a valid, unused invitation. With another authentication than the
+    password the account gets no password (manypens.core.auth.new_password): the authentication
+    signs it in.
 
-    The password is hashed before the invitation is locked, so that no writing transaction (on SQLite the write lock
-    of the whole database, the realtime channel included) waits for the hash. Under the lock everything is checked
-    again: the invitation row stays locked until the commit, so two concurrent registrations with the same link
-    result in at most one account. An invitation that was used, replaced by a new one for the same address, or
-    whose address got an account while the password was hashed, is refused then (403 invitation_invalid)."""
+    The password is hashed before the invitation is locked, so that no writing transaction (on
+    SQLite the write lock of the whole database, the realtime channel included) waits for the hash.
+    Under the lock everything is checked again: the invitation row stays locked until the commit, so
+    two concurrent registrations with the same link result in at most one account. An invitation
+    that was used, replaced by a new one for the same address, or whose address got an account while
+    the password was hashed, is refused then (403 invitation_invalid)."""
     password = new_password(request, body.password)
     if not body.token:
         raise error(403, "invitation_required")

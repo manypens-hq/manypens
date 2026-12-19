@@ -1,20 +1,23 @@
 """Changes of an agent to a board (MCP): the same rules as in the editor.
 
-The server does not know the content of a board otherwise; whatever an agent writes through MCP has to follow the
-rules the browser editor enforces. This module implements them for the three writing tools and works on a pycrdt
-document in one transaction (`Hub.change`), which is then checked like every update of the realtime channel.
+The server does not know the content of a board otherwise; whatever an agent writes through MCP has
+to follow the rules the browser editor enforces. This module implements them for the three writing
+tools and works on a pycrdt document in one transaction (`Hub.change`), which is then checked like
+every update of the realtime channel.
 
-- Create: missing fields get the defaults of the editor (style, angle 0, no groups, random seed, topmost layer,
-  arrowheads none/arrow, text size measured with the Kalam font); polylines are normalized; a label may also be a
-  string; `id` is a UUID or a reference of the caller that is valid within the call.
-- Arrows with `startBinding`/`endBinding` bind to a rectangle, ellipse, or diamond as in the browser: the end sits
-  on the outline at a gap of 4 units; without `points` the arrow runs from shape to shape.
-- Update: fields are replaced, `style` partially; a changed position, size, or angle of a shape moves bound arrows
-  along; an arrow that is moved on its own loses its bindings; empty text deletes the text element, an empty label
-  removes the label.
+- Create: missing fields get the defaults of the editor (style, angle 0, no groups, random seed,
+  topmost layer, arrowheads none/arrow, text size measured with the Kalam font); polylines are
+  normalized; a label may also be a string; `id` is a UUID or a reference of the caller that is
+  valid within the call.
+- Arrows with `startBinding`/`endBinding` bind to a rectangle, ellipse, or diamond as in the
+  browser: the end sits on the outline at a gap of 4 units; without `points` the arrow runs from
+  shape to shape.
+- Update: fields are replaced, `style` partially; a changed position, size, or angle of a shape
+  moves bound arrows along; an arrow that is moved on its own loses its bindings; empty text deletes
+  the text element, an empty label removes the label.
 - Delete: bound arrows lose the binding.
-- Every element has to be valid afterward (schema, limits), and images have to be in the board; otherwise the whole
-  call is rejected and nothing is written.
+- Every element has to be valid afterward (schema, limits), and images have to be in the board;
+  otherwise the whole call is rejected and nothing is written.
 """
 
 from __future__ import annotations
@@ -57,7 +60,8 @@ FONT = FONTS_DIR / FONT_FILE
 
 
 class EditError(Exception):
-    """Rejected change; `path` names the place in the input (e.g. `$.elements[0].style.strokeColor`)."""
+    """Rejected change; `path` names the place in the input (e.g.
+    `$.elements[0].style.strokeColor`)."""
 
     def __init__(self, path: str, message: str) -> None:
         super().__init__(f"{path}: {message}")
@@ -72,13 +76,17 @@ class Result:
     focus: tuple[float, float] | None = (
         None  # center of the element edited last (pointer of the agent)
     )
-    # Per element its type, stored position, and (update) changed fields; hints about input without effect, so that
-    # an agent does not have to render the board to learn what was stored.
+    # Per element its type, stored position, and (update) changed fields; hints about input without
+    # effect, so that an agent does not have to render the board to learn what was stored.
     details: list[dict] = field(default_factory=list)
     hints: list[str] = field(default_factory=list)
 
 
-POINT_FORMAT = {"line": "[x, y]", "arrow": "[x, y]", "freehand": "[x, y] or [x, y, pressure 0–1]"}  # noqa: RUF001 (the en dash of the text)
+POINT_FORMAT = {
+    "line": "[x, y]",
+    "arrow": "[x, y]",
+    "freehand": "[x, y] or [x, y, pressure 0–1]",  # noqa: RUF001 (the en dash of the text)
+}
 DEFAULT_PRESSURE = 0.5
 NO_FILL = ("line", "freehand", "arrow", "text", "image")  # fill is stored (format) but not drawn
 
@@ -125,14 +133,16 @@ def _really_changed(old: dict, new: dict, fields) -> list[str]:
 def _fill_hint(el: dict) -> str | None:
     if el["type"] in NO_FILL and (el.get("style") or {}).get("fill", {}).get("color"):
         return (
-            f"Element {el['id']} ({el['type']}): fill is not drawn for line and freehand, nor for arrow, text, "
-            "and image (stored, without effect); use rectangle, ellipse, or diamond for filled areas."
+            f"Element {el['id']} ({el['type']}): fill is not drawn for line and freehand, nor for "
+            "arrow, text, and image (stored, without effect); use rectangle, ellipse, or diamond "
+            "for filled areas."
         )
     return None
 
 
 def _moved_hint(el: dict, spec: dict) -> str | None:
-    """Polylines: after storing, x, y is the top left corner of the points, not the origin that was given."""
+    """Polylines: after storing, x, y is the top left corner of the points, not the origin that was
+    given."""
     if el["type"] not in LINEAR or not isinstance(spec.get("points"), list):
         return None
     gx, gy = spec.get("x", 0), spec.get("y", 0)
@@ -141,13 +151,14 @@ def _moved_hint(el: dict, spec: dict) -> str | None:
     ):
         return None
     return (
-        f"Element {el['id']} ({el['type']}): stored with x {el['x']:g}, y {el['y']:g} (top left corner of the "
-        f"points, given was {gx:g}, {gy:g}); points are shifted accordingly. Later changes of x, y refer to this "
-        "position."
+        f"Element {el['id']} ({el['type']}): stored with x {el['x']:g}, y {el['y']:g} (top left "
+        f"corner of the points, given was {gx:g}, {gy:g}); points are shifted accordingly. Later "
+        "changes of x, y refer to this position."
     )
 
 
-# --- Read -------------------------------------------------------------------------------------------------------
+# --- Read
+# --------------------------------------------------------------------------------------------------
 
 
 def _elements(doc: Doc) -> Map | None:
@@ -176,7 +187,8 @@ def next_z(els: dict[str, dict]) -> float:
     return z + 1
 
 
-# --- Geometry (same as geometry.ts and binding.ts in the web client) --------------------------------------------
+# --- Geometry (same as geometry.ts and binding.ts in the web client)
+# --------------------------------------------
 
 
 def _r2(v: float) -> float:
@@ -206,7 +218,8 @@ def center(el: dict) -> tuple[float, float]:
 
 
 def binding_point(shape: dict, anchor, toward) -> tuple[float, float]:
-    """End point on the outline of the shape in the direction of the anchor (bindingPoint in the editor)."""
+    """End point on the outline of the shape in the direction of the anchor (bindingPoint in the
+    editor)."""
     hw, hh = shape["width"] / 2, shape["height"] / 2
     dx, dy = anchor[0] * shape["width"] - hw, anchor[1] * shape["height"] - hh
     if math.hypot(dx, dy) < 1e-6:
@@ -259,10 +272,11 @@ def snap_end(shape: dict, anchor, abs_points: list[list[float]], end: str) -> li
 def follow_arrows(els: dict[str, dict], changed: set[str]) -> dict[str, dict]:
     """Arrows bound to a changed shape get new points (followArrows in the editor).
 
-    The ends that follow (one or both) first go to the anchor of their shape in its new place, and only then are
-    they snapped onto the outline. A center anchor snaps toward the neighboring point: when both shapes moved in
-    the same change, the start has to aim at the new place of the end, not at the old one. So the arrow lies as a
-    newly bound one would (_snap_bound); an end whose shape did not change stays where it is.
+    The ends that follow (one or both) first go to the anchor of their shape in its new place, and
+    only then are they snapped onto the outline. A center anchor snaps toward the neighboring point:
+    when both shapes moved in the same change, the start has to aim at the new place of the end, not
+    at the old one. So the arrow lies as a newly bound one would (_snap_bound); an end whose shape
+    did not change stays where it is.
     """
     out = {}
     for el in els.values():
@@ -293,7 +307,8 @@ def follow_arrows(els: dict[str, dict], changed: set[str]) -> dict[str, dict]:
     return out
 
 
-# --- Text -------------------------------------------------------------------------------------------------------
+# --- Text
+# --------------------------------------------------------------------------------------------------
 
 
 @cache
@@ -302,14 +317,16 @@ def _font(size: float) -> ImageFont.FreeTypeFont:
 
 
 def measure_text(text: str, font_size: float) -> dict:
-    """Width and height of a multi-line text in the font of the board (measureText in the editor)."""
+    """Width and height of a multi-line text in the font of the board (measureText in the
+    editor)."""
     lines = text.split("\n")
     scale = font_size / max(1, round(font_size))
     width = max([1.0, *(_font(font_size).getlength(line) * scale for line in lines)])
     return {"width": math.ceil(width), "height": math.ceil(len(lines) * font_size * 1.25)}
 
 
-# --- Check ------------------------------------------------------------------------------------------------------
+# --- Check
+# --------------------------------------------------------------------------------------------------
 
 
 def _is_uuid(v) -> bool:
@@ -342,15 +359,16 @@ def check(el: dict, path: str) -> None:
         raise EditError(path + _place(where), rule)
 
 
-# The messages of an EditError are returned to the agent and stored in the action log, which the owners of the
-# workspace read: they name the place and the rule, and what kind of value was given (manypens.core.values), never a
-# value of the call, which may be a secret given in the wrong place. A place names only the fields of the board
-# format; any other key of an object is shown as […].
+# The messages of an EditError are returned to the agent and stored in the action log, which the
+# owners of the workspace read: they name the place and the rule, and what kind of value was given
+# (manypens.core.values), never a value of the call, which may be a secret given in the wrong place.
+# A place names only the fields of the board format; any other key of an object is shown as […].
 
 
 @cache
 def _field_names() -> frozenset[str]:
-    """The names of the properties of the board format, at any depth: the keys a place in a message may name."""
+    """The names of the properties of the board format, at any depth: the keys a place in a message
+    may name."""
     names: set[str] = set()
     todo: list = [schema()]
     while todo:
@@ -365,7 +383,8 @@ def _field_names() -> frozenset[str]:
 
 
 def _place(parts) -> str:
-    """The place of a part of an element, after the place of the element: e.g. `.points[3][0]` or `.style.fill`."""
+    """The place of a part of an element, after the place of the element: e.g. `.points[3][0]` or
+    `.style.fill`."""
     out = ""
     for p in parts:
         if isinstance(p, int):
@@ -400,9 +419,9 @@ _LIMITS = {
 
 
 def _schema_rule(err: jsonschema.ValidationError) -> tuple[list, str]:
-    """The place and the rule of an error of the schema validator, in the words of the schema and the kind of the value
-    given. The text of the validator is not used: it quotes the value ("'abc' is not of type 'number'") or the key
-    that is not allowed."""
+    """The place and the rule of an error of the schema validator, in the words of the schema and
+    the kind of the value given. The text of the validator is not used: it quotes the value ("'abc'
+    is not of type 'number'") or the key that is not allowed."""
     where = list(err.absolute_path)
     expected = err.validator_value
     got = f" (got {kind_of(err.instance)})"
@@ -426,8 +445,8 @@ def _schema_rule(err: jsonschema.ValidationError) -> tuple[list, str]:
         case "uniqueItems":
             return where, "must not contain the same item twice"
         case "additionalProperties" | "unevaluatedProperties":
-            # A field of the format that does not belong here (for example fontSize on a rectangle) is named: it is
-            # a name of the format, not a value of the call. Any other key is not.
+            # A field of the format that does not belong here (for example fontSize on a rectangle)
+            # is named: it is a name of the format, not a value of the call. Any other key is not.
             named = (
                 sorted(
                     k
@@ -486,7 +505,8 @@ def _label(raw, path: str):
     return {**raw, "text": text, "fontSize": raw.get("fontSize", LABEL_FONT_SIZE)}
 
 
-# --- Create -----------------------------------------------------------------------------------------------------
+# --- Create
+# --------------------------------------------------------------------------------------------------
 
 
 CREATE_FIELDS = {
@@ -542,7 +562,8 @@ def _bind_target(els: dict[str, dict], binding: dict, path: str) -> dict:
 
 
 def _snap_bound(el: dict, els: dict[str, dict], path: str, ends=("start", "end")) -> dict:
-    """Put the bound ends of an arrow on the outline of the shape; without points it runs from shape to shape."""
+    """Put the bound ends of an arrow on the outline of the shape; without points it runs from shape
+    to shape."""
     bound = {
         end: _bind_target(els, el[f"{end}Binding"], f"{path}.{end}Binding")
         for end in ends
@@ -579,7 +600,8 @@ def _complete(
     el["style"] = _style(spec.get("style"), DEFAULT_STYLE, f"{path}.style")
     el.setdefault("angle", 0)
     el.setdefault("groupIds", [])
-    el.setdefault("seed", random.randint(1, 2**31 - 1))  # noqa: S311 (seed for the look, not a secret)
+    # seed for the look, not a secret
+    el.setdefault("seed", random.randint(1, 2**31 - 1))  # noqa: S311
     el.setdefault("z", z)
     if kind in SHAPES or kind == "arrow":
         label = _label(spec.get("label"), f"{path}.label")
@@ -673,7 +695,8 @@ def create(doc: Doc, specs: list, images: set[str]) -> Result:
     return result
 
 
-# --- Update -----------------------------------------------------------------------------------------------------
+# --- Update
+# --------------------------------------------------------------------------------------------------
 
 
 UPDATE_FIELDS = CREATE_FIELDS - {"type"}
@@ -745,8 +768,9 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
                 deleted.add(eid)
                 continue
             el["text"] = fields["text"] = text.replace("\r\n", "\n").replace("\r", "\n")
-        # New text or new font size: the bounding box follows from the font. Otherwise a changed fontSize alone would
-        # keep the old size, and a rendering limited to this element would cut off the text.
+        # New text or new font size: the bounding box follows from the font. Otherwise a changed
+        # fontSize alone would keep the old size, and a rendering limited to this element would cut
+        # off the text.
         if (
             old["type"] == "text"
             and ("text" in patch or "fontSize" in patch)
@@ -778,7 +802,8 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
         check(el, path)
         els[eid] = el
         changes[eid] = fields
-    # An arrow that is moved without its shapes loses its bindings (unless they are set again in the same call).
+    # An arrow that is moved without its shapes loses its bindings (unless they are set again in the
+    # same call).
     for eid in list(changes):
         el = els[eid]
         if el["type"] != "arrow" or eid not in changed_geometry:
@@ -791,8 +816,8 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
                 changes[eid][key] = None
                 unbound.append(
                     f"Arrow {eid}: {key} released because the arrow was moved without its shape "
-                    f"{b['elementId']} (to keep it, move the shape or set the binding again in the same "
-                    "call)."
+                    f"{b['elementId']} (to keep it, move the shape or set the binding again in the "
+                    "same call)."
                 )
     # Newly set bindings: put the ends on the shape.
     for i, patch in enumerate(patches):
@@ -864,7 +889,8 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
     return result
 
 
-# --- Delete -----------------------------------------------------------------------------------------------------
+# --- Delete
+# --------------------------------------------------------------------------------------------------
 
 
 def delete(doc: Doc, ids: list) -> Result:
@@ -898,7 +924,8 @@ def _delete(target: Map, els: dict[str, dict], gone: set[str]) -> None:
         del target[eid]
 
 
-# --- Storage layout (same as the editor: toYMap, applyPatch) ----------------------------------------------------
+# --- Storage layout (same as the editor: toYMap, applyPatch)
+# ----------------------------------------------------
 
 
 def _ensure(doc: Doc) -> Map:

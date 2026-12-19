@@ -1,6 +1,6 @@
-"""Admin area: all workspaces with members and roles, all accounts, the admin log, and, without an SMTP server,
-reset links for accounts. For administrators only; every other account gets 403, a request without a session 401
-(require_admin)."""
+"""Admin area: all workspaces with members and roles, all accounts, the admin log, and, without an
+SMTP server, reset links for accounts. For administrators only; every other account gets 403, a
+request without a session 401 (require_admin)."""
 
 import logging
 import uuid
@@ -50,7 +50,8 @@ def admin_account_json(a: Account) -> dict:
 
 
 def tool_title(tool: Tool) -> dict[str, str]:
-    """The display name of a tool per language, as GET /api/tools gives it; its name for a tool without pages."""
+    """The display name of a tool per language, as GET /api/tools gives it; its name for a tool
+    without pages."""
     return (
         dict(tool.interface.title)
         if tool.interface is not None and tool.interface.title
@@ -60,10 +61,10 @@ def tool_title(tool: Tool) -> dict[str, str]:
 
 @router.get("/workspaces")
 def list_all_workspaces(request: Request, db: Db, admin: Admin) -> dict:
-    """List every workspace of the instance with its members and their roles, including workspaces the admin is
-    not a member of. Per tool that holds content, the number of its items: in the field the tool names
-    ("<item>Count") and in `counts`, with the name and the display name of the tool, so that the web interface names
-    the items of every tool without knowing what they are."""
+    """List every workspace of the instance with its members and their roles, including workspaces
+    the admin is not a member of. Per tool that holds content, the number of its items: in the field
+    the tool names ("<item>Count") and in `counts`, with the name and the display name of the tool,
+    so that the web interface names the items of every tool without knowing what they are."""
     # per tool its field and the number of its items per workspace (manypens.core.registry.Content)
     counts = request.app.state.registry.tool_counts(db)
     rows = db.scalars(select(Workspace).order_by(Workspace.name, Workspace.created_at)).all()
@@ -120,11 +121,12 @@ class AccountPatch(BaseModel):
 async def set_disabled(
     account_id: uuid.UUID, body: AccountPatch, request: Request, db: Db, admin: Admin
 ) -> dict:
-    """Disable or enable an account. Disabled: all sessions are deleted, its realtime connections end at once, and
-    login is rejected. Administrators cannot disable themselves, so there is always an administrator left.
+    """Disable or enable an account. Disabled: all sessions are deleted, its realtime connections
+    end at once, and login is rejected. Administrators cannot disable themselves, so there is always
+    an administrator left.
 
-    The database work runs in the thread pool (it may wait for the write lock, see manypens.core.db), the connections
-    are closed from the event loop after the commit."""
+    The database work runs in the thread pool (it may wait for the write lock, see
+    manypens.core.db), the connections are closed from the event loop after the commit."""
 
     def store() -> tuple[Account, list[str], list[str], bool]:
         account = db.get(Account, account_id)
@@ -138,7 +140,8 @@ async def set_disabled(
         connections: list[str] = []
         if body.disabled:
             db.execute(delete(Session).where(Session.account_id == account.id))
-            # Counted apart: the answer and the admin log name the access keys and the OAuth connections each.
+            # Counted apart: the answer and the admin log name the access keys and the OAuth
+            # connections each.
             keys = apikeys.revoke_keys_of(
                 db,
                 account.id,
@@ -176,7 +179,8 @@ async def set_disabled(
         emitter = request.app.state.events.emitter("core")
         target = events.ref(account.id, account.name)
         if body.disabled:
-            # An optional field is left out where it does not apply: revoked_connections only if there were any.
+            # An optional field is left out where it does not apply: revoked_connections only if
+            # there were any.
             extra = {"revoked_connections": len(connections)} if connections else {}
             await emitter.publish(
                 events.ACCOUNT_DISABLED,
@@ -206,15 +210,16 @@ async def set_disabled(
 
 @router.post("/accounts/{account_id}/reset-link", dependencies=[Depends(require_csrf)])
 def create_reset_link(account_id: uuid.UUID, request: Request, db: Db, admin: Admin) -> dict:
-    """Without an SMTP server: a password reset link for the account, for the administrator to pass on. It is the
-    same link as the one of the reset mail: valid for the same time, usable once, and it replaces older open links of
-    the account. A later request "forgot password" does not replace it (passwords.new_reset). The link is also
-    written to the log, with the id of the administrator who created it; the admin log keeps who created a link for
-    whom, without the link.
+    """Without an SMTP server: a password reset link for the account, for the administrator to pass
+    on. It is the same link as the one of the reset mail: valid for the same time, usable once, and
+    it replaces older open links of the account. A later request "forgot password" does not replace
+    it (passwords.new_reset). The link is also written to the log, with the id of the administrator
+    who created it; the admin log keeps who created a link for whom, without the link.
 
-    With an SMTP server this is refused (409 mail_configured): the person requests the link by mail themselves. A
-    disabled account gets no link (409 account_disabled), as in the reset by mail. With another authentication than
-    the password there are no reset links (409 password_sign_in_disabled, before anything else)."""
+    With an SMTP server this is refused (409 mail_configured): the person requests the link by mail
+    themselves. A disabled account gets no link (409 account_disabled), as in the reset by mail.
+    With another authentication than the password there are no reset links (409
+    password_sign_in_disabled, before anything else)."""
     require_password_sign_in(request)
     if smtp_configured(request.app.state.settings):
         raise error(409, "mail_configured")
@@ -227,7 +232,8 @@ def create_reset_link(account_id: uuid.UUID, request: Request, db: Db, admin: Ad
     db.commit()
     link = passwords.reset_link(request, token)
     log.warning(
-        "RESET LINK (created by an administrator, no SMTP server configured) by=%s account=%s link=%s",
+        "RESET LINK (created by an administrator, no SMTP server configured) by=%s account=%s "
+        "link=%s",
         admin.id,
         account.email,
         link,
@@ -240,9 +246,9 @@ def create_reset_link(account_id: uuid.UUID, request: Request, db: Db, admin: Ad
 
 @router.get("/actions")
 def list_admin_actions(request: Request, db: Db, admin: Admin) -> dict:
-    """The admin log, newest first (the newest LOG_ENTRIES entries): what administrators did to accounts and every
-    change of a role in a workspace (manypens.core.adminlog); `missedEntries`: the entries that could not be written
-    since the start of the server ({count, lastAt})."""
+    """The admin log, newest first (the newest LOG_ENTRIES entries): what administrators did to
+    accounts and every change of a role in a workspace (manypens.core.adminlog); `missedEntries`:
+    the entries that could not be written since the start of the server ({count, lastAt})."""
     rows = db.scalars(
         select(AdminAction)
         .order_by(AdminAction.created_at.desc(), AdminAction.id.desc())

@@ -1,16 +1,17 @@
 """API keys for MCP: owners create and revoke them in the workspace.
 
-- A key is bound to exactly one workspace and one role (editor or viewer), has an expiry date (1 to 365 days after
-  its creation), and can be revoked.
-- The plain text (`mp_` + 256 bits of randomness) is only in the response to the creation. Stored are its SHA-256
-  and the first characters for recognizing it (`prefix`).
+- A key is bound to exactly one workspace and one role (editor or viewer), has an expiry date (1 to
+  365 days after its creation), and can be revoked.
+- The plain text (`mp_` + 256 bits of randomness) is only in the response to the creation. Stored
+  are its SHA-256 and the first characters for recognizing it (`prefix`).
 - Only owners create, list, and revoke keys (Action.MANAGE).
 - `key_for_token` is the one place where the plain text of a key is checked (MCP).
 
-The OAuth connections of a workspace are rows of the same table (manypens.core.oauth, `resource` set): owners see them
-in the list of keys (`kind` "oauth", with the client and the host it gets its codes at) and revoke them the same way.
-They are revoked with the keys of their account when it is disabled or removed from the workspace; when the role of
-their account drops below the role of a connection; and when its password is reset.
+The OAuth connections of a workspace are rows of the same table (manypens.core.oauth, `resource`
+set): owners see them in the list of keys (`kind` "oauth", with the client and the host it gets its
+codes at) and revoke them the same way. They are revoked with the keys of their account when it is
+disabled or removed from the workspace; when the role of their account drops below the role of a
+connection; and when its password is reset.
 """
 
 import uuid
@@ -83,16 +84,17 @@ def is_connection(key: ApiKey) -> bool:
 
 
 def key_json(key: ApiKey, db: DbSession) -> dict:
-    """A key as the owners of its workspace see it. An OAuth connection also has the name of its client (`client`,
-    as the client gave it) and the host its client gets its codes at (`redirectHost`); `createdBy` is the person who
-    connected it."""
+    """A key as the owners of its workspace see it. An OAuth connection also has the name of its
+    client (`client`, as the client gave it) and the host its client gets its codes at
+    (`redirectHost`); `createdBy` is the person who connected it."""
     return keys_json(db, [key])[0]
 
 
 def keys_json(db: DbSession, keys: Sequence[ApiKey]) -> list[dict]:
-    """The keys as key_json gives them. The names of their creators and the clients of the OAuth connections are
-    loaded with one query each, however many keys there are. Every key also says which agents it may act as
-    (`agentsAll`: every agent a person created; `agents`: the IDs of those granted by name)."""
+    """The keys as key_json gives them. The names of their creators and the clients of the OAuth
+    connections are loaded with one query each, however many keys there are. Every key also says
+    which agents it may act as (`agentsAll`: every agent a person created; `agents`: the IDs of
+    those granted by name)."""
     creators = account_names(db, (key.created_by for key in keys))
     grants = agents.keys_grants(db, keys)
     client_ids = {key.client_id for key in keys if key.client_id and is_connection(key)}
@@ -143,8 +145,8 @@ def redirect_host(uri: str) -> str:
 
 
 def redirect_hosts(client: OAuthClient | None) -> str | None:
-    """The hosts an OAuth client gets its codes at: of its redirect URIs, several separated by commas. None once the
-    client is removed."""
+    """The hosts an OAuth client gets its codes at: of its redirect URIs, several separated by
+    commas. None once the client is removed."""
     if client is None:
         return None
     hosts = sorted({redirect_host(u) for u in client.redirect_uris if isinstance(u, str)})
@@ -154,8 +156,8 @@ def redirect_hosts(client: OAuthClient | None) -> str | None:
 def _active_of(
     account_id: uuid.UUID, workspace_id: uuid.UUID | None, connections: bool | None = False
 ):
-    """The valid rows the account created: access keys (`connections` False), OAuth connections (True), or both
-    (None)."""
+    """The valid rows the account created: access keys (`connections` False), OAuth connections
+    (True), or both (None)."""
     q = select(ApiKey).where(
         ApiKey.created_by == account_id, ApiKey.revoked_at.is_(None), ApiKey.expires_at > utcnow()
     )
@@ -167,17 +169,19 @@ def _active_of(
 def active_key_count(
     db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID | None = None
 ) -> int:
-    """Number of valid access keys the account created (in one workspace or everywhere), OAuth connections not
-    counted; the web client shows it before an account is disabled, removed, or demoted."""
+    """Number of valid access keys the account created (in one workspace or everywhere), OAuth
+    connections not counted; the web client shows it before an account is disabled, removed, or
+    demoted."""
     return db.scalar(_active_of(account_id, workspace_id).with_only_columns(func.count())) or 0
 
 
 def active_connections(
     db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID | None = None
 ) -> dict[str, int]:
-    """Number of valid OAuth connections the account approved (in one workspace or everywhere), per role of the
-    connection; the web client names them next to the access keys before an account is disabled or removed (which
-    revokes all of them) or demoted (which revokes those above the new role)."""
+    """Number of valid OAuth connections the account approved (in one workspace or everywhere), per
+    role of the connection; the web client names them next to the access keys before an account is
+    disabled or removed (which revokes all of them) or demoted (which revokes those above the new
+    role)."""
     counts = {str(role): 0 for role in KEY_ROLES}
     for key in db.scalars(_active_of(account_id, workspace_id, True)).all():
         counts[key.role] = counts.get(key.role, 0) + 1
@@ -185,9 +189,9 @@ def active_connections(
 
 
 class ActiveCounts:
-    """The valid access keys and OAuth connections of many accounts, counted by the database in one query, for the
-    lists that name them in every row (members of a workspace, accounts in the admin area): the same numbers as
-    active_key_count and active_connections, without a query per row."""
+    """The valid access keys and OAuth connections of many accounts, counted by the database in one
+    query, for the lists that name them in every row (members of a workspace, accounts in the admin
+    area): the same numbers as active_key_count and active_connections, without a query per row."""
 
     def __init__(self, rows: Sequence[tuple[uuid.UUID, uuid.UUID, str, bool, int]]) -> None:
         # (account, workspace) and (account, None) → [access keys, {role of a connection: number}]
@@ -220,8 +224,8 @@ class ActiveCounts:
 
 
 def active_counts(db: DbSession, workspace_ids: Sequence[uuid.UUID] | None = None) -> ActiveCounts:
-    """Count the valid access keys and OAuth connections of every account, per workspace and role, in the given
-    workspaces (None: in all)."""
+    """Count the valid access keys and OAuth connections of every account, per workspace and role,
+    in the given workspaces (None: in all)."""
     connection = ApiKey.resource.is_not(None)
     q = (
         select(ApiKey.created_by, ApiKey.workspace_id, ApiKey.role, connection, func.count())
@@ -237,23 +241,26 @@ def active_counts(db: DbSession, workspace_ids: Sequence[uuid.UUID] | None = Non
     return ActiveCounts([tuple(row) for row in db.execute(q).all()])
 
 
-# Entries the server writes into the action log itself carry codes instead of texts; the web client translates
-# them. Their tool is `core`, and `action` names what happened:
+# Entries the server writes into the action log itself carry codes instead of texts; the web client
+# translates them. Their tool is `core`, and `action` names what happened:
 REVOCATION = "key_revoked"
-# `message` of such an entry: why the key was revoked. The platform (actor `system`) revokes keys by a rule:
+# `message` of such an entry: why the key was revoked. The platform (actor `system`) revokes keys by
+# a rule:
 REASON_OWNER_ROLE_REMOVED = "owner_role_removed"
 REASON_REMOVED_FROM_WORKSPACE = "removed_from_workspace"
 REASON_ACCOUNT_DISABLED = "account_disabled"
-# An owner revokes a key by hand, or a person disconnects an OAuth connection: the actor is that account (`account`,
-# its ID, and its name at that time in `account_name`).
+# An owner revokes a key by hand, or a person disconnects an OAuth connection: the actor is that
+# account (`account`, its ID, and its name at that time in `account_name`).
 REASON_BY_HAND = "by_hand"
-# Only for OAuth connections (manypens.core.oauth). By the platform: the role of the account in the workspace is now
-# below the role of the connection; the password of the account was reset (a connection comes from a sign-in in the
-# browser, which a reset ends); a code or a refresh token of the connection was used a second time.
+# Only for OAuth connections (manypens.core.oauth). By the platform: the role of the account in the
+# workspace is now below the role of the connection; the password of the account was reset (a
+# connection comes from a sign-in in the browser, which a reset ends); a code or a refresh token of
+# the connection was used a second time.
 REASON_ROLE_LOWERED = "role_lowered"
 REASON_PASSWORD_RESET = "password_reset"  # noqa: S105  (a code of the log, not a password)
 REASON_TOKEN_REUSED = "token_reused"  # noqa: S105  (a code of the log, not a token)
-# The OAuth client revoked the connection itself (RFC 7009): the actor is the connection (`key`, its ID).
+# The OAuth client revoked the connection itself (RFC 7009): the actor is the connection (`key`, its
+# ID).
 REASON_BY_CLIENT = "by_client"
 
 
@@ -266,10 +273,10 @@ def revoke(
     actor_id: str | None = None,
     account_name: str | None = None,
 ) -> None:
-    """Revoke a key or a connection (the caller has locked it and knows it is not revoked yet) and record it in the
-    action log: the actor, the key it is about, and the code `reason` as its message, with `account_name` where the
-    reason names an account. Its sessions as agents end with it. The caller commits and afterward calls
-    `forget_agents`."""
+    """Revoke a key or a connection (the caller has locked it and knows it is not revoked yet) and
+    record it in the action log: the actor, the key it is about, and the code `reason` as its
+    message, with `account_name` where the reason names an account. Its sessions as agents end with
+    it. The caller commits and afterward calls `forget_agents`."""
     key.revoked_at = utcnow()
     agents.end_sessions(db, key_id=key.id)
     db.add(
@@ -301,10 +308,11 @@ def revoke_keys_of(
     *,
     connections: bool | None = None,
 ) -> list[str]:
-    """Revoke the valid keys and OAuth connections an account created (`connections`: False only the keys, True only
-    the connections). Used when the account is disabled or removed from the workspace (both), or is no longer an owner
-    there (the keys). Every revocation is recorded in the action log with the platform as its actor (`revoke`). The
-    caller commits and afterward calls `forget_agents` with the returned IDs."""
+    """Revoke the valid keys and OAuth connections an account created (`connections`: False only the
+    keys, True only the connections). Used when the account is disabled or removed from the
+    workspace (both), or is no longer an owner there (the keys). Every revocation is recorded in the
+    action log with the platform as its actor (`revoke`). The caller commits and afterward calls
+    `forget_agents` with the returned IDs."""
     ids = []
     for key in db.scalars(
         _active_of(account_id, workspace_id, connections).with_for_update()
@@ -317,8 +325,9 @@ def revoke_keys_of(
 def revoke_connections_above(
     db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID, role: Role
 ) -> list[str]:
-    """Revoke the valid OAuth connections of the account in the workspace whose role is above `role`, its new role
-    there (a connection never has more rights than its account). Recorded like revoke_keys_of."""
+    """Revoke the valid OAuth connections of the account in the workspace whose role is above
+    `role`, its new role there (a connection never has more rights than its account). Recorded like
+    revoke_keys_of."""
     ids = []
     for key in db.scalars(_active_of(account_id, workspace_id, True).with_for_update()).all():
         if RANK[Role(key.role)] > RANK[role]:
@@ -328,9 +337,10 @@ def revoke_connections_above(
 
 
 def forget_agents(tools, key_ids: list[str]) -> None:
-    """Agents of revoked keys disappear from every tool at once (as with a manual revocation); `tools` is the
-    registry of the application (manypens.core.registry.Registry), which tells every tool. Called in the event loop,
-    to which the hubs of the tools belong. Every agent the key acted as goes with it."""
+    """Agents of revoked keys disappear from every tool at once (as with a manual revocation);
+    `tools` is the registry of the application (manypens.core.registry.Registry), which tells every
+    tool. Called in the event loop, to which the hubs of the tools belong. Every agent the key acted
+    as goes with it."""
     for key_id in key_ids:
         tools.agent_gone(key_id, None)
 
@@ -374,9 +384,10 @@ def create_key(workspace_id: uuid.UUID, body: KeyIn, db: Db, me: Me) -> dict:
         raise error(422, "role_invalid")
     if not 1 <= body.expiresInDays <= MAX_DAYS:
         raise error(422, "expiry_invalid")
-    # Lock membership and account and check them again: a role change, a removal, and disabling an account lock
-    # the same rows. If one of them comes first, this request is rejected; if the creation comes first, the other
-    # request revokes the new key. Otherwise a key created at the same moment would survive.
+    # Lock membership and account and check them again: a role change, a removal, and disabling an
+    # account lock the same rows. If one of them comes first, this request is rejected; if the
+    # creation comes first, the other request revokes the new key. Otherwise a key created at the
+    # same moment would survive.
     member = db.get(Membership, (workspace_id, me.id), with_for_update=True, populate_existing=True)
     account = db.get(Account, me.id, with_for_update=True, populate_existing=True)
     if member is None or member.role != Role.OWNER or account is None or account.disabled:
@@ -401,9 +412,10 @@ def create_key(workspace_id: uuid.UUID, body: KeyIn, db: Db, me: Me) -> dict:
 def revoke_key(
     workspace_id: uuid.UUID, key_id: uuid.UUID, request: Request, db: Db, me: Me
 ) -> dict:
-    """Revocation: takes effect with the next call (MCP checks the key on every request); the agent disappears
-    from the participant lists of every tool at once instead of only after the idle timeout. The revocation is
-    recorded in the action log with the owner as its actor (once: revoking a revoked key again records nothing)."""
+    """Revocation: takes effect with the next call (MCP checks the key on every request); the agent
+    disappears from the participant lists of every tool at once instead of only after the idle
+    timeout. The revocation is recorded in the action log with the owner as its actor (once:
+    revoking a revoked key again records nothing)."""
     _owner(db, me, workspace_id)
     # Locked, so that of two concurrent revocations of the same key only one is recorded.
     key = db.get(ApiKey, key_id, with_for_update=True, populate_existing=True)
@@ -421,13 +433,14 @@ def revoke_key(
     db.commit()  # also ends the lock of a key that was revoked already
     tools = getattr(request.app.state, "registry", None)
     if tools is not None:
-        # This route runs in a worker thread, but the hubs of the tools belong to the event loop: hand the call over
-        # to the loop.
+        # This route runs in a worker thread, but the hubs of the tools belong to the event loop:
+        # hand the call over to the loop.
         from_thread.run_sync(tools.agent_gone, str(key.id), None)
     return key_json(key, db)
 
 
-# --- Action log --------------------------------------------------------------------------------------------------
+# --- Action log
+# --------------------------------------------------------------------------------------------------
 
 LOG_LIMIT = 500
 
@@ -443,9 +456,9 @@ def agent_log(
     agent: uuid.UUID | None = None,
     before: int | None = None,
 ) -> dict:
-    """Actions of the agents in the workspace, newest first, filtered by target, key, and agent (owners only).
-    Paginated: `before` is the smallest ID of the previous page. `agents` lists the agents of the workspace for the
-    filter, disabled ones too: their entries stay in the log."""
+    """Actions of the agents in the workspace, newest first, filtered by target, key, and agent
+    (owners only). Paginated: `before` is the smallest ID of the previous page. `agents` lists the
+    agents of the workspace for the filter, disabled ones too: their entries stay in the log."""
     _owner(db, me, workspace_id)
     q = select(AgentAction).where(AgentAction.workspace_id == workspace_id)
     if target is not None:
@@ -459,7 +472,8 @@ def agent_log(
     rows = db.scalars(q.order_by(AgentAction.id.desc()).limit(LOG_LIMIT + 1)).all()
     more = len(rows) > LOG_LIMIT
     rows = rows[:LOG_LIMIT]
-    # The current names of the targets in the workspace, by their id (manypens.core.registry.Content.names)
+    # The current names of the targets in the workspace, by their id
+    # (manypens.core.registry.Content.names)
     targets = request.app.state.registry.names(db, workspace_id)
     keys = db.scalars(
         select(ApiKey).where(ApiKey.workspace_id == workspace_id).order_by(ApiKey.created_at.desc())

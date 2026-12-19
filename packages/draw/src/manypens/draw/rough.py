@@ -1,10 +1,11 @@
 # Python port of rough.js 4.6.6 (MIT, Copyright (c) 2019 Preet Shihn), including the fill from
-# hachure-fill 0.5.2 (by the same author, MIT), and, for Math.sin and Math.cos, of V8 13.6 (src/base/ieee754.cc, which
-# V8 adapted from fdlibm of Sun Microsystems). Only the parts that web/draw/board/shapes.ts uses: rectangle, ellipse,
-# polygon, linearPath, and toPaths, with the fills solid, hachure, cross-hatch, and dots. The goal is the same output
-# as in the browser, character by character (tests/unit/test_rough_port.py against
-# tests/unit/fixtures/rough_paths.json). The order of the arithmetic steps and of the random draws follows the JS
-# source exactly; do not reorder.
+# hachure-fill 0.5.2 (by the same author, MIT), and, for Math.sin and Math.cos, of V8 13.6
+# (src/base/ieee754.cc, which V8 adapted from fdlibm of Sun Microsystems). Only the parts that
+# web/draw/board/shapes.ts uses: rectangle, ellipse, polygon, linearPath, and toPaths, with the
+# fills solid, hachure, cross-hatch, and dots. The goal is the same output as in the browser,
+# character by character (tests/unit/test_rough_port.py against
+# tests/unit/fixtures/rough_paths.json). The order of the arithmetic steps and of the random draws
+# follows the JS source exactly; do not reorder.
 #
 # MIT License
 #
@@ -28,8 +29,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-# Math.sin and Math.cos: the notice of src/base/ieee754.cc of V8 (the license of the V8 project is in
-# THIRD_PARTY_NOTICES.md of manypens-draw).
+# Math.sin and Math.cos: the notice of src/base/ieee754.cc of V8 (the license of the V8 project is
+# in THIRD_PARTY_NOTICES.md of manypens-draw).
 #
 # The following is adapted from fdlibm (http://www.netlib.org/fdlibm).
 #
@@ -80,7 +81,8 @@ DEFAULT_OPTIONS: dict = {
 }
 
 
-# --- JS semantics -------------------------------------------------------------------------------------------------
+# --- JS semantics
+# -------------------------------------------------------------------------------------------------
 
 
 def _imul(a: int, b: int) -> int:
@@ -94,9 +96,9 @@ def _int32(x: int) -> int:
 
 
 def mulberry32(seed: int) -> Callable[[], float]:
-    """The random source of seeded() in shapes.ts, which stands in for Math.random while an element is generated:
-    pass it to generate() as math_random, the same source to every call for one element. All intermediate values
-    modulo 2^32 (ToInt32/ToUint32 do not change the bits)."""
+    """The random source of seeded() in shapes.ts, which stands in for Math.random while an element
+    is generated: pass it to generate() as math_random, the same source to every call for one
+    element. All intermediate values modulo 2^32 (ToInt32/ToUint32 do not change the bits)."""
     state = [seed & _M32]
 
     def nxt() -> float:
@@ -110,7 +112,8 @@ def mulberry32(seed: int) -> Callable[[], float]:
 
 
 class Random:
-    """rough.js math.js: Lehmer generator on the seed of the options, Math.random (math_random) without a seed."""
+    """rough.js math.js: Lehmer generator on the seed of the options, Math.random (math_random)
+    without a seed."""
 
     def __init__(self, seed: int, math_random: Callable[[], float]) -> None:
         self.seed = _int32(int(seed))
@@ -166,18 +169,20 @@ def js_str(x: float) -> str:
     return sign + s
 
 
-# --- Math.sin / Math.cos as in V8 ----------------------------------------------------------------------------------
-# V8 (Node 24, V8 13.6) computes Math.sin/cos with its port of fdlibm (src/base/ieee754.cc). This section is a port
-# of that code; its notice (Sun Microsystems, the V8 project authors) is at the top of this file. The platform libm
-# that Python uses differs from it in the last digit. On arm64 the C++ compiler contracts a*b+c into one FMA
-# instruction; the reference output comes from Node on arm64, which is why _FMA is set. An x86-64 build without FMA
-# would correspond to _FMA = False. Chrome (glibc variant) and Firefox can differ in the last binary digit; that is
-# not visible.
+# --- Math.sin / Math.cos as in V8
+# ---------------------------------------------------------------------------------- V8 (Node 24, V8
+# 13.6) computes Math.sin/cos with its port of fdlibm (src/base/ieee754.cc). This section is a port
+# of that code; its notice (Sun Microsystems, the V8 project authors) is at the top of this file.
+# The platform libm that Python uses differs from it in the last digit. On arm64 the C++ compiler
+# contracts a*b+c into one FMA instruction; the reference output comes from Node on arm64, which is
+# why _FMA is set. An x86-64 build without FMA would correspond to _FMA = False. Chrome (glibc
+# variant) and Firefox can differ in the last binary digit; that is not visible.
 _FMA = True
 
 
 def _fma(a: float, b: float, c: float) -> float:
-    """a*b+c with a single rounding: exact product (Dekker) and correctly rounded sum (math.fsum)."""
+    """a*b+c with a single rounding: exact product (Dekker) and correctly rounded sum
+    (math.fsum)."""
     if not _FMA:
         return a * b + c
     p = a * b
@@ -339,7 +344,8 @@ def js_cos(x: float) -> float:
     ]
 
 
-# --- renderer.js: randomness -----------------------------------------------------------------------------------------
+# --- renderer.js: randomness
+# -----------------------------------------------------------------------------------------
 
 
 def _random(o: dict) -> float:
@@ -356,7 +362,8 @@ def _offset_opt(x: float, o: dict, gain: float = 1) -> float:
     return _offset(-x, x, o, gain)
 
 
-# --- renderer.js: lines and curves -----------------------------------------------------------------------------------
+# --- renderer.js: lines and curves
+# -----------------------------------------------------------------------------------
 
 
 def _op(op: str, *data: float) -> dict:
@@ -473,7 +480,8 @@ def linear_path(points: list, close: bool, o: dict) -> dict:
     return {"type": "path", "ops": []}
 
 
-# --- renderer.js: Ellipse --------------------------------------------------------------------------------------------
+# --- renderer.js: Ellipse
+# --------------------------------------------------------------------------------------------
 
 
 def _ellipse_params(width: float, height: float, o: dict) -> tuple[float, float, float]:
@@ -544,7 +552,8 @@ def _ellipse(x: float, y: float, w: float, h: float, o: dict) -> dict:
     return _ellipse_with_params(x, y, o, _ellipse_params(w, h, o))[1]
 
 
-# --- Fills -----------------------------------------------------------------------------------------------------------
+# --- Fills
+# --------------------------------------------------------------------------------------------------
 
 
 def solid_fill_polygon(polygons: list, o: dict) -> dict:
@@ -729,7 +738,8 @@ def pattern_fill_polygons(polygons: list, o: dict) -> dict:
     return _hachure_fill(polygons, o)
 
 
-# --- generator.js ----------------------------------------------------------------------------------------------------
+# --- generator.js
+# --------------------------------------------------------------------------------------------------
 
 
 def _rectangle(x: float, y: float, w: float, h: float, o: dict) -> list[dict]:
@@ -818,9 +828,10 @@ def _points(pts: list) -> list[list[float]]:
 def generate(
     kind: str, args: list, options: dict, math_random: Callable[[], float] | None = None
 ) -> list[dict]:
-    """Like gen.toPaths(gen[kind](...args, options)) in rough.js. math_random stands in for Math.random (a source of
-    numbers in [0, 1), e.g. mulberry32(seed) as in the browser; without one, an unseeded one). It travels in the
-    options of this call only, so calls with different sources may run at the same time."""
+    """Like gen.toPaths(gen[kind](...args, options)) in rough.js. math_random stands in for
+    Math.random (a source of numbers in [0, 1), e.g. mulberry32(seed) as in the browser; without
+    one, an unseeded one). It travels in the options of this call only, so calls with different
+    sources may run at the same time."""
     o = {**DEFAULT_OPTIONS, **options, "mathRandom": math_random or _pyrandom.random}
     o.pop("randomizer", None)
     if kind == "rectangle":

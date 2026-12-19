@@ -1,28 +1,29 @@
 """Presence in the realtime channel: names and pointers (Yjs awareness).
 
-Every participant of a board may send awareness, including viewers and guests with a read link. The server accepts
-nothing unchecked, though:
+Every participant of a board may send awareness, including viewers and guests with a read link. The
+server accepts nothing unchecked, though:
 
-- The server sets name, ID, and color from the connection (account or read link); whatever the client sends for
-  them is dropped. Nobody appears under someone else's name.
-- Only `pointer` is taken from the client ({x, y} in board units, finite, within the limit of the board) or null.
-  The limit comes from the tool that owns the board (Board(pointer_limit), manypens.core.realtime.Room); without
-  one it is POINTER_LIMIT.
+- The server sets name, ID, and color from the connection (account or read link); whatever the
+  client sends for them is dropped. Nobody appears under someone else's name.
+- Only `pointer` is taken from the client ({x, y} in board units, finite, within the limit of the
+  board) or null. The limit comes from the tool that owns the board (Board(pointer_limit),
+  manypens.core.realtime.Room); without one it is POINTER_LIMIT.
 - An awareness message may be at most AWARENESS_MAX_BYTES long; larger ones are dropped.
-- A client ID belongs to the connection that uses it first; IDs of other connections are ignored, so nobody
-  overwrites or removes the entry of someone else.
-- Exactly one ID per connection: the first one it uses (the editor has exactly one document and therefore one ID).
-  Every other ID of the same connection is ignored, even after the first one was removed, so nobody, not even with
-  read access, creates any number of pointers.
-- At most GROUP_MAX_ENTRIES entries per account and board; guests of a read link at most GUEST_MAX_PER_ADDRESS per
-  address and GUEST_MAX_PER_LINK in total (a single limit per link would hide the sixth guest of a large audience).
-  The limits also hold across many connections (several tabs of one person stay possible).
-- The server batches: it distributes the latest state of each participant at most 20 times per second in one
-  message. A new participant gets all entries at once; when a connection ends, its entries disappear for
-  everyone.
+- A client ID belongs to the connection that uses it first; IDs of other connections are ignored, so
+  nobody overwrites or removes the entry of someone else.
+- Exactly one ID per connection: the first one it uses (the editor has exactly one document and
+  therefore one ID). Every other ID of the same connection is ignored, even after the first one was
+  removed, so nobody, not even with read access, creates any number of pointers.
+- At most GROUP_MAX_ENTRIES entries per account and board; guests of a read link at most
+  GUEST_MAX_PER_ADDRESS per address and GUEST_MAX_PER_LINK in total (a single limit per link would
+  hide the sixth guest of a large audience). The limits also hold across many connections (several
+  tabs of one person stay possible).
+- The server batches: it distributes the latest state of each participant at most 20 times per
+  second in one message. A new participant gets all entries at once; when a connection ends, its
+  entries disappear for everyone.
 
-Message format (y-protocols/awareness): varUint 1 (awareness), varUint8Array(update);
-update = varUint count, per entry varUint clientID, varUint clock, varString JSON state ("null" = removed).
+Message format (y-protocols/awareness): varUint 1 (awareness), varUint8Array(update); update =
+varUint count, per entry varUint clientID, varUint clock, varString JSON state ("null" = removed).
 """
 
 from __future__ import annotations
@@ -42,13 +43,14 @@ GROUP_MAX_ENTRIES = 5  # per account (about 5 tabs of one person)
 GUEST_MAX_PER_ADDRESS = 20  # guests of one read link from the same address (an office behind NAT)
 GUEST_MAX_PER_LINK = 200  # guests of one read link in total
 FLUSH_INTERVAL_S = 0.05  # at most 20 distributions per second and board
-# Largest absolute pointer coordinate of a board whose tool sets no limit of its own: far beyond any drawing, and
-# small enough that a coordinate keeps its fractions as a float.
+# Largest absolute pointer coordinate of a board whose tool sets no limit of its own: far beyond any
+# drawing, and small enough that a coordinate keeps its fractions as a float.
 POINTER_LIMIT = 1e9
 MESSAGE_AWARENESS = 1
 
-# Colors for pointers and the participant list. Every identity (account or read link) has a usual color derived
-# from its checksum; on a board, Board.color assigns it only if it is free, otherwise the next free one.
+# Colors for pointers and the participant list. Every identity (account or read link) has a usual
+# color derived from its checksum; on a board, Board.color assigns it only if it is free, otherwise
+# the next free one.
 COLORS = (
     "#e03131",
     "#1971c2",
@@ -64,8 +66,8 @@ COLORS = (
 
 
 def agent_client_id(key_id: str) -> int:
-    """Fixed awareness client ID of an API key, above the IDs of the browsers (Yjs assigns 32 bits), so that it
-    never shadows the ID of an editor."""
+    """Fixed awareness client ID of an API key, above the IDs of the browsers (Yjs assigns 32 bits),
+    so that it never shadows the ID of an editor."""
     return (1 << 32) + int(hashlib.sha256(key_id.encode()).hexdigest()[:8], 16)
 
 
@@ -174,8 +176,8 @@ def _pointer(value, limit: float) -> dict | None:
 def sanitize(
     raw: str, who: Identity, color: str | None = None, pointer_limit: float = POINTER_LIMIT
 ) -> str:
-    """State sent by the client → state the server distributes (color: the one assigned on the board; pointer_limit:
-    the largest absolute coordinate of a pointer on it)."""
+    """State sent by the client → state the server distributes (color: the one assigned on the
+    board; pointer_limit: the largest absolute coordinate of a pointer on it)."""
     if raw == "null":
         return "null"
     try:
@@ -198,16 +200,17 @@ def _uncount(counts: collections.Counter[str], key: str) -> int:
 
 
 class Board:
-    """Awareness of a board: accept, batch, distribute. A pointer beyond ±pointer_limit (board units) on either axis is
-    dropped: the tool of the board sets the limit of its coordinates."""
+    """Awareness of a board: accept, batch, distribute. A pointer beyond ±pointer_limit (board
+    units) on either axis is dropped: the tool of the board sets the limit of its coordinates."""
 
     def __init__(self, pointer_limit: float = POINTER_LIMIT) -> None:
         self.pointer_limit = pointer_limit
         self.p = Presence()
         self.owned: dict[int, int] = {}  # id(connection) → its only client ID
-        # id(connection) → its group (account, or read link with address) and read link (guests). Kept per connection,
-        # not per client ID: a client ID that one connection removed may be taken by a connection of another account,
-        # and each connection has to give back what it was counted for
+        # id(connection) → its group (account, or read link with address) and read link (guests).
+        # Kept per connection, not per client ID: a client ID that one connection removed may be
+        # taken by a connection of another account, and each connection has to give back what it was
+        # counted for
         self.groups: dict[int, str] = {}
         self.outers: dict[int, str] = {}
         self.people: dict[
@@ -216,8 +219,8 @@ class Board:
         self.colors: dict[
             str, str
         ] = {}  # person → their color on this board, as long as they have an entry
-        # How many client IDs each group, read link, and person has in the maps above, so that a new entry is
-        # counted in constant time, however many guests a board has
+        # How many client IDs each group, read link, and person has in the maps above, so that a new
+        # entry is counted in constant time, however many guests a board has
         self.group_counts: collections.Counter[str] = collections.Counter()
         self.outer_counts: collections.Counter[str] = collections.Counter()
         self.person_counts: collections.Counter[str] = collections.Counter()
@@ -226,9 +229,9 @@ class Board:
         )  # color → people who have it
 
     def color(self, who: Identity) -> str:
-        """Color of the person on this board: the own color of an agent; otherwise their usual one if it is free,
-        otherwise the next free one of the palette; if all are taken, the usual one. It stays as long as the person
-        has an entry (several windows: one color)."""
+        """Color of the person on this board: the own color of an agent; otherwise their usual one
+        if it is free, otherwise the next free one of the palette; if all are taken, the usual one.
+        It stays as long as the person has an entry (several windows: one color)."""
         if who.own_color:
             return who.own_color
         if who.id in self.colors:
@@ -271,14 +274,18 @@ class Board:
                 continue  # client ID of another connection
             mine = self.owned.get(id(owner))
             if mine is not None and mine != cid:
-                continue  # another client ID of the same connection, even after the first one was removed
+                # another client ID of the same connection, even after the first one was removed
+                continue
             if mine is None:
                 if raw == "null":
-                    continue  # removal of an unknown entry: browsers relay the removals of other clients
+                    # removal of an unknown entry: browsers relay the removals of other clients
+                    continue
                 if self.group_count(who.limit_key) >= who.max_entries or (
                     who.outer and self.outer_count(who.outer) >= who.outer_max
                 ):
-                    continue  # too many pointers of this account or these guests; once there is room, the next counts
+                    # too many pointers of this account or these guests; once there is room, the
+                    # next counts
+                    continue
                 self.owned[id(owner)] = cid
                 self.groups[id(owner)] = who.limit_key
                 self.group_counts[who.limit_key] += 1
@@ -312,7 +319,8 @@ class Board:
         self.p.dirty.add(cid)
 
     def remove_agent(self, cid: int) -> bool:
-        """Agent without an action for AGENT_IDLE_S: mark its entry as removed. True: there was one."""
+        """Agent without an action for AGENT_IDLE_S: mark its entry as removed. True: there was
+        one."""
         current = self.p.entries.get(cid)
         if current is None or current.state == "null":
             return False
@@ -336,9 +344,9 @@ class Board:
     def drop(self, owner) -> bool:
         """Mark the entry of a connection that left as removed. True: there was one.
 
-        A connection writes entries only through `receive`, and only under the one client ID it owns, so its entry
-        is found through that ID instead of going through all the entries of the board. The ID may meanwhile carry
-        the entry of an agent (put_agent): that one stays."""
+        A connection writes entries only through `receive`, and only under the one client ID it
+        owns, so its entry is found through that ID instead of going through all the entries of the
+        board. The ID may meanwhile carry the entry of an agent (put_agent): that one stays."""
         cid = self.owned.pop(id(owner), None)
         if cid is None:
             return False
@@ -367,7 +375,8 @@ class Board:
 
 
 async def send_all(clients, make) -> None:
-    """`make(client)` → message or None; send to everyone and ignore errors of single connections."""
+    """`make(client)` → message or None; send to everyone and ignore errors of single
+    connections."""
     for client in list(clients):
         message = make(client)
         if message is not None:

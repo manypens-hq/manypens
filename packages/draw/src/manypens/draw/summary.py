@@ -1,9 +1,10 @@
 """Short description of a board as text.
 
-Gives the number of elements per type, the texts of all labeled shapes and text elements, and every arrow connection
-between two shapes as "label A" → "label B" (with the arrow's label in parentheses). Shapes without a label appear
-with their type and the first characters of their id. A list with more than 200 entries, or a description that would
-grow beyond 8,000 characters, is cut short and says "truncated: n more …". The numbers per type are always complete.
+Gives the number of elements per type, the texts of all labeled shapes and text elements, and every
+arrow connection between two shapes as "label A" → "label B" (with the arrow's label in
+parentheses). Shapes without a label appear with their type and the first characters of their id. A
+list with more than 200 entries, or a description that would grow beyond 8,000 characters, is cut
+short and says "truncated: n more …". The numbers per type are always complete.
 """
 
 from __future__ import annotations
@@ -106,7 +107,7 @@ def describe(board_name: str, elements: list[dict]) -> str:
             truncated = True
     if truncated:
         out.append(
-            f"Note: this description is truncated (at most {MAX_ITEMS} entries per list and {MAX_CHARS} "
-            "characters); the data in the manypens-board/v1 format is complete."
+            f"Note: this description is truncated (at most {MAX_ITEMS} entries per list and "
+            f"{MAX_CHARS} characters); the data in the manypens-board/v1 format is complete."
         )
     return "\n".join(out)
