@@ -254,9 +254,8 @@ if selected lint; then
         run uv run --no-sync ruff check .
         run uv run --no-sync ruff format --check .
         run uv run --no-sync ruff check --extend-select S --ignore "$SOURCE_LINT_IGNORES" \
-            --line-length "$SOURCE_LINE_LENGTH" "${SOURCE_LINT_PATHS[@]}"
-        run uv run --no-sync ruff check "${STRICT_SRC_PATHS[@]}"
-        run uv run --no-sync ruff format --check "${STRICT_SRC_PATHS[@]}"
+            "${SOURCE_LINT_PATHS[@]}"
+        run uv run --no-sync ruff format --check "${SOURCE_LINT_PATHS[@]}"
         run uv run --no-sync ruff check --extend-select S "${SECURITY_LINT_PATHS[@]}"
         run uv run --no-sync ruff check --extend-select S --ignore "$SECURITY_TEST_IGNORES" \
             "${SECURITY_LINT_TEST_PATHS[@]}"

@@ -1,45 +1,50 @@
 """Database connection (SQLAlchemy 2) for PostgreSQL and SQLite.
 
-Both databases run the same code. Where the code relies on locks it uses `with_for_update()`, which means the same
-on both: the rows read with it, and everything read after it in the same transaction, stay as they are until the
-commit or rollback; a concurrent transaction that wants the same lock waits.
+Both databases run the same code. Where the code relies on locks it uses `with_for_update()`, which
+means the same on both: the rows read with it, and everything read after it in the same transaction,
+stay as they are until the commit or rollback; a concurrent transaction that wants the same lock
+waits.
 
-PostgreSQL: unchanged defaults (READ COMMITTED); `with_for_update()` is `SELECT ... FOR UPDATE`. The database has
-to have the encoding UTF8: every new connection checks it before anything else, also before SQLAlchemy asks for the
-version of the server (which fails with a TypeError under SQL_ASCII), and a database with another encoding is refused
-with a ConfigError that says how to create one with UTF8. With LATIN1, for example, everything would work until
-someone stores a character outside it.
+PostgreSQL: unchanged defaults (READ COMMITTED); `with_for_update()` is `SELECT ... FOR UPDATE`. The
+database has to have the encoding UTF8: every new connection checks it before anything else, also
+before SQLAlchemy asks for the version of the server (which fails with a TypeError under SQL_ASCII),
+and a database with another encoding is refused with a ConfigError that says how to create one with
+UTF8. With LATIN1, for example, everything would work until someone stores a character outside it.
 
-SQLite (WAL mode) locks the whole database for writing, and a transaction that has read first cannot reliably become
-a writer later: if another connection has committed in the meantime, SQLite refuses at once with SQLITE_BUSY, and the
-busy timeout does not help. So the engine takes over the transaction control of the sqlite3 driver and behaves like
-PostgreSQL's READ COMMITTED with row locks:
+SQLite (WAL mode) locks the whole database for writing, and a transaction that has read first cannot
+reliably become a writer later: if another connection has committed in the meantime, SQLite refuses
+at once with SQLITE_BUSY, and the busy timeout does not help. So the engine takes over the
+transaction control of the sqlite3 driver and behaves like PostgreSQL's READ COMMITTED with row
+locks:
 
-- A read outside a writing transaction runs on its own (autocommit) and sees the latest committed state. Readers
-  never wait for a writer and never block one.
+- A read outside a writing transaction runs on its own (autocommit) and sees the latest committed
+  state. Readers never wait for a writer and never block one.
 - The first writing statement of a transaction (INSERT, UPDATE, DELETE, DDL, SAVEPOINT) and every
-  `with_for_update()` read starts the transaction with BEGIN IMMEDIATE, which takes the write lock before anything is
-  read in it. Everything up to the commit then runs under that lock and sees the current state, so no transaction
-  ever writes on the basis of an outdated snapshot.
-- In the process, the write lock is a lock per database file that is taken before BEGIN IMMEDIATE and given back
-  right after COMMIT or ROLLBACK. Writers of the process queue there and take turns at once, instead of SQLite's busy
-  handler polling in growing steps. Other processes (migrations, a second tool) are kept out by SQLite's own lock and
-  the busy timeout. This needs a single application process per database file.
+  `with_for_update()` read starts the transaction with BEGIN IMMEDIATE, which takes the write lock
+  before anything is read in it. Everything up to the commit then runs under that lock and sees the
+  current state, so no transaction ever writes on the basis of an outdated snapshot.
+- In the process, the write lock is a lock per database file that is taken before BEGIN IMMEDIATE
+  and given back right after COMMIT or ROLLBACK. Writers of the process queue there and take turns
+  at once, instead of SQLite's busy handler polling in growing steps. Other processes (migrations, a
+  second tool) are kept out by SQLite's own lock and the busy timeout. This needs a single
+  application process per database file.
 
-Rules for code that writes: no `await` between the first write of a transaction and its commit (an endpoint that
-runs in the event loop would otherwise wait for a lock its own loop holds), and no slow work (password hashing,
-mail, image processing) inside a writing transaction unless it has to be there.
+Rules for code that writes: no `await` between the first write of a transaction and its commit (an
+endpoint that runs in the event loop would otherwise wait for a lock its own loop holds), and no
+slow work (password hashing, mail, image processing) inside a writing transaction unless it has to
+be there.
 
-Async endpoints access the database only in the thread pool (`run_in_threadpool`), reads included: a writer that
-waits for the lock in the event loop stops the whole process meanwhile, the realtime channel of every board too.
-The parts that need the event loop (closing connections of the realtime channel) run there after the commit.
+Async endpoints access the database only in the thread pool (`run_in_threadpool`), reads included: a
+writer that waits for the lock in the event loop stops the whole process meanwhile, the realtime
+channel of every board too. The parts that need the event loop (closing connections of the realtime
+channel) run there after the commit.
 
 Two consequences of the transaction control on SQLite, neither of which the product runs into today:
-- VACUUM cannot run in a transaction, and every statement on a connection of this engine runs in one. It works only
-  on a connection with `execution_options(isolation_level="AUTOCOMMIT")`.
-- A thread that holds a writing session and writes with a second session at the same time waits for its own write
-  lock until the busy timeout (SQLITE_BUSY_TIMEOUT_MS) and then fails with "database is locked". One writing session
-  per thread at a time.
+- VACUUM cannot run in a transaction, and every statement on a connection of this engine runs in
+  one. It works only on a connection with `execution_options(isolation_level="AUTOCOMMIT")`.
+- A thread that holds a writing session and writes with a second session at the same time waits for
+  its own write lock until the busy timeout (SQLITE_BUSY_TIMEOUT_MS) and then fails with "database
+  is locked". One writing session per thread at a time.
 """
 
 import contextlib
@@ -63,17 +68,20 @@ class Base(DeclarativeBase):
     pass
 
 
-# How long a writer waits for the write lock, in the process and at SQLite. Writing transactions are short (a few
-# milliseconds; passwords are hashed before the lock is taken). 10 s leave room for a slow disk, a busy machine, and
-# many writers in a queue; a writer that waits longer fails with "database is locked" instead of waiting forever.
+# How long a writer waits for the write lock, in the process and at SQLite. Writing transactions are
+# short (a few milliseconds; passwords are hashed before the lock is taken). 10 s leave room for a
+# slow disk, a busy machine, and many writers in a queue; a writer that waits longer fails with
+# "database is locked" instead of waiting forever.
 SQLITE_BUSY_TIMEOUT_MS = 10_000
 
 # Settings of every SQLite connection.
 # - WAL: readers and the one writer do not block each other.
-# - synchronous=NORMAL: in WAL mode the database stays consistent; after a crash of the operating system or a power
-#   failure the last transactions before it can be missing (an application crash loses nothing). FULL would add a
-#   sync of the disk to every commit, and the realtime channel commits every change of a board on its own.
-# - foreign_keys=ON: otherwise SQLite ignores foreign keys, and ON DELETE CASCADE / SET NULL have no effect.
+# - synchronous=NORMAL: in WAL mode the database stays consistent; after a crash of the operating
+#   system or a power failure the last transactions before it can be missing (an application crash
+#   loses nothing). FULL would add a sync of the disk to every commit, and the realtime channel
+#   commits every change of a board on its own.
+# - foreign_keys=ON: otherwise SQLite ignores foreign keys, and ON DELETE CASCADE / SET NULL have no
+#   effect.
 SQLITE_PRAGMAS = (
     f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}",
     "PRAGMA journal_mode = WAL",
@@ -81,15 +89,17 @@ SQLITE_PRAGMAS = (
     "PRAGMA foreign_keys = ON",
 )
 
-# Connections of the pool of the application, on both databases. A writer takes its connection before it waits: on
-# SQLite for the write lock (see begin_write), on PostgreSQL for a row or table lock another transaction holds. It keeps
-# the connection while it waits. With SQLAlchemy's default pool (5 + 10) fifteen waiting writers held every
-# connection, and a reader or the health check waited for one until a writer was done, although readers never wait
-# for those locks. So the pool holds a connection for every thread of the thread pool that runs synchronous endpoints
-# and `run_in_threadpool` (REQUEST_THREADS), plus the default overflow for connections held across an `await` in async
-# endpoints. POOL_SIZE is the default of the setting database_pool_size; at most POOL_SIZE + POOL_OVERFLOW connections
-# are open (the installation guide counts them for the max_connections of a PostgreSQL server). SQLite connections are
-# cheap: one open file each, the pragmas take a fraction of a millisecond.
+# Connections of the pool of the application, on both databases. A writer takes its connection
+# before it waits: on SQLite for the write lock (see begin_write), on PostgreSQL for a row or table
+# lock another transaction holds. It keeps the connection while it waits. With SQLAlchemy's default
+# pool (5 + 10) fifteen waiting writers held every connection, and a reader or the health check
+# waited for one until a writer was done, although readers never wait for those locks. So the pool
+# holds a connection for every thread of the thread pool that runs synchronous endpoints and
+# `run_in_threadpool` (REQUEST_THREADS), plus the default overflow for connections held across an
+# `await` in async endpoints. POOL_SIZE is the default of the setting database_pool_size; at most
+# POOL_SIZE + POOL_OVERFLOW connections are open (the installation guide counts them for the
+# max_connections of a PostgreSQL server). SQLite connections are cheap: one open file each, the
+# pragmas take a fraction of a millisecond.
 POOL_SIZE = REQUEST_THREADS
 POOL_OVERFLOW = 10
 
@@ -105,11 +115,13 @@ def is_sqlite(url: str) -> bool:
 def make_engine(url: str, *, pool_size: int = POOL_SIZE, **kwargs: Any) -> Engine:
     """Engine for the database URL, set up as described in the docstring of this module.
 
-    A database with a pool of connections (PostgreSQL, an SQLite database file) gets `pool_size` connections in it and
-    POOL_OVERFLOW more when they are all taken, unless `kwargs` choose the pool themselves.
+    A database with a pool of connections (PostgreSQL, an SQLite database file) gets `pool_size`
+    connections in it and POOL_OVERFLOW more when they are all taken, unless `kwargs` choose the
+    pool themselves.
 
-    For an SQLite database file the directory is created if it does not exist yet (the default database lives in the
-    data directory, which a new installation does not have yet), and so is the file; both for their owner only."""
+    For an SQLite database file the directory is created if it does not exist yet (the default
+    database lives in the data directory, which a new installation does not have yet), and so is the
+    file; both for their owner only."""
     pooled = not is_sqlite(url) or _is_file_database(url)
     if pooled and not {"poolclass", "max_overflow"} & kwargs.keys():
         kwargs = {"pool_size": pool_size, "max_overflow": POOL_OVERFLOW, **kwargs}
@@ -123,14 +135,20 @@ def make_engine(url: str, *, pool_size: int = POOL_SIZE, **kwargs: Any) -> Engin
         try:
             private.make_dir(directory)
         except OSError as exc:
-            reason = "a file is in the way" if isinstance(exc, (FileExistsError, NotADirectoryError)) else exc.strerror
-            raise ConfigError(f"The directory of the SQLite database, {directory}, cannot be created "
-                              f"({reason})") from None
-        # A new database file is created here, for its owner only: SQLite would create it with the umask of the
-        # process (usually readable by everyone) and gives its write-ahead log and shared memory file the mode of
-        # the database file. A file that cannot be created is reported by the first connection, as before.
-        # A symbolic link whose target is missing is followed to that target (also along a chain of links): SQLite
-        # would create the target, and creating a file at the link itself fails, since the link is there already.
+            reason = (
+                "a file is in the way"
+                if isinstance(exc, (FileExistsError, NotADirectoryError))
+                else exc.strerror
+            )
+            raise ConfigError(
+                f"The directory of the SQLite database, {directory}, cannot be created ({reason})"
+            ) from None
+        # A new database file is created here, for its owner only: SQLite would create it with the
+        # umask of the process (usually readable by everyone) and gives its write-ahead log and
+        # shared memory file the mode of the database file. A file that cannot be created is
+        # reported by the first connection, as before. A symbolic link whose target is missing is
+        # followed to that target (also along a chain of links): SQLite would create the target, and
+        # creating a file at the link itself fails, since the link is there already.
         with contextlib.suppress(OSError):
             private.make_file(Path(os.path.realpath(database)))
     engine = sqlalchemy.create_engine(url, **kwargs)
@@ -143,8 +161,8 @@ SERVER_ENCODING = "UTF8"
 
 
 def _require_utf8(engine: Engine) -> None:
-    """Every new connection checks the encoding of the database first (see the module); the server reports it when
-    the connection is made, so the check costs no query."""
+    """Every new connection checks the encoding of the database first (see the module); the server
+    reports it when the connection is made, so the check costs no query."""
     database = engine.url.database
 
     def check(dbapi_connection: Any, _record: Any) -> None:
@@ -153,25 +171,35 @@ def _require_utf8(engine: Engine) -> None:
         if encoding is None or encoding.upper() == SERVER_ENCODING:
             return
         raise ConfigError(
-            f"The PostgreSQL database {database} has the encoding {encoding}; ManyPens needs {SERVER_ENCODING}, so "
-            f"that it can store every character. Create a database with it (CREATE DATABASE ... ENCODING 'UTF8' "
-            f"TEMPLATE template0, or createdb -E UTF8 -T template0) and use that one.")
+            f"The PostgreSQL database {database} has the encoding {encoding}; ManyPens needs "
+            f"{SERVER_ENCODING}, so that it can store every character. Create a database with it "
+            "(CREATE DATABASE ... ENCODING 'UTF8' TEMPLATE template0, or createdb -E UTF8 -T "
+            "template0) and use that one."
+        )
 
     # Before the first connect of SQLAlchemy, which asks for the version of the server
     event.listen(engine, "connect", check, insert=True)
 
 
 def _is_file_database(url: str) -> bool:
-    """Whether SQLAlchemy gives the SQLite database a pool of connections (QueuePool): a database file, not one in
-    memory (that gets one connection per thread)."""
+    """Whether SQLAlchemy gives the SQLite database a pool of connections (QueuePool): a database
+    file, not one in memory (that gets one connection per thread)."""
     parsed = make_url(url)
-    return bool(parsed.database) and parsed.database != ":memory:" and parsed.query.get("mode") != "memory"
+    return (
+        bool(parsed.database)
+        and parsed.database != ":memory:"
+        and parsed.query.get("mode") != "memory"
+    )
 
 
 def write_lock(url: str) -> threading.Lock:
     """The write lock of the process for one SQLite database file."""
     database = make_url(url).database or ""
-    key = str(Path(database).resolve()) if database and database != ":memory:" else f"{url}#{id(object())}"
+    key = (
+        str(Path(database).resolve())
+        if database and database != ":memory:"
+        else f"{url}#{id(object())}"
+    )
     with _write_locks_guard:
         return _write_locks.setdefault(key, threading.Lock())
 
@@ -194,8 +222,8 @@ def _set_up_sqlite(engine: Engine) -> None:
 
     @event.listens_for(engine, "connect")
     def connect(dbapi_connection: sqlite3.Connection, _record) -> None:
-        # The driver must not start transactions by itself; this module does (see begin_write). COMMIT and ROLLBACK
-        # of the driver still work: they end a transaction that is open.
+        # The driver must not start transactions by itself; this module does (see begin_write).
+        # COMMIT and ROLLBACK of the driver still work: they end a transaction that is open.
         dbapi_connection.isolation_level = None
         for pragma in SQLITE_PRAGMAS:
             dbapi_connection.execute(pragma).close()
@@ -208,7 +236,9 @@ def _set_up_sqlite(engine: Engine) -> None:
         if dbapi_connection is None or dbapi_connection.in_transaction:
             return  # already in the writing transaction
         if not lock.acquire(timeout=timeout):
-            raise OperationalError("BEGIN IMMEDIATE", None, sqlite3.OperationalError("database is locked"))
+            raise OperationalError(
+                "BEGIN IMMEDIATE", None, sqlite3.OperationalError("database is locked")
+            )
         try:
             dbapi_connection.execute("BEGIN IMMEDIATE").close()
         except BaseException:
@@ -217,8 +247,8 @@ def _set_up_sqlite(engine: Engine) -> None:
         pooled.info[_HOLDS_WRITE_LOCK] = True
 
     def end(dbapi_connection: Any, info: dict, finish: str | None) -> None:
-        """Ends the writing transaction (commit, rollback, or nothing if the connection is gone) and gives the write
-        lock back."""
+        """Ends the writing transaction (commit, rollback, or nothing if the connection is gone) and
+        gives the write lock back."""
         if not info.pop(_HOLDS_WRITE_LOCK, False):
             return
         try:
@@ -245,7 +275,9 @@ def _set_up_sqlite(engine: Engine) -> None:
         end(conn.connection.dbapi_connection, conn.connection.info, "rollback")
 
     @event.listens_for(engine.pool, "reset")
-    def reset(dbapi_connection, record, _state) -> None:  # returned to the pool without commit or rollback
+    def reset(
+        dbapi_connection, record, _state
+    ) -> None:  # returned to the pool without commit or rollback
         end(dbapi_connection, record.info, "rollback")
 
     @event.listens_for(engine.pool, "invalidate")
@@ -258,10 +290,11 @@ def _set_up_sqlite(engine: Engine) -> None:
 
 
 def insert_ignore(db: Session, model: type[Base], **values: Any) -> None:
-    """Insert a row unless a row with the same key or unique value exists (INSERT ... ON CONFLICT DO NOTHING).
+    """Insert a row unless a row with the same key or unique value exists (INSERT ... ON CONFLICT DO
+    NOTHING).
 
-    Safe against a concurrent insert of the same row on both databases: PostgreSQL waits for the other transaction
-    and then does nothing, SQLite has only one writer at a time."""
+    Safe against a concurrent insert of the same row on both databases: PostgreSQL waits for the
+    other transaction and then does nothing, SQLite has only one writer at a time."""
     dialect = db.get_bind().dialect.name
     if dialect == "postgresql":
         from sqlalchemy.dialects.postgresql import insert

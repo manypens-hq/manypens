@@ -1,6 +1,7 @@
-"""Reader for the lib0 encoding of Yjs (variable-length integers, strings, and lib0 `readAny` values), as far as the
-realtime channels need it: for the updates of a document (manypens.draw.yupdate) and for awareness messages
-(manypens.core.presence). Anything that cannot be read raises Invalid.
+"""Reader for the lib0 encoding of Yjs (variable-length integers, strings, and lib0 `readAny`
+values), as far as the realtime channels need it: for the updates of a document
+(manypens.draw.yupdate) and for awareness messages (manypens.core.presence). Anything that cannot be
+read raises Invalid.
 """
 
 
@@ -41,7 +42,7 @@ class Reader:
     def take(self, n: int) -> bytes:
         if self.pos + n > len(self.data):
             raise Invalid("update too short")
-        out = self.data[self.pos:self.pos + n]
+        out = self.data[self.pos : self.pos + n]
         self.pos += n
         return out
 

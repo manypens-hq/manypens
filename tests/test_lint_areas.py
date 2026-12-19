@@ -2,7 +2,8 @@
 
 The browser tests in tests/e2e are carried-over code: linted and formatted as ruff-baseline.toml
 says, excluded from the stricter configuration in pyproject.toml. The sources of the packages are
-held to the stricter rules and to the security rules of ruff.
+formatted with ruff format and held to the stricter rules, its line length, and the security rules
+of ruff.
 """
 
 import subprocess
@@ -68,8 +69,9 @@ def test_an_unformatted_browser_test_fails_the_check(tmp_path: Path) -> None:
 
 SOURCE_STEP = (
     'run uv run --no-sync ruff check --extend-select S --ignore "$SOURCE_LINT_IGNORES" \\\n'
-    '            --line-length "$SOURCE_LINE_LENGTH" "${SOURCE_LINT_PATHS[@]}"'
+    '            "${SOURCE_LINT_PATHS[@]}"'
 )
+SOURCE_FORMAT_STEP = 'run uv run --no-sync ruff format --check "${SOURCE_LINT_PATHS[@]}"'
 
 
 def areas(name: str) -> list[str]:
@@ -97,8 +99,6 @@ def check_sources(cwd: Path) -> subprocess.CompletedProcess[str]:
             "S",
             "--ignore",
             *areas("SOURCE_LINT_IGNORES"),
-            "--line-length",
-            *areas("SOURCE_LINE_LENGTH"),
             *areas("SOURCE_LINT_PATHS"),
         ],
         cwd=cwd,
@@ -120,7 +120,7 @@ def test_the_sources_of_every_package_are_checked_with_the_strict_and_the_securi
     [
         ("import subprocess\n\nsubprocess.run('ls', shell=True)\n", "S602"),
         ("x = {}\nfound = 'a' in x.keys()\n", "SIM118"),
-        ("text = '" + "a" * 130 + "'\n", "E501"),
+        ("text = '" + "a" * 100 + "'\n", "E501"),
     ],
     ids=["a security finding", "a finding of the strict rules", "a line over the limit"],
 )
@@ -133,6 +133,43 @@ def test_a_finding_in_the_sources_fails_the_check(tmp_path: Path, code: str, rul
     r = check_sources(tmp_path)
     assert r.returncode == 1
     assert rule in r.stdout
-    source.write_text("text = '" + "a" * 100 + "'\nassert text\n", encoding="utf-8")
+    source.write_text("text = '" + "a" * 80 + "'\nassert text\n", encoding="utf-8")
     r = check_sources(tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def check_source_format(cwd: Path) -> subprocess.CompletedProcess[str]:
+    """The format check of the sources in the lint section, run in `cwd` with the configuration of
+    the repository."""
+    return subprocess.run(
+        [
+            str(RUFF),
+            "format",
+            "--check",
+            "--config",
+            str(ROOT / "pyproject.toml"),
+            *areas("SOURCE_LINT_PATHS"),
+        ],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_lint_section_checks_the_format_of_the_sources() -> None:
+    assert SOURCE_FORMAT_STEP in lint_section()
+
+
+def test_an_unformatted_source_fails_the_format_check(tmp_path: Path) -> None:
+    source = tmp_path / "packages" / "draw" / "src" / "example.py"
+    source.parent.mkdir(parents=True)
+    for package in ("core", "projects"):
+        (tmp_path / "packages" / package / "src").mkdir(parents=True)
+    source.write_text("def example( ):\n    return  1\n", encoding="utf-8")
+    r = check_source_format(tmp_path)
+    assert r.returncode == 1
+    assert "packages/draw/src/example.py" in r.stdout
+    source.write_text("def example():\n    return 1\n", encoding="utf-8")
+    r = check_source_format(tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr

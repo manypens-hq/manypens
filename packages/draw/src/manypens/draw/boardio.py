@@ -1,21 +1,23 @@
 """Import and export in the manypens-board/v1 format.
 
-Export: elements from the Yjs document of the board, cleaned the way the editor reads them, each one validated
-against the schema; images are embedded. Import: the whole file is validated against the schema, plus unique ids,
-every imageId present in `images`, and every image passed through the image validation. Only then is anything
-written, in one transaction: new ids, groups and bindings rewritten, images with a new imageId (SHA-256 of the
-re-encoded content). An error names the position as a JSON path; the board then stays unchanged.
+Export: elements from the Yjs document of the board, cleaned the way the editor reads them, each one
+validated against the schema; images are embedded. Import: the whole file is validated against the
+schema, plus unique ids, every imageId present in `images`, and every image passed through the image
+validation. Only then is anything written, in one transaction: new ids, groups and bindings
+rewritten, images with a new imageId (SHA-256 of the re-encoded content). An error names the
+position as a JSON path; the board then stays unchanged.
 
-Large imports: at most IMPORT_SLOTS imports run at a time in the process (a further one is refused at once with 503,
-code import_busy), and the slot is taken before the body is read, so that the bodies in memory are limited as well.
-The body is refused at the limit of the quota draw.import_bytes: at once if Content-Length announces more, otherwise as
-soon as more arrives; the same while it arrives for the document without the data of its embedded images (the
-quota draw.import_document_bytes); a body that stalls is ended after BODY_IDLE_S (BODY_TOTAL_S in all). Once parsed,
-the number of elements is compared with the board. Parsing, the check (exactly once per import), the images, and
-building the new elements in a copy of the board run in the thread pool, the elements reach the room in parts
-(Hub.add). The export reads and checks a copy of the board in a worker process of the MCP tools
-(manypens.draw.mcp_jobs), at most EXPORT_SLOTS at a time (export_busy): the event loop stays free for the realtime
-channel of every board.
+Large imports: at most IMPORT_SLOTS imports run at a time in the process (a further one is refused
+at once with 503, code import_busy), and the slot is taken before the body is read, so that the
+bodies in memory are limited as well. The body is refused at the limit of the quota
+draw.import_bytes: at once if Content-Length announces more, otherwise as soon as more arrives; the
+same while it arrives for the document without the data of its embedded images (the quota
+draw.import_document_bytes); a body that stalls is ended after BODY_IDLE_S (BODY_TOTAL_S in all).
+Once parsed, the number of elements is compared with the board. Parsing, the check (exactly once per
+import), the images, and building the new elements in a copy of the board run in the thread pool,
+the elements reach the room in parts (Hub.add). The export reads and checks a copy of the board in a
+worker process of the MCP tools (manypens.draw.mcp_jobs), at most EXPORT_SLOTS at a time
+(export_busy): the event loop stays free for the realtime channel of every board.
 """
 
 import asyncio
@@ -73,14 +75,20 @@ router = APIRouter(prefix="/api")
 
 FORMAT = "manypens-board/v1"
 # The defaults of the settings import_max_bytes (the whole file, its embedded images included) and
-# import_document_max_bytes (the file without the data of its images), the built-in values of the quotas
+# import_document_max_bytes (the file without the data of its images), the built-in values of the
+# quotas
 MAX_IMPORT_BYTES = Settings.model_fields["import_max_bytes"].default
 MAX_DOCUMENT_BYTES = Settings.model_fields["import_document_max_bytes"].default
 IMPORT_QUOTA = "draw.import_bytes"
 DOCUMENT_QUOTA = "draw.import_document_bytes"
 STYLE_KEYS = ("strokeColor", "fill", "strokeWidth", "strokeStyle", "opacity")
-DEFAULT_STYLE = {"strokeColor": "#1e1e1e", "fill": {"color": None, "pattern": "hachure"}, "strokeWidth": 2,
-                 "strokeStyle": "solid", "opacity": 1}
+DEFAULT_STYLE = {
+    "strokeColor": "#1e1e1e",
+    "fill": {"color": None, "pattern": "hachure"},
+    "strokeWidth": 2,
+    "strokeStyle": "solid",
+    "opacity": 1,
+}
 TWO_PI = 2 * math.pi
 
 
@@ -91,15 +99,15 @@ def validator() -> jsonschema.Draft202012Validator:
 
 @cache
 def element_validator() -> jsonschema.Draft202012Validator:
-    """The schema of one element, as written; its errors name the rules of the format (see element_valid for the
-    plain yes or no)."""
+    """The schema of one element, as written; its errors name the rules of the format (see
+    element_valid for the plain yes or no)."""
     s = schema()
     return jsonschema.Draft202012Validator({"$defs": s["$defs"], "$ref": "#/$defs/element"})
 
 
 def _inlined(node: Any, defs: dict, within: tuple[str, ...] = ()) -> Any:
-    """`node` with every reference to a definition replaced by the definition itself; a definition that refers to
-    itself (directly or through others) keeps its reference there."""
+    """`node` with every reference to a definition replaced by the definition itself; a definition
+    that refers to itself (directly or through others) keeps its reference there."""
     if isinstance(node, list):
         return [_inlined(item, defs, within) for item in node]
     if not isinstance(node, dict):
@@ -114,16 +122,17 @@ def _inlined(node: Any, defs: dict, within: tuple[str, ...] = ()) -> Any:
 
 @cache
 def _element_check() -> jsonschema.Draft202012Validator:
-    """The same rules as element_validator with the references written out in place. Looking up a reference is the
-    larger part of checking a plain element; without it an element is checked in about half the time."""
+    """The same rules as element_validator with the references written out in place. Looking up a
+    reference is the larger part of checking a plain element; without it an element is checked in
+    about half the time."""
     defs = schema()["$defs"]
     return jsonschema.Draft202012Validator({"$defs": defs, **_inlined(defs["element"], defs)})
 
 
 @dataclass(frozen=True)
 class _PointRule:
-    """What the schema asks of the points of one type of element: their number, the values of a point, and the
-    range of a coordinate and of the pressure."""
+    """What the schema asks of the points of one type of element: their number, the values of a
+    point, and the range of a coordinate and of the pressure."""
 
     fewest: int
     most: int
@@ -142,8 +151,13 @@ def _point_rules() -> dict[str, _PointRule]:
         point = defs[points["items"]["$ref"].removeprefix("#/$defs/")]
         values = len(point["prefixItems"])
         pressure = point["prefixItems"][2] if values > 2 else {"minimum": 0, "maximum": 0}
-        rules[kind] = _PointRule(points["minItems"], points["maxItems"], values, coordinate,
-                                 (pressure["minimum"], pressure["maximum"]))
+        rules[kind] = _PointRule(
+            points["minItems"],
+            points["maxItems"],
+            values,
+            coordinate,
+            (pressure["minimum"], pressure["maximum"]),
+        )
     return rules
 
 
@@ -151,10 +165,13 @@ _NUMBER = (int, float)  # what the schema counts as a number (bool is not one)
 
 
 def _valid_points(el: dict) -> bool:
-    """Whether the points of a line, an arrow, or a freehand stroke follow the schema, checked directly. False also
-    where it cannot tell (any other element, a value of an unusual type); then the schema decides."""
+    """Whether the points of a line, an arrow, or a freehand stroke follow the schema, checked
+    directly. False also where it cannot tell (any other element, a value of an unusual type); then
+    the schema decides."""
     kind = el.get("type")
-    rule = _point_rules().get(kind) if isinstance(kind, str) else None  # a stored type may be any value
+    rule = (
+        _point_rules().get(kind) if isinstance(kind, str) else None
+    )  # a stored type may be any value
     points = el.get("points")
     if rule is None or not isinstance(points, list) or not rule.fewest <= len(points) <= rule.most:
         return False
@@ -164,7 +181,11 @@ def _valid_points(el: dict) -> bool:
         if type(point) is not list or len(point) != rule.values:
             return False
         x, y = point[0], point[1]
-        if type(x) not in _NUMBER or type(y) not in _NUMBER or not (low <= x <= high and low <= y <= high):
+        if (
+            type(x) not in _NUMBER
+            or type(y) not in _NUMBER
+            or not (low <= x <= high and low <= y <= high)
+        ):
             return False
         if rule.values > 2 and (type(point[2]) not in _NUMBER or not least <= point[2] <= most):
             return False
@@ -172,25 +193,27 @@ def _valid_points(el: dict) -> bool:
 
 
 def element_valid(el: dict) -> bool:
-    """Whether `el` follows the schema of an element; the same answer as element_validator, in a fraction of the time
-    for long lists of points. Points that follow the schema (checked directly, a few microseconds each) are passed to
-    the schema with only the first two of them, so that the schema still checks the rest of the element and the
-    points its type may have. Checked one by one through the schema, a freehand stroke with 20,000 points takes
-    seconds."""
+    """Whether `el` follows the schema of an element; the same answer as element_validator, in a
+    fraction of the time for long lists of points. Points that follow the schema (checked directly,
+    a few microseconds each) are passed to the schema with only the first two of them, so that the
+    schema still checks the rest of the element and the points its type may have. Checked one by one
+    through the schema, a freehand stroke with 20,000 points takes seconds."""
     if _valid_points(el) and len(el["points"]) > 2:
         el = {**el, "points": el["points"][:2]}
     return _element_check().is_valid(el)
 
 
-# --- Errors with a position -------------------------------------------------------------------------------------
+# --- Errors with a position -----------------------------------------------------------------------
 
 
-MAX_DEPTH = 16  # deepest position in the format: $.elements[i].points[j][k] (level 5); more is never valid
+MAX_DEPTH = (
+    16  # deepest position in the format: $.elements[i].points[j][k] (level 5); more is never valid
+)
 
 
 def json_path(parts) -> str:
-    """JSON path for the message. Keys with characters other than letters, digits, _ and - are put in brackets so
-    that the position stays unambiguous (for example an unexpected image key)."""
+    """JSON path for the message. Keys with characters other than letters, digits, _ and - are put
+    in brackets so that the position stays unambiguous (for example an unexpected image key)."""
     out = "$"
     for p in parts:
         if isinstance(p, int):
@@ -203,8 +226,8 @@ def json_path(parts) -> str:
 
 
 def too_deep(value, limit: int = MAX_DEPTH) -> list | None:
-    """Path to the first position that is nested deeper than limit (without recursion, so that a deeply nested
-    file cannot exhaust the stack)."""
+    """Path to the first position that is nested deeper than limit (without recursion, so that a
+    deeply nested file cannot exhaust the stack)."""
     stack = [(value, [])]
     while stack:
         v, path = stack.pop()
@@ -218,8 +241,8 @@ def too_deep(value, limit: int = MAX_DEPTH) -> list | None:
 
 
 def import_error(path: str, kind: str, field: str = "", limit: int | None = None) -> HTTPException:
-    """422 with the position and the kind of the error; the web client translates `kind` (the messages of the
-    schema validator are not passed on)."""
+    """422 with the position and the kind of the error; the web client translates `kind` (the
+    messages of the schema validator are not passed on)."""
     detail = {"code": "import_invalid", "path": path, "kind": kind, "field": field}
     if limit is not None:
         detail["limit"] = limit
@@ -242,10 +265,14 @@ def _limit_of(el: dict, path: tuple) -> int | None:
 
 
 def deepest_error(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
-    """For oneOf/anyOf (element types) take the error of the matching branch, not "matches no type"."""
+    """For oneOf/anyOf (element types) take the error of the matching branch, not "matches no
+    type"."""
     while error.context:
-        same_type = [e for e in error.context
-                     if not (e.validator in ("const", "enum") and list(e.relative_path) == ["type"])]
+        same_type = [
+            e
+            for e in error.context
+            if not (e.validator in ("const", "enum") and list(e.relative_path) == ["type"])
+        ]
         error = max(same_type or error.context, key=lambda e: len(e.absolute_path))
     return error
 
@@ -272,11 +299,12 @@ def schema_error(error: jsonschema.ValidationError) -> HTTPException:
     return import_error(json_path(parts), kind, field)
 
 
-# --- Export -----------------------------------------------------------------------------------------------------
+# --- Export ---------------------------------------------------------------------------------------
 
 
 def _color(value) -> str | None:
-    """A color of the format, in lower case (#ABCDEF is the color #abcdef); None for anything else."""
+    """A color of the format, in lower case (#ABCDEF is the color #abcdef); None for anything
+    else."""
     if not isinstance(value, str):
         return None
     color = value.lower()
@@ -284,7 +312,8 @@ def _color(value) -> str | None:
 
 
 def _style(raw) -> dict:
-    """Like cleanStyle in the editor: every value the schema allows is kept, any other falls back to the default."""
+    """Like cleanStyle in the editor: every value the schema allows is kept, any other falls back to
+    the default."""
     allowed = style_values()
     v = raw if isinstance(raw, dict) else {}
     fill = v.get("fill") if isinstance(v.get("fill"), dict) else {}
@@ -296,11 +325,17 @@ def _style(raw) -> dict:
     opacity = v.get("opacity")
     return {
         "strokeColor": _color(v.get("strokeColor")) or default["strokeColor"],
-        "fill": {"color": _color(fill.get("color")),
-                 "pattern": one_of(fill.get("pattern"), allowed.fill_patterns, default["fill"]["pattern"])},
+        "fill": {
+            "color": _color(fill.get("color")),
+            "pattern": one_of(
+                fill.get("pattern"), allowed.fill_patterns, default["fill"]["pattern"]
+            ),
+        },
         "strokeWidth": one_of(v.get("strokeWidth"), allowed.stroke_widths, default["strokeWidth"]),
         "strokeStyle": one_of(v.get("strokeStyle"), allowed.stroke_styles, default["strokeStyle"]),
-        "opacity": opacity if finite_number(opacity) and limits().opacity.ok(opacity) else default["opacity"],
+        "opacity": opacity
+        if finite_number(opacity) and limits().opacity.ok(opacity)
+        else default["opacity"],
     }
 
 
@@ -313,8 +348,9 @@ LEADING_FIELDS = ("id", "type")
 
 
 def _in_order(value: Any) -> Any:
-    """`value` with the keys of every object in it in the order of their names. The board keeps the fields of an
-    element in no fixed order (it may differ after a restart), and an export of an unchanged board stays the same."""
+    """`value` with the keys of every object in it in the order of their names. The board keeps the
+    fields of an element in no fixed order (it may differ after a restart), and an export of an
+    unchanged board stays the same."""
     if isinstance(value, dict):
         return {key: _in_order(value[key]) for key in sorted(value)}
     if isinstance(value, list):
@@ -323,8 +359,9 @@ def _in_order(value: Any) -> Any:
 
 
 def clean_element(raw: dict, element_id: str) -> dict:
-    """An element as the export writes it: with its ID, the complete style, whole numbers as integers, and its fields
-    in a fixed order (id and type first, then the others by name). Whether it is valid is checked afterwards."""
+    """An element as the export writes it: with its ID, the complete style, whole numbers as
+    integers, and its fields in a fixed order (id and type first, then the others by name). Whether
+    it is valid is checked afterwards."""
     el = _cleaned(raw, element_id)
     ordered = _in_order(el)
     return {**{key: ordered[key] for key in LEADING_FIELDS if key in ordered}, **ordered}
@@ -346,14 +383,15 @@ def _cleaned(raw: dict, element_id: str) -> dict:
 
 
 def export_elements(doc: Doc) -> tuple[list[dict], int]:
-    """Valid elements of the document sorted by layer, and the number of skipped ones. Whatever violates the schema
-    (stored before the limits existed, or written by another client) is left out of the export; the web client
-    reports the number."""
+    """Valid elements of the document sorted by layer, and the number of skipped ones. Whatever
+    violates the schema (stored before the limits existed, or written by another client) is left out
+    of the export; the web client reports the number."""
     return clean_raw(raw_elements(doc))
 
 
 def raw_elements(doc: Doc) -> dict:
-    """The elements of the document as Python values, unchecked (fast; they are checked outside the event loop)."""
+    """The elements of the document as Python values, unchecked (fast; they are checked outside the
+    event loop)."""
     return doc.get("elements", type=Map).to_py() if "elements" in doc else {}
 
 
@@ -366,7 +404,8 @@ def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
             skipped += 1
             continue
         el = clean_element(raw, element_id)
-        # violations() also refuses non-finite numbers, which the schema validator would accept as numbers
+        # violations() also refuses non-finite numbers, which the schema validator would accept as
+        # numbers
         if not violations(el) and element_valid(el):
             out.append(el)
         else:
@@ -380,13 +419,19 @@ def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
     return sorted(out, key=lambda el: (el["z"], el["id"])), skipped
 
 
-def export_document(request: Request, db: Db, board: Board, elements: list[dict]) -> tuple[dict, int]:
-    """The file and the number of image elements left out because their image is missing or too large."""
+def export_document(
+    request: Request, db: Db, board: Board, elements: list[dict]
+) -> tuple[dict, int]:
+    """The file and the number of image elements left out because their image is missing or too
+    large."""
     wanted = {el["imageId"] for el in elements if el["type"] == "image"}
     embedded = {}
     if wanted:
-        rows = db.scalars(select(Image).join(BoardImage, BoardImage.image_id == Image.id)
-                          .where(BoardImage.board_id == board.id, Image.id.in_(wanted))).all()
+        rows = db.scalars(
+            select(Image)
+            .join(BoardImage, BoardImage.image_id == Image.id)
+            .where(BoardImage.board_id == board.id, Image.id.in_(wanted))
+        ).all()
         lim = limits()
         for image in rows:
             if max(image.width, image.height) > lim.image_side:
@@ -396,10 +441,14 @@ def export_document(request: Request, db: Db, board: Board, elements: list[dict]
                 data = base64.b64encode(content).decode("ascii")
                 if len(data) > lim.image_base64_length:
                     continue
-                embedded[image.id] = {"mimeType": image.mime_type, "width": image.width, "height": image.height,
-                                      "data": data}
-    # Nobody can see an image element without an image in the board; without an embedded image the file would be
-    # invalid
+                embedded[image.id] = {
+                    "mimeType": image.mime_type,
+                    "width": image.width,
+                    "height": image.height,
+                    "data": data,
+                }
+    # Nobody can see an image element without an image in the board; without an embedded image the
+    # file would be invalid
     kept = [el for el in elements if el["type"] != "image" or el["imageId"] in embedded]
     doc = {"format": FORMAT, "name": board.name, "elements": kept}
     if embedded:
@@ -408,21 +457,24 @@ def export_document(request: Request, db: Db, board: Board, elements: list[dict]
 
 
 SKIPPED_HEADER = "X-Manypens-Skipped"
-# The name of a board imported from a file whose name is made only of controls of the text direction (see
-# import_new_board)
+# The name of a board imported from a file whose name is made only of controls of the text direction
+# (see import_new_board)
 IMPORTED_NAME = "Imported board"
 
 
 @router.get("/boards/{board_id}/export")
-async def export_board(board_id: uuid.UUID, request: Request, db: Db, sess: CurrentSession) -> JSONResponse:
-    """The file; if elements are left out, their number is in the X-Manypens-Skipped header (the web client reports
-    it). Everyone who can view the board may export it, including guests with a read link."""
-    # In the event loop only the state of the board is taken (Hub.snapshot: of a board nobody has open, the stored
-    # updates as they are, without loading it). Building the document from it and reading and checking every
-    # element happen in a worker process (manypens.draw.mcp_jobs): pycrdt holds the GIL while it applies the state
-    # (about 0.7 s for 50,000 elements, in one call), which would stop the event loop from any thread of this
-    # process. The database, the image files, and the JSON in the thread pool.
-    # At most EXPORT_SLOTS exports at a time (503, export_busy).
+async def export_board(
+    board_id: uuid.UUID, request: Request, db: Db, sess: CurrentSession
+) -> JSONResponse:
+    """The file; if elements are left out, their number is in the X-Manypens-Skipped header (the web
+    client reports it). Everyone who can view the board may export it, including guests with a read
+    link."""
+    # In the event loop only the state of the board is taken (Hub.snapshot: of a board nobody has
+    # open, the stored updates as they are, without loading it). Building the document from it and
+    # reading and checking every element happen in a worker process (manypens.draw.mcp_jobs): pycrdt
+    # holds the GIL while it applies the state (about 0.7 s for 50,000 elements, in one call), which
+    # would stop the event loop from any thread of this process. The database, the image files, and
+    # the JSON in the thread pool. At most EXPORT_SLOTS exports at a time (503, export_busy).
     board = await run_in_threadpool(board_for_viewing, request, db, sess, board_id)
     if not EXPORTS.take():
         raise export_busy()
@@ -443,29 +495,39 @@ async def export_board(board_id: uuid.UUID, request: Request, db: Db, sess: Curr
     return await _to_the_end(EXPORTS, build())
 
 
-# --- Import -----------------------------------------------------------------------------------------------------
+# --- Import ---------------------------------------------------------------------------------------
 
 
 def import_limits(request: Request, workspace_id: uuid.UUID, me: Account) -> tuple[Limit, Limit]:
-    """The quotas draw.import_bytes and draw.import_document_bytes for the workspace and the account, the settings
-    import_max_bytes and import_document_max_bytes built in (thread pool)."""
+    """The quotas draw.import_bytes and draw.import_document_bytes for the workspace and the
+    account, the settings import_max_bytes and import_document_max_bytes built in (thread pool)."""
     settings = request.app.state.settings
     quotas = request.app.state.quotas
-    return (quotas.limit(IMPORT_QUOTA, settings.import_max_bytes, workspace_id=workspace_id, account_id=me.id),
-            quotas.limit(DOCUMENT_QUOTA, settings.import_document_max_bytes, workspace_id=workspace_id,
-                         account_id=me.id))
+    return (
+        quotas.limit(
+            IMPORT_QUOTA, settings.import_max_bytes, workspace_id=workspace_id, account_id=me.id
+        ),
+        quotas.limit(
+            DOCUMENT_QUOTA,
+            settings.import_document_max_bytes,
+            workspace_id=workspace_id,
+            account_id=me.id,
+        ),
+    )
 
 
-# Imports at a time in the process. Peak memory of one import (resident, measured): about 0.3 GB for 92 MB of
-# embedded images, 1 to 1.5 GB for 50,000 elements (21 MB, the board included); the largest document part
-# (import_document_max_bytes) is the worst case. One at a time keeps it the worst case of the process.
+# Imports at a time in the process. Peak memory of one import (resident, measured): about 0.3 GB for
+# 92 MB of embedded images, 1 to 1.5 GB for 50,000 elements (21 MB, the board included); the largest
+# document part (import_document_max_bytes) is the worst case. One at a time keeps it the worst case
+# of the process.
 IMPORT_SLOTS = 1
 BUSY_RETRY_AFTER_S = 10
 
 
 class Slots:
-    """Imports or exports running in the process, at most size() at a time. `take` does not wait: without a free
-    slot the request is refused, so that waiting requests hold neither memory nor a thread."""
+    """Imports or exports running in the process, at most size() at a time. `take` does not wait:
+    without a free slot the request is refused, so that waiting requests hold neither memory nor a
+    thread."""
 
     def __init__(self, size: Callable[[], int]) -> None:
         self._lock = threading.Lock()  # the test client runs every app in a thread of its own
@@ -485,22 +547,25 @@ class Slots:
 
 
 SLOTS = Slots(lambda: IMPORT_SLOTS)
-# Exports at a time in the process. Everyone who may view a board may export it, guests with a read link included; an
-# export takes a worker process of the MCP tools while it checks the board (shared with the reads of agents), then a
-# thread of the shared thread pool (40, for every synchronous route and the realtime channel) while it builds the file,
-# and about 0.4 GB for 50,000 elements. Two keep that to 0.8 GB; an ordinary board is exported in well under a second,
-# so two at a time are rarely both taken.
+# Exports at a time in the process. Everyone who may view a board may export it, guests with a read
+# link included; an export takes a worker process of the MCP tools while it checks the board (shared
+# with the reads of agents), then a thread of the shared thread pool (40, for every synchronous
+# route and the realtime channel) while it builds the file, and about 0.4 GB for 50,000 elements.
+# Two keep that to 0.8 GB; an ordinary board is exported in well under a second, so two at a time
+# are rarely both taken.
 EXPORT_SLOTS = 2
 EXPORTS = Slots(lambda: EXPORT_SLOTS)
 
 
 async def _to_the_end(slots: Slots, work: Awaitable, commitment: "Commitment | None" = None) -> Any:
-    """Await `work` (a slot of `slots` already taken) as a task of its own: it runs to its end even if the request is
-    cancelled (its threads cannot be stopped anyway), and the slot is given back only then, also after an error.
+    """Await `work` (a slot of `slots` already taken) as a task of its own: it runs to its end even
+    if the request is cancelled (its threads cannot be stopped anyway), and the slot is given back
+    only then, also after an error.
 
-    The work of an import has a `commitment`. If its request is cancelled before the import is being stored, the
-    import is given up (Commitment.abandon): the request ends cancelled (503 when the server stops), and the import
-    stores nothing. If it is being stored already, the request waits for that and answers with its result."""
+    The work of an import has a `commitment`. If its request is cancelled before the import is being
+    stored, the import is given up (Commitment.abandon): the request ends cancelled (503 when the
+    server stops), and the import stores nothing. If it is being stored already, the request waits
+    for that and answers with its result."""
     task = asyncio.ensure_future(work)
     _working.add(task)
 
@@ -508,7 +573,8 @@ async def _to_the_end(slots: Slots, work: Awaitable, commitment: "Commitment | N
         _working.discard(t)
         slots.give_back()
         if not t.cancelled():
-            t.exception()  # retrieved: a cancelled request does not leave "exception was never retrieved"
+            # retrieved: a cancelled request does not leave "exception was never retrieved"
+            t.exception()
 
     task.add_done_callback(done)
     try:
@@ -533,16 +599,17 @@ class Abandoned(Exception):
 class Commitment:
     """Whether an import may still be stored once its request has ended.
 
-    When the server stops, it cancels the requests that still run after the time it gives them (manypens.cli), and
-    such a request answers 503 (manypens.core.shutdown). The work of an import runs on in the thread pool. If it were
-    stored after that 503, a client that tries again would get every element twice. So the work and the request
-    decide under one lock which of them comes first: the transaction that stores the import calls `enter` after its
-    last check and the files of its images, right before its commit, and fails with Abandoned if the request has
-    given the import up; the cancelled request calls `abandon`, which gives the import up unless it is being stored.
-    Then the request waits for the commit (`stored`) and answers with the result of the import (`answer`). Only the
-    commit lies between `enter` and that answer, so it comes within the time the server gives cancelled requests to
-    answer (manypens.core.shutdown.ANSWER_CANCELLED_S) unless the database takes longer to commit; then the connection
-    ends without an answer."""
+    When the server stops, it cancels the requests that still run after the time it gives them
+    (manypens.cli), and such a request answers 503 (manypens.core.shutdown). The work of an import
+    runs on in the thread pool. If it were stored after that 503, a client that tries again would
+    get every element twice. So the work and the request decide under one lock which of them comes
+    first: the transaction that stores the import calls `enter` after its last check and the files
+    of its images, right before its commit, and fails with Abandoned if the request has given the
+    import up; the cancelled request calls `abandon`, which gives the import up unless it is being
+    stored. Then the request waits for the commit (`stored`) and answers with the result of the
+    import (`answer`). Only the commit lies between `enter` and that answer, so it comes within the
+    time the server gives cancelled requests to answer (manypens.core.shutdown.ANSWER_CANCELLED_S)
+    unless the database takes longer to commit; then the connection ends without an answer."""
 
     def __init__(self, answer: Callable[[dict[str, str]], dict]) -> None:
         self._lock = threading.Lock()
@@ -565,7 +632,8 @@ class Commitment:
             self._loop.call_soon_threadsafe(self.stored.set)
 
     def abandon(self) -> bool:
-        """The request ended: give the import up, unless it is being stored. Whether it was given up."""
+        """The request ended: give the import up, unless it is being stored. Whether it was given
+        up."""
         with self._lock:
             if self._state == "open":
                 self._state = "abandoned"
@@ -577,33 +645,44 @@ class Commitment:
 
 
 def export_busy() -> HTTPException:
-    return HTTPException(status_code=503, detail={"code": "export_busy"},
-                         headers={"Retry-After": str(BUSY_RETRY_AFTER_S)})
+    return HTTPException(
+        status_code=503,
+        detail={"code": "export_busy"},
+        headers={"Retry-After": str(BUSY_RETRY_AFTER_S)},
+    )
 
 
 def import_busy() -> HTTPException:
-    return HTTPException(status_code=503, detail={"code": "import_busy"},
-                         headers={"Retry-After": str(BUSY_RETRY_AFTER_S)})
+    return HTTPException(
+        status_code=503,
+        detail={"code": "import_busy"},
+        headers={"Retry-After": str(BUSY_RETRY_AFTER_S)},
+    )
 
 
-# Reading the body: a pause of more than BODY_IDLE_S between two blocks, or more than BODY_TOTAL_S for the whole body,
-# ends the import (400, import_timeout) and frees the slot. A client that sends its file does not pause for 30 s; 300 s
-# take 100 MB at 2.7 Mbit/s. Behind a proxy that buffers the body (the nginx example) both are never reached.
+# Reading the body: a pause of more than BODY_IDLE_S between two blocks, or more than BODY_TOTAL_S
+# for the whole body, ends the import (400, import_timeout) and frees the slot. A client that sends
+# its file does not pause for 30 s; 300 s take 100 MB at 2.7 Mbit/s. Behind a proxy that buffers the
+# body (the nginx example) both are never reached.
 BODY_IDLE_S = 30.0
 BODY_TOTAL_S = 300.0
 
 
 def import_timeout() -> HTTPException:
-    """400, not 408: Chromium sends a request again by itself when it gets 408 on a connection it has used before (it
-    takes 408 for a server that closed an idle connection), so one import would take the slot up to three times."""
-    return HTTPException(status_code=400, detail={"code": "import_timeout"}, headers={"Connection": "close"})
+    """400, not 408: Chromium sends a request again by itself when it gets 408 on a connection it
+    has used before (it takes 408 for a server that closed an idle connection), so one import would
+    take the slot up to three times."""
+    return HTTPException(
+        status_code=400, detail={"code": "import_timeout"}, headers={"Connection": "close"}
+    )
 
 
 async def _read_body(request: Request, limit: Limit, document: Limit) -> bytearray:
-    """The body, at most limit.value bytes and at most document.value bytes outside the data of embedded images:
-    refused at once if Content-Length announces more than the whole file may have, otherwise as soon as more arrives
-    (also without Content-Length, chunked); within BODY_IDLE_S per block and BODY_TOTAL_S in all. Nothing is parsed
-    before the whole body is in and within both limits."""
+    """The body, at most limit.value bytes and at most document.value bytes outside the data of
+    embedded images: refused at once if Content-Length announces more than the whole file may have,
+    otherwise as soon as more arrives (also without Content-Length, chunked); within BODY_IDLE_S per
+    block and BODY_TOTAL_S in all. Nothing is parsed before the whole body is in and within both
+    limits."""
     bodylimit.allow(request, None)  # counted here, with the answers of the import
     too_large = exceeded(422, import_error("$", "too_large", limit=limit.value).detail, limit)
     declared = request.headers.get("content-length", "")
@@ -626,28 +705,37 @@ async def _read_body(request: Request, limit: Limit, document: Limit) -> bytearr
             raise too_large
         body += chunk
         if counter.feed(body) > document.value:
-            raise exceeded(422, import_error("$", "document_too_large", limit=document.value).detail, document)
+            raise exceeded(
+                422, import_error("$", "document_too_large", limit=document.value).detail, document
+            )
 
 
 class DocumentCounter:
-    """Counts the bytes of a body outside the data of its embedded images while it arrives, without parsing it.
+    """Counts the bytes of a body outside the data of its embedded images while it arrives, without
+    parsing it.
 
-    Image data is a JSON string of base64 text after a key named data: "data": "<base64>". Inside a JSON string every
-    quote is escaped, so the key is found only where it is a key (one in an element is refused by the schema anyway);
-    the string counts as image data if it holds base64 text only and ends with its quote, as far as it has arrived.
-    Base64 text needs no more memory than its size, so nothing that costs memory is left out. The body is scanned once
-    (a key cut off at the end of a block is looked at again with the next one)."""
+    Image data is a JSON string of base64 text after a key named data: "data": "<base64>". Inside a
+    JSON string every quote is escaped, so the key is found only where it is a key (one in an
+    element is refused by the schema anyway); the string counts as image data if it holds base64
+    text only and ends with its quote, as far as it has arrived. Base64 text needs no more memory
+    than its size, so nothing that costs memory is left out. The body is scanned once (a key cut off
+    at the end of a block is looked at again with the next one)."""
 
     KEY = re.compile(rb'"data"\s*:\s*"')
-    # Base64 text ends at the first other character; "\/" is a slash as well (JSON may escape it), any other escape
-    # ends it. A backslash at the very end of what has arrived waits for the next block.
+    # Base64 text ends at the first other character; "\/" is a slash as well (JSON may escape it),
+    # any other escape ends it. A backslash at the very end of what has arrived waits for the next
+    # block.
     NOT_BASE64 = re.compile(rb"[^A-Za-z0-9+/=\\]|\\(?!/)")
-    TAIL = 64  # bytes at the end of a block in which a key may be cut off (more blanks than that: counted as document)
+    # bytes at the end of a block in which a key may be cut off (more blanks than that: counted as
+    # document)
+    TAIL = 64
 
     def __init__(self) -> None:
         self.pos = 0  # scanned up to here
         self.image = 0  # bytes of image data so far (the open string included)
-        self.open_at: int | None = None  # start of the string being read, while it may be image data
+        self.open_at: int | None = (
+            None  # start of the string being read, while it may be image data
+        )
 
     def feed(self, body: bytes | bytearray) -> int:
         """The bytes of `body` (all that has arrived so far) outside the data of embedded images."""
@@ -659,7 +747,9 @@ class DocumentCounter:
                     self.pos = len(body)
                     break
                 self.image += end.start() - self.pos
-                if end.start() == len(body) - 1 and body[-1] == ord("\\"):  # "\/" or not: the next block says
+                if end.start() == len(body) - 1 and body[-1] == ord(
+                    "\\"
+                ):  # "\/" or not: the next block says
                     self.pos = end.start()
                     break
                 if body[end.start()] != ord('"'):  # not base64 text alone: it counts as document
@@ -679,20 +769,22 @@ def document_bytes(body: bytes | bytearray) -> int:
     return DocumentCounter().feed(body)
 
 
-# The document part without the image data decides the memory and the time of an import: in memory about 40 to 50
-# times its size for elements and points, 3 times for image data. 50,000 elements of an ordinary board take about
-# 21 MB.
+# The document part without the image data decides the memory and the time of an import: in memory
+# about 40 to 50 times its size for elements and points, 3 times for image data. 50,000 elements of
+# an ordinary board take about 21 MB.
 
 
 def parse_document(body: bytearray) -> dict:
-    """The JSON of the file (thread pool). The body is emptied once it is decoded: the bytes and the text are never
-    in memory at the same time as the parsed document."""
+    """The JSON of the file (thread pool). The body is emptied once it is decoded: the bytes and the
+    text are never in memory at the same time as the parsed document."""
 
     def no_constant(name: str):
         raise ValueError(name)  # NaN and Infinity are not JSON (RFC 8259) and not a valid number
 
     try:
-        text = body.decode(json.detect_encoding(body), "surrogatepass")  # what json.loads does with bytes
+        text = body.decode(
+            json.detect_encoding(body), "surrogatepass"
+        )  # what json.loads does with bytes
         body.clear()
         doc = json.loads(text, parse_constant=no_constant)
     except (ValueError, UnicodeDecodeError):
@@ -702,9 +794,12 @@ def parse_document(body: bytearray) -> dict:
     return doc
 
 
-async def parse_and_check(request: Request, body: bytearray, board_id: uuid.UUID | None) -> tuple[dict, list]:
-    """Parse and check the file, the one check of an import, both in the thread pool. In between, as soon as the
-    number of elements is known: does it still fit into the board (board_id; None: a new board)?"""
+async def parse_and_check(
+    request: Request, body: bytearray, board_id: uuid.UUID | None
+) -> tuple[dict, list]:
+    """Parse and check the file, the one check of an import, both in the thread pool. In between, as
+    soon as the number of elements is known: does it still fit into the board (board_id; None: a new
+    board)?"""
     doc = await run_in_threadpool(parse_document, body)
     elements = doc.get("elements") if isinstance(doc, dict) else None
     if board_id is not None and isinstance(elements, list):
@@ -717,38 +812,52 @@ async def _fits(request: Request, board_id: uuid.UUID, added: int) -> None:
         raise import_error("$.elements", "too_many_elements", limit=limits().elements)
 
 
-async def _in_slot(request: Request, limits_: tuple[Limit, Limit], work: Callable[[bytearray], Awaitable[dict]],
-                   commitment: Commitment, status: int = 200) -> JSONResponse:
-    """Run an import in a slot: read the body, then `work(body)`. The work runs as a task of its own to its end even
-    if the request is cancelled (its threads cannot be stopped anyway), and the slot stays taken until then; it is
-    stored only if the request has not ended before (`commitment`, see _to_the_end). The answer is rendered in the
-    thread pool: it names every new id (50,000 at most)."""
+async def _in_slot(
+    request: Request,
+    limits_: tuple[Limit, Limit],
+    work: Callable[[bytearray], Awaitable[dict]],
+    commitment: Commitment,
+    status: int = 200,
+) -> JSONResponse:
+    """Run an import in a slot: read the body, then `work(body)`. The work runs as a task of its own
+    to its end even if the request is cancelled (its threads cannot be stopped anyway), and the slot
+    stays taken until then; it is stored only if the request has not ended before (`commitment`, see
+    _to_the_end). The answer is rendered in the thread pool: it names every new id (50,000 at
+    most)."""
     if not SLOTS.take():
         raise import_busy()
     try:
         body = await _read_body(request, *limits_)
-    except ClientDisconnect:  # gone before the file was complete: nobody reads the answer, no traceback in the log
+    except (
+        ClientDisconnect
+    ):  # gone before the file was complete: nobody reads the answer, no traceback in the log
         SLOTS.give_back()
         raise import_error("$", "not_json") from None
     except BaseException:
         SLOTS.give_back()
         raise
-    return await run_in_threadpool(JSONResponse, await _to_the_end(SLOTS, work(body), commitment),
-                                   status_code=status)
+    return await run_in_threadpool(
+        JSONResponse, await _to_the_end(SLOTS, work(body), commitment), status_code=status
+    )
 
 
-_working: set[asyncio.Task] = set()  # references, so that running imports and exports are not garbage collected
+_working: set[asyncio.Task] = (
+    set()
+)  # references, so that running imports and exports are not garbage collected
 
 
 def check_document(doc) -> list[tuple[str, bytes]]:
-    """Checks everything before anything is written. Result: embedded images as (old imageId, bytes)."""
+    """Checks everything before anything is written. Result: embedded images as (old imageId,
+    bytes)."""
     # The depth first: all further checks work recursively
     if (deep := too_deep(doc)) is not None:
-        raise import_error(json_path(deep[:MAX_DEPTH + 1]), "too_deep", limit=MAX_DEPTH)
-    # 1e999 is valid JSON and becomes infinity; where the schema has no limit (z) it would pass otherwise
+        raise import_error(json_path(deep[: MAX_DEPTH + 1]), "too_deep", limit=MAX_DEPTH)
+    # 1e999 is valid JSON and becomes infinity; where the schema has no limit (z) it would pass
+    # otherwise
     if (bad := non_finite(doc)) is not None:
         raise import_error(json_path(bad), "invalid_value")
-    # Limits before the schema validator: for the element types (oneOf) it does not always name the right position
+    # Limits before the schema validator: for the element types (oneOf) it does not always name the
+    # right position
     elements = doc.get("elements") if isinstance(doc, dict) else None
     if isinstance(elements, list) and len(elements) > limits().elements:
         raise import_error("$.elements", "too_many_elements", limit=limits().elements)
@@ -760,12 +869,13 @@ def check_document(doc) -> list[tuple[str, bytes]]:
             raise import_error(json_path(parts), kind, limit=_limit_of(el, path))
     # An embedded image above the maximum size: report the size instead of "invalid value"
     embedded_raw = doc.get("images") if isinstance(doc, dict) else None
-    for key, img in (embedded_raw.items() if isinstance(embedded_raw, dict) else []):
+    for key, img in embedded_raw.items() if isinstance(embedded_raw, dict) else []:
         data = img.get("data") if isinstance(img, dict) else None
         # Exact decoded length: 3 bytes per 4 characters, minus the padding characters "="
-        too_big = isinstance(data, str) and (len(data) > limits().image_base64_length
-                                             or len(data) // 4 * 3 - len(data[-2:]) + len(data[-2:].rstrip("="))
-                                             > images.MAX_BYTES)
+        too_big = isinstance(data, str) and (
+            len(data) > limits().image_base64_length
+            or len(data) // 4 * 3 - len(data[-2:]) + len(data[-2:].rstrip("=")) > images.MAX_BYTES
+        )
         if too_big:
             raise import_error(json_path(["images", key, "data"]), "image_too_large")
     errors = sorted(validator().iter_errors(doc), key=lambda e: list(map(str, e.absolute_path)))
@@ -775,10 +885,14 @@ def check_document(doc) -> list[tuple[str, bytes]]:
             if not re.search(schema()["$defs"]["imageId"]["pattern"], key):
                 raise import_error(json_path(["images", key]), "invalid_value")
     if errors:
-        # If one part fails (for example a missing required field), all fields count as "unevaluated"; the actual
-        # error is then the other one.
-        primary = [e for e in errors if e.validator != "unevaluatedProperties"
-                   and not any(c.validator == "unevaluatedProperties" for c in (e.context or []))] or errors
+        # If one part fails (for example a missing required field), all fields count as
+        # "unevaluated"; the actual error is then the other one.
+        primary = [
+            e
+            for e in errors
+            if e.validator != "unevaluatedProperties"
+            and not any(c.validator == "unevaluatedProperties" for c in (e.context or []))
+        ] or errors
         top = jsonschema.exceptions.best_match(primary)
         raise schema_error(top)
     seen = set()
@@ -815,7 +929,8 @@ class EncodedImage:
 
 
 def encode_images(embedded: list[tuple[str, bytes]]) -> list[EncodedImage]:
-    """Thread pool: every embedded image checked and re-encoded (see images.py); nothing is stored."""
+    """Thread pool: every embedded image checked and re-encoded (see images.py); nothing is
+    stored."""
     encoded = []
     for old_id, data in embedded:
         try:
@@ -824,20 +939,26 @@ def encode_images(embedded: list[tuple[str, bytes]]) -> list[EncodedImage]:
             raise import_error(json_path(["images", old_id]), "image_too_large_cleaned") from None
         except images.ImageInvalid:
             raise import_error(json_path(["images", old_id]), "image_invalid") from None
-        encoded.append(EncodedImage(old_id, hashlib.sha256(content).hexdigest(), content, mime, width, height))
+        encoded.append(
+            EncodedImage(old_id, hashlib.sha256(content).hexdigest(), content, mime, width, height)
+        )
     return encoded
 
 
-def store_images(request: Request, db: DbSession, board_id: uuid.UUID,
-                 encoded: list[EncodedImage]) -> Callable[[], None]:
-    """The images of an import onto the board, in the transaction of `db` (the one of the elements, manypens.draw.
-    realtime.Hub.add): their rows now, held until the commit (images.add_to_board; in the order of their ids, so that
-    two imports of the same images never wait for each other in turn); the result writes their files into the image
-    store (each under a name of its own and then renamed), which Hub.add calls after the last check, right before the
-    commit. The rows become visible only with the commit, so a stored row never lacks its file, and an import refused
-    at the last check writes no file."""
+def store_images(
+    request: Request, db: DbSession, board_id: uuid.UUID, encoded: list[EncodedImage]
+) -> Callable[[], None]:
+    """The images of an import onto the board, in the transaction of `db` (the one of the elements,
+    manypens.draw. realtime.Hub.add): their rows now, held until the commit (images.add_to_board; in
+    the order of their ids, so that two imports of the same images never wait for each other in
+    turn); the result writes their files into the image store (each under a name of its own and then
+    renamed), which Hub.add calls after the last check, right before the commit. The rows become
+    visible only with the commit, so a stored row never lacks its file, and an import refused at the
+    last check writes no file."""
     for image in sorted(encoded, key=lambda image: image.new_id):
-        images.add_to_board(db, board_id, image.new_id, image.mime, image.width, image.height, len(image.content))
+        images.add_to_board(
+            db, board_id, image.new_id, image.mime, image.width, image.height, len(image.content)
+        )
 
     def files() -> None:
         for image in encoded:
@@ -846,10 +967,13 @@ def store_images(request: Request, db: DbSession, board_id: uuid.UUID,
     return files
 
 
-def remap(elements: list[dict], image_ids: dict[str, str], z_above: float | None) -> tuple[list[dict], dict[str, str]]:
-    """New ids for elements and groups; bindings to elements imported along are rewritten, others become null.
-    z_above None: the z values of the file (empty board, round trip). Otherwise the elements are placed above in
-    their order (z_above + 1, + 2, …), so that no offset from large z values of the file can become infinite."""
+def remap(
+    elements: list[dict], image_ids: dict[str, str], z_above: float | None
+) -> tuple[list[dict], dict[str, str]]:
+    """New ids for elements and groups; bindings to elements imported along are rewritten, others
+    become null. z_above None: the z values of the file (empty board, round trip). Otherwise the
+    elements are placed above in their order (z_above + 1, + 2, …), so that no offset from large z
+    values of the file can become infinite."""
     order = sorted(range(len(elements)), key=lambda i: (elements[i]["z"], elements[i]["id"]))
     rank = {i: r for r, i in enumerate(order)}
     ids = {el["id"]: str(uuid.uuid4()) for el in elements}
@@ -860,11 +984,15 @@ def remap(elements: list[dict], image_ids: dict[str, str], z_above: float | None
         new["id"] = ids[el["id"]]
         new["groupIds"] = [groups.setdefault(g, str(uuid.uuid4())) for g in el["groupIds"]]
         z = el["z"] if z_above is None else z_above + 1 + rank[i]
-        new["z"] = float(z) if isinstance(z, int) and abs(z) > 2**53 else z  # Yjs does not store large integers
+        new["z"] = (
+            float(z) if isinstance(z, int) and abs(z) > 2**53 else z
+        )  # Yjs does not store large integers
         for key in ("startBinding", "endBinding"):
             b = new.get(key)
             if isinstance(b, dict):
-                new[key] = {**b, "elementId": ids[b["elementId"]]} if b["elementId"] in ids else None
+                new[key] = (
+                    {**b, "elementId": ids[b["elementId"]]} if b["elementId"] in ids else None
+                )
         if new["type"] == "image":
             new["imageId"] = image_ids[el["imageId"]]
         out.append(new)
@@ -872,8 +1000,8 @@ def remap(elements: list[dict], image_ids: dict[str, str], z_above: float | None
 
 
 def write_elements(doc: Doc, elements: list[dict]) -> None:
-    """Stored the way the editor does it: one Y.Map per element, style as a Y.Map of its own, the rest as JSON
-    values."""
+    """Stored the way the editor does it: one Y.Map per element, style as a Y.Map of its own, the
+    rest as JSON values."""
     if "elements" not in doc:
         doc["elements"] = Map()
     target = doc.get("elements", type=Map)
@@ -884,12 +1012,15 @@ def write_elements(doc: Doc, elements: list[dict]) -> None:
         target[el["id"]] = Map(fields)
 
 
-PART_ELEMENTS = 500  # elements per part of an import (Hub.add): every part is applied in the event loop
+PART_ELEMENTS = (
+    500  # elements per part of an import (Hub.add): every part is applied in the event loop
+)
 PART_POINTS = 50_000  # points per part at most, an element with many points makes a part of its own
 
 
 def parts(elements: list[dict]) -> list[list[dict]]:
-    """The elements in parts of at most PART_ELEMENTS elements and PART_POINTS points (at least one element)."""
+    """The elements in parts of at most PART_ELEMENTS elements and PART_POINTS points (at least one
+    element)."""
     out: list[list[dict]] = []
     current: list[dict] = []
     points = 0
@@ -906,9 +1037,9 @@ def parts(elements: list[dict]) -> list[list[dict]]:
 
 
 def _max_z(doc: Doc) -> float | None:
-    """Highest z on the board, read from the stored values without checking each element against the schema (that
-    took minutes on a large board). An element the export would leave out counts as well; the import then only goes
-    higher."""
+    """Highest z on the board, read from the stored values without checking each element against the
+    schema (that took minutes on a large board). An element the export would leave out counts as
+    well; the import then only goes higher."""
     if "elements" not in doc:
         return None
     zs = []
@@ -923,17 +1054,24 @@ def _count(doc: Doc) -> int:
     return len(doc.get("elements", type=Map)) if "elements" in doc else 0
 
 
-def may_still_import(request: Request, me: Account, workspace_id: uuid.UUID | None = None,
-                     board_id: uuid.UUID | None = None, db: DbSession | None = None) -> None:
-    """Thread pool, right before an import writes (its images, its elements, a new board): whoever imports may
-    still edit the board (or create one in the workspace). The check at the start of the import lies before the
-    upload of the file (up to BODY_TOTAL_S), its parsing and its check, seconds to minutes for a large file; a role
-    lowered to viewer, a membership ended, or an account disabled meanwhile ends the import with 403 forbidden before
-    anything is written. In a session of its own (the one of the request may still see the data of its first
-    query), or in `db`: the last check runs in the transaction that writes the import, right before its commit
-    (manypens.draw.realtime.Hub.add). There it holds the rows it reads (the account, the board, the membership) until
-    the commit: on PostgreSQL a change of them committed after the check would otherwise go unseen by an import that
-    is stored after it; it now waits for the commit of the import (SELECT ... FOR SHARE)."""
+def may_still_import(
+    request: Request,
+    me: Account,
+    workspace_id: uuid.UUID | None = None,
+    board_id: uuid.UUID | None = None,
+    db: DbSession | None = None,
+) -> None:
+    """Thread pool, right before an import writes (its images, its elements, a new board): whoever
+    imports may still edit the board (or create one in the workspace). The check at the start of the
+    import lies before the upload of the file (up to BODY_TOTAL_S), its parsing and its check,
+    seconds to minutes for a large file; a role lowered to viewer, a membership ended, or an account
+    disabled meanwhile ends the import with 403 forbidden before anything is written. In a session
+    of its own (the one of the request may still see the data of its first query), or in `db`: the
+    last check runs in the transaction that writes the import, right before its commit
+    (manypens.draw.realtime.Hub.add). There it holds the rows it reads (the account, the board, the
+    membership) until the commit: on PostgreSQL a change of them committed after the check would
+    otherwise go unseen by an import that is stored after it; it now waits for the commit of the
+    import (SELECT ... FOR SHARE)."""
     if db is not None:
         _may_still_import(db, me, workspace_id, board_id, lock=True)
         return
@@ -941,8 +1079,13 @@ def may_still_import(request: Request, me: Account, workspace_id: uuid.UUID | No
         _may_still_import(own, me, workspace_id, board_id)
 
 
-def _may_still_import(db: DbSession, me: Account, workspace_id: uuid.UUID | None,
-                      board_id: uuid.UUID | None, lock: bool = False) -> None:
+def _may_still_import(
+    db: DbSession,
+    me: Account,
+    workspace_id: uuid.UUID | None,
+    board_id: uuid.UUID | None,
+    lock: bool = False,
+) -> None:
     account = select(Account.disabled).where(Account.id == me.id)
     try:
         if db.scalar(account.with_for_update(read=True) if lock else account) is not False:
@@ -958,34 +1101,48 @@ def _may_still_import(db: DbSession, me: Account, workspace_id: uuid.UUID | None
 
 @dataclass
 class NewBoard:
-    """The board of an import as a new board. It is created in the transaction that stores the elements of the
-    import (import_into), so that an import that fails or is given up leaves no board behind, and one that is stored
-    has its board."""
+    """The board of an import as a new board. It is created in the transaction that stores the
+    elements of the import (import_into), so that an import that fails or is given up leaves no
+    board behind, and one that is stored has its board."""
 
     board: Board  # every value set, in no session
     limit: Limit  # the quota draw.boards
 
     def create(self, db: DbSession) -> None:
-        """In the transaction of the import: within the quota (make_room, under the lock of the workspace), then the
-        row of the board."""
+        """In the transaction of the import: within the quota (make_room, under the lock of the
+        workspace), then the row of the board."""
         try:
             make_room(db, self.board.workspace_id, self.limit)
         except TooManyBoards as exc:
             raise too_many_boards(exc.limit) from None
         board = self.board
-        db.execute(insert(Board).values(id=board.id, workspace_id=board.workspace_id, name=board.name,
-                                        created_by=board.created_by, created_at=board.created_at,
-                                        updated_at=board.updated_at))
+        db.execute(
+            insert(Board).values(
+                id=board.id,
+                workspace_id=board.workspace_id,
+                name=board.name,
+                created_by=board.created_by,
+                created_at=board.created_at,
+                updated_at=board.updated_at,
+            )
+        )
 
 
-async def import_into(request: Request, board_id: uuid.UUID, doc: dict, embedded: list[tuple[str, bytes]],
-                      me: Account, commitment: Commitment, new: NewBoard | None = None) -> dict[str, str]:
-    """The checked file (parse_and_check) into the board, or as the new board `new`, if `me` may still edit it (or
-    create one in its workspace) (may_still_import: before the work, and again in the transaction that writes it,
-    right before its commit). Its images, and the new board, are stored only then, with its elements (Hub.add): an
-    import that ends before (its permission gone, an error, a stop of the server, its request given up, see
-    Commitment) leaves neither a board nor an image row; a file of its image saved by then is removed later
-    (manypens.draw.unused)."""
+async def import_into(
+    request: Request,
+    board_id: uuid.UUID,
+    doc: dict,
+    embedded: list[tuple[str, bytes]],
+    me: Account,
+    commitment: Commitment,
+    new: NewBoard | None = None,
+) -> dict[str, str]:
+    """The checked file (parse_and_check) into the board, or as the new board `new`, if `me` may
+    still edit it (or create one in its workspace) (may_still_import: before the work, and again in
+    the transaction that writes it, right before its commit). Its images, and the new board, are
+    stored only then, with its elements (Hub.add): an import that ends before (its permission gone,
+    an error, a stop of the server, its request given up, see Commitment) leaves neither a board nor
+    an image row; a file of its image saved by then is removed later (manypens.draw.unused)."""
     elements = doc["elements"]
     target = {"workspace_id": new.board.workspace_id} if new is not None else {"board_id": board_id}
     if new is None:
@@ -999,12 +1156,14 @@ async def import_into(request: Request, board_id: uuid.UUID, doc: dict, embedded
     image_ids = {image.old_id: image.new_id for image in encoded}
 
     def too_many(count: int) -> None:
-        if count + len(elements) > limits().elements:  # the board could not be exported anymore otherwise
+        if (
+            count + len(elements) > limits().elements
+        ):  # the board could not be exported anymore otherwise
             raise import_error("$.elements", "too_many_elements", limit=limits().elements)
 
     def prepare(copy: Doc) -> tuple[dict[str, str], list[Callable[[Doc], None]]]:
-        """In a copy of the board (thread pool): into an empty board with the z values of the file (round trip),
-        otherwise above everything present; the new elements in parts."""
+        """In a copy of the board (thread pool): into an empty board with the z values of the file
+        (round trip), otherwise above everything present; the new elements in parts."""
         too_many(_count(copy))
         new_elements, ids = remap(elements, image_ids, _max_z(copy))
         commitment.ids = ids
@@ -1020,14 +1179,20 @@ async def import_into(request: Request, board_id: uuid.UUID, doc: dict, embedded
 
         def files_then_commit() -> None:
             files()
-            # The last step before the commit: a request given up until now stores nothing (its files, if any, have
-            # no row and are removed later, manypens.draw.unused)
+            # The last step before the commit: a request given up until now stores nothing (its
+            # files, if any, have no row and are removed later, manypens.draw.unused)
             commitment.enter()
 
         return files_then_commit
 
-    ids = await request.app.state.hub.add(board_id, prepare, lambda shadow: too_many(_count(shadow)), allowed, store,
-                                          commitment.committed)
+    ids = await request.app.state.hub.add(
+        board_id,
+        prepare,
+        lambda shadow: too_many(_count(shadow)),
+        allowed,
+        store,
+        commitment.committed,
+    )
     log.info("Import: %d elements into board %s", len(elements), board_id)
     return ids
 
@@ -1053,18 +1218,27 @@ async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     return await _in_slot(request, await run_in_threadpool(check), work, commitment)
 
 
-@router.post("/workspaces/{workspace_id}/boards/import", status_code=201, dependencies=[Depends(require_csrf)])
-async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me: Me) -> JSONResponse:
-    """A file as a new board; the name comes from the file. On an error no board is created. Within the quota
-    draw.boards (409 too_many_boards): checked before the file is read, and again when the board is created, under
-    the lock of the workspace (manypens.draw.boards.make_room), in the transaction that stores the elements.
+@router.post(
+    "/workspaces/{workspace_id}/boards/import",
+    status_code=201,
+    dependencies=[Depends(require_csrf)],
+)
+async def import_new_board(
+    workspace_id: uuid.UUID, request: Request, db: Db, me: Me
+) -> JSONResponse:
+    """A file as a new board; the name comes from the file. On an error no board is created. Within
+    the quota draw.boards (409 too_many_boards): checked before the file is read, and again when the
+    board is created, under the lock of the workspace (manypens.draw.boards.make_room), in the
+    transaction that stores the elements.
 
-    The name of the file follows the rule of names (manypens.core.workspaces.checked_name) without the characters
-    that a name stored before that rule may still hold (security.without_name_controls), so that a file exported earlier
-    can be imported. A name made only of controls of the text direction (and white space) leaves nothing; the board
-    is then named IMPORTED_NAME. Every other name is checked as it is: an empty one, for example, is refused with
-    422 name_invalid, and one longer than a board name may be (NAME_MAX, while the format allows longer names) with
-    422 import_invalid at $.name (too_long): it is not shortened behind the back of whoever imports it."""
+    The name of the file follows the rule of names (manypens.core.workspaces.checked_name) without
+    the characters that a name stored before that rule may still hold
+    (security.without_name_controls), so that a file exported earlier can be imported. A name made
+    only of controls of the text direction (and white space) leaves nothing; the board is then named
+    IMPORTED_NAME. Every other name is checked as it is: an empty one, for example, is refused with
+    422 name_invalid, and one longer than a board name may be (NAME_MAX, while the format allows
+    longer names) with 422 import_invalid at $.name (too_long): it is not shortened behind the back
+    of whoever imports it."""
     boards: list[Limit] = []
     board = Board(id=uuid.uuid4(), workspace_id=workspace_id, created_by=me.id)
     commitment = Commitment(lambda ids: {**board_json(board), **imported(ids)})
@@ -1081,13 +1255,17 @@ async def import_new_board(workspace_id: uuid.UUID, request: Request, db: Db, me
     async def work(body: bytearray) -> dict:
         doc, embedded = await parse_and_check(request, body, None)
         cleaned = security.without_name_controls(doc["name"])
-        if doc["name"].strip() and not cleaned.strip():  # nothing but controls of the text direction
+        if (
+            doc["name"].strip() and not cleaned.strip()
+        ):  # nothing but controls of the text direction
             cleaned = IMPORTED_NAME
         if len(cleaned.strip()) > NAME_MAX:
             raise import_error("$.name", "too_long", limit=NAME_MAX)
         board.name = checked_name(cleaned)
         board.created_at = board.updated_at = utcnow()
-        await import_into(request, board.id, doc, embedded, me, commitment, NewBoard(board, boards[0]))
+        await import_into(
+            request, board.id, doc, embedded, me, commitment, NewBoard(board, boards[0])
+        )
         await run_in_threadpool(board_created, request, me, board)
         return commitment.answer()
 

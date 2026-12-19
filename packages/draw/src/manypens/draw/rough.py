@@ -1,10 +1,11 @@
 # Python port of rough.js 4.6.6 (MIT, Copyright (c) 2019 Preet Shihn), including the fill from
-# hachure-fill 0.5.2 (by the same author, MIT), and, for Math.sin and Math.cos, of V8 13.6 (src/base/ieee754.cc, which
-# V8 adapted from fdlibm of Sun Microsystems). Only the parts that web/draw/board/shapes.ts uses: rectangle, ellipse,
-# polygon, linearPath, and toPaths, with the fills solid, hachure, cross-hatch, and dots. The goal is the same output
-# as in the browser, character by character (tests/unit/test_rough_port.py against
-# tests/unit/fixtures/rough_paths.json). The order of the arithmetic steps and of the random draws follows the JS
-# source exactly; do not reorder.
+# hachure-fill 0.5.2 (by the same author, MIT), and, for Math.sin and Math.cos, of V8 13.6
+# (src/base/ieee754.cc, which V8 adapted from fdlibm of Sun Microsystems). Only the parts that
+# web/draw/board/shapes.ts uses: rectangle, ellipse, polygon, linearPath, and toPaths, with the
+# fills solid, hachure, cross-hatch, and dots. The goal is the same output as in the browser,
+# character by character (tests/unit/test_rough_port.py against
+# tests/unit/fixtures/rough_paths.json). The order of the arithmetic steps and of the random draws
+# follows the JS source exactly; do not reorder.
 #
 # MIT License
 #
@@ -28,8 +29,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-# Math.sin and Math.cos: the notice of src/base/ieee754.cc of V8 (the license of the V8 project is in
-# THIRD_PARTY_NOTICES.md of manypens-draw).
+# Math.sin and Math.cos: the notice of src/base/ieee754.cc of V8 (the license of the V8 project is
+# in THIRD_PARTY_NOTICES.md of manypens-draw).
 #
 # The following is adapted from fdlibm (http://www.netlib.org/fdlibm).
 #
@@ -80,7 +81,8 @@ DEFAULT_OPTIONS: dict = {
 }
 
 
-# --- JS semantics -------------------------------------------------------------------------------------------------
+# --- JS semantics ---------------------------------------------------------------------------------
+
 
 def _imul(a: int, b: int) -> int:
     """Math.imul as an unsigned 32-bit result."""
@@ -93,9 +95,9 @@ def _int32(x: int) -> int:
 
 
 def mulberry32(seed: int) -> Callable[[], float]:
-    """The random source of seeded() in shapes.ts, which stands in for Math.random while an element is generated:
-    pass it to generate() as math_random, the same source to every call for one element. All intermediate values
-    modulo 2^32 (ToInt32/ToUint32 do not change the bits)."""
+    """The random source of seeded() in shapes.ts, which stands in for Math.random while an element
+    is generated: pass it to generate() as math_random, the same source to every call for one
+    element. All intermediate values modulo 2^32 (ToInt32/ToUint32 do not change the bits)."""
     state = [seed & _M32]
 
     def nxt() -> float:
@@ -109,7 +111,8 @@ def mulberry32(seed: int) -> Callable[[], float]:
 
 
 class Random:
-    """rough.js math.js: Lehmer generator on the seed of the options, Math.random (math_random) without a seed."""
+    """rough.js math.js: Lehmer generator on the seed of the options, Math.random (math_random)
+    without a seed."""
 
     def __init__(self, seed: int, math_random: Callable[[], float]) -> None:
         self.seed = _int32(int(seed))
@@ -155,22 +158,29 @@ def js_str(x: float) -> str:
         s = "0." + "0" * (-n) + digits
     else:
         m = n - 1
-        s = digits[0] + ("." + digits[1:] if k > 1 else "") + "e" + ("+" if m >= 0 else "-") + str(abs(m))
+        s = (
+            digits[0]
+            + ("." + digits[1:] if k > 1 else "")
+            + "e"
+            + ("+" if m >= 0 else "-")
+            + str(abs(m))
+        )
     return sign + s
 
 
-# --- Math.sin / Math.cos as in V8 ----------------------------------------------------------------------------------
-# V8 (Node 24, V8 13.6) computes Math.sin/cos with its port of fdlibm (src/base/ieee754.cc). This section is a port
-# of that code; its notice (Sun Microsystems, the V8 project authors) is at the top of this file. The platform libm
-# that Python uses differs from it in the last digit. On arm64 the C++ compiler contracts a*b+c into one FMA
-# instruction; the reference output comes from Node on arm64, which is why _FMA is set. An x86-64 build without FMA
-# would correspond to _FMA = False. Chrome (glibc variant) and Firefox can differ in the last binary digit; that is
-# not visible.
+# --- Math.sin / Math.cos as in V8 -----------------------------------------------------------------
+# V8 (Node 24, V8 13.6) computes Math.sin/cos with its port of fdlibm (src/base/ieee754.cc). This
+# section is a port of that code; its notice (Sun Microsystems, the V8 project authors) is at the
+# top of this file. The platform libm that Python uses differs from it in the last digit. On arm64
+# the C++ compiler contracts a*b+c into one FMA instruction; the reference output comes from Node on
+# arm64, which is why _FMA is set. An x86-64 build without FMA would correspond to _FMA = False.
+# Chrome (glibc variant) and Firefox can differ in the last binary digit; that is not visible.
 _FMA = True
 
 
 def _fma(a: float, b: float, c: float) -> float:
-    """a*b+c with a single rounding: exact product (Dekker) and correctly rounded sum (math.fsum)."""
+    """a*b+c with a single rounding: exact product (Dekker) and correctly rounded sum
+    (math.fsum)."""
     if not _FMA:
         return a * b + c
     p = a * b
@@ -197,10 +207,38 @@ _PIO2_1, _PIO2_1T = 1.57079632673412561417e00, 6.07710050650619224932e-11
 _PIO2_2, _PIO2_2T = 6.07710050630396597660e-11, 2.02226624879595063154e-21
 _PIO2_3, _PIO2_3T = 2.02226624871116645580e-21, 8.47842766036889956997e-32
 _NPIO2_HW = (
-    0x3FF921FB, 0x400921FB, 0x4012D97C, 0x401921FB, 0x401F6A7A, 0x4022D97C, 0x4025FDBB, 0x402921FB,
-    0x402C463A, 0x402F6A7A, 0x4031475C, 0x4032D97C, 0x40346B9C, 0x4035FDBB, 0x40378FDB, 0x403921FB,
-    0x403AB41B, 0x403C463A, 0x403DD85A, 0x403F6A7A, 0x40407E4C, 0x4041475C, 0x4042106C, 0x4042D97C,
-    0x4043A28C, 0x40446B9C, 0x404534AC, 0x4045FDBB, 0x4046C6CB, 0x40478FDB, 0x404858EB, 0x404921FB,
+    0x3FF921FB,
+    0x400921FB,
+    0x4012D97C,
+    0x401921FB,
+    0x401F6A7A,
+    0x4022D97C,
+    0x4025FDBB,
+    0x402921FB,
+    0x402C463A,
+    0x402F6A7A,
+    0x4031475C,
+    0x4032D97C,
+    0x40346B9C,
+    0x4035FDBB,
+    0x40378FDB,
+    0x403921FB,
+    0x403AB41B,
+    0x403C463A,
+    0x403DD85A,
+    0x403F6A7A,
+    0x40407E4C,
+    0x4041475C,
+    0x4042106C,
+    0x4042D97C,
+    0x4043A28C,
+    0x40446B9C,
+    0x404534AC,
+    0x4045FDBB,
+    0x4046C6CB,
+    0x40478FDB,
+    0x404858EB,
+    0x404921FB,
 )
 
 
@@ -223,7 +261,11 @@ def _kernel_cos(x: float, y: float) -> float:
     r = z * _fma(z, _fma(z, _fma(z, _fma(z, _fma(z, _C6, _C5), _C4), _C3), _C2), _C1)
     if ix < 0x3FD33333:
         return 1.0 - _fma(0.5, z, -_fma(z, r, -(x * y)))
-    qx = 0.28125 if ix > 0x3FE90000 else struct.unpack("<d", struct.pack("<Q", (ix - 0x00200000) << 32))[0]
+    qx = (
+        0.28125
+        if ix > 0x3FE90000
+        else struct.unpack("<d", struct.pack("<Q", (ix - 0x00200000) << 32))[0]
+    )
     hz = _fma(0.5, z, -qx)
     a = 1.0 - qx
     return a - (hz - _fma(z, r, -(x * y)))
@@ -283,7 +325,9 @@ def js_sin(x: float) -> float:
     if red is None:
         return math.sin(x)
     n, a, b = red
-    return (_kernel_sin(a, b, 1), _kernel_cos(a, b), -_kernel_sin(a, b, 1), -_kernel_cos(a, b))[n & 3]
+    return (_kernel_sin(a, b, 1), _kernel_cos(a, b), -_kernel_sin(a, b, 1), -_kernel_cos(a, b))[
+        n & 3
+    ]
 
 
 def js_cos(x: float) -> float:
@@ -293,10 +337,13 @@ def js_cos(x: float) -> float:
     if red is None:
         return math.cos(x)
     n, a, b = red
-    return (_kernel_cos(a, b), -_kernel_sin(a, b, 1), -_kernel_cos(a, b), _kernel_sin(a, b, 1))[n & 3]
+    return (_kernel_cos(a, b), -_kernel_sin(a, b, 1), -_kernel_cos(a, b), _kernel_sin(a, b, 1))[
+        n & 3
+    ]
 
 
-# --- renderer.js: randomness -----------------------------------------------------------------------------------------
+# --- renderer.js: randomness ----------------------------------------------------------------------
+
 
 def _random(o: dict) -> float:
     if not o.get("randomizer"):
@@ -312,13 +359,16 @@ def _offset_opt(x: float, o: dict, gain: float = 1) -> float:
     return _offset(-x, x, o, gain)
 
 
-# --- renderer.js: lines and curves -----------------------------------------------------------------------------------
+# --- renderer.js: lines and curves ----------------------------------------------------------------
+
 
 def _op(op: str, *data: float) -> dict:
     return {"op": op, "data": list(data)}
 
 
-def _double_line(x1: float, y1: float, x2: float, y2: float, o: dict, filling: bool = False) -> list[dict]:
+def _double_line(
+    x1: float, y1: float, x2: float, y2: float, o: dict, filling: bool = False
+) -> list[dict]:
     single = o["disableMultiStrokeFill"] if filling else o["disableMultiStroke"]
     o1 = _line(x1, y1, x2, y2, o, True, False)
     if single:
@@ -326,7 +376,9 @@ def _double_line(x1: float, y1: float, x2: float, y2: float, o: dict, filling: b
     return o1 + _line(x1, y1, x2, y2, o, True, True)
 
 
-def _line(x1: float, y1: float, x2: float, y2: float, o: dict, move: bool, overlay: bool) -> list[dict]:
+def _line(
+    x1: float, y1: float, x2: float, y2: float, o: dict, move: bool, overlay: bool
+) -> list[dict]:
     length_sq = (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)
     length = math.sqrt(length_sq)
     if length < 200:
@@ -373,15 +425,31 @@ def _curve(points: list, o: dict) -> list[dict]:
         i = 1
         while i + 2 < n:
             p = points[i]
-            b1 = (p[0] + (s * points[i + 1][0] - s * points[i - 1][0]) / 6,
-                  p[1] + (s * points[i + 1][1] - s * points[i - 1][1]) / 6)
-            b2 = (points[i + 1][0] + (s * points[i][0] - s * points[i + 2][0]) / 6,
-                  points[i + 1][1] + (s * points[i][1] - s * points[i + 2][1]) / 6)
-            ops.append(_op("bcurveTo", b1[0], b1[1], b2[0], b2[1], points[i + 1][0], points[i + 1][1]))
+            b1 = (
+                p[0] + (s * points[i + 1][0] - s * points[i - 1][0]) / 6,
+                p[1] + (s * points[i + 1][1] - s * points[i - 1][1]) / 6,
+            )
+            b2 = (
+                points[i + 1][0] + (s * points[i][0] - s * points[i + 2][0]) / 6,
+                points[i + 1][1] + (s * points[i][1] - s * points[i + 2][1]) / 6,
+            )
+            ops.append(
+                _op("bcurveTo", b1[0], b1[1], b2[0], b2[1], points[i + 1][0], points[i + 1][1])
+            )
             i += 1
     elif n == 3:
         ops.append(_op("move", points[1][0], points[1][1]))
-        ops.append(_op("bcurveTo", points[1][0], points[1][1], points[2][0], points[2][1], points[2][0], points[2][1]))
+        ops.append(
+            _op(
+                "bcurveTo",
+                points[1][0],
+                points[1][1],
+                points[2][0],
+                points[2][1],
+                points[2][0],
+                points[2][1],
+            )
+        )
     elif n == 2:
         ops.extend(_line(points[0][0], points[0][1], points[1][0], points[1][1], o, True, True))
     return ops
@@ -392,19 +460,29 @@ def linear_path(points: list, close: bool, o: dict) -> dict:
     if n > 2:
         ops: list[dict] = []
         for i in range(n - 1):
-            ops.extend(_double_line(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1], o))
+            ops.extend(
+                _double_line(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1], o)
+            )
         if close:
-            ops.extend(_double_line(points[n - 1][0], points[n - 1][1], points[0][0], points[0][1], o))
+            ops.extend(
+                _double_line(points[n - 1][0], points[n - 1][1], points[0][0], points[0][1], o)
+            )
         return {"type": "path", "ops": ops}
     if n == 2:
-        return {"type": "path", "ops": _double_line(points[0][0], points[0][1], points[1][0], points[1][1], o)}
+        return {
+            "type": "path",
+            "ops": _double_line(points[0][0], points[0][1], points[1][0], points[1][1], o),
+        }
     return {"type": "path", "ops": []}
 
 
-# --- renderer.js: Ellipse --------------------------------------------------------------------------------------------
+# --- renderer.js: Ellipse -------------------------------------------------------------------------
+
 
 def _ellipse_params(width: float, height: float, o: dict) -> tuple[float, float, float]:
-    psq = math.sqrt(math.pi * 2 * math.sqrt(((width / 2) * (width / 2) + (height / 2) * (height / 2)) / 2))
+    psq = math.sqrt(
+        math.pi * 2 * math.sqrt(((width / 2) * (width / 2) + (height / 2) * (height / 2)) / 2)
+    )
     step_count = math.ceil(max(o["curveStepCount"], (o["curveStepCount"] / math.sqrt(200)) * psq))
     increment = (math.pi * 2) / step_count
     rx = abs(width / 2)
@@ -415,8 +493,9 @@ def _ellipse_params(width: float, height: float, o: dict) -> tuple[float, float,
     return increment, rx, ry
 
 
-def _ellipse_points(inc: float, cx: float, cy: float, rx: float, ry: float, offset: float, overlap: float,
-                    o: dict) -> tuple[list, list]:
+def _ellipse_points(
+    inc: float, cx: float, cy: float, rx: float, ry: float, offset: float, overlap: float, o: dict
+) -> tuple[list, list]:
     core: list = []
     allp: list = []
     if o["roughness"] == 0:
@@ -451,7 +530,9 @@ def _ellipse_points(inc: float, cx: float, cy: float, rx: float, ry: float, offs
     return allp, core
 
 
-def _ellipse_with_params(x: float, y: float, o: dict, params: tuple[float, float, float]) -> tuple[list, dict]:
+def _ellipse_with_params(
+    x: float, y: float, o: dict, params: tuple[float, float, float]
+) -> tuple[list, dict]:
     inc, rx, ry = params
     inner = _offset(0.4, 1, o)
     ap1, cp1 = _ellipse_points(inc, x, y, rx, ry, 1, inc * _offset(0.1, inner, o), o)
@@ -466,7 +547,8 @@ def _ellipse(x: float, y: float, w: float, h: float, o: dict) -> dict:
     return _ellipse_with_params(x, y, o, _ellipse_params(w, h, o))[1]
 
 
-# --- Fills -----------------------------------------------------------------------------------------------------------
+# --- Fills ----------------------------------------------------------------------------------------
+
 
 def solid_fill_polygon(polygons: list, o: dict) -> dict:
     ops: list[dict] = []
@@ -534,12 +616,14 @@ def _straight_hachure_lines(polygons: list, gap: float, step: float) -> list:
             p1, p2 = vertices[i], vertices[i + 1]
             if p1[1] != p2[1]:
                 ymin = min(p1[1], p2[1])
-                edges.append({
-                    "ymin": ymin,
-                    "ymax": max(p1[1], p2[1]),
-                    "x": p1[0] if ymin == p1[1] else p2[0],
-                    "islope": (p2[0] - p1[0]) / (p2[1] - p1[1]),
-                })
+                edges.append(
+                    {
+                        "ymin": ymin,
+                        "ymax": max(p1[1], p2[1]),
+                        "x": p1[0] if ymin == p1[1] else p2[0],
+                        "islope": (p2[0] - p1[0]) / (p2[1] - p1[1]),
+                    }
+                )
     edges.sort(key=cmp_to_key(_cmp_edges))  # stable like Array.prototype.sort
     if not edges:
         return lines
@@ -648,15 +732,19 @@ def pattern_fill_polygons(polygons: list, o: dict) -> dict:
     return _hachure_fill(polygons, o)
 
 
-# --- generator.js ----------------------------------------------------------------------------------------------------
+# --- generator.js ---------------------------------------------------------------------------------
+
 
 def _rectangle(x: float, y: float, w: float, h: float, o: dict) -> list[dict]:
     paths = []
     outline = linear_path([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], True, o)
     if o.get("fill"):
         points = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
-        paths.append(solid_fill_polygon([points], o) if o.get("fillStyle") == "solid"
-                     else pattern_fill_polygons([points], o))
+        paths.append(
+            solid_fill_polygon([points], o)
+            if o.get("fillStyle") == "solid"
+            else pattern_fill_polygons([points], o)
+        )
     if o["stroke"] != NOS:
         paths.append(outline)
     return paths
@@ -682,8 +770,11 @@ def _polygon(points: list, o: dict) -> list[dict]:
     paths = []
     outline = linear_path(points, True, o)
     if o.get("fill"):
-        paths.append(solid_fill_polygon([points], o) if o.get("fillStyle") == "solid"
-                     else pattern_fill_polygons([points], o))
+        paths.append(
+            solid_fill_polygon([points], o)
+            if o.get("fillStyle") == "solid"
+            else pattern_fill_polygons([points], o)
+        )
     if o["stroke"] != NOS:
         paths.append(outline)
     return paths
@@ -707,14 +798,18 @@ def to_paths(sets: list[dict], o: dict) -> list[dict]:
     for drawing in sets:
         d = ops_to_path(drawing["ops"])
         if drawing["type"] == "path":
-            out.append({"d": d, "stroke": o["stroke"], "strokeWidth": o["strokeWidth"], "fill": NOS})
+            out.append(
+                {"d": d, "stroke": o["stroke"], "strokeWidth": o["strokeWidth"], "fill": NOS}
+            )
         elif drawing["type"] == "fillPath":
             out.append({"d": d, "stroke": NOS, "strokeWidth": 0, "fill": o.get("fill") or NOS})
         elif drawing["type"] == "fillSketch":
             fweight = o["fillWeight"]
             if fweight < 0:
                 fweight = o["strokeWidth"] / 2
-            out.append({"d": d, "stroke": o.get("fill") or NOS, "strokeWidth": fweight, "fill": NOS})
+            out.append(
+                {"d": d, "stroke": o.get("fill") or NOS, "strokeWidth": fweight, "fill": NOS}
+            )
     return out
 
 
@@ -723,10 +818,13 @@ def _points(pts: list) -> list[list[float]]:
     return [[float(p[0]), float(p[1])] for p in pts]
 
 
-def generate(kind: str, args: list, options: dict, math_random: Callable[[], float] | None = None) -> list[dict]:
-    """Like gen.toPaths(gen[kind](...args, options)) in rough.js. math_random stands in for Math.random (a source of
-    numbers in [0, 1), e.g. mulberry32(seed) as in the browser; without one, an unseeded one). It travels in the
-    options of this call only, so calls with different sources may run at the same time."""
+def generate(
+    kind: str, args: list, options: dict, math_random: Callable[[], float] | None = None
+) -> list[dict]:
+    """Like gen.toPaths(gen[kind](...args, options)) in rough.js. math_random stands in for
+    Math.random (a source of numbers in [0, 1), e.g. mulberry32(seed) as in the browser; without
+    one, an unseeded one). It travels in the options of this call only, so calls with different
+    sources may run at the same time."""
     o = {**DEFAULT_OPTIONS, **options, "mathRandom": math_random or _pyrandom.random}
     o.pop("randomizer", None)
     if kind == "rectangle":
