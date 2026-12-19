@@ -27,6 +27,7 @@ from manypens.core.events import Event
 from manypens.core.models import SearchDocument
 from manypens.core.search import Changes, Document, SearchSource
 
+from . import mcp_jobs
 from .models import Board, BoardUpdate, Folder
 
 log = logging.getLogger("manypens")
@@ -74,8 +75,6 @@ def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
     of the export, with what the search keeps). The board is put together and checked in a worker
     process (manypens.draw.mcp_jobs): for a large board that takes seconds, which in the thread of
     the index would hold the GIL, and with it the realtime channel of every board."""
-    from . import mcp_jobs
-
     state = list(
         db.scalars(
             select(BoardUpdate.data)
@@ -110,11 +109,13 @@ def board_documents(
     )
     try:
         elements = elements_of(db, board.id)
-    except Exception:
+    except (mcp_jobs.UnreadableBoard, mcp_jobs.TimedOut):
         if not unreadable_by_name:
             raise
         # In a rebuild, a board that cannot be read (its stored state is damaged, or reading it
-        # took too long) is found by its name only, and the other boards are indexed all the same
+        # took too long) is found by its name only, and the other boards are indexed all the same.
+        # Other errors (the workers end with the application, the database fails) end the
+        # rebuild: it is done again later, and not noted as done with boards left out.
         log.warning(
             "The texts of the board %s could not be read for the search", board_id, exc_info=True
         )

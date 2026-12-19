@@ -48,6 +48,7 @@ from manypens.core.db import make_engine
 from manypens.core.events import Event, EventSink
 from manypens.core.migrate import upgrade
 from manypens.core.models import SearchDocument, SearchSourceState, Workspace
+from manypens.draw import mcp_jobs
 from manypens.draw import search as draw_search
 from manypens.draw.search import DrawSearch
 from manypens.extensions import Changes, Document, SearchSource, Viewer
@@ -395,18 +396,34 @@ def test_a_board_that_cannot_be_read_is_found_by_its_name_in_a_rebuild(
     team: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     broken = new_board(team.owner, team.id, "Broken plans")
+    settle(team.client)
+    app = team.client.app
+    workspace_id = uuid.UUID(str(team.id))
     read = draw_search.elements_of
+    failure: list[Exception] = [mcp_jobs.UnreadableBoard("damaged")]
 
     def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
         if str(board_id) == broken:
-            raise RuntimeError("the state of this board is damaged")
+            raise failure[0]
         return read(db, board_id)
 
     monkeypatch.setattr(draw_search, "elements_of", elements_of)
-    team.client.app.state.search.rebuild("draw", uuid.UUID(str(team.id)))
+    with app.state.sessionmaker() as db:
+        db.execute(delete(SearchDocument).where(SearchDocument.app == "draw"))
+        db.commit()
+    app.state.search.rebuild("draw", workspace_id)
     settle(team.client)
     assert titles(team.owner, team.id, "broken", kind="board") == ["Broken plans"]
     assert titles(team.owner, team.id, "spring") == ["Ship the café"]
+    # Another failure (the workers end, the database fails) ends the rebuild instead
+    failure[0] = RuntimeError("the workers ended")
+    with app.state.sessionmaker() as db, pytest.raises(RuntimeError):
+        list(DrawSearch().documents(db, workspace_id))
+
+
+def test_the_texts_of_a_damaged_board_cannot_be_read() -> None:
+    with pytest.raises(mcp_jobs.UnreadableBoard):
+        mcp_jobs.texts_job([b"not an update of a board"])
 
 
 def test_an_imported_board_is_found_with_its_texts(team: Any) -> None:
@@ -580,6 +597,11 @@ def test_a_rebuild_reads_its_documents_before_it_writes(settings: Settings) -> N
             db.commit()
             source = Slow(make_session)
             assert search.rebuild(db, "notes", source, workspace.id) == 2
+            assert source.waited is not None
+            assert source.waited < 2
+            # The same for a rebuild of every workspace
+            source.waited = None
+            search.rebuild(db, "notes", source)
             assert source.waited is not None
             assert source.waited < 2
             keys = db.scalars(select(SearchDocument.key).where(SearchDocument.app == "notes"))

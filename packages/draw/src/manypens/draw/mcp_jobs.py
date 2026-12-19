@@ -81,6 +81,11 @@ class TimedOut(Exception):
     """A job ran longer than JOB_TIMEOUT_S; it was stopped together with its worker process."""
 
 
+class UnreadableBoard(Exception):
+    """The stored state of a board could not be put together or checked (texts_job): the board
+    itself is at fault, not the workers."""
+
+
 def _watch_parent(parent: int) -> None:
     """In the worker process: exit as soon as the application process is gone. Otherwise the workers
     would stay behind as orphans after a hard end of the application (SIGKILL, crash, stopped test
@@ -594,10 +599,13 @@ def wait(fn, *args, kind: str):
 
 def texts_job(state: list[bytes]) -> list[dict]:
     """The valid elements of the board that can carry a text (text elements, shapes and arrows),
-    with only what the search keeps of them."""
+    with only what the search keeps of them. UnreadableBoard if the state cannot be read."""
     from .boardio import clean_raw
 
-    elements, _ = clean_raw(_raw(state))
+    try:
+        elements, _ = clean_raw(_raw(state))
+    except Exception as exc:
+        raise UnreadableBoard(f"{type(exc).__name__}: {exc}") from None
     keep = ("id", "type", "x", "y", "text", "label")
     return [
         {k: el[k] for k in keep if k in el}
