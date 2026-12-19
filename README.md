@@ -145,9 +145,12 @@ and may change.
 0.4.0, the next version, comes in packages per app: `manypens-core`,
 `manypens-draw`, `manypens-projects`, and the suite `manypens`, which installs
 all three, so installing the suite gives ManyPens as before. It brings
-ManyPens Projects into the open core, under the AGPL. An installation of 0.3
-updated with pip or pipx needs one more step:
-[From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands.
+ManyPens Projects into the open core, under the AGPL, and agents as members of
+a workspace, each with a name, a color, a role, and instructions; access keys
+and connected apps act as them ([Agents](docs/mcp.md#agents)), and Projects
+works with these agents. An installation of 0.3 updated with pip or pipx
+needs one more step: [From 0.3 to 0.4](docs/installation.md#from-03-to-04) has
+the commands.
 
 ## Open source promise
 

@@ -5,10 +5,29 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## Unreleased
+## 0.4.0
+
+ManyPens comes in packages per app: `manypens-core` (the platform),
+`manypens-draw` (the whiteboard), `manypens-projects` (projects, missions, and
+tasks), and the suite `manypens`, which installs all three, so installing the
+suite gives ManyPens as before. ManyPens Projects joins the open core under
+the AGPL. Agents become members of a workspace, with a name, a role, and
+instructions; access keys and connected apps act as them, and Projects works
+with these agents. An installation of 0.3 updated with pip or pipx needs one
+more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 
 ### Added
 
+- **ManyPens Projects**, a tool for projects, missions, and tasks of people and
+  agents, in the new package `manypens-projects` (AGPL-3.0-or-later). The suite
+  `manypens` and the Docker image install it; next to `manypens-core` alone it
+  can also be installed on its own. Coding agents start runs in the missions and
+  tasks released to them, report, and ask over MCP (the tools `projects_*`);
+  people answer in the dashboard under `/projects`, and a main session plans and
+  answers with a manager access. Its MCP tools are described in
+  [MCP](docs/mcp.md#the-tools-of-projects), its events (`projects.*`) in
+  [Extending ManyPens](docs/extending.md#events). See
+  [Projects](docs/projects.md).
 - **Agents as members of a workspace.** An agent has a handle, a name, a
   color, a role (`editor` or `viewer`), and instructions whose earlier
   versions are kept. Owners and editors create and change agents in the API
@@ -19,40 +38,28 @@ release may change.
   `agent_token`; such a call works with the lower of the roles of the key and
   the agent. The token ends with the key, when the key may no longer act as
   the agent, when the agent is disabled, and after a day without a call.
+  A key that may act as no agent works as before.
   [MCP](docs/mcp.md#agents) describes it.
 - The MCP tools `agent_list`, `agent_start`, `agent_create`, and
   `agent_update`, on every server; an agent that may manage agents creates
   agents and changes those it may change over MCP, never itself and never
   above its own role.
-- The action log names the agent a call acted as, with the key as its
-  connection; on a board an agent appears under its own name.
-- The events `core.agent.created`, `core.agent.updated`,
-  `core.agent.disabled`, and `core.agent.instructions_changed`, kept in the
-  admin log, and the optional field `agent` of `core.mcp.called`.
 - **Agents in the web interface.** The members of a workspace list people
   and agents together; owners and editors add an agent there and change it
   on its own page: name, color, role, and its instructions, with every
   earlier version and what each version changed against the one before it,
   and disable it. Owners set its two switches there and choose on the page
-  of the access keys which agents a key or a connected app may act as. The
-  action log names the agent with the key it acted through and can be
-  filtered by agent; on a board an agent appears with that key and in its own
-  color; the admin log names the changes of agents.
+  of the access keys which agents a key or a connected app may act as.
+- The action log names the agent a call acted as, with the key it acted
+  through, and can be filtered by agent; on a board an agent appears under
+  its own name, with that key and in its own color; the admin log names the
+  changes of agents.
+- The events `core.agent.created`, `core.agent.updated`,
+  `core.agent.disabled`, and `core.agent.instructions_changed`, kept in the
+  admin log, and the optional field `agent` of `core.mcp.called`.
 - The migration `core_0004` adds the tables of the agents; going back
   (`manypens migrate --to core_0003`) deletes them and keeps the entries of
   the action log as entries of their keys.
-- `manypens migrate` prints what a migration says about the data, indented
-  under the line of its chain: a migration appends such lines to
-  `config.attributes[migrate.NOTES]`. `manypens.extensions` exports `Agent`
-  and `ACTOR_AGENT`.
-- The migration `projects_0015` gives the accesses of Projects an agent:
-  one agent per label and role of a workspace (or an agent made before with
-  that handle or name), every key of those accesses may act as it, and of
-  several active accesses of one agent to a project the oldest stays.
-  `manypens migrate` names the agents and every access that ended. Going
-  back gives each access a key again. [Projects](docs/projects.md#accesses-move-to-agents-projects_0015)
-  describes each rule.
-
 - **Copy a board from the board list.** Owners and editors find Copy in the
   menu of a board; the dialog offers the name of the original with a note
   and creates the copy in the same workspace, with its elements and images.
@@ -60,20 +67,39 @@ release may change.
   the same rights and limits as the MCP tool `draw_copy_board`: the number
   of boards of the workspace and the limits of an import of the board as a
   file. The event `draw.board.created` names the original in `copied_from`.
+- `manypens migrate` prints what a migration says about the data, indented
+  under the line of its chain: a migration appends such lines to
+  `config.attributes[migrate.NOTES]`.
+- `manypens.extensions` exports `Agent` and `ACTOR_AGENT`, and
+  `allow_body(request, limit)`: a route of a tool that reads its body itself
+  sets a larger limit for it than the 64 KiB of every other request.
 
 ### Changed
 
-- **Projects works with agents.** An owner admits agents of the workspace to
-  a project, not keys (the page Access is now Agents, which names the keys
-  that act as each agent and warns when none may); an agent has one active
-  access per project. Every Projects tool needs an agent: a session calls
-  `agent_start` before `projects_start` and gives `agent_token` in every
-  call. The start prompt names the agent of the chosen worker access, and a
-  `run_token` works only while its key acts as the agent of its run.
-  Releases and runs stay with their access; the history names agents. The
-  REST API admits an access with `{agentId, role}`; an access has `agent`,
-  and `keyId` only when it was made for a key.
-
+- **ManyPens comes in parts.** The package `manypens` holds no files of its
+  own any more: it installs `manypens-core` (the platform and the extra
+  `postgres`), `manypens-draw` (the whiteboard), and `manypens-projects`
+  (Projects), all in its own version, and the command `manypens`, which
+  `manypens-core` brings as well.
+  `pip install manypens`, `pipx install manypens`, and
+  `uv tool install manypens` install the same as before. Each package
+  carries its own license files and third-party notices. The Docker image
+  installs the wheels of all four. Removing only the suite from an
+  environment removes the command `manypens` as well, and removing only
+  `manypens-core` removes the platform:
+  [Removing a part](docs/installation.md#removing-a-part) says how each comes
+  back.
+- **Updating from 0.3 needs one more step with pip.** An installation of 0.3
+  updated with `pip install --upgrade manypens` loses its files; remove the old
+  version first (`pip uninstall --yes manypens`) or use a new virtual
+  environment. With pipx, update with `pipx reinstall manypens`; uv
+  (`uv tool upgrade manypens`, `uv pip`) needs nothing more, and an installation
+  with Docker is updated as before, with the new image. Going back from 0.4 to
+  0.3 needs a new virtual environment and a backup made before the update.
+  [From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands, and
+  the repair of an installation already updated. The update adds the tables
+  of the agents and no agent: access keys and connected apps work as before
+  until an owner lets them act as one.
 - **Version 2 of the tool interface.** Tools are built for
   `TOOL_INTERFACE = 2` (also `export const toolInterface = 2` of a web
   interface); a tool for version 1 is refused. What changed for a tool: the
@@ -85,6 +111,33 @@ release may change.
   the platform it needs (`requires_core`). The server instructions start with
   those of the agent tools. Draw and Projects are built for version 2.
   [Extending ManyPens](docs/extending.md) has the details.
+- **Projects works with agents.** An owner admits agents of the workspace to
+  a project, not keys (the page Access is now Agents, which names the keys
+  that act as each agent and warns when none may); an agent has one active
+  access per project. Every Projects tool needs an agent: a session calls
+  `agent_start` before `projects_start` and gives `agent_token` in every
+  call. The start prompt names the agent of the chosen worker access, and a
+  `run_token` works only while its key acts as the agent of its run.
+  Releases and runs stay with their access; the history names agents. The
+  REST API admits an access with `{agentId, role}`; an access has `agent`,
+  and `keyId` only when it was made for a key.
+- **An earlier installation of Projects** keeps its database: `manypens migrate`
+  (or `manypens serve`) migrates it further from its revision. The migration
+  `projects_0015` gives its accesses an agent: one agent per label and role
+  of a workspace (or an agent made before with that handle or name), every
+  key of those accesses may act as it, and of several active accesses of one
+  agent to a project the oldest stays. `manypens migrate` names the agents
+  and every access that ended. From then on such a key calls `agent_start`
+  first and gives `agent_token` in every call, also to the tools of Draw.
+  Going back gives each access a key again.
+  [Accesses move to agents](docs/projects.md#accesses-move-to-agents-projects_0015)
+  describes each rule.
+- Projects accepts a long task description (up to 20,000 characters) that an
+  earlier installation could refuse with 413 `body_too_large`, when many of
+  its characters take several bytes in JSON: the routes with long texts read
+  their body themselves, after the session and the CSRF token are checked,
+  with a limit of their own that holds the longest texts their fields allow.
+  The focus ring of the checkboxes in the backlog is drawn in Firefox as well.
 
 ### Fixed
 
@@ -111,88 +164,20 @@ release may change.
 
 ### Internal
 
-- The upload of a release takes one package at a time: `uv publish` does not
-  keep the order of the files of one call, and the suite could reach the
-  index before the packages it requires. After the dry run of all files,
-  [Development](docs/development.md#a-release) uploads the wheel and the
-  source distribution of one package per call, core first, the suite last,
-  each only after the one before succeeded; `scripts/check_upload.py` then
-  checks on the index that every file is there in that order.
-- The sources of every package are held to the strict lint rules and to the
-  security rules of ruff, with lines of up to 120 characters until they are
-  formatted; small fixes of style without a change of behaviour.
-- The browser tests run in six groups instead of five, and the Python tests
-  in seven instead of six, balanced on measured times, so that no job comes
-  close to its time limit.
-
-## 0.4.0
-
-ManyPens comes in packages per app: `manypens-core` (the platform),
-`manypens-draw` (the whiteboard), `manypens-projects` (projects, missions, and
-tasks), and the suite `manypens`, which installs all three, so installing the
-suite gives ManyPens as before. ManyPens Projects joins the open core under
-the AGPL. An installation of 0.3 updated with pip or pipx needs one more step:
-see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
-
-### Added
-
-- **ManyPens Projects**, a tool for projects, missions, and tasks of people and
-  agents, in the new package `manypens-projects` (AGPL-3.0-or-later). The suite
-  `manypens` and the Docker image install it; next to `manypens-core` alone it
-  can also be installed on its own. Coding agents start runs in the missions and
-  tasks released to them, report, and ask over MCP (the tools `projects_*`);
-  people answer in the dashboard under `/projects`, and a main session plans and
-  answers with a manager access. Its MCP tools are described in
-  [MCP](docs/mcp.md#the-tools-of-projects), its events (`projects.*`) in
-  [Extending ManyPens](docs/extending.md#events). See
-  [Projects](docs/projects.md).
-- `allow_body(request, limit)` in `manypens.extensions`: a route of a tool that
-  reads its body itself sets a larger limit for it than the 64 KiB of every
-  other request.
-
-### Changed
-
-- **ManyPens comes in parts.** The package `manypens` holds no files of its
-  own any more: it installs `manypens-core` (the platform and the extra
-  `postgres`), `manypens-draw` (the whiteboard), and `manypens-projects`
-  (Projects), all in its own version, and the command `manypens`, which
-  `manypens-core` brings as well.
-  `pip install manypens`, `pipx install manypens`, and
-  `uv tool install manypens` install the same as before. Each package
-  carries its own license files and third-party notices. The Docker image
-  installs the wheels of all four. Removing only the suite from an
-  environment removes the command `manypens` as well, and removing only
-  `manypens-core` removes the platform:
-  [Removing a part](docs/installation.md#removing-a-part) says how each comes
-  back.
-- **Updating from 0.3 needs one more step with pip.** An installation of 0.3
-  updated with `pip install --upgrade manypens` loses its files; remove the old
-  version first (`pip uninstall --yes manypens`) or use a new virtual
-  environment. With pipx, update with `pipx reinstall manypens`; uv
-  (`uv tool upgrade manypens`, `uv pip`) needs nothing more, and an installation
-  with Docker is updated as before, with the new image. Going back from 0.4 to
-  0.3 needs a new virtual environment and a backup made before the update.
-  [From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands, and
-  the repair of an installation already updated.
-- **An earlier installation of Projects** keeps its database: `manypens migrate`
-  (or `manypens serve`) migrates it further from its revision. A long task
-  description (up to 20,000 characters) that such an installation could refuse
-  with 413 `body_too_large`, when many of its characters take several bytes in
-  JSON, is now accepted: the routes with long texts read their body themselves,
-  after the session and the CSRF token are checked, with a limit of their own
-  that holds the longest texts their fields allow. The focus ring of the
-  checkboxes in the backlog is drawn in Firefox as well.
-
-### Internal
-
 - The repository is a uv workspace with the packages under `packages/`
   (`core`, `draw`, `projects`, and the suite). Each package builds with its
   own build hook, and the build of the web client takes the part of the package
   (`build.mjs --part`). `scripts/build_version.py` writes the version and the
   exact pins between the packages into every `pyproject.toml`; the workflow
   Packages builds the wheels and the source distributions of all packages
-  with one `SHA256SUMS`, and a release uploads them core first, the suite
-  last.
+  with one `SHA256SUMS`.
+- A release uploads one package at a time: `uv publish` does not keep the
+  order of the files of one call, and the suite could reach the index before
+  the packages it requires. After the dry run of all files,
+  [Development](docs/development.md#a-release) uploads the wheel and the
+  source distribution of one package per call, core first, the suite last,
+  each only after the one before succeeded; `scripts/check_upload.py` then
+  checks on the index that every file is there in that order.
 - The checks run per package: the content of every wheel and source
   distribution (`scripts/check_package.py`), the licenses and the generated
   notices, and a test that each package declares what its code imports.
@@ -201,6 +186,12 @@ see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   updates an installation of 0.3.0 the ways the guide describes, with pip, uv,
   `uv tool`, and pipx (`scripts/upgrade_test.py`), and the check of the image
   checks the version of every package and that Draw and Projects are loaded.
+- The sources of every package are held to the strict lint rules and to the
+  security rules of ruff, with lines of up to 120 characters until they are
+  formatted; small fixes of style without a change of behaviour.
+- The browser tests run in six groups instead of five, and the Python tests
+  in seven instead of six, balanced on measured times, so that no job comes
+  close to its time limit.
 
 ## 0.3.0 - 2026-12-17
 

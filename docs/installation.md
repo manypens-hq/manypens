@@ -256,7 +256,9 @@ each other's changes live.
 ## Updating
 
 An installation of 0.3 or older is updated to 0.4 differently: see
-[From 0.3 to 0.4](#from-03-to-04) first. From 0.4 on:
+[From 0.3 to 0.4](#from-03-to-04) first, and
+[Agents after the update](#agents-after-the-update) for what 0.4 changes for
+access keys. From 0.4 on:
 
 ```bash
 source ~/manypens-venv/bin/activate
@@ -346,6 +348,20 @@ from then on the files belong to the parts, which the update replaces in
 place. Going back from 0.4 to 0.3 needs a new virtual environment (and the
 database of a [backup](#backups) made before the update): pip would install
 0.3 over the parts and leave them installed.
+
+### Agents after the update
+
+0.4 adds agents as members of a workspace ([Agents](mcp.md#agents)). The
+update creates their tables (`core_0004`) and no agent: access keys and
+connected apps work as before until an owner lets them act as an agent.
+
+An installation that had Projects before, such as 0.4.0rc1, also gets an agent
+for the accesses of Projects (`projects_0015`), and the keys of those accesses
+act as these agents from then on: a client calls `agent_start` first and gives
+the `agent_token` it returns in every call, also to the tools of Draw.
+`manypens migrate` names the agents and every access that ended;
+[Accesses move to agents](projects.md#accesses-move-to-agents-projects_0015)
+has the rules.
 
 ### Removing a part
 
