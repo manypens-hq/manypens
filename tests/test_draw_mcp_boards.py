@@ -362,7 +362,7 @@ def test_the_instructions_and_draw_create_elements_point_to_the_tool_of_the_guid
     assert "draw_get_guide gives the whole guide with an example; read it before you draw" in (
         instructions
     )
-    assert "draw_render_png,\ndraw_get_guide) but not change" in instructions
+    assert "draw_render_png, draw_get_guide) but not change" in instructions
     tools = {t.name: t for t in team.editor.tool_list()}
     create = tools["draw_create_elements"]
     assert "read the drawing guide with draw_get_guide" in create.description
