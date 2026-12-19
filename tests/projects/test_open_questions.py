@@ -223,9 +223,13 @@ def test_signed_out_there_is_no_count(scene: Scene) -> None:
 
 @contextmanager
 def counted(scene: Scene) -> Iterator[list[str]]:
-    """The statements the database runs meanwhile."""
+    """The statements the database runs meanwhile; first the index of the search takes in the
+    changes made so far, so that its statements do not count."""
     statements: list[str] = []
-    engine = scene.client.app.state.sessionmaker.kw["bind"]
+    state = scene.client.app.state
+    assert state.events.wait_delivered(30) == 0
+    assert state.search.wait_idle(30)
+    engine = state.sessionmaker.kw["bind"]
 
     def note(*args: Any) -> None:
         statements.append(args[2])

@@ -2,7 +2,7 @@
 // the server.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Editor } from "./board/Editor";
-import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, Select, SketchTile, useTitle } from "@manypens/shell";
+import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, Select, SketchTile, useQueryParam, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ShareDialog } from "./readlinks";
 import { errorMessage, t, tCount, type TextKey } from "./i18n";
@@ -561,6 +561,8 @@ export function BoardPage(props: {
   openSidebar: (() => void) | null;
 }) {
   const [board, setBoard] = useState<BoardDetail | null>(null);
+  // The element the address asks for (?element=<id>, a hit of the search)
+  const focus = useQueryParam("element");
   const [missing, setMissing] = useState(false);
   // Why the board could not be loaded (no connection, a limit): not a missing right (refused)
   const [failure, setFailure] = useState("");
@@ -610,6 +612,7 @@ export function BoardPage(props: {
         }}
         roleText={t("editor.readOnly")}
         openSidebar={props.openSidebar}
+        focus={{ element: focus.value, at: focus.at }}
         side={(short) =>
           board.role === "owner" ? (
             <button type="button" className={short ? "board-share short" : "board-share"} onClick={() => setSharing(true)}

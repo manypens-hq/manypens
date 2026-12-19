@@ -79,6 +79,9 @@ def site(request, clean_db, monkeypatch) -> Iterator[dict[str, Any]]:
     monkeypatch.setattr(unused, "running", lambda app: contextlib.nullcontext())
     app = create_app(settings, announce_setup_key=False)
     with TestClient(app) as c:
+        # The search index checks at the start whether it is up to date, in a thread of its own:
+        # done before a test follows the statements of its requests
+        assert app.state.search.wait_idle(30)
         h = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
         yield {"app": app, "client": c, "headers": h, "links": links}
 

@@ -194,7 +194,7 @@ def test_the_whiteboard_goes_back_and_forward_again_and_keeps_its_boards(databas
     )
     after = versions(database)
     assert after["draw_alembic_version"] == ["draw_0001"]
-    assert after["alembic_version"] == ["core_0004"]
+    assert after["alembic_version"] == ["core_0005"]
     assert "draw_board_previews" not in after["tables"]
     assert "draw_boards" in after["tables"]
     again = manypens(database, tmp_path, "--to", "draw_0002")
@@ -226,8 +226,9 @@ def test_going_back_over_data_the_earlier_revision_cannot_keep_is_refused(databa
     for extra in ([], ["--yes"]):
         refused = manypens(database, tmp_path, "--to", "core_0001", *extra)
         assert refused.returncode == 2, refused.stdout + refused.stderr
-        assert refused.stdout.splitlines()[1:5] == [
-            "Going back with the chain core from revision core_0004 to core_0001 undoes:",
+        assert refused.stdout.splitlines()[1:6] == [
+            "Going back with the chain core from revision core_0005 to core_0001 undoes:",
+            "  core_0005: deletes nothing the earlier revision cannot keep",
             "  core_0004: deletes nothing the earlier revision cannot keep",
             "  core_0003: deletes the mark of 1 unused password reset link created by an "
             "administrator",
@@ -250,7 +251,7 @@ def test_discard_alone_still_asks(database, tmp_path):
     proc = manypens(database, tmp_path, "--to", "core_0002", "--discard")
     assert proc.returncode == 2
     assert proc.stderr == f"manypens migrate: {CONFIRM} Nothing changed.\n"
-    assert versions(database)["alembic_version"] == ["core_0004"]
+    assert versions(database)["alembic_version"] == ["core_0005"]
 
 
 def test_without_a_terminal_and_without_yes_nothing_changes(database, tmp_path):
@@ -310,7 +311,7 @@ def test_the_platform_goes_to_base_only_after_the_tools(database, tmp_path):
     core = manypens(database, tmp_path, "--to", "base", "--chain", "core", "--yes")
     assert core.returncode == 0, core.stdout + core.stderr
     assert core.stdout.splitlines()[-1] == (
-        "The database went back from revision core_0004 to no tables (base) (4 migrations undone)."
+        "The database went back from revision core_0005 to no tables (base) (5 migrations undone)."
     )
     assert versions(database) == {
         "alembic_version": [],
@@ -320,7 +321,7 @@ def test_the_platform_goes_to_base_only_after_the_tools(database, tmp_path):
     }
     forward = manypens(database, tmp_path)
     assert forward.returncode == 0, forward.stdout + forward.stderr
-    assert versions(database)["alembic_version"] == ["core_0004"]
+    assert versions(database)["alembic_version"] == ["core_0005"]
 
 
 def test_every_account_and_board_is_named_before_the_start_revisions_go(database, tmp_path):
@@ -348,7 +349,7 @@ def test_every_account_and_board_is_named_before_the_start_revisions_go(database
         (
             ["--to", "core_0009"],
             "No chain of migrations has the revision core_0009 (core: core_0001, "
-            "core_0002, core_0003, core_0004; draw: draw_0001, draw_0002; projects: "
+            "core_0002, core_0003, core_0004, core_0005; draw: draw_0001, draw_0002; projects: "
             "projects_0001, projects_0002, projects_0003, projects_0004, projects_0005, "
             "projects_0006, projects_0007, projects_0008, projects_0009, projects_0010, "
             "projects_0011, projects_0012, projects_0013, projects_0014, projects_0015)",
@@ -492,7 +493,7 @@ def test_the_platform_stays_while_a_tool_that_is_not_installed_has_tables(databa
         "manypens migrate: The tables of the tools refer to those of the platform: take the chain "
         "of notes to base first. Nothing changed.\n"
     )
-    assert versions(database)["alembic_version"] == ["core_0004"]
+    assert versions(database)["alembic_version"] == ["core_0005"]
 
 
 BROKEN_DOWNGRADE = """
@@ -600,13 +601,14 @@ def test_the_agents_go_back_only_with_discard_and_their_entries_stay_with_the_ke
     projects_before_agents(database, tmp_path)
     refused = manypens(database, tmp_path, "--to", "core_0003", "--yes")
     assert refused.returncode == 2, refused.stdout + refused.stderr
-    assert refused.stdout.splitlines()[1:3] == [
-        "Going back with the chain core from revision core_0004 to core_0003 undoes:",
+    assert refused.stdout.splitlines()[1:4] == [
+        "Going back with the chain core from revision core_0005 to core_0003 undoes:",
+        "  core_0005: deletes nothing the earlier revision cannot keep",
         "  core_0004: deletes 1 agent, 1 version of the instructions of an agent, 1 agent an "
         "access key or OAuth connection may act as, 1 entry of the action log that loses its agent",
     ]
     assert refused.stderr == LOSS
-    assert versions(database)["alembic_version"] == ["core_0004"]
+    assert versions(database)["alembic_version"] == ["core_0005"]
     done = manypens(database, tmp_path, "--to", "core_0003", "--yes", "--discard")
     assert done.returncode == 0, done.stdout + done.stderr
     assert versions(database)["alembic_version"] == ["core_0003"]
@@ -624,7 +626,7 @@ def test_the_agents_go_back_only_with_discard_and_their_entries_stay_with_the_ke
     assert tuple(entry) == ("key", key_id)  # the call is kept as one of the key
     again = manypens(database, tmp_path)
     assert again.returncode == 0, again.stdout + again.stderr
-    assert versions(database)["alembic_version"] == ["core_0004"]
+    assert versions(database)["alembic_version"] == ["core_0005"]
 
 
 NOTES_NEED_AGENTS = """
@@ -648,7 +650,7 @@ def test_a_migration_of_a_tool_holds_the_platform_at_the_revision_it_needs(datab
         "of the platform: take the chain notes back to base first (manypens migrate --chain notes "
         "--to base). Nothing changed.\n"
     )
-    assert versions(database)["alembic_version"] == ["core_0004"]
+    assert versions(database)["alembic_version"] == ["core_0005"]
     notes = manypens(database, tmp_path, "--to", "base", "--chain", "notes", "--yes", **env)
     assert notes.returncode == 0, notes.stdout + notes.stderr
     core = manypens(database, tmp_path, "--to", "core_0003", "--yes", **env)
@@ -663,5 +665,5 @@ def test_a_migration_of_a_tool_holds_the_platform_at_the_revision_it_needs(datab
     assert versions(database)["notes_alembic_version"] == []
     everything = manypens(database, tmp_path, **env)  # the platform first, then the notes
     assert everything.returncode == 0, everything.stdout + everything.stderr
-    assert versions(database)["alembic_version"] == ["core_0004"]
+    assert versions(database)["alembic_version"] == ["core_0005"]
     assert versions(database)["notes_alembic_version"] == ["notes_0001"]

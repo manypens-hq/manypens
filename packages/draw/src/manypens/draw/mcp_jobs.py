@@ -1,4 +1,4 @@
-"""Computing work of the MCP tools in separate processes.
+"""Computing work of the MCP tools (and of the search of the boards) in separate processes.
 
 Checking elements (the schema for every element), the short description, and above all the PNG
 (Rough.js in pure Python, resvg) take seconds for large boards. In the process of the application
@@ -373,10 +373,13 @@ def _stop(pool: ProcessPoolExecutor, *, wait: bool = False) -> None:
 # Board previews (manypens.draw.previews) have a worker process of their own with a shorter time
 # limit, so that they never take the workers or the PNG slots of agents.
 PREVIEW_TIME_LIMIT_S = 30.0
+# The search index (manypens.draw.search) reads the texts of a board in a worker process of its own,
+# so that it never takes the workers of agents.
 _workers = {
     "read": _Workers("read", READ_WORKERS),
     "render": _Workers("render", 1),
     "preview": _Workers("preview", 1, "PREVIEW_TIME_LIMIT_S"),
+    "search": _Workers("search", 1),
 }
 
 
@@ -581,6 +584,26 @@ def read_job(state: list[bytes], name: str) -> tuple[list[dict], str, str]:
     elements, _ = clean_raw(_raw(state))
     board = json.dumps({"format": FORMAT, "name": name, "elements": elements}, ensure_ascii=False)
     return elements, summary.describe(name, elements), board
+
+
+def wait(fn, *args, kind: str):
+    """Run fn(*args) in the worker process `kind` and wait for its result, from a thread that is
+    not the event loop (the thread of the search index)."""
+    return _workers[kind].submit(fn, args).result()
+
+
+def texts_job(state: list[bytes]) -> list[dict]:
+    """The valid elements of the board that can carry a text (text elements, shapes and arrows),
+    with only what the search keeps of them."""
+    from .boardio import clean_raw
+
+    elements, _ = clean_raw(_raw(state))
+    keep = ("id", "type", "x", "y", "text", "label")
+    return [
+        {k: el[k] for k in keep if k in el}
+        for el in elements
+        if el.get("type") in ("text", "rectangle", "ellipse", "diamond", "arrow")
+    ]
 
 
 def export_job(state: list[bytes]) -> tuple[list[dict], int]:

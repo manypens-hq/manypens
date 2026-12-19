@@ -32,7 +32,8 @@ from manypens.draw.models import Board, BoardUpdate, Image
 CHAINS = {
     "core": {"accounts", "sessions", "setup_state", "invitations", "workspaces", "memberships", "password_resets",
              "api_keys", "agent_actions", "admin_actions", "api_oauth_clients", "api_oauth_requests", "api_oauth_codes",
-             "api_oauth_tokens", "agents", "agent_instructions", "agent_keys", "agent_sessions"},
+             "api_oauth_tokens", "agents", "agent_instructions", "agent_keys", "agent_sessions",
+             "core_search_documents", "core_search_scopes", "core_search_sources"},
     "draw": {"draw_boards", "draw_board_updates", "draw_images", "draw_board_images", "draw_read_links",
              "draw_board_previews"},
     "projects": {"projects_access", "projects_answers", "projects_context_changes", "projects_counters",
@@ -42,6 +43,10 @@ CHAINS = {
                  "projects_workspace_settings"},
 }
 VERSION_TABLES = {"core": "alembic_version", "draw": "draw_alembic_version", "projects": "projects_alembic_version"}
+# The full text of the search depends on the database and only the migration of the platform makes it: on SQLite the
+# FTS5 table core_search_index (with the tables FTS5 keeps for it), on PostgreSQL a GIN index (manypens.core.search).
+FULL_TEXT_TABLES = "core_search_index"
+FULL_TEXT_INDEXES = {"ix_core_search_documents_terms"}
 
 
 def migrations(chain: str):
@@ -70,8 +75,10 @@ def engine(request, tmp_path) -> Iterator[Engine]:
 
 
 def not_a_version_table(name, type_, parent_names) -> bool:
-    """The version tables of the chains are not part of the models."""
-    return not (type_ == "table" and name in VERSION_TABLES.values())
+    """The version tables of the chains and the full text of the search are not part of the models."""
+    if type_ == "table":
+        return name not in VERSION_TABLES.values() and not name.startswith(FULL_TEXT_TABLES)
+    return not (type_ == "index" and name in FULL_TEXT_INDEXES)
 
 
 def test_migrations_match_the_models(engine):
@@ -79,8 +86,7 @@ def test_migrations_match_the_models(engine):
         context = MigrationContext.configure(conn, opts={"compare_type": True, "compare_server_default": True,
                                                          "include_name": not_a_version_table})
         assert compare_metadata(context, Base.metadata) == []
-        tables = set(inspect(conn).get_table_names()) - {"sqlite_sequence", *VERSION_TABLES.values()}
-    assert tables == set(Base.metadata.tables)
+    assert application_tables(engine) == set(Base.metadata.tables)
     assert set(Base.metadata.tables) == CHAINS["core"] | CHAINS["draw"] | CHAINS["projects"]
 
 
@@ -96,8 +102,10 @@ def alembic(engine: Engine, chain: str, *args: str) -> str:
 
 
 def application_tables(engine: Engine) -> set[str]:
+    """The tables of the models in the database: without the version tables and the full text of the search."""
     with engine.connect() as conn:
-        return set(inspect(conn).get_table_names()) - {"sqlite_sequence", *VERSION_TABLES.values()}
+        names = set(inspect(conn).get_table_names()) - {"sqlite_sequence", *VERSION_TABLES.values()}
+    return {name for name in names if not name.startswith(FULL_TEXT_TABLES)}
 
 
 def versions(engine: Engine) -> dict[str, list]:
@@ -112,7 +120,7 @@ def test_alembic_check_finds_no_difference_after_upgrade(engine, chain):
 
 
 def test_every_chain_has_its_own_start_migration_and_version_table(engine):
-    assert versions(engine) == {"core": ["core_0004"], "draw": ["draw_0002"], "projects": ["projects_0015"]}
+    assert versions(engine) == {"core": ["core_0005"], "draw": ["draw_0002"], "projects": ["projects_0015"]}
 
 
 def test_downgrade_removes_every_table_and_upgrade_restores_them(engine):
@@ -122,7 +130,8 @@ def test_downgrade_removes_every_table_and_upgrade_restores_them(engine):
     alembic(engine, "draw", "downgrade", "base")
     assert application_tables(engine) == CHAINS["core"]
     alembic(engine, "core", "downgrade", "base")
-    assert application_tables(engine) == set()
+    with engine.connect() as conn:  # the full text of the search is gone as well
+        assert set(inspect(conn).get_table_names()) <= {"sqlite_sequence", *VERSION_TABLES.values()}
     assert versions(engine) == {"core": [], "draw": [], "projects": []}
     alembic(engine, "core", "upgrade", "head")
     assert application_tables(engine) == CHAINS["core"]

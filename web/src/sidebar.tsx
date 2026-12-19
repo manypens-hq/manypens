@@ -32,6 +32,8 @@ import { APP_NAME } from "./version";
 export type SidebarForm = "wide" | "medium" | "small";
 
 const WIDE = "(min-width: 1280px)";
+// The shortcut of the search as the keyboard of the system names it (search.tsx, useSearchKeys)
+const SEARCH_KEYS = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K";
 const MEDIUM = "(min-width: 720px)";
 
 function currentForm(): SidebarForm {
@@ -83,6 +85,8 @@ export type SidebarProps = {
   /** Unfolded over the page (medium windows) or open as a drawer (small windows). */
   open: boolean;
   onOpen: (open: boolean) => void;
+  /** Opens the search of the workspace; none without a workspace. */
+  onSearch?: (() => void) | null;
   onLogout: () => void;
   logoutError: string;
   onLogoutErrorClose: () => void;
@@ -293,6 +297,7 @@ export function Sidebar(props: SidebarProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [overlay]);
   const foldLabel = t(rail ? "nav.expand" : "nav.collapse");
+  const searchTip = t("nav.searchTip", { keys: SEARCH_KEYS });
   const fold = form === "wide" ? (
     <button type="button" className="side-fold ghost" aria-label={foldLabel} aria-expanded={!rail} data-tip={foldLabel}
       data-testid="sidebar-fold" ref={foldButton} onClick={() => props.onRail(!props.rail)}>
@@ -339,6 +344,18 @@ export function Sidebar(props: SidebarProps) {
         }}
         onAll={() => go("/")}
       />
+      {props.onSearch && (
+        <button type="button" className="side-entry side-search" aria-label={rail ? t("nav.search") : undefined}
+          aria-keyshortcuts="Control+K Meta+K /" data-tip={searchTip} data-testid="search-open"
+          onClick={() => {
+            if (form !== "wide") props.onOpen(false);
+            props.onSearch?.();
+          }}>
+          <Icon name="search" size={16} />
+          <span className="side-label">{t("nav.search")}</span>
+          <kbd className="side-keys" aria-hidden="true">{SEARCH_KEYS}</kbd>
+        </button>
+      )}
       <nav className="side-nav" aria-label={t("nav.label")}>
         {tools.length > 0 && (
           <div className="side-group" role="group" aria-label={t("nav.tools")} data-testid="tool-switcher">

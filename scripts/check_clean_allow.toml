@@ -138,3 +138,9 @@ path = "docs/dependencies.md"
 rules = ["german-words"]
 pattern = '^\| es-module-lexer \| '
 reason = "The name of an npm package in the generated list of dependencies."
+
+[[allow]]
+path = "packages/*/src/manypens/*/search.py"
+rules = ["german-words"]
+pattern = '^        "[a-z]+": \{"en": "[A-Za-z ]+", "de": "[A-Za-z ]+"\},$'
+reason = "The German titles of the kinds of a search source; German is a supported language of the interface."

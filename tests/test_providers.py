@@ -37,6 +37,7 @@ from manypens.core.images import FileImages
 from manypens.core.quotas import ConfiguredQuotas, Limit, Quota, QuotaError, QuotaPolicy, Quotas
 from manypens.core.ratelimit import Limits
 from manypens.core.registry import ExtensionError
+from manypens.core.search import SearchIndex
 from manypens.core.signin import PasswordAuth
 from manypens.main import create_app
 
@@ -133,7 +134,7 @@ def test_without_settings_the_built_in_providers_are_used(tmp_path: Path, clean_
     assert type(app.state.images) is FileImages
     assert app.state.images.folder == tmp_path / "data" / "images"
     assert type(app.state.quotas.policy) is ConfiguredQuotas
-    assert [type(s) for s in app.state.events.receivers] == [AdminLog]
+    assert [type(s) for s in app.state.events.receivers] == [AdminLog, SearchIndex]
     with TestClient(app) as client:
         token = client.get("/api/session").json()["csrfToken"]
         body = {"email": "nobody@example.test", "password": "x" * 12}

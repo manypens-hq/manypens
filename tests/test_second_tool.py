@@ -13,6 +13,8 @@ through the metadata of a distribution with the entry point `tool.notes` on PYTH
   log names its target, and a call that fails before it runs is recorded with the tool of its name.
 - Its part of the answers of the platform comes after that of the whiteboard and before that of
   Projects; its instructions follow those of the whiteboard and precede those of Projects.
+- Its search source makes its notes searchable in the workspace, in the web interface and over MCP,
+  without a change of the platform.
 - The whiteboard works unchanged next to it (boards over REST, board tools over MCP).
 """
 
@@ -23,6 +25,7 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +50,7 @@ from tool_site import NOTES, distribution
 
 from manypens.core.agent_tools import INSTRUCTIONS as AGENT_INSTRUCTIONS
 from manypens.core.db import make_engine
+from manypens.core.search_tools import INSTRUCTIONS as SEARCH_INSTRUCTIONS
 from manypens.draw.mcp_tools import INSTRUCTIONS as BOARD_INSTRUCTIONS
 from manypens.projects.mcp_tools import INSTRUCTIONS as PROJECTS_INSTRUCTIONS
 
@@ -93,7 +97,7 @@ PROJECTS_TOOLS = [
     "projects_answer",
     "projects_escalate",
 ]
-TOOLS = [*AGENT_TOOLS, *BOARD_TOOLS, "notes_read_note", *PROJECTS_TOOLS]
+TOOLS = [*AGENT_TOOLS, "search", *BOARD_TOOLS, "notes_read_note", *PROJECTS_TOOLS]
 
 
 @dataclass
@@ -155,6 +159,19 @@ def account(admin: httpx.Client, base: str, name: str) -> httpx.Client:
     return signed_in(base, email)
 
 
+def searched(client: httpx.Client, workspace: str, query: str, wait: bool = True) -> list[dict]:
+    """The hits of a search in the workspace; with `wait`, once there are any (the index takes in
+    a change shortly after it is stored), at most 10 s."""
+    deadline = time.monotonic() + 10
+    while True:
+        r = client.get(f"/api/workspaces/{workspace}/search", params={"q": query})
+        assert r.status_code == 200, r.text
+        hits = r.json()["hits"]
+        if hits or not wait or time.monotonic() > deadline:
+            return hits
+        time.sleep(0.1)
+
+
 def tables(url: str) -> dict[str, list[str]]:
     engine = make_engine(url)
     try:
@@ -207,7 +224,7 @@ def python(code: str, server: Server) -> subprocess.CompletedProcess[str]:
 
 def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     log = server.log.read_text()
-    assert "manypens: The database was migrated from a new database to revision core_0004" in log
+    assert "manypens: The database was migrated from a new database to revision core_0005" in log
     assert "manypens: The tables of the tool draw were created at revision draw_0002" in log
     assert "manypens: The tables of the tool notes were created at revision notes_0001" in log
     assert "manypens: The tables of the tool projects were created at revision projects_0015" in log
@@ -217,7 +234,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
         < log.index("tool projects were created")
     )
     found = tables(server.database_url)
-    assert found["alembic_version"] == ["core_0004"]
+    assert found["alembic_version"] == ["core_0005"]
     assert found["draw_alembic_version"] == ["draw_0002"]
     assert found["notes_alembic_version"] == ["notes_0001"]
     assert found["projects_alembic_version"] == ["projects_0015"]
@@ -233,7 +250,13 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
         "Notes: notes_read_note gives the title and the text of a note of the same workspace."
     )
     assert application["instructions"] == "\n\n".join(
-        [AGENT_INSTRUCTIONS, BOARD_INSTRUCTIONS, notes_instructions, PROJECTS_INSTRUCTIONS]
+        [
+            AGENT_INSTRUCTIONS,
+            SEARCH_INSTRUCTIONS,
+            BOARD_INSTRUCTIONS,
+            notes_instructions,
+            PROJECTS_INSTRUCTIONS,
+        ]
     )
     assert application["tools"] == TOOLS
     assert application["interfaces"] == [
@@ -347,6 +370,32 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     exported = admin.get(f"/api/boards/{board['id']}/export").json()
     assert [e["type"] for e in exported["elements"]] == ["rectangle"]
 
+    # Its notes are found in the search of the workspace, through its search source alone: by the
+    # members in the web interface and by the access key over MCP, never those of another
+    # workspace.
+    hits = searched(admin, ws, "coffee")
+    assert [(h["app"], h["kind"], h["title"], h["excerpt"]) for h in hits] == [
+        ("notes", "note", "Agenda", "1. Coffee")
+    ]
+    assert hits[0]["ref"] == {"note": {"id": note["id"], "name": "Agenda"}}
+    assert hits[0]["path"] == f"/notes/w/{ws}"
+    assert [h["title"] for h in searched(ben, ws, "agenda")] == ["Agenda"]
+    assert [h["title"] for h in searched(admin, other, "secret")] == ["Secret"]
+    assert searched(admin, ws, "secret", wait=False) == []
+    assert ben.get(f"/api/workspaces/{other}/search", params={"q": "secret"}).status_code == 404
+    apps = admin.get(f"/api/workspaces/{ws}/search", params={"q": "agenda"}).json()["apps"]
+    assert list(apps) == ["draw", "notes", "projects"]
+    assert apps["notes"] == {
+        "title": {"en": "Notes", "de": "Notizen"},
+        "kinds": {"note": {"en": "Note"}},
+    }
+    found = agent.call("search", {"query": "agenda", "app": "notes"})
+    assert not found.is_error, text_of(found)
+    assert [(h["app"], h["title"]) for h in found.structured_content["hits"]] == [
+        ("notes", "Agenda")
+    ]
+    assert agent.call("search", {"query": "secret"}).structured_content["hits"] == []
+
     # The action log names the target of each call, as the tool of the call finds it.
     actions = admin.get(f"/api/workspaces/{ws}/agent-log").json()["actions"]
     entries = [
@@ -361,5 +410,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
         ("draw_read_board", "invalid", None, None),
         ("draw_list_boards", "ok", None, None),
         ("draw_create_elements", "ok", board["id"], "Plan"),
+        ("search", "ok", None, None),
+        ("search", "ok", None, None),
     ]
     assert "Traceback" not in server.log.read_text()

@@ -370,6 +370,9 @@ class Hub(foundation.Hub):
         # revoked read links: likewise for a connection between the check and joining
         self.revoked_links = foundation.RecentEnds()
         self.guest_allowances = GuestAllowances()
+        # Told of every stored change of the elements of a board, in the event loop (the event
+        # draw.board.content_changed, manypens.draw.contentevents); it must not wait or raise
+        self.on_content_changed = None
 
     # --- Database (synchronous, in the thread pool) -----------------------------------------------
 
@@ -457,6 +460,13 @@ class Hub(foundation.Hub):
                 )
             )
             db.execute(insert(BoardUpdate).values(board_id=room.board_id, data=state))
+
+    def _content_changed(self, board_id: uuid.UUID) -> None:
+        if self.on_content_changed is not None:
+            try:
+                self.on_content_changed(board_id)
+            except Exception:
+                log.exception("The change of the board %s could not be noted", board_id)
 
     # --- Rooms ------------------------------------------------------------------------------------
 
@@ -624,6 +634,7 @@ class Hub(foundation.Hub):
             await run_in_threadpool(self._append, room, update_bytes, touch)
             if touch:
                 room.touched_at = now
+            self._content_changed(room.board_id)
         except Exception as exc:  # every exception counts as invalid
             log.info("Update rejected (board %s): %s", room.board_id, exc)
             room.rebuild_shadow()
@@ -715,6 +726,7 @@ class Hub(foundation.Hub):
                         if storing is not None:
                             storing()
                         await run_in_threadpool(self._append, room, update_bytes, True)
+                        self._content_changed(room.board_id)
                 except Exception:
                     room.rebuild_shadow()
                     raise
@@ -774,6 +786,8 @@ class Hub(foundation.Hub):
                 copy.apply_update(room.doc.get_update(base))
                 if parts or store is not None or allowed is not None:
                     await run_in_threadpool(self._append_parts, room, parts, store, allowed, stored)
+                    if parts:
+                        self._content_changed(room.board_id)
                 room.shadow = copy
                 applied = []
                 for data in parts:

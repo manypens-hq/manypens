@@ -224,6 +224,13 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     for disabled in (True, False):
         r = admin.patch(f"/api/admin/accounts/{ben_account}", json={"disabled": disabled})
         assert r.status_code == 200, r.text
+    # The changed elements of the board are reported a few seconds after the change (once per
+    # board within that time); only a board that still exists is reported, so the test waits for it
+    recorded(
+        plugged.events,
+        lambda found: any(e["name"] == "draw.board.content_changed" for e in found),
+        seconds=30,
+    )
     # The board is deleted and Ben leaves the workspace
     assert admin.delete(f"/api/boards/{board}").status_code == 200
     assert admin.delete(f"/api/workspaces/{ws}/members/{ben_account}").status_code == 200
@@ -293,6 +300,12 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
             "name_before": "Draft",
         }
     ]
+    # No actor: the report follows the changes of everyone within its time
+    changed = data("draw.board.content_changed")
+    assert changed, changed
+    assert all(
+        d == {"workspace_id": ws, "board": {"id": board, "name": "Plan"}} for d in changed
+    ), changed
     stored = Image.open(io.BytesIO(shown.content))
     assert data("draw.image.uploaded") == [
         {

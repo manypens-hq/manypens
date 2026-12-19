@@ -222,7 +222,7 @@ These are all the connections of one installation at the same time:
 | Who | Connections |
 |---|---|
 | `manypens serve` | `database_pool_size` + 10, 50 by default |
-| `manypens migrate` or `manypens init` while the server runs (for example `docker exec manypens manypens migrate`) | 1 |
+| `manypens migrate`, `manypens init`, or `manypens search rebuild` while the server runs (for example `docker exec manypens manypens migrate`) | 1 |
 | a backup of the database (its dump) | 1 |
 | together | 52 by default |
 

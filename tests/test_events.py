@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
@@ -136,6 +137,23 @@ def every_event(app: FastAPI, one_by_one: bool = False) -> dict[str, Any]:
     assert imported.status_code == 201, imported.text
     r = ada.post(f"/api/boards/{board}/images", files={"file": ("a.png", png(), "image/png")})
     assert r.status_code == 201, r.text
+    style = {
+        "strokeColor": "#1e1e1e",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "opacity": 1,
+        "fill": {"color": None, "pattern": "solid"},
+    }
+    text = {
+        **{"id": str(uuid.uuid4()), "type": "text", "x": 0, "y": 0, "width": 200, "height": 40},
+        **{"angle": 0, "z": 1, "groupIds": [], "seed": 1, "style": style},
+        **{"text": "Hello", "fontSize": 20, "textAlign": "left"},
+    }
+    r = ada.post(f"/api/boards/{board}/import", json={**doc, "elements": [text]})
+    assert r.status_code == 200, r.text
+    # The change of the content is reported a few seconds later, outside the request; the clients
+    # of the tests run no lifespan, whose end would report it at once, so this does it
+    asyncio.run(app.state.draw_changes.flush())
     key = ada.post(
         f"/api/workspaces/{ws}/keys", json={"name": "Agent", "role": "editor", "expiresInDays": 1}
     ).json()
