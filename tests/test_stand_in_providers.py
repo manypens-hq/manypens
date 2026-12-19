@@ -127,7 +127,8 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     ben = signed_in_by_token(url, "ben@example.test")
 
     # Workspace, member, roles, board
-    ws = admin.post("/api/workspaces", json={"name": "Team"}).json()["id"]
+    ws = admin.post("/api/workspaces", json={"name": "Draft team"}).json()["id"]
+    assert admin.patch(f"/api/workspaces/{ws}", json={"name": "Team"}).status_code == 200
     r = admin.post(
         f"/api/workspaces/{ws}/members", json={"email": "ben@example.test", "role": "editor"}
     )
@@ -258,6 +259,9 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     assert data("core.account.signed_in") == [
         {"actor": admin_actor, "method": "token"},
         {"actor": ben_actor, "method": "token"},
+    ]
+    assert data("core.workspace.renamed") == [
+        {"actor": admin_actor, "workspace": team, "name_before": "Draft team"}
     ]
     assert data("core.member.added") == [
         {"actor": admin_actor, "workspace": team, "account": ben_ref, "role": "editor"}
