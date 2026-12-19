@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
-import { api, apiWithHeaders, sessionEnded, uploadFile, Icon, type IconName, nightColor, NIGHT_CANVAS, useDark, KALAM_URL } from "@manypens/shell";
-import { errorMessage, locale, t, tCount, type TextKey } from "../i18n";
+import { api, sessionEnded, uploadFile, Icon, type IconName, nightColor, NIGHT_CANVAS, useDark, KALAM_URL } from "@manypens/shell";
+import { errorMessage, locale, t, type TextKey } from "../i18n";
 import { importedElementIds, importFile } from "../importfile";
+import { exportBoardJson, fileName, saveFile } from "../boardexport";
 import { corners, elementBox, insideBox, intersects, resize, rotationAngle, rotationHandle, topmostAt, unionBox, type Corner } from "./geometry";
 import {
   FONT_FAMILY,
@@ -2095,17 +2096,7 @@ export function Editor(props: {
   // The server checks and writes; the new elements arrive over the realtime channel like any other change.
   async function exportJson() {
     try {
-      const { data: doc, headers } = await apiWithHeaders<{ name: string }>(`/api/boards/${boardId}/export`);
-      // Elements outside the limits of the format (for example from a board older than the limits) are missing; the
-      // message says so
-      const skipped = Number(headers.get("X-Manypens-Skipped") ?? 0);
-      setMessage(skipped > 0 ? tCount("file.exportSkipped", skipped) : "");
-      const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${fileName(doc.name)}.manypens.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      setMessage(await exportBoardJson(boardId));
     } catch (err) {
       setMessage(errorMessage(err));
     }
@@ -2134,11 +2125,7 @@ export function Editor(props: {
         const svg = toSvg(els, images, font ? font.slice(font.indexOf(",") + 1) : null);
         blob = new Blob([svg], { type: "image/svg+xml" });
       }
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${fileName(boardName || "board")}${onlySelection ? `-${t("file.selectionSuffix")}` : ""}.${kind}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      saveFile(blob, `${fileName(boardName || "board")}${onlySelection ? `-${t("file.selectionSuffix")}` : ""}.${kind}`);
     } catch {
       setMessage(t("file.exportFailed"));
     }
@@ -2484,11 +2471,6 @@ function lineDraft(type: "line" | "arrow", pts: number[][]): BoardElement {
 
 function freehandDraft(pts: number[][]): BoardElement {
   return { ...draftBase(), type: "freehand", ...normalizePoints(pts) };
-}
-
-/** File name from the board name: without characters that file systems do not allow. */
-export function fileName(name: string): string {
-  return clampText(name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").trim(), 100) || "board";
 }
 
 /** IDs of the elements that a change affects (entries of the root and everything below). */

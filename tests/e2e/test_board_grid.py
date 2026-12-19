@@ -1,7 +1,7 @@
 """The boards of a workspace in the browser: cards with the preview the server draws (or the reason there is none),
-the time of the last change, the order and the view kept by the browser, the menu of a board per role, and all of it
-by finger as well. The answers of the preview address are given by the test (page.route), so that no test waits for
-the server to draw."""
+the time of the last change, the order and the view kept by the browser, the menu of a board per role with the
+export of a board as a file, and all of it by finger as well. The answers of the preview address are given by the
+test (page.route), so that no test waits for the server to draw."""
 
 import base64
 import json
@@ -346,4 +346,59 @@ def test_a_failed_copy_keeps_the_dialog_open_with_the_reason(browser: Browser, f
     # The focus waits in the field, to change the name or to try again
     expect(dialog.locator("input")).to_be_focused()
     expect(page.get_by_test_id("board-row")).to_have_count(1)
+    page.context.close()
+
+
+def export_from_menu(page: Page, name: str, tmp_path) -> dict:
+    """Exports the board `name` through the menu of its card and returns the file and its name."""
+    card(page, name).get_by_test_id("board-menu").click()
+    with page.expect_download() as info:
+        page.get_by_test_id("board-menu-export").click()
+    target = tmp_path / info.value.suggested_filename
+    info.value.save_as(target)
+    return {"file": info.value.suggested_filename, "board": json.loads(target.read_text(encoding="utf-8"))}
+
+
+def test_a_board_is_exported_as_json_from_its_menu(browser: Browser, fresh_instance, tmp_path):
+    """The menu of a board exports it as a JSON file without opening it, under the name the editor gives the file;
+    a viewer, who changes nothing, gets a menu with the export alone."""
+    setup = create_board(fresh_instance, ("Anna", "Carla"), roles={"Carla": "viewer"})
+    for name, entries in (("Anna", ["rename", "copy", "export", "delete"]), ("Carla", ["export"])):
+        page = open_workspace(browser, setup, name)
+        page.route(PREVIEW, all_empty)
+        page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+        page.get_by_test_id("board-menu").click()
+        shown = page.locator("[data-testid^=board-menu-]")
+        expect(shown).to_have_count(len(entries))
+        assert [e.get_attribute("data-testid") for e in shown.all()] == [f"board-menu-{e}" for e in entries]
+        expect(page.get_by_test_id("board-menu-export")).to_have_text("Export as JSON")
+        page.keyboard.press("Escape")
+        exported = export_from_menu(page, "Sketch", tmp_path)
+        assert exported["file"] == "Sketch.manypens.json"
+        assert exported["board"]["format"] == "manypens-board/v1"
+        assert exported["board"]["name"] == "Sketch"
+        # The page stays, without a message: nothing was left out of the file
+        expect(page).to_have_url(f"{setup.url}/draw/w/{setup.workspace_id}")
+        expect(page.get_by_test_id("action-error")).to_have_count(0)
+        expect(page.get_by_test_id("board-status")).to_have_text("")
+        page.context.close()
+
+
+def test_a_busy_export_from_the_menu_says_so(browser: Browser, fresh_instance):
+    """An export the server refuses because too many run at the moment gets the message the editor shows."""
+    setup = create_board(fresh_instance)
+    page = open_workspace(browser, setup)
+    page.route(PREVIEW, all_empty)
+    page.route(
+        re.compile(r"/api/boards/[0-9a-f-]+/export$"),
+        lambda route: route.fulfill(
+            status=503, content_type="application/json", body=json.dumps({"detail": {"code": "export_busy"}})
+        ),
+    )
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    page.get_by_test_id("board-menu").click()
+    page.get_by_test_id("board-menu-export").click()
+    expect(page.get_by_test_id("action-error")).to_have_text(
+        "Too many exports are running on the server right now. Please try again in a moment."
+    )
     page.context.close()

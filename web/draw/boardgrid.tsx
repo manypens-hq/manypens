@@ -1,5 +1,5 @@
-// The boards of a workspace as cards with a preview, or as compact rows; each with the time of its last change and,
-// for those who may change it, a "···" menu with Rename, Copy and Delete.
+// The boards of a workspace as cards with a preview, or as compact rows; each with the time of its last change and a
+// "···" menu: Export for everyone who sees the board, Rename and Copy for those who may change it, Delete for owners.
 import { useEffect, useRef, useState } from "react";
 import { Icon, Menu, type MenuEntry } from "@manypens/shell";
 import type { Nav } from "./App";
@@ -8,14 +8,19 @@ import { t, type DrawTextKey } from "./i18n";
 import { loadPreview, nextTry, type Preview, type PreviewState } from "./preview";
 import type { Role } from "./workspaces";
 
-export type BoardAction = "rename" | "copy" | "delete";
+export type BoardAction = "rename" | "copy" | "export" | "delete";
 
-/** The entries of the menu of a board for a role: editors rename and copy, owners also delete; viewers get no menu. */
+/** The entries of the menu of a board for a role: viewers export (as in the editor, everyone who sees a board may),
+ * editors also rename and copy, owners also delete. */
 export function boardActions(role: Role): BoardAction[] {
-  return role === "owner" ? ["rename", "copy", "delete"] : role === "editor" ? ["rename", "copy"] : [];
+  return role === "owner" ? ["rename", "copy", "export", "delete"] : role === "editor" ? ["rename", "copy", "export"] : ["export"];
 }
 
-const ACTION_LABEL: Record<Exclude<BoardAction, "delete">, DrawTextKey> = { rename: "boards.rename", copy: "boards.copy" };
+const ACTION_LABEL: Record<Exclude<BoardAction, "delete">, DrawTextKey> = {
+  rename: "boards.rename",
+  copy: "boards.copy",
+  export: "boards.export",
+};
 
 const STATE_TEXT: Record<PreviewState, DrawTextKey> = {
   drawing: "boards.previewDrawing",
@@ -96,7 +101,6 @@ function BoardPreview(props: { boardId: string; updatedAt: string }) {
 
 function BoardMenu(props: { board: BoardItem; role: Role; onAction: (action: BoardAction, board: BoardItem) => void }) {
   const actions = boardActions(props.role);
-  if (actions.length === 0) return null;
   const items: MenuEntry[] = actions.map((a) =>
     a === "delete" ? { id: a, label: t("boards.delete"), danger: true } : { id: a, label: t(ACTION_LABEL[a]) },
   );

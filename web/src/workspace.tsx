@@ -36,6 +36,8 @@ export function WorkspacePage(props: {
   agent?: string;
   navigate: (path: string) => void;
   setWorkspace: (id: string | null) => void;
+  /** Tells the shell that the workspace has a new name, for the workspace switcher. */
+  onRenamed: () => void;
 }) {
   const { id, view, agent, setWorkspace } = props;
   const [ws, setWs] = useState<WorkspaceDetail | null>(null);
@@ -114,7 +116,7 @@ export function WorkspacePage(props: {
           {failure}
         </p>
       )}
-      {view === "members" && !agent && <Members ws={ws} reload={load} navigate={props.navigate} />}
+      {view === "members" && !agent && <Members ws={ws} reload={load} navigate={props.navigate} onRenamed={props.onRenamed} />}
       {view === "members" && agent && <AgentPage key={agent} ws={ws} agentId={agent} navigate={props.navigate} />}
       {view === "keys" && <ApiKeys workspaceId={ws.id} />}
       {view === "log" && <AgentLog workspaceId={ws.id} />}

@@ -1,5 +1,6 @@
 """Exporting a board as JSON (manypens-board/v1), importing it into a new, empty board, refusing invalid files with
-a message, and saying so when an import ends without an answer of the server."""
+a message, and saying so when an import ends without an answer of the server; on the boards page, importing files
+dropped on the page."""
 
 import json
 import re
@@ -13,6 +14,7 @@ from editor_helpers import (
     EXAMPLE,
     SCHEMA,
     create_board,
+    drop_files,
     export_file,
     import_file,
     open_board,
@@ -22,7 +24,7 @@ from editor_helpers import (
 from playwright.sync_api import Browser, Route, expect
 
 from board_tools import read_elements
-from conftest import api_set_language, interface_texts
+from conftest import api_set_language, browser_login, interface_texts
 from manypens.draw import boardio
 
 pytestmark = pytest.mark.e2e
@@ -390,4 +392,108 @@ def test_an_answer_without_the_ids_of_the_import_leads_nowhere(browser: Browser,
     assert setup.elements() == {}
     page.goto(workspace)
     expect(page.get_by_test_id("board-row")).to_have_count(1)
+    page.context.close()
+
+
+def boards_page(browser: Browser, setup, name: str = "Anna"):
+    page = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
+    browser_login(page, setup.url, setup.emails[name])
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    expect(page.get_by_test_id("board-row")).to_have_count(1)
+    return page
+
+
+def count_imports(page) -> list[str]:
+    """The paths of the imports into a workspace the page sends from now on."""
+    sent: list[str] = []
+
+    def note(request) -> None:
+        if request.method == "POST" and request.url.endswith("/boards/import"):
+            sent.append(request.url)
+
+    page.on("request", note)
+    return sent
+
+
+def test_a_file_dropped_on_the_boards_page_is_imported_and_opens(browser: Browser, fresh_instance):
+    """One JSON file dropped on the boards page does what the Import button does: the new board opens. While the file
+    is over the page, a hint says what a drop does, also for screen readers."""
+    setup = create_board(fresh_instance)
+    page = boards_page(browser, setup)
+    hint = "Drop JSON files to import them as boards"
+    expect(page.get_by_test_id("board-drop-overlay")).to_have_count(0)
+    drop_files(page, [("example.json", "application/json", EXAMPLE.read_bytes())], check_hint=False)
+    expect(page.get_by_role("heading", name="Example board: grant application")).to_be_visible(timeout=10000)
+    # The hint, checked on a second drag that is not dropped: it shows and is announced, and goes with the drag
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    expect(page.get_by_test_id("board-row")).to_have_count(2)
+    transfer = page.evaluate_handle(
+        "() => { const t = new DataTransfer(); t.items.add(new File(['{}'], 'a.json')); return t; }"
+    )
+    page.dispatch_event("main", "dragenter", {"dataTransfer": transfer})
+    expect(page.get_by_test_id("board-drop-overlay")).to_have_text(hint)
+    expect(page.get_by_test_id("board-drop-announce")).to_have_text(hint)
+    page.dispatch_event("main", "dragleave", {"dataTransfer": transfer})
+    expect(page.get_by_test_id("board-drop-overlay")).to_have_count(0)
+    expect(page.get_by_test_id("board-drop-announce")).to_have_text("")
+    # Dragging text of the page is no drop of files
+    text = page.evaluate_handle("() => { const t = new DataTransfer(); t.setData('text/plain', 'x'); return t; }")
+    page.dispatch_event("main", "dragenter", {"dataTransfer": text})
+    expect(page.get_by_test_id("board-drop-overlay")).to_have_count(0)
+    page.context.close()
+
+
+def test_several_dropped_files_are_imported_one_after_another_on_the_page(browser: Browser, fresh_instance):
+    """Several files dropped at once are imported one after another; the page stays, shows the new boards, and says
+    how many files were imported and why the others were not. A file that is no JSON file is not sent."""
+    setup = create_board(fresh_instance)
+    page = boards_page(browser, setup)
+    sent = count_imports(page)
+    example = EXAMPLE.read_bytes()
+    drop_files(
+        page,
+        [
+            ("first.json", "application/json", example),
+            ("picture.png", "image/png", b"no picture"),
+            ("broken.json", "application/json", b"{ not json"),
+            ("second.JSON", "", example),
+        ],
+    )
+    results = page.get_by_test_id("drop-results")
+    expect(results.get_by_test_id("drop-summary")).to_have_text("2 of 4 files imported.")
+    failures = results.get_by_test_id("drop-failure")
+    expect(failures).to_have_count(2)
+    expect(failures.nth(0)).to_have_text("picture.png: Not a JSON file. It was not sent.")
+    expect(failures.nth(1)).to_contain_text("broken.json: The file was not imported.")
+    expect(page).to_have_url(f"{setup.url}/draw/w/{setup.workspace_id}")
+    expect(page.get_by_test_id("board-row")).to_have_count(3)
+    expect(page.get_by_test_id("board-count")).to_have_text("3 boards")
+    assert len(sent) == 3
+    # The result stays until it is dismissed
+    results.get_by_test_id("drop-dismiss").click()
+    expect(page.get_by_test_id("drop-results")).to_have_count(0)
+
+    # Two files: both are imported, the page stays
+    drop_files(page, [("a.json", "application/json", example), ("b.json", "application/json", example)])
+    expect(page.get_by_test_id("drop-summary")).to_have_text("2 of 2 files imported.")
+    expect(page.get_by_test_id("drop-failure")).to_have_count(0)
+    expect(page.get_by_test_id("board-row")).to_have_count(5)
+
+    # Only files that are no JSON files: nothing is sent, the message says why
+    drop_files(page, [("notes.txt", "text/plain", b"notes")])
+    expect(page.get_by_test_id("action-error")).to_have_text(
+        "Only JSON files can be imported as boards. Nothing was sent."
+    )
+    assert len(sent) == 5
+    page.context.close()
+
+
+def test_a_viewer_has_no_place_to_drop_files(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna", "Carla"), roles={"Carla": "viewer"})
+    page = boards_page(browser, setup, "Carla")
+    sent = count_imports(page)
+    drop_files(page, [("example.json", "application/json", EXAMPLE.read_bytes())], check_hint=False)
+    expect(page.get_by_test_id("board-drop-overlay")).to_have_count(0)
+    page.wait_for_timeout(500)
+    assert sent == []
     page.context.close()

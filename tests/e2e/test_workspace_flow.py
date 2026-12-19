@@ -1,5 +1,5 @@
 """A workspace with roles in the browser: exactly its members see its boards, its members are managed on a page of
-their own, and the last owner stays."""
+their own, the last owner stays, and its owners rename it."""
 
 import re
 
@@ -166,9 +166,12 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
         expect(boards(page)).to_have_count(2)
         expect(boards(page).filter(has_text="Workflow")).to_be_visible()
         expect(boards(page).filter(has_text="Architecture 2027")).to_be_visible()
-    # A viewer creates nothing and gets no menu on a board
+    # A viewer creates nothing, and the menu of a board offers only the export
     expect(carla.get_by_test_id("create-board-open")).to_have_count(0)
-    expect(carla.get_by_test_id("board-menu")).to_have_count(0)
+    carla.get_by_test_id("board-menu").first.click()
+    expect(carla.get_by_role("menuitem")).to_have_count(1)
+    expect(carla.get_by_test_id("board-menu-export")).to_be_visible()
+    carla.keyboard.press("Escape")
     carla.get_by_role("link", name="Architecture 2027").click()
     expect(carla.get_by_role("heading", name="Architecture 2027")).to_be_visible()
     board_url = carla.url
@@ -200,15 +203,15 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(ben.get_by_test_id("member-remove")).to_have_count(0)
     expect(role_of(ben, "Carla")).to_have_count(0)
     ben.goto(ws_url)
-    # As an editor Ben may rename and copy both boards, but delete none
+    # As an editor Ben may rename, copy, and export both boards, but delete none
     expect(ben.get_by_test_id("board-menu")).to_have_count(2)
     ben.get_by_test_id("board-menu").first.click()
-    expect(ben.get_by_role("menuitem")).to_have_text(["Rename", "Copy"])
+    expect(ben.get_by_role("menuitem")).to_have_text(["Rename", "Copy", "Export as JSON"])
     ben.keyboard.press("Escape")
     anna.goto(ws_url)
     workflow = boards(anna).filter(has_text="Workflow")
     workflow.get_by_test_id("board-menu").click()
-    expect(anna.get_by_role("menuitem")).to_have_text(["Rename", "Copy", "Delete"])
+    expect(anna.get_by_role("menuitem")).to_have_text(["Rename", "Copy", "Export as JSON", "Delete"])
     workflow.get_by_test_id("board-menu-delete").click()
     confirm = anna.get_by_test_id("delete-board")
     expect(confirm.get_by_role("heading")).to_have_text("Delete board")
@@ -250,3 +253,40 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(question).to_have_count(0)
     expect(member_row(anna, emails["Carla"])).to_have_count(0)
     expect(anna.get_by_test_id("members").locator(".page-lead")).to_have_text("2 members")
+
+
+def test_an_owner_renames_the_workspace(browser: Browser, fresh_instance):
+    """An owner renames the workspace on its members page in a dialog; the page and the switcher of the sidebar show
+    the new name at once, other members see it on their next page. A refused name keeps the dialog open with the
+    reason. Editors and viewers have no such button."""
+    url = fresh_instance.url
+    emails = api_create_accounts(fresh_instance, ["Anna", "Ben"])
+    ws = api_create_workspace(url, "Team A", emails["Anna"], {emails["Ben"]: "editor"})
+    anna, ben = (login(browser, url, emails[n]) for n in ("Anna", "Ben"))
+    members_url = f"{url}/w/{ws}/members"
+    anna.goto(members_url)
+    expect(anna.get_by_test_id("workspace-name")).to_have_text("Team A")
+    anna.get_by_test_id("rename-workspace-open").click()
+    dialog = anna.get_by_test_id("rename-workspace")
+    expect(dialog).to_have_accessible_name("Rename workspace")
+    field = dialog.locator("#workspace-name")
+    expect(field).to_have_accessible_name("Workspace name")
+    expect(field).to_have_value("Team A")
+    # A name of blanks only is refused, the dialog stays with the reason
+    field.fill("   ")
+    dialog.locator("button[type=submit]").click()
+    expect(dialog.get_by_test_id("form-error")).to_be_visible()
+    expect(dialog).to_have_count(1)
+    field.fill("Studio")
+    expect(dialog.locator("button[type=submit]")).to_have_text("Save")
+    dialog.locator("button[type=submit]").click()
+    expect(dialog).to_have_count(0)
+    expect(anna.get_by_test_id("workspace-name")).to_have_text("Studio")
+    expect(anna).to_have_title(re.compile(r"Members · Studio"))
+    # Ben, an editor, sees the new name and has no button to rename
+    ben.goto(members_url)
+    expect(ben.get_by_test_id("workspace-name")).to_have_text("Studio")
+    expect(ben.get_by_test_id("members")).to_be_visible()
+    expect(ben.get_by_test_id("rename-workspace-open")).to_have_count(0)
+    for page in (anna, ben):
+        page.context.close()

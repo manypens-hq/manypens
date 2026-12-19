@@ -2,7 +2,8 @@
 
 A quota policy of a package (the stand-in `quota.tight` of tests/providers/standin with
 STANDIN_BOARDS) sets the number of boards a workspace may have. On the page of the workspace,
-creating a board and importing a file as a new board stop at it, with the message of the policy;
+creating a board, importing a file as a new board, and importing dropped files stop at it, with the
+message of the policy;
 without a message the interface shows its own text, in the language of the account.
 """
 
@@ -11,7 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from editor_helpers import create_board
+from editor_helpers import create_board, drop_files
 from playwright.sync_api import Page, expect
 
 from conftest import Instance, _instance, api_set_language, browser_login, interface_texts
@@ -111,3 +112,21 @@ def test_without_a_message_the_page_has_its_own_text_in_the_language_of_the_acco
     import_file(page)
     expect(page.get_by_test_id("action-error")).to_have_text(de["error.too_many_boards"])
     assert de["error.too_many_boards"] != en["error.too_many_boards"]
+
+
+def test_a_drop_of_several_files_stops_at_the_limit(page: Page, two_boards: Instance):
+    """Dropped files are imported until the workspace has as many boards as it may have; the file that
+    met the limit has the message of the policy, and the files after it are not sent at all."""
+    _, address = workspace_page(page, two_boards)
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if r.url.endswith("/boards/import") else None)
+    names = ["one.json", "two.json", "three.json"]
+    drop_files(page, [(name, "application/json", SMALL) for name in names])
+    expect(page.get_by_test_id("drop-summary")).to_have_text("1 of 3 files imported.")
+    failures = page.get_by_test_id("drop-failure")
+    expect(failures).to_have_count(2)
+    expect(failures.nth(0)).to_have_text(f"two.json: {MESSAGE}")
+    expect(failures.nth(1)).to_have_text("three.json: Not sent: the workspace has as many boards as it may have.")
+    expect(page.get_by_test_id("board-row")).to_have_count(2)
+    assert len(sent) == 2
+    expect(page).to_have_url(address)

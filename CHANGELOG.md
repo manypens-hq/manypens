@@ -67,6 +67,20 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   the same rights and limits as the MCP tool `draw_copy_board`: the number
   of boards of the workspace and the limits of an import of the board as a
   file. The event `draw.board.created` names the original in `copied_from`.
+- **Export a board from the board list.** The menu of a board exports it as
+  a JSON file (`manypens-board/v1`) without opening it, with the file name
+  and the messages of the export in the editor. Viewers, who could export
+  only in the editor so far, get a menu with Export alone.
+- **Import boards by dropping files on the board list.** Owners and editors
+  drop JSON files anywhere on the page of a workspace; a hint shows while
+  they are dragged over it. One file opens as a new board, as with the
+  Import button; several files are imported one after another, and the page
+  lists how many were imported and why the others were not. Other files are
+  not sent, and at the limit of boards of the workspace the rest stop.
+- **Rename a workspace.** Owners rename a workspace on its members page;
+  the REST API renames with `PATCH /api/workspaces/{id}` and `{name}`, with
+  the rule for the name of a new workspace, and reports the new event
+  `core.workspace.renamed` (`name_before`).
 - `manypens migrate` prints what a migration says about the data, indented
   under the line of its chain: a migration appends such lines to
   `config.attributes[migrate.NOTES]`.

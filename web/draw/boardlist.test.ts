@@ -118,10 +118,10 @@ describe("view and order kept by the browser", () => {
 });
 
 describe("menu of a board", () => {
-  it("offers rename and copy to editors, delete only to owners, and nothing to viewers", () => {
-    expect(boardActions("owner")).toEqual(["rename", "copy", "delete"]);
-    expect(boardActions("editor")).toEqual(["rename", "copy"]);
-    expect(boardActions("viewer")).toEqual([]);
+  it("offers export to everyone, rename and copy to editors, and delete only to owners", () => {
+    expect(boardActions("owner")).toEqual(["rename", "copy", "export", "delete"]);
+    expect(boardActions("editor")).toEqual(["rename", "copy", "export"]);
+    expect(boardActions("viewer")).toEqual(["export"]);
   });
 });
 

@@ -313,6 +313,7 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
 | `core.member.added` | 1 | actor, workspace, account, role |
 | `core.member.role_changed` | 1 | actor, workspace, account, role_before, role |
 | `core.member.removed` | 1 | actor, workspace, account, role_before |
+| `core.workspace.renamed` | 1 | actor, workspace, name_before |
 | `core.mcp.called` | 1 | actor, workspace_id, tool, action, target, result; optional: agent |
 | `core.account.reset_link_created` | 1 | actor, account |
 | `core.account.disabled` | 1 | actor, account, revoked_keys; optional: revoked_connections |
@@ -355,6 +356,8 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
   with the name it had.
 - `core.member.removed` is reported when an owner removes a member and when a member leaves the
   workspace; `role_before` is the role the member had.
+- `core.workspace.renamed` names the workspace with its new name and `name_before`, and is reported
+  only when the name changed.
 - Projects: `project`, `context`, `question`, and `message` are `{id, name}` (a context is a
   mission or a task, named by its readable ID and its title); `kind` of a report is `start`, `progress`,
   `blocker`, `resume`, or `done`; `options` is the number of answers a question suggests;
