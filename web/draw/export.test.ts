@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXPORT_PADDING, exportElements, exportFrame, pngScale, toSvg, type MeasureLines } from "./board/export";
-import { generate, textBackground, type TextOp } from "./board/shapes";
+import { generate, textBackground, wrapLabel, type TextOp } from "./board/shapes";
 import type { BoardElement } from "./board/model";
 import example from "../../schema/examples/example-board.json";
 
@@ -25,7 +25,9 @@ describe("Export as SVG", () => {
     expect(new Set(groups(svg).map((g) => g.type))).toEqual(new Set(["rectangle", "ellipse", "diamond", "line", "arrow", "freehand", "text", "image"]));
     for (const el of els) {
       const text = el.text ?? el.label?.text;
-      if (text) for (const line of text.split("\n")) expect(svg).toContain(`>${line.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>`);
+      // The label of a shape as it is drawn: wrapped inside the shape
+      const lines = el.label ? wrapLabel(el.label.text, el.type, el.width, el.height, el.label.fontSize ?? 20, measure) : (text ?? "").split("\n");
+      if (text) for (const line of lines) expect(svg).toContain(`>${line.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>`);
     }
     expect(svg).toMatch(/<image [^>]*href="data:image\/(png|jpeg|webp);base64,/);
     expect(svg).toContain("@font-face{font-family:Kalam;src:url(data:font/ttf;base64,AAAA)");

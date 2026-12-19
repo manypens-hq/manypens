@@ -3,7 +3,7 @@
 // The server checks the same cases in tests/unit/test_limits.py for import, export, and the realtime channel.
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import schema from "../../schema/manypens-board-v1.json";
+import schema from "../../schema/manypens-board-v2.json";
 import { charCount, clampShift, clampText, insideCoordinates, LIMITS, thinPoints, violations } from "./board/limits";
 import { addElement, applyPatch, defaultStyle, elementsMap, InvalidElement, readAll, type BoardElement } from "./board/model";
 import { group } from "./board/arrange";

@@ -589,14 +589,17 @@ def _raw(state: list[bytes]) -> dict:
 
 
 def read_job(state: list[bytes], name: str) -> tuple[list[dict], str, str]:
-    """The valid elements, the short description, and the board as manypens-board/v1 JSON."""
+    """The valid elements, the short description, and the board as JSON in the board format (v1
+    unless a label has a text color, boardio.file_format)."""
     import json
 
     from . import summary
-    from .boardio import FORMAT, clean_raw
+    from .boardio import clean_raw, file_format
 
     elements, _ = clean_raw(_raw(state))
-    board = json.dumps({"format": FORMAT, "name": name, "elements": elements}, ensure_ascii=False)
+    board = json.dumps(
+        {"format": file_format(elements), "name": name, "elements": elements}, ensure_ascii=False
+    )
     return elements, summary.describe(name, elements), board
 
 
@@ -687,13 +690,13 @@ def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
     `images` are the images that belong to the board; an image element whose image does not is left
     out, as in the export. Result: `update` (the new board as one Yjs update), `elements`, `skipped`
     (elements left out), `images` (the images the copy shows), and `document` (the size in bytes of
-    the board as a manypens-board/v1 file without its images, which the quotas of an import
+    the board as a file of the board format without its images, which the quotas of an import
     measure)."""
     import json
 
     from pycrdt import Doc, Map
 
-    from .boardio import FORMAT, clean_raw, remap, write_elements
+    from .boardio import clean_raw, file_format, remap, write_elements
     from .realtime import stage
 
     elements, skipped = clean_raw(_raw(state))
@@ -702,7 +705,7 @@ def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
     used = {el["imageId"] for el in kept if el["type"] == "image"}
     document = len(
         json.dumps(
-            {"format": FORMAT, "name": name, "elements": kept},
+            {"format": file_format(kept), "name": name, "elements": kept},
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")

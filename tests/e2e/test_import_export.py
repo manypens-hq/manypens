@@ -99,7 +99,7 @@ def test_invalid_file_is_refused_with_message(browser: Browser, fresh_instance, 
     import_file(page, file)
     expect(page.get_by_test_id("editor-message")).to_have_text(
         "The file was not imported. Location $.format: This format version is not supported "
-        "(expected: manypens-board/v1).×"
+        "(expected: manypens-board/v1 or manypens-board/v2).×"
     )
     del bad["elements"][2]["style"]
     bad["format"] = "manypens-board/v1"

@@ -1,6 +1,6 @@
 // Copy and paste: content of the clipboard and pasting with new IDs. Also works across boards (same instance):
 // images are made available in the target board through their source board.
-import schema from "../../../schema/manypens-board-v1.json";
+import schema from "../../../schema/manypens-board-v2.json";
 import { cleanStyle, newId, validValue, type BoardElement, type Binding, type ElementType } from "./model";
 
 export const CLIP_FORMAT = "manypens-board/clipboard";
@@ -23,7 +23,7 @@ function usable(el: unknown): el is BoardElement {
     && [e.x, e.y, e.width, e.height, e.angle, e.z].every((n) => typeof n === "number") && validValue(e);
 }
 
-// Fields per element type according to the schema manypens-board/v1 (base plus type); everything else is dropped
+// Fields per element type according to the schema of the board format (base plus type); everything else is dropped
 // on reading
 const DEFS = schema.$defs as unknown as Record<string, { properties?: Record<string, unknown> }>;
 const DEF_OF: Record<ElementType, string> = {

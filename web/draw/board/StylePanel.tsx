@@ -1,5 +1,5 @@
-// Style panel: stroke color, fill with pattern, stroke width, stroke style, opacity per element.
-// Which property applies depends on the type; the whole style is stored nevertheless.
+// Style panel: stroke color, fill with pattern, stroke width, stroke style, opacity per element, and the text color of
+// labels. Which property applies depends on the type; the whole style is stored nevertheless.
 import { t, type TextKey } from "../i18n";
 import { SHAPES, type BoardElement, type ElementType, type FillPattern, type Style, type StrokeStyle } from "./model";
 import { nightColor, useDark } from "@manypens/shell";
@@ -92,6 +92,8 @@ export function StylePanel(props: {
   types: ElementType[];
   current: Style;
   onChange: (patch: StylePatch) => void;
+  /** Text color of the labels of the selected elements (shown when one of them has a label). */
+  onTextColor?: (color: string) => void;
   /** Distance from the left edge when a bar stands there; otherwise the usual place from the stylesheet. */
   left?: number;
   /** On a small screen the panel would cover much of the canvas: it folds up into one button that opens it.
@@ -113,6 +115,11 @@ export function StylePanel(props: {
   const hasFill = types.some((ty) => SHAPES.includes(ty));
   const hasWidth = types.some((ty) => HAS_WIDTH.includes(ty));
   const hasDash = types.some((ty) => HAS_DASH.includes(ty));
+  // A label without a color of its own is drawn in the stroke color: that is its text color here
+  const labeled = elements.filter((e) => e.label?.text);
+  const ownTextColor = labeled.length > 0 && labeled.every((e) => (e.label!.color ?? e.style.strokeColor) === (labeled[0].label!.color ?? labeled[0].style.strokeColor))
+    ? (labeled[0].label!.color ?? labeled[0].style.strokeColor)
+    : undefined;
 
   const opt = (pressed: boolean, label: string, testId: string, onClick: () => void, swatch?: string | null, picture?: React.ReactNode) => (
     <button
@@ -156,6 +163,16 @@ export function StylePanel(props: {
           )}
         </div>
       </div>
+      {labeled.length > 0 && props.onTextColor && (
+        <div role="group" aria-label={t("style.text")}>
+          <span className="style-label visually-hidden">{t("style.text")}</span>
+          <div className="row">
+            {STROKES.map((c) =>
+              opt(ownTextColor === c.color, `${t("style.text")}: ${t(c.key)}`, `style-text-${c.color.slice(1)}`, () => props.onTextColor!(c.color), c.color),
+            )}
+          </div>
+        </div>
+      )}
       {hasFill && (
         <div role="group" aria-label={t("style.fill")}>
           <span className="style-label visually-hidden">{t("style.fill")}</span>

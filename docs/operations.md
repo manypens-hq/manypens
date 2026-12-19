@@ -330,7 +330,7 @@ is repaired or deleted.
 ## Exporting and importing single boards
 
 Every board can be saved as one file in the open format
-[`manypens-board/v1`](data-format.md) and loaded again, on the same or any
+[`manypens-board`](data-format.md) and loaded again, on the same or any
 other ManyPens installation.
 
 - **Export**: open the board and choose File → "Export as JSON" in its menu bar. The file holds

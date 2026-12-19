@@ -34,9 +34,9 @@ import {
   type Patch,
   type Style,
 } from "./model";
-import { measureText, Renderer } from "./renderer";
+import { lineWidths, measureText, Renderer } from "./renderer";
 import { clampShift, clampText, insideCoordinates, LIMITS, thinPoints } from "./limits";
-import { arrowLabelCenter } from "./shapes";
+import { arrowLabelCenter, labelShapeHeight, labelWrapWidth, wrapLabel } from "./shapes";
 import { exportElements, fetchDataUrl, imageIds, toPng, toSvg } from "./export";
 import { anchorFor, arrowGeometry, bindable, BIND_REACH, bindTargetAt, followArrows, snapEnd, unbindFrom, worldPoints, type End } from "./binding";
 import { mergeStyle, StylePanel, type StylePatch } from "./StylePanel";
@@ -1335,7 +1335,23 @@ export function Editor(props: {
       }
     } else if (ed.id) {
       const id = ed.id;
-      transact(() => applyPatch(doc, id, { label: blank ? undefined : { text: value, fontSize: LABEL_FONT_SIZE } }));
+      const el = current(id);
+      // A text color of its own stays with the label
+      const label = blank ? undefined : { text: value, fontSize: LABEL_FONT_SIZE, ...(el?.label?.color ? { color: el.label.color } : {}) };
+      transact(() => {
+        applyPatch(doc, id, { label });
+        // A shape grows downward when its wrapped label needs more height than it has, at most to the largest size (it
+        // never shrinks); bound arrows follow
+        if (!el || !label || labelWrapWidth(el.type, el.width, el.height, LABEL_FONT_SIZE, 1) === null) return;
+        const lines = wrapLabel(value, el.type, el.width, el.height, LABEL_FONT_SIZE, lineWidths);
+        const widest = Math.max(...lineWidths(lines, LABEL_FONT_SIZE));
+        const needed = labelShapeHeight(el.type, el.width, lines.length, LABEL_FONT_SIZE, widest);
+        const height = needed === null ? 0 : Math.min(Math.ceil(needed), LIMITS.size.max);
+        if (height > el.height) {
+          applyPatch(doc, id, { height });
+          followInDoc([id]);
+        }
+      });
     }
     setTool((t0) => (t0 === "text" ? "select" : t0));
   }, [editing, create, doc, transact]);
@@ -1862,6 +1878,16 @@ export function Editor(props: {
     // merge per element: a fill color leaves the element's own pattern in place and vice versa
     if (els.length) transact(() => els.forEach((el) => applyPatch(doc, el.id, { style: { ...patch, fill: mergeStyle(el.style, patch).fill } })));
   };
+  /** Text color of the labels of the selection; the stroke color of an element is no color of its own (label.color
+   * goes away), so that the label follows a later change of the stroke color again. */
+  const applyTextColor = (color: string) => {
+    const els = selected.map((id) => current(id)).filter((el): el is BoardElement => !!el?.label?.text);
+    if (!els.length) return;
+    transact(() => els.forEach((el) => {
+      const { color: _own, ...rest } = el.label!;
+      applyPatch(doc, el.id, { label: color === el.style.strokeColor ? rest : { ...rest, color } });
+    }));
+  };
   const selectedEls = elsRef.current.filter((el) => selected.includes(el.id));
   // Style panel only with a selection; it lies above the canvas and should not cover the drawing
   const panelTypes: ElementType[] = [...new Set(selectedEls.map((el) => el.type))];
@@ -1917,13 +1943,20 @@ export function Editor(props: {
   const editingStyle = (): React.CSSProperties | undefined => {
     if (!editing) return undefined;
     const el = editing.id ? current(editing.id) : null;
-    const fs = (editing.kind === "label" ? (el?.label?.fontSize ?? LABEL_FONT_SIZE) : (el?.fontSize ?? TEXT_FONT_SIZE)) * view.zoom;
-    const lines = Math.max(1, editing.value.split("\n").length);
+    const unscaled = editing.kind === "label" ? (el?.label?.fontSize ?? LABEL_FONT_SIZE) : (el?.fontSize ?? TEXT_FONT_SIZE);
+    const fs = unscaled * view.zoom;
+    // The label of a shape wraps in the input as it is drawn: the input is as wide as the wrapped lines may be
+    const wrapped = editing.kind === "label" && el && labelWrapWidth(el.type, el.width, el.height, unscaled, 1) !== null
+      ? wrapLabel(editing.value, el.type, el.width, el.height, unscaled, lineWidths)
+      : null;
+    const wrap = wrapped && el ? labelWrapWidth(el.type, el.width, el.height, unscaled, wrapped.length) : null;
+    const lines = Math.max(1, (wrapped ?? editing.value.split("\n")).length);
+    const color = (editing.kind === "label" ? el?.label?.color : undefined) ?? el?.style.strokeColor ?? "#1e1e1e";
     const base: React.CSSProperties = {
       fontFamily: FONT_FAMILY,
       fontSize: `${fs}px`,
       lineHeight: 1.25,
-      color: night ? nightColor(el?.style.strokeColor ?? "#1e1e1e") : (el?.style.strokeColor ?? "#1e1e1e"),
+      color: night ? nightColor(color) : color,
       height: `${lines * fs * 1.25 + 4}px`,
     };
     if (editing.kind === "text") {
@@ -1935,8 +1968,9 @@ export function Editor(props: {
     let [lx, ly] = [el.width / 2, el.height / 2];
     if (el.type === "arrow" && el.points && el.points.length >= 2) [lx, ly] = arrowLabelCenter(el.points);
     const [mx, my] = toScreen(view, el.x + lx, el.y + ly);
-    const w = Math.max(80, el.type === "arrow" ? 200 : el.width * view.zoom);
-    return { ...base, left: mx - w / 2, top: my - (lines * fs * 1.25) / 2 - 2, width: `${w}px`, textAlign: "center" };
+    const w = wrap !== null ? wrap * view.zoom : Math.max(80, el.type === "arrow" ? 200 : el.width * view.zoom);
+    const wrapping: React.CSSProperties = wrap !== null ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : {};
+    return { ...base, ...wrapping, left: mx - w / 2, top: my - (lines * fs * 1.25) / 2 - 2, width: `${w}px`, textAlign: "center" };
   };
 
   function arrowDraft(type: "line" | "arrow", pts: number[][]): BoardElement {
@@ -2114,7 +2148,7 @@ export function Editor(props: {
     }
   };
 
-  // File: export as manypens-board/v1 for everyone who sees the board; import only with edit permission.
+  // File: export in the board format for everyone who sees the board; import only with edit permission.
   // The server checks and writes; the new elements arrive over the realtime channel like any other change.
   async function exportJson() {
     try {
@@ -2350,6 +2384,7 @@ export function Editor(props: {
             types={panelTypes}
             current={currentStyle}
             onChange={applyStyle}
+            onTextColor={applyTextColor}
             // if the toolbar stands upright at the left edge, the style panel moves next to it
             left={toolbarUpright && layout.toolbar.h === "start" ? layout.toolbar.x + 56 : undefined}
             open={styleOpen}

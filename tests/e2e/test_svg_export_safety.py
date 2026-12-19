@@ -45,7 +45,7 @@ def hostile_elements() -> list[dict]:
                 "id": str(uuid.uuid4()),
                 "type": "rectangle",
                 "x": 450,
-                "width": 260,
+                "width": 600,  # wide enough for the longest text on one line: a label wraps inside its shape
                 "height": 80,
                 "z": i * 2 + 2,
                 "label": {"text": t, "fontSize": 20},

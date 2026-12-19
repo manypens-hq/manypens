@@ -18,13 +18,15 @@ from manypens.core.resources import find_resource
 # manypens-core (an editable install of a checkout puts each package into a directory of its own).
 PACKAGE = Path(__file__).resolve().parent.parent
 
-SCHEMA_FILE = "manypens-board-v1.json"
+# The current version of the board format, and the first one, which import still reads
+SCHEMA_FILE = "manypens-board-v2.json"
+SCHEMA_V1_FILE = "manypens-board-v1.json"
 FONT_FILE = "Kalam-Regular.ttf"
 
 
-def schema_file() -> Path:
-    """The JSON schema of the board format."""
-    return find_resource(f"draw/schema/{SCHEMA_FILE}", f"schema/{SCHEMA_FILE}", PACKAGE)
+def schema_file(name: str = SCHEMA_FILE) -> Path:
+    """A JSON schema of the board format, by default that of the current version."""
+    return find_resource(f"draw/schema/{name}", f"schema/{name}", PACKAGE)
 
 
 def fonts_dir() -> Path:
