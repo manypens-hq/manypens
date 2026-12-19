@@ -168,14 +168,13 @@ def js_str(x: float) -> str:
     return sign + s
 
 
-# --- Math.sin / Math.cos as in V8
-# ---------------------------------------------------------------------------------- V8 (Node 24, V8
-# 13.6) computes Math.sin/cos with its port of fdlibm (src/base/ieee754.cc). This section is a port
-# of that code; its notice (Sun Microsystems, the V8 project authors) is at the top of this file.
-# The platform libm that Python uses differs from it in the last digit. On arm64 the C++ compiler
-# contracts a*b+c into one FMA instruction; the reference output comes from Node on arm64, which is
-# why _FMA is set. An x86-64 build without FMA would correspond to _FMA = False. Chrome (glibc
-# variant) and Firefox can differ in the last binary digit; that is not visible.
+# --- Math.sin / Math.cos as in V8 -----------------------------------------------------------------
+# V8 (Node 24, V8 13.6) computes Math.sin/cos with its port of fdlibm (src/base/ieee754.cc). This
+# section is a port of that code; its notice (Sun Microsystems, the V8 project authors) is at the
+# top of this file. The platform libm that Python uses differs from it in the last digit. On arm64
+# the C++ compiler contracts a*b+c into one FMA instruction; the reference output comes from Node on
+# arm64, which is why _FMA is set. An x86-64 build without FMA would correspond to _FMA = False.
+# Chrome (glibc variant) and Firefox can differ in the last binary digit; that is not visible.
 _FMA = True
 
 

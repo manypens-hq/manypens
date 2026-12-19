@@ -554,11 +554,10 @@ def _hand_on() -> None:
     _render_jobs -= 1
 
 
-# --- Jobs (run in the worker process)
-# --------------------------------------------------------------------------- They get the state of
-# the board as Yjs updates (manypens.draw.realtime.Hub.snapshot). Building the document from them
-# and reading its elements (seconds for a large board; pycrdt holds the GIL, so a thread of the
-# application would stop the event loop as well) happen here.
+# --- Jobs (run in the worker process) -------------------------------------------------------------
+# They get the state of the board as Yjs updates (manypens.draw.realtime.Hub.snapshot). Building the
+# document from them and reading its elements (seconds for a large board; pycrdt holds the GIL, so a
+# thread of the application would stop the event loop as well) happen here.
 
 
 def _raw(state: list[bytes]) -> dict:
