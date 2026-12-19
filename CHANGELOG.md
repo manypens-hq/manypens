@@ -168,14 +168,14 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   ellipse, or a diamond wraps at spaces to the inside of its shape (in an
   ellipse and a diamond the more lines, the narrower each, so that they stay
   inside the outline), a word wider than that between its characters, in the
-  editor, in its SVG and PNG export, and in the PNG images of the server alike; its own line breaks stay,
-  and the stored text does not change. Boards with long labels look different:
-  their lines no longer run over the edge of the shape. When a person finishes
-  editing a label that needs more height than its shape has, the shape grows
-  downward and the arrows bound to it follow; drawing alone never changes a
-  shape, and shapes of agents keep the size given. Arrow labels and text
-  elements do not wrap. The drawing guide for agents tells them how to size a
-  shape for its label.
+  editor, in its SVG and PNG export, and in the PNG images of the server
+  alike; its own line breaks stay, and the stored text does not change. Boards
+  with long labels look different: their lines no longer run over the edge of
+  the shape. When a person finishes editing a label that needs more height
+  than its shape has, the shape grows downward and the arrows bound to it
+  follow; drawing alone never changes a shape, and shapes of agents keep the
+  size given. Arrow labels and text elements do not wrap. The drawing guide
+  for agents tells them how to size a shape for its label.
 
 ### Fixed
 

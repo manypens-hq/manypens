@@ -119,7 +119,8 @@ def test_editing_a_long_label_grows_the_shape_and_the_style_panel_sets_its_text_
     moved = els[arrow["id"]]
     start = (moved["x"] + moved["points"][0][0], moved["y"] + moved["points"][0][1])
     end = (moved["x"] + moved["points"][-1][0], moved["y"] + moved["points"][-1][1])
-    assert start[1] >= 200 + height  # below the grown shape
+    assert start[0] == pytest.approx(300, abs=0.01)  # in the middle below the grown shape
+    assert start[1] >= 200 + height
     assert start[1] < 200 + height + 20
     assert end == pytest.approx((160, 430), abs=0.01)  # the free end stays
 
