@@ -1,10 +1,11 @@
 """Files and directories only their owner can read.
 
-What ManyPens creates in the data directory (the directory itself, manypens.toml, the SQLite database with its
-write-ahead log, the directory of the images and the images) holds the password hashes, the hashes of sessions and
-access keys, and the content of every board. It is created for the owner only (directories 0700, files 0600),
-whatever the umask of the process says. What exists already is never changed: a directory or file the operator
-created keeps its mode, and `open_to_others` names it so that the commands can warn.
+What ManyPens creates in the data directory (the directory itself, manypens.toml, the SQLite
+database with its write-ahead log, the directory of the images and the images) holds the password
+hashes, the hashes of sessions and access keys, and the content of every board. It is created for
+the owner only (directories 0700, files 0600), whatever the umask of the process says. What exists
+already is never changed: a directory or file the operator created keeps its mode, and
+`open_to_others` names it so that the commands can warn.
 
 Windows has no such modes: nothing is set and nothing is reported there.
 """
@@ -20,13 +21,14 @@ POSIX = os.name == "posix"
 
 
 def binary() -> int:
-    """The flag that opens a file without translating line ends: os.O_BINARY on Windows, which opens a descriptor in
-    text mode without it, and nothing elsewhere."""
+    """The flag that opens a file without translating line ends: os.O_BINARY on Windows, which opens
+    a descriptor in text mode without it, and nothing elsewhere."""
     return getattr(os, "O_BINARY", 0)
 
 
 def make_dir(path: Path) -> None:
-    """Creates the directory and its missing parents, each for its owner only. One that exists stays as it is."""
+    """Creates the directory and its missing parents, each for its owner only. One that exists stays
+    as it is."""
     missing = []
     for directory in (path, *path.parents):
         if directory.exists():
@@ -40,13 +42,16 @@ def make_dir(path: Path) -> None:
                 raise
             continue  # created by someone else in the meantime
         if POSIX:
-            directory.chmod(0o700)  # mkdir applies the umask, which may take the owner's own bits away
+            directory.chmod(
+                0o700
+            )  # mkdir applies the umask, which may take the owner's own bits away
     if not path.is_dir():
         raise NotADirectoryError(str(path))
 
 
 def make_file(path: Path) -> bool:
-    """Creates an empty file for its owner only, unless the file exists; returns whether it created it."""
+    """Creates an empty file for its owner only, unless the file exists; returns whether it created
+    it."""
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | binary(), 0o600)
     except FileExistsError:
@@ -69,8 +74,9 @@ def write_file(path: Path, content: bytes) -> None:
 
 
 def open_to_others(paths: list[Path]) -> list[str]:
-    """One warning for each of the paths that exists and that the group or others can read, write, or enter, with
-    the command that closes it, with the path quoted for the shell so that it can be copied as it is."""
+    """One warning for each of the paths that exists and that the group or others can read, write,
+    or enter, with the command that closes it, with the path quoted for the shell so that it can be
+    copied as it is."""
     if not POSIX:
         return []
     warnings = []
@@ -83,16 +89,19 @@ def open_to_others(paths: list[Path]) -> list[str]:
             kind, wanted = ("directory", "700") if path.is_dir() else ("file", "600")
             close = f"chmod {wanted} {shlex.quote(str(path))}"
             warnings.append(
-                f"The {kind} {path} can be accessed by other users of this machine (mode {mode:04o}). It holds "
-                f"password hashes and the content of the boards, or leads to them. Close it: {close}")
+                f"The {kind} {path} can be accessed by other users of this machine (mode "
+                f"{mode:04o}). It holds password hashes and the content of the boards, or leads to "
+                f"them. Close it: {close}"
+            )
     return warnings
 
 
 def out_of_reach(paths: list[Path]) -> list[tuple[Path, int, int]]:
-    """Each of the paths that exists and that this process cannot read and write (a directory: nor enter), with the
-    user it belongs to and its mode: mostly a file left behind by another user, such as a database created by root in
-    a data directory that was handed to the user of the service without `chown -R`. A path inside a directory this
-    process cannot enter cannot be looked at; the directory is named instead, if it is among the paths."""
+    """Each of the paths that exists and that this process cannot read and write (a directory: nor
+    enter), with the user it belongs to and its mode: mostly a file left behind by another user,
+    such as a database created by root in a data directory that was handed to the user of the
+    service without `chown -R`. A path inside a directory this process cannot enter cannot be looked
+    at; the directory is named instead, if it is among the paths."""
     if not POSIX:
         return []
     found = []

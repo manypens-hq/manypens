@@ -1,27 +1,31 @@
 """Reader for Yjs updates in format v1, as far as the realtime channel needs it.
 
-After applying an update, pycrdt only shows which keys of a Y.Map have changed. Several things cannot be seen there:
+After applying an update, pycrdt only shows which keys of a Y.Map have changed. Several things
+cannot be seen there:
 
-- **List content in a Y.Map:** A Yjs item without a key (`parentSub`) inside a map cannot be read through the map,
-  but it is stored and distributed. pycrdt reports it as a change without a key, just like an item that was created
-  and deleted again in the same update (the editor does that too, for example after a pause without a connection).
-  The editor never stores list content; here it is detected.
+- **List content in a Y.Map:** A Yjs item without a key (`parentSub`) inside a map cannot be read
+  through the map, but it is stored and distributed. pycrdt reports it as a change without a key,
+  just like an item that was created and deleted again in the same update (the editor does that too,
+  for example after a pause without a connection). The editor never stores list content; here it is
+  detected.
 - **Pending parts:** If an update lacks a dependency, pycrdt holds it back without applying it, and
   `Doc.get_update()` does not contain it. Such an update counts as invalid (`pending`).
 
-- **Several values in one item:** A map item with JSON content can carry several values; only the last one can be
-  read. Yjs produces this itself when it merges overwritten (deleted) values of the same key, for example while an
-  undo history keeps them. Therefore all values except the last one must be deleted in the same update, otherwise
-  the item would carry hidden values.
+- **Several values in one item:** A map item with JSON content can carry several values; only the
+  last one can be read. Yjs produces this itself when it merges overwritten (deleted) values of the
+  same key, for example while an undo history keeps them. Therefore all values except the last one
+  must be deleted in the same update, otherwise the item would carry hidden values.
 
-- **Keys of deleted items:** A deleted map item keeps its key when it is garbage collected; Yjs passes it on with
-  every update, even after compaction. Keys (`parentSub`) are therefore only field names of the schema or element
-  IDs, root names only `elements`, for deleted items as well. Which key appears in which place is checked for
-  visible items by `realtime.stage`.
+- **Keys of deleted items:** A deleted map item keeps its key when it is garbage collected; Yjs
+  passes it on with every update, even after compaction. Keys (`parentSub`) are therefore only field
+  names of the schema or element IDs, root names only `elements`, for deleted items as well. Which
+  key appears in which place is checked for visible items by `realtime.stage`.
 
-Only content that the editor writes is allowed: JSON values (ContentAny), Y.Map (ContentType 1), and deleted content.
+Only content that the editor writes is allowed: JSON values (ContentAny), Y.Map (ContentType 1), and
+deleted content.
 
-Layout of v1 (Yjs `UpdateDecoderV1`, yrs `Update::decode_v1`): structs per client, then the delete set.
+Layout of v1 (Yjs `UpdateDecoderV1`, yrs `Update::decode_v1`): structs per client, then the delete
+set.
 """
 
 import re
@@ -33,8 +37,8 @@ from manypens.core.ydecode import Invalid, Reader
 
 from .limits import field_names, id_pattern
 
-# Content kinds (info & 0x1f) that an update of the editor holds: 0 GC, 1 deleted, 7 type, 8 any, 10 skip. Every
-# other kind (2 JSON, 3 binary, 4 string, 5 embed, 6 format, 9 doc) is refused.
+# Content kinds (info & 0x1f) that an update of the editor holds: 0 GC, 1 deleted, 7 type, 8 any, 10
+# skip. Every other kind (2 JSON, 3 binary, 4 string, 5 embed, 6 format, 9 doc) is refused.
 GC, DELETED, TYPE, ANY, SKIP = 0, 1, 7, 8, 10
 Y_MAP = 1  # typeRef of Y.Map
 ORIGIN, RIGHT_ORIGIN, PARENT_SUB = 0x80, 0x40, 0x20
@@ -60,7 +64,9 @@ class _Item:
     length: int
     origin: tuple[int, int] | None
     right: tuple[int, int] | None
-    keyed: bool | None  # True: map item, False: list content, None: to be determined through the origin
+    keyed: (
+        bool | None
+    )  # True: map item, False: list content, None: to be determined through the origin
 
 
 @dataclass
@@ -74,7 +80,9 @@ def parse(update: bytes) -> Parsed:
     r = Reader(update)
     out = Parsed()
     items: dict[int, list[_Item]] = {}
-    multi: list[tuple[int, int, int]] = []  # (client, clock, length) of JSON content with several values
+    multi: list[
+        tuple[int, int, int]
+    ] = []  # (client, clock, length) of JSON content with several values
     for _ in range(r.uint()):
         count, client, clock = r.uint(), r.uint(), r.uint()
         for _ in range(count):
@@ -135,8 +143,9 @@ def parse(update: bytes) -> Parsed:
         return None
 
     def keyed(it: _Item) -> bool:
-        """Map item? With an origin, an item inherits `parentSub` from it (left first, otherwise right). An origin
-        outside the update is already in the document, and there are only map items there."""
+        """Map item? With an origin, an item inherits `parentSub` from it (left first, otherwise
+        right). An origin outside the update is already in the document, and there are only map
+        items there."""
         chain: list[_Item] = []
         seen: set[int] = set()
         while it.keyed is None:  # without recursion: chains of many overwrites of the same key
@@ -163,7 +172,9 @@ def parse(update: bytes) -> Parsed:
         # The beginnings of the ranges of each client, built once for all the checks of this update
         starts = {client: [a for a, _ in spans] for client, spans in deleted.items()}
         for client, clock, length in multi:
-            if not _covered(deleted.get(client, []), starts.get(client, []), clock, clock + length - 1):
+            if not _covered(
+                deleted.get(client, []), starts.get(client, []), clock, clock + length - 1
+            ):
                 raise Invalid("item with several values")
     return out
 
@@ -181,8 +192,8 @@ def _ranges(deletes: list[tuple[int, int, int]]) -> dict[int, list[tuple[int, in
 
 
 def _covered(spans: list[tuple[int, int]], starts: list[int], start: int, end: int) -> bool:
-    """Is [start, end) completely inside one of the ranges? (An empty range counts as covered.) `starts` holds the
-    beginnings of the ranges, in their order."""
+    """Is [start, end) completely inside one of the ranges? (An empty range counts as covered.)
+    `starts` holds the beginnings of the ranges, in their order."""
     if start >= end:
         return True
     i = bisect_right(starts, start) - 1

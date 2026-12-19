@@ -1,12 +1,12 @@
 """Limits of the manypens-board/v1 format, derived in one place from schema/manypens-board-v1.json.
 
-The numbers are stated only in the schema. This module reads them from there (the editor does the same in
-web/draw/board/limits.ts) and checks an element against them without the slow schema validator: for the realtime
-channel (every update), the import, and the export. A test (tests/unit/test_limits.py) makes sure that every numeric
-limit of the schema appears here.
+The numbers are stated only in the schema. This module reads them from there (the editor does the
+same in web/draw/board/limits.ts) and checks an element against them without the slow schema
+validator: for the realtime channel (every update), the import, and the export. A test
+(tests/unit/test_limits.py) makes sure that every numeric limit of the schema appears here.
 
-Only limits are checked (value range, finite number, count, length), not the structure (required fields, types); the
-schema validator checks that on import.
+Only limits are checked (value range, finite number, count, length), not the structure (required
+fields, types); the schema validator checks that on import.
 """
 
 import json
@@ -24,8 +24,8 @@ def schema() -> dict:
     return json.loads(schema_file().read_text(encoding="utf-8"))
 
 
-# Definitions the editor stores as a Y.Map of their own with fields (toYMap in model.ts): the parts of an element and
-# `style`
+# Definitions the editor stores as a Y.Map of their own with fields (toYMap in model.ts): the parts
+# of an element and `style`
 _MAP_DEFS = ("base", "shape", "line", "arrow", "freehand", "text", "image", "style")
 
 
@@ -129,7 +129,7 @@ def limits() -> FormatLimits:
     )
 
 
-# --- Checks -----------------------------------------------------------------------------------------------------
+# --- Checks ---------------------------------------------------------------------------------------
 
 Position = tuple[str | int, ...]  # position in the element, for example ("points", 3, 0)
 
@@ -139,7 +139,8 @@ def _num(v) -> bool:
 
 
 def finite(v) -> bool:
-    """Finite number that fits in a float (a huge integer could not be stored in the Yjs document)."""
+    """Finite number that fits in a float (a huge integer could not be stored in the Yjs
+    document)."""
     try:
         return math.isfinite(float(v))
     except OverflowError:
@@ -167,7 +168,8 @@ def non_finite(value, path: Position = ()) -> Position | None:
 
 
 def violations(el: dict) -> list[tuple[Position, str]]:
-    """All limit violations of an element as (position, kind). Kind: not_finite, out_of_range, too_many, too_long."""
+    """All limit violations of an element as (position, kind). Kind: not_finite, out_of_range,
+    too_many, too_long."""
     lim = limits()
     out: list[tuple[Position, str]] = []
     if (p := non_finite(el)) is not None:
@@ -217,4 +219,3 @@ def violations(el: dict) -> list[tuple[Position, str]]:
             for j, v in enumerate(b["anchor"][:2]):
                 rng((key, "anchor", j), v, lim.anchor)
     return out
-

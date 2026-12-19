@@ -1,8 +1,8 @@
-"""Permission checks in one place. REST, the realtime channel, and MCP ask here for role and permission; a tool
-checks its own items on top of check_workspace.
+"""Permission checks in one place. REST, the realtime channel, and MCP ask here for role and
+permission; a tool checks its own items on top of check_workspace.
 
-An account without a membership does not learn whether a workspace or an item of a tool in it exists (response 404).
-A member who lacks the permission gets 403.
+An account without a membership does not learn whether a workspace or an item of a tool in it exists
+(response 404). A member who lacks the permission gets 403.
 """
 
 import uuid
@@ -32,8 +32,13 @@ class Action(StrEnum):
     MANAGE_AGENTS = "manage_agents"  # create, change, and disable the agents of the workspace
 
 
-REQUIRED = {Action.VIEW: Role.VIEWER, Action.EDIT_CONTENT: Role.EDITOR, Action.DELETE_CONTENT: Role.OWNER,
-            Action.MANAGE: Role.OWNER, Action.MANAGE_AGENTS: Role.EDITOR}
+REQUIRED = {
+    Action.VIEW: Role.VIEWER,
+    Action.EDIT_CONTENT: Role.EDITOR,
+    Action.DELETE_CONTENT: Role.OWNER,
+    Action.MANAGE: Role.OWNER,
+    Action.MANAGE_AGENTS: Role.EDITOR,
+}
 
 
 class NotFound(Exception):
@@ -44,11 +49,16 @@ class Forbidden(Exception):
     pass
 
 
-def role_in(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID, lock: bool = False) -> Role | None:
-    """The role of the account in the workspace, None without a membership. `lock`: the membership read is held until
-    the end of the transaction (PostgreSQL: SELECT ... FOR SHARE), so that a change of the role or the end of the
-    membership waits for its commit; SQLite has one writer at a time anyway."""
-    query = select(Membership.role).where(Membership.workspace_id == workspace_id, Membership.account_id == account_id)
+def role_in(
+    db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID, lock: bool = False
+) -> Role | None:
+    """The role of the account in the workspace, None without a membership. `lock`: the membership
+    read is held until the end of the transaction (PostgreSQL: SELECT ... FOR SHARE), so that a
+    change of the role or the end of the membership waits for its commit; SQLite has one writer at a
+    time anyway."""
+    query = select(Membership.role).where(
+        Membership.workspace_id == workspace_id, Membership.account_id == account_id
+    )
     role = db.scalar(query.with_for_update(read=True) if lock else query)
     return Role(role) if role else None
 
@@ -57,10 +67,15 @@ def allowed(role: Role | None, action: Action) -> bool:
     return role is not None and RANK[role] >= RANK[REQUIRED[action]]
 
 
-def check_workspace(db: DbSession, account_id: uuid.UUID, workspace_id: uuid.UUID, action: Action,
-                    lock: bool = False) -> Role:
-    """The role of the account, if it allows the action; NotFound without a membership, Forbidden otherwise. `lock` as
-    in role_in."""
+def check_workspace(
+    db: DbSession,
+    account_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    action: Action,
+    lock: bool = False,
+) -> Role:
+    """The role of the account, if it allows the action; NotFound without a membership, Forbidden
+    otherwise. `lock` as in role_in."""
     role = role_in(db, account_id, workspace_id, lock)
     if role is None:
         raise NotFound
