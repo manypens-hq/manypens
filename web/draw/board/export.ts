@@ -8,7 +8,7 @@
 import { unionBox } from "./geometry";
 import { FONT_FAMILY, sortByZ, type BoardElement } from "./model";
 import { lineWidths, Renderer } from "./renderer";
-import { generate, textBackground, type Op } from "./shapes";
+import { fitText, generate, textBackground, type MeasureLines, type Op } from "./shapes";
 import type { Box } from "./viewport";
 
 export const EXPORT_PADDING = 40;
@@ -47,8 +47,7 @@ function num(v: number): string {
 
 const ALIGN = { left: "start", center: "middle", right: "end", start: "start", end: "end" } as Record<string, string>;
 
-/** Measures the widths of lines of text in the font of the board (lineWidths of the canvas). */
-export type MeasureLines = (lines: string[], fontSize: number) => number[];
+export type { MeasureLines } from "./shapes";
 
 function opSvg(op: Op, images: Map<string, string>, measure: MeasureLines): string {
   switch (op.kind) {
@@ -58,14 +57,15 @@ function opSvg(op: Op, images: Map<string, string>, measure: MeasureLines): stri
       return `<path d="${esc(op.d)}"${stroke} fill="${op.fill ? esc(op.fill) : "none"}"${dash}/>`;
     }
     case "text": {
-      const b = op.background ? textBackground(op, measure(op.lines, op.fontSize)) : null;
-      const background = b && op.background
-        ? `<rect x="${num(b.x)}" y="${num(b.y)}" width="${num(b.width)}" height="${num(b.height)}" fill="${esc(op.background)}"/>`
+      const t = fitText(op, measure);
+      const b = t.background ? textBackground(t, measure(t.lines, t.fontSize)) : null;
+      const background = b && t.background
+        ? `<rect x="${num(b.x)}" y="${num(b.y)}" width="${num(b.width)}" height="${num(b.height)}" fill="${esc(t.background)}"/>`
         : "";
-      return background + op.lines
+      return background + t.lines
         .map((line, n) =>
-          `<text x="${num(op.x)}" y="${num(op.y + n * op.lineHeight)}" font-size="${num(op.fontSize)}" fill="${esc(op.color)}" ` +
-          `text-anchor="${ALIGN[op.align] ?? "start"}" dominant-baseline="central" xml:space="preserve">${esc(line)}</text>`)
+          `<text x="${num(t.x)}" y="${num(t.y + n * t.lineHeight)}" font-size="${num(t.fontSize)}" fill="${esc(t.color)}" ` +
+          `text-anchor="${ALIGN[t.align] ?? "start"}" dominant-baseline="central" xml:space="preserve">${esc(line)}</text>`)
         .join("");
     }
     case "image": {
@@ -95,7 +95,7 @@ function elementSvg(el: BoardElement, images: Map<string, string>, measure: Meas
 /**
  * SVG file of the elements. images: imageId → data: URL (PNG, JPEG, WebP only); font: Kalam as Base64 (TrueType),
  * without a font the file falls back to the system font. measure: the widths of lines of text, for the area behind
- * the label of an arrow (the canvas measures them in the browser).
+ * the label of an arrow and for wrapping the label of a shape (the canvas measures them in the browser).
  */
 export function toSvg(els: BoardElement[], images: Map<string, string>, font: string | null, transparent = false,
   measure: MeasureLines = lineWidths): string {

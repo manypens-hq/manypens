@@ -42,7 +42,7 @@ from manypens.core.values import kind_of
 from manypens.core.workspaces import NAME_MAX, checked_name
 
 from . import agent_edits, boards, copying, folders, guide, images, mcp_jobs, yupdate
-from .boardio import FORMAT
+from .boardio import file_format
 from .events import IMAGE_UPLOADED
 from .limits import limits
 from .models import Board, BoardImage, Folder, Image
@@ -54,7 +54,7 @@ INSTRUCTIONS = (
 the access key is bound to. A key with the viewer role can read (draw_list_boards, draw_read_board,
 draw_render_png, draw_get_guide) but not change.
 Coordinates are in board units (1 unit = 1 px at 100% zoom); x grows to the right, y grows downward.
-Elements use the manypens-board/v1 format (see draw_read_board). To create an element, give its type
+Elements use the manypens-board format (see draw_read_board). To create an element, give its type
 and what the type needs: x, y, width, height for rectangle, ellipse, diamond, and image (an image
 also imageId); x, y, and text for text; points for line, arrow, and freehand (an arrow bound at both
 ends needs none). draw_create_elements has the details. Other missing fields get the defaults of the
@@ -233,7 +233,7 @@ class BoardTools(Tools):
                     f"Reading the board took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was "
                     "stopped; nothing changed. Try again later.",
                 ) from None
-            doc = {"format": FORMAT, "name": board[1], "elements": elements}
+            doc = {"format": file_format(elements), "name": board[1], "elements": elements}
             shown: dict[str, list[str]] = {}  # per image the image elements that show it
             for e in elements:
                 if e["type"] == "image":
@@ -244,7 +244,7 @@ class BoardTools(Tools):
             structured = {"board": doc, "images": images, "summary": text} | _url(url)
             where = _where("the board", board[1], url)
             return tool_result(
-                f"{text}\n\n{where}\n\nBoard as manypens-board/v1:\n{board_json}", structured
+                f"{text}\n\n{where}\n\nBoard as {doc['format']}:\n{board_json}", structured
             ), []
 
         return await self.run(ctx, "draw_read_board", Action.VIEW, board_id, work)
@@ -954,7 +954,7 @@ ElementList = Annotated[
     list[dict[str, Any]],
     Field(
         description=(
-            "Elements in the manypens-board/v1 format, at least one. Required: type "
+            "Elements in the manypens-board format, at least one. Required: type "
             "(rectangle, ellipse, diamond, line, "
             "arrow, freehand, text, image) and, depending on the type, x, y, width, height, "
             "or points, or text. points are "
@@ -971,8 +971,10 @@ ElementList = Annotated[
             f"solid|dashed|dotted, opacity {_range(limits().opacity)} (applies to the whole "
             "element and blends with what lies beneath it; for strong colors use opacity 1 and a "
             f"lighter color)}}, fontSize {_range(limits().font_size)} for text (default "
-            f"{agent_edits.TEXT_FONT_SIZE}), label (a string or {{text, fontSize}}) for shapes and "
-            "arrows (in the color of strokeColor; on an arrow it sits centered on the line and "
+            f"{agent_edits.TEXT_FONT_SIZE}), label (a string or {{text, fontSize, color}}) for "
+            "shapes and arrows (drawn in its color '#rrggbb' if given, otherwise in "
+            "strokeColor; in a rectangle, ellipse, or diamond it wraps at spaces to the inside of "
+            "the shape, which keeps its size; on an arrow it sits centered on the line and "
             "covers its middle: label the arrow instead of adding a separate text, and leave at "
             "least 120 units between shapes for an arrow with a label, see draw_get_guide), "
             "startBinding/endBinding {elementId, anchor [0..1, 0..1]} for arrows, angle, z, "
@@ -991,7 +993,9 @@ UpdateList = Annotated[
             '"#e03131"}}. Fields not '
             "given keep their value; style is changed partially; type cannot be changed. "
             'label null or "" removes the '
-            f'label; text "" deletes a text element; fontSize {_range(limits().font_size)} '
+            "label; a label is replaced as a whole (give its color again to keep it, "
+            "color null for the stroke color); "
+            f'text "" deletes a text element; fontSize {_range(limits().font_size)} '
             "changes the text size. x, y "
             "of a line, arrow, or "
             "freehand element is the top left corner of its points (as in draw_read_board). "
@@ -1080,8 +1084,9 @@ def add_tools(server, tools: BoardTools) -> None:
         description="Read a board. Returns a short description as text (number of elements per "
         "type, texts of labeled shapes, text elements, and labeled arrows, arrow connections "
         "between shapes; truncated for large boards), followed by the complete board as "
-        "manypens-board/v1 JSON. Structured content: {board: {format, name, elements}, images: "
-        "{imageId: {mimeType, width, height, elementIds}}, summary, url}. "
+        "manypens-board JSON (v1, or v2 once a label has a color). Structured content: "
+        "{board: {format, name, elements}, images: {imageId: {mimeType, width, height, "
+        "elementIds}}, summary, url}. "
         + URL_FIELD
         + " Images are given as references, not as data: to see one, render its image elements "
         "(elementIds) with draw_render_png and element_ids. Fails if the board does not exist in "

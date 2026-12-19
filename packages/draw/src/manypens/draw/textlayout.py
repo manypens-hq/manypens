@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import math
 import os
 import re
 import shutil
@@ -32,6 +33,7 @@ import subprocess
 import sys
 import threading
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -473,3 +475,111 @@ def baseline_shift(font_size: float) -> float:
     kalam = fonts()[0]
     extents = kalam.hb_font.get_font_extents("ltr")
     return (extents.ascender + extents.descender) / 2 * font_size / kalam.upem
+
+
+# --- Wrapping of labels ---------------------------------------------------------------------------
+
+# Distance of a wrapped label from the edge of its shape (the editor uses the same, shapes.ts)
+LABEL_PADDING = 8
+WRAPPED_SHAPES = ("rectangle", "ellipse", "diamond")
+
+
+def label_wrap_width(
+    kind: str, width: float, height: float, font_size: float, lines: int
+) -> float | None:
+    """The width a label of a shape of this type and size wraps to when it has this many lines, at
+    least one font size: the width of the shape at the top and the bottom of the block of lines
+    (lines · 1.25 font sizes high, centered), less the padding on both sides. Constant in a
+    rectangle; in an ellipse and a diamond the block narrows with every further line, so that its
+    corners stay inside the outline. None for other types: arrow labels and text elements do not
+    wrap. The editor uses the same widths (labelWrapWidth in shapes.ts)."""
+    block = lines * font_size * 1.25
+    ratio = block / height if height > 0 else 1.0
+    if kind == "rectangle":
+        inner = width - 2 * LABEL_PADDING
+    elif kind == "ellipse":
+        inner = width * math.sqrt(max(0.0, 1 - ratio * ratio)) - 2 * LABEL_PADDING
+    elif kind == "diamond":
+        inner = width * max(0.0, 1 - ratio) - 2 * LABEL_PADDING
+    else:
+        return None
+    return max(inner, font_size)
+
+
+def wrap_line(
+    line: str,
+    max_width: float,
+    font_size: float,
+    measure: Callable[[str, float], float] | None = None,
+) -> list[str]:
+    """One line of text broken into lines no wider than max_width: greedily at spaces (the space at
+    a break is dropped), a word wider than max_width at the boundaries of its clusters. Every
+    candidate is measured as a whole line, by default as the renderer draws it (line_width). The
+    editor wraps the same way (wrapLine in shapes.ts)."""
+    width = measure or line_width
+    if width(line, font_size) <= max_width:
+        return [line]
+    out: list[str] = []
+    current: str | None = None
+    for word in line.split(" "):
+        candidate = word if current is None else f"{current} {word}"
+        if width(candidate, font_size) <= max_width:
+            current = candidate
+            continue
+        if current is not None:
+            out.append(current)
+        if width(word, font_size) <= max_width:
+            current = word
+            continue
+        piece = ""
+        for cluster in clusters(word):
+            if piece and width(piece + cluster, font_size) > max_width:
+                out.append(piece)
+                piece = cluster
+            else:
+                piece += cluster
+        current = piece
+    if current is not None:
+        out.append(current)
+    return out
+
+
+def wrap_text(
+    text: str,
+    max_width: float | None,
+    font_size: float,
+    measure: Callable[[str, float], float] | None = None,
+) -> list[str]:
+    """The lines of a text: its own line breaks, and each line wrapped to max_width if given."""
+    lines = text.split("\n")
+    if max_width is None:
+        return lines
+    return [part for line in lines for part in wrap_line(line, max_width, font_size, measure)]
+
+
+def wrap_label(
+    text: str,
+    kind: str,
+    width: float,
+    height: float,
+    font_size: float,
+    measure: Callable[[str, float], float] | None = None,
+) -> list[str]:
+    """The lines of the label of an element as they are drawn. In a rectangle, ellipse, or diamond
+    the label wraps to label_wrap_width for its number of lines: first for as many lines as the text
+    has line breaks plus one, then, while the result has more lines than assumed, again for the
+    number of lines it got. The width only narrows with more lines, so the count only grows; at
+    most as many rounds as the text has words, after which the last result is taken. Other labels
+    keep their own lines. The editor wraps the same way (wrapLabel in shapes.ts)."""
+    lines = text.split("\n")
+    if label_wrap_width(kind, width, height, font_size, 1) is None:
+        return lines
+    assumed = len(lines)
+    rounds = max(1, len(text.replace("\n", " ").split(" ")))
+    for _ in range(rounds):
+        wrap = label_wrap_width(kind, width, height, font_size, assumed)
+        lines = wrap_text(text, wrap, font_size, measure)
+        if len(lines) <= assumed:
+            break
+        assumed = len(lines)
+    return lines

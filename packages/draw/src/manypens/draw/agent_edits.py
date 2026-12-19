@@ -485,7 +485,8 @@ def _style(raw, base: dict, path: str) -> dict:
 
 
 def _label(raw, path: str):
-    """Label as a string or an object; empty or null = none."""
+    """Label as a string or an object; empty or null = none. A color of null is no color of its own:
+    the label takes the stroke color (the schema checks a given color)."""
     if raw is None:
         return None
     if isinstance(raw, str):
@@ -498,7 +499,10 @@ def _label(raw, path: str):
     if text.strip() == "":
         return None
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    return {**raw, "text": text, "fontSize": raw.get("fontSize", LABEL_FONT_SIZE)}
+    label = {**raw, "text": text, "fontSize": raw.get("fontSize", LABEL_FONT_SIZE)}
+    if label.get("color", "") is None:
+        del label["color"]
+    return label
 
 
 # --- Create ---------------------------------------------------------------------------------------

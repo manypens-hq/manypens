@@ -1,4 +1,4 @@
-// Element model manypens-board/v1 and its storage in the Yjs document:
+// Element model of the board format (manypens-board/v2) and its storage in the Yjs document:
 // elements: Y.Map id → Y.Map; style is a Y.Map of its own, points, groupIds, and label are JSON values.
 import * as Y from "yjs";
 import { LIMITS, violations, violationText } from "./limits";
@@ -16,7 +16,8 @@ export type Style = {
   opacity: number;
 };
 
-export type Label = { text: string; fontSize?: number };
+/** The text of a shape or an arrow; color: its own text color (manypens-board/v2), otherwise the stroke color. */
+export type Label = { text: string; fontSize?: number; color?: string };
 export type Binding = { elementId: string; anchor: [number, number] } | null;
 
 export type BoardElement = {

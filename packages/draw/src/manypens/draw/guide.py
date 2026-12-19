@@ -3,7 +3,7 @@
 The MCP tool draw_get_guide and the MCP prompt draw_guide return GUIDE (`guide()`, one text for
 both): agents call tools by themselves, while an MCP client offers prompts to the person who uses
 it. The instructions of the MCP server carry SHORT, which points to the tool. Both stay within what
-the manypens-board/v1 format and the MCP tools can do: bound arrows, labels of shapes, font sizes 8
+the manypens-board format and the MCP tools can do: bound arrows, labels of shapes, font sizes 8
 to 200 (20 by default), the colors of the editor, and draw_render_png to look at the result. Every
 JSON object in GUIDE uses the field names of the format at their place (colors in `style`), and
 its example is one draw_create_elements call as it stands (both tested).
@@ -35,10 +35,14 @@ content into free space, not on top of what is there.
 kind the same size (for example 180 x 80 for a step) and line them up in rows or columns. Leave \
 at least 60 units between shapes, and 120 where an arrow between them has a label.
 3. Readable text. Keep the font size at 20 (the default) for labels and notes, never below 16; \
-use 28 to 36 for a title. Labels do not wrap: keep them to a few words, break longer ones with \
-"\\n", and make a shape about 0.6 x font size per character plus 40 wide. A diamond shows its \
-label only in its middle: make it about 0.8 x font size per character plus 40 wide and 120 high \
-for one line, 60 more for each further line (120 x 120 for "Paid?" in the example).
+use 28 to 36 for a title. The label of a rectangle, ellipse, or diamond wraps at spaces to the \
+inside of its shape (a line break "\\n" stays); the shape keeps the size you give it, so size it \
+for the wrapped lines: about 0.5 x font size per character and line plus 40 wide, and 1.25 x font \
+size per line plus 20 high for a rectangle. In an ellipse and a diamond the lines get narrower \
+toward the top and the bottom, so that they stay inside the outline: give an ellipse about 40 more \
+height than a rectangle; make a diamond about 0.8 x font size per character plus 40 wide and 120 \
+high for one line, 60 more for each further line (120 x 120 for "Paid?" in the example). Keep \
+labels to a few words; arrow labels do not wrap.
 4. Labels inside shapes. Write the text of a shape as its label ({"type": "rectangle", \
 "label": "Order received"}) instead of a separate text element on top: the label stays centered \
 when the shape moves. Use text elements only for titles and notes.
@@ -56,7 +60,8 @@ a corner with the points of its bends in addition to both bindings, relative to 
 the shapes; the points between stay where they are, also when a shape moves.
 6. Few colors. Colors are part of the style of an element: {"style": {"strokeColor": \
 "#1e1e1e", "fill": {"color": "#a5d8ff", "pattern": "solid"}}}; give only the style fields you \
-change. Keep strokes dark (#1e1e1e, the default): a label takes the stroke color. Show meaning \
+change. Keep strokes dark (#1e1e1e, the default): a label takes the stroke color, unless it has \
+a text color of its own ({"label": {"text": "Late", "color": "#e03131"}}). Show meaning \
 with at most two or three light solid fills (#a5d8ff, #b2f2bb, #ffec99, #ffc9c9) and use strong \
 colors (#e03131, #2f9e44, #1971c2, #f08c00) as strokeColor only where something must stand out. \
 Keep the opacity of the style at 1.

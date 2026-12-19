@@ -1,7 +1,7 @@
-// Limits of the format manypens-board/v1, derived in one place from schema/manypens-board-v1.json
+// Limits of the board format, derived in one place from its schema (schema/manypens-board-v2.json)
 // (the server does the same in packages/draw/src/manypens/draw/limits.py). The editor writes only elements within the limits,
 // so that everything that is drawn is also part of the export.
-import schema from "../../../schema/manypens-board-v1.json";
+import schema from "../../../schema/manypens-board-v2.json";
 import type { BoardElement } from "./model";
 
 export type Range = { min: number; max: number; maxExclusive: boolean };

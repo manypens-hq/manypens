@@ -17,9 +17,10 @@ def elements() -> list[dict]:
                 "style": STYLE, "seed": 100 + i}
         els.append({**base, "type": "text", "width": 400, "height": 25, "text": t, "fontSize": 20,
                     "textAlign": "left"})
-        els.append({**base, "id": str(uuid.uuid4()), "type": "rectangle", "x": 450, "width": 200, "height": 80,
+        # wide enough for the longest text on one line: a label wraps inside its shape
+        els.append({**base, "id": str(uuid.uuid4()), "type": "rectangle", "x": 450, "width": 600, "height": 80,
                     "z": i * 3 + 2, "label": {"text": t, "fontSize": 20}})
-        els.append({**base, "id": str(uuid.uuid4()), "type": "arrow", "x": 700, "width": 150, "height": 0,
+        els.append({**base, "id": str(uuid.uuid4()), "type": "arrow", "x": 1100, "width": 150, "height": 0,
                     "z": i * 3 + 3, "points": [[0, 0], [150, 0]], "startArrowhead": "none", "endArrowhead": "arrow",
                     "startBinding": None, "endBinding": None, "label": {"text": t, "fontSize": 20}})
     return els

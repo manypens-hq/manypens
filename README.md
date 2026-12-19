@@ -74,7 +74,7 @@ it behind a reverse proxy with HTTPS: see
 - **Workspaces and roles:** owners, editors, and viewers; accounts by
   invitation; read links to show a board to people without an account.
 - **Export and import:** PNG and SVG for pictures, and the open JSON format
-  `manypens-board/v1` for the whole board.
+  `manypens-board/v2` for the whole board.
 - **Self-hosted:** one package to install, one command to start, SQLite by
   default, PostgreSQL with the extra `manypens[postgres]`. The interface
   comes in English and German.
@@ -128,7 +128,7 @@ The [documentation](docs/index.md) is part of this repository:
 - [Security](docs/security.md): what ManyPens does and what you are
   responsible for
 - [Agents and MCP](docs/mcp.md)
-- [Board format](docs/data-format.md): `manypens-board/v1`
+- [Board format](docs/data-format.md): `manypens-board/v2`
 - [Extending ManyPens](docs/extending.md)
 - [Development](docs/development.md)
 

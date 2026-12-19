@@ -13,6 +13,8 @@ export type PathOp = { kind: "path"; d: string; stroke: string | null; strokeWid
 export type TextOp = {
   kind: "text"; lines: string[]; x: number; y: number; lineHeight: number; fontSize: number; color: string; align: CanvasTextAlign;
   background?: string;
+  /** The shape the lines wrap inside when drawn (fitText): the label of a rectangle, ellipse, or diamond. */
+  wrap?: { type: string; width: number; height: number };
 };
 export type ImageOp = { kind: "image"; imageId: string; width: number; height: number };
 export type Op = PathOp | TextOp | ImageOp;
@@ -126,6 +128,135 @@ export function textBackground(op: TextOp, widths: number[]): { x: number; y: nu
   return { x: op.x - width / 2, y: op.y - op.fontSize * 0.7, width, height: (op.lines.length - 1) * op.lineHeight + op.fontSize * 1.4 };
 }
 
+/** Measures the widths of lines of text in the font of the board: the canvas in the browser (lineWidths in renderer.ts),
+ * whatever the SVG export is given. */
+export type MeasureLines = (lines: string[], fontSize: number) => number[];
+
+/** Distance of a wrapped label from the edge of its shape (the server uses the same, textlayout.py). */
+export const LABEL_PADDING = 8;
+
+/** The width a label of a shape of this type and size wraps to when it has this many lines, at least one font size: the
+ * width of the shape at the top and the bottom of the block of lines (lines · 1.25 font sizes high, centered), less the
+ * padding on both sides. Constant in a rectangle; in an ellipse and a diamond the block narrows with every further line,
+ * so that its corners stay inside the outline. null for other types: arrow labels and text elements do not wrap. The
+ * same as label_wrap_width in packages/draw/src/manypens/draw/textlayout.py. */
+export function labelWrapWidth(type: string, width: number, height: number, fontSize: number, lines: number): number | null {
+  const block = lines * fontSize * 1.25;
+  const ratio = height > 0 ? block / height : 1;
+  let inner: number;
+  if (type === "rectangle") inner = width - 2 * LABEL_PADDING;
+  else if (type === "ellipse") inner = width * Math.sqrt(Math.max(0, 1 - ratio * ratio)) - 2 * LABEL_PADDING;
+  else if (type === "diamond") inner = width * Math.max(0, 1 - ratio) - 2 * LABEL_PADDING;
+  else return null;
+  return Math.max(inner, fontSize);
+}
+
+// Characters that extend the one before them to one cluster, and the regional indicators of a flag: the same sets as
+// clusters() in textlayout.py, so that a long word breaks at the same places on the server.
+const EXTEND = /^[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe00-\ufe0f\ufe20-\ufe2f\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}\u{e0100}-\u{e01ef}]$/u;
+const MARK = /^\p{M}$/u;
+const REGIONAL = /^[\u{1f1e6}-\u{1f1ff}]$/u;
+
+/** A word in clusters of characters a font may draw as one glyph: a character with the marks and modifiers after it, a
+ * pair of regional indicators, a sequence joined with U+200D. */
+export function clusters(word: string): string[] {
+  const cs = Array.from(word);
+  const out: string[] = [];
+  let i = 0;
+  while (i < cs.length) {
+    let j = i + 1;
+    if (REGIONAL.test(cs[i]) && j < cs.length && REGIONAL.test(cs[j])) j++;
+    while (j < cs.length) {
+      if (EXTEND.test(cs[j]) || MARK.test(cs[j])) j++;
+      else if (cs[j] === "\u200d" && j + 1 < cs.length) j += 2;
+      else break;
+    }
+    out.push(cs.slice(i, j).join(""));
+    i = j;
+  }
+  return out;
+}
+
+/** One line of text broken into lines no wider than maxWidth: greedily at spaces (the space at a break is dropped), a
+ * word wider than maxWidth at the boundaries of its clusters. Every candidate is measured as a whole line, as it is
+ * drawn. The server wraps the same way (wrap_line in textlayout.py). */
+export function wrapLine(line: string, maxWidth: number, fontSize: number, measure: MeasureLines): string[] {
+  const width = (s: string) => measure([s], fontSize)[0];
+  if (width(line) <= maxWidth) return [line];
+  const out: string[] = [];
+  let current: string | null = null;
+  for (const word of line.split(" ")) {
+    const candidate: string = current === null ? word : `${current} ${word}`;
+    if (width(candidate) <= maxWidth) {
+      current = candidate;
+      continue;
+    }
+    if (current !== null) out.push(current);
+    if (width(word) <= maxWidth) {
+      current = word;
+      continue;
+    }
+    let piece = "";
+    for (const c of clusters(word)) {
+      if (piece && width(piece + c) > maxWidth) {
+        out.push(piece);
+        piece = c;
+      } else piece += c;
+    }
+    current = piece;
+  }
+  if (current !== null) out.push(current);
+  return out;
+}
+
+/** The lines of a text: its own line breaks, and each line wrapped to maxWidth if given. */
+export function wrapText(text: string, maxWidth: number | null, fontSize: number, measure: MeasureLines): string[] {
+  const lines = String(text).split("\n");
+  return maxWidth === null ? lines : lines.flatMap((l) => wrapLine(l, maxWidth, fontSize, measure));
+}
+
+/** The lines of the label of an element as they are drawn. In a rectangle, ellipse, or diamond the label wraps to
+ * labelWrapWidth for its number of lines: first for as many lines as the text has line breaks plus one, then, while the
+ * result has more lines than assumed, again for the number of lines it got. The width only narrows with more lines, so
+ * the count only grows; at most as many rounds as the text has words, after which the last result is taken. Other
+ * labels keep their own lines. The server wraps the same way (wrap_label in textlayout.py). */
+export function wrapLabel(text: string, type: string, width: number, height: number, fontSize: number, measure: MeasureLines): string[] {
+  let lines = String(text).split("\n");
+  if (labelWrapWidth(type, width, height, fontSize, 1) === null) return lines;
+  let assumed = lines.length;
+  const rounds = Math.max(1, String(text).replace(/\n/g, " ").split(" ").length);
+  for (let i = 0; i < rounds; i++) {
+    lines = wrapText(text, labelWrapWidth(type, width, height, fontSize, assumed), fontSize, measure);
+    if (lines.length <= assumed) break;
+    assumed = lines.length;
+  }
+  return lines;
+}
+
+/** The least height a shape of this type and width needs for a label of these lines, the widest of them `widest` wide:
+ * in a rectangle the height of the lines plus the padding above and below; in an ellipse and a diamond the height at
+ * which labelWrapWidth for this number of lines is the width of the widest line. null where no height is enough (the
+ * line is about as wide as the shape). The editor grows a shape to it when a label is edited. */
+export function labelShapeHeight(type: string, width: number, lines: number, fontSize: number, widest: number): number | null {
+  const block = lines * fontSize * 1.25;
+  if (type === "rectangle") return block + 2 * LABEL_PADDING;
+  const share = (widest + 2 * LABEL_PADDING) / width;
+  if (share >= 1) return null;
+  if (type === "ellipse") return block / Math.sqrt(1 - share * share);
+  if (type === "diamond") return block / (1 - share);
+  return null;
+}
+
+/** The text as it is drawn: with `wrap`, its lines wrapped inside that shape (wrapLabel) and centered again around the
+ * same middle. */
+export function fitText(op: TextOp, measure: MeasureLines): TextOp {
+  if (op.wrap === undefined) return op;
+  const { type, width, height } = op.wrap;
+  const lines = wrapLabel(op.lines.join("\n"), type, width, height, op.fontSize, measure);
+  const cy = op.y + ((op.lines.length - 1) * op.lineHeight) / 2;
+  return { ...op, lines, y: cy - ((lines.length - 1) * op.lineHeight) / 2 };
+}
+
 function arrowhead(kind: string | undefined, tip: number[], from: number[], el: BoardElement): PathOp[] {
   if (!kind || kind === "none") return [];
   const ang = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
@@ -205,9 +336,11 @@ function build(el: BoardElement): Op[] {
     let cy = h / 2;
     const onShaft = el.type === "arrow" && !!el.points && el.points.length >= 2;
     if (onShaft) [cx, cy] = arrowLabelCenter(el.points!);
-    const label = textOp(el.label.text, cx, cy, fs, style.strokeColor, "center");
+    const label = textOp(el.label.text, cx, cy, fs, el.label.color ?? style.strokeColor, "center");
     // On the shaft of an arrow on white, measured when drawn (textBackground)
     if (onShaft) label.background = "#ffffff";
+    // Inside a shape: wrapped inside it when drawn (fitText)
+    if (labelWrapWidth(el.type, w, h, fs, 1) !== null) label.wrap = { type: el.type, width: w, height: h };
     ops.push(label);
   }
   return ops;

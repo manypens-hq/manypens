@@ -5,7 +5,9 @@ rendering stays light on CPU and memory.
 Same geometry as in the browser (web/draw/board/shapes.ts, export.ts): same frames, rotation around
 the center, points, arrowheads (length 14 + 3 · stroke width, ±π/7), stroke style, opacity, text
 placement (line height 1.25 · font size, label centered, for arrows on the middle segment of the
-shaft on a white background). The hand-drawn look is produced as in the browser with Rough.js
+shaft on a white background; the label of a rectangle, ellipse, or diamond wrapped inside its
+shape, textlayout.wrap_label; the label in its own text color if it has one, otherwise in the
+stroke color). The hand-drawn look is produced as in the browser with Rough.js
 (Python port `rough.py`, same paths from the seed of the element), and freehand strokes get the
 outline of perfect-freehand (Python port `freehand.py`).
 
@@ -92,7 +94,13 @@ def label_box(el: dict) -> tuple[float, float, float, float] | None:
     label = el.get("label")
     if not (isinstance(label, dict) and label.get("text")):
         return None
-    size = measure_text(label["text"], label.get("fontSize", LABEL_FONT_SIZE))
+    fs = label.get("fontSize", LABEL_FONT_SIZE)
+    if textlayout.label_wrap_width(el["type"], el["width"], el["height"], fs, 1) is None:
+        size = measure_text(label["text"], fs)
+    else:  # a wrapped label: its lines as they are drawn
+        lines = textlayout.wrap_label(label["text"], el["type"], el["width"], el["height"], fs)
+        width = max(line_width(line, fs) for line in lines)
+        size = {"width": width, "height": len(lines) * fs * 1.25}
     cx, cy = el["x"] + el["width"] / 2, el["y"] + el["height"] / 2
     pts = el.get("points") or []
     if el["type"] == "arrow" and len(pts) >= 2:
@@ -361,7 +369,9 @@ def element_svg(el: dict, images: dict[str, str], factor: float = 1) -> str:
             m = (len(pts) - 1) // 2
             cx, cy = (pts[m][0] + pts[m + 1][0]) / 2, (pts[m][1] + pts[m + 1][1]) / 2
             parts.append(label_background(label["text"], cx, cy, fs))
-        parts.append(text_svg(label["text"], cx, cy, fs, s["strokeColor"], "middle"))
+        color = label.get("color") or s["strokeColor"]
+        lines = textlayout.wrap_label(label["text"], t, w, h, fs)
+        parts.append(text_svg("\n".join(lines), cx, cy, fs, color, "middle"))
     move = f"translate({num(el['x'])} {num(el['y'])})"
     angle = el.get("angle") or 0
     rot = f" rotate({num(angle * 180 / math.pi)} {num(w / 2)} {num(h / 2)})" if angle else ""
