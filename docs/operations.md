@@ -261,10 +261,14 @@ manypens search rebuild --workspace 4b0e…
 
 The command takes the data directory (`--data-dir`) and the database like `manypens migrate`,
 rebuilds the index of every pen (in every workspace, or in the one named), says how many entries
-each has, and needs one connection to the database. A large installation takes a while: the
-command reads every board. A board changed in the running server while the command runs may be
-indexed as the command read it; its next change brings the index up to date. A board whose content
-cannot be read is found by its name only, and the log names it.
+each has, and needs one connection to the database. A large installation takes a while: the command
+reads every board. What changes in the running server while the command runs may be indexed as the
+command read it: a board or a task changed meanwhile shows the earlier text until its next change,
+and one deleted meanwhile can stay among the hits; running the command again, or with the server
+stopped, brings the index up to date. A board whose content cannot be read is found by its name
+only, and the log names it. A board whose reading ends the worker process (it runs out of memory)
+stops the rebuild with an error; the rebuild at the next start stops there as well until the board
+is repaired or deleted.
 
 ## Known limits
 
