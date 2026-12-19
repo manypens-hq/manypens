@@ -4,7 +4,7 @@ color of its own, in the PNG of the server (render.py with textlayout.wrap_label
 The examples in fixtures/label_wrap.json are shared with the editor: under "fixed", widths of half a
 font size per character, so that the algorithm itself is compared (web/draw/labelwrap.test.ts runs
 the same cases); under "kalam", the real widths of the font of the board, which the browser test
-tests/e2e/test_label_wrap.py compares with the SVG export of the editor.
+tests/e2e/test_label_wrap_editor.py compares with the SVG export of the editor.
 """
 
 from __future__ import annotations
