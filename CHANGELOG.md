@@ -186,9 +186,9 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   updates an installation of 0.3.0 the ways the guide describes, with pip, uv,
   `uv tool`, and pipx (`scripts/upgrade_test.py`), and the check of the image
   checks the version of every package and that Draw and Projects are loaded.
-- The sources of every package are held to the strict lint rules and to the
-  security rules of ruff, with lines of up to 120 characters until they are
-  formatted; small fixes of style without a change of behaviour.
+- The sources of every package are formatted with `ruff format` at 100
+  characters per line and held to the strict lint rules and to the security
+  rules of ruff; small fixes of style without a change of behaviour.
 - The browser tests run in six groups instead of five, and the Python tests
   in seven instead of six, balanced on measured times, so that no job comes
   close to its time limit.

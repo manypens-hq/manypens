@@ -49,8 +49,8 @@ dev = [
 # carried over and is not reworked yet is excluded here and linted with
 # ruff-baseline.toml instead; scripts/areas.sh holds the matching path lists.
 # The sources of the packages (packages/*/src) are excluded here as well:
-# scripts/test.sh checks them with these rules and the security rules (S), with
-# lines of up to 120 characters until they are formatted (SOURCE_LINT_PATHS).
+# scripts/test.sh checks them with these rules, the security rules (S), and the
+# format check (SOURCE_LINT_PATHS).
 [tool.ruff]
 line-length = 100
 target-version = "py312"
