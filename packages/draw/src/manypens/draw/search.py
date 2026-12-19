@@ -15,6 +15,7 @@ over MCP its ref names the board, the element, and its position, as draw_read_bo
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from typing import ClassVar
@@ -27,6 +28,8 @@ from manypens.core.models import SearchDocument
 from manypens.core.search import Changes, Document, SearchSource
 
 from .models import Board, BoardUpdate, Folder
+
+log = logging.getLogger("manypens")
 
 # The page of a board below the path of the whiteboard (manypens.draw.tool.BOARD_PAGE)
 BOARD_PATH = "/draw/b"
@@ -83,9 +86,12 @@ def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
     return mcp_jobs.wait(mcp_jobs.texts_job, state, kind="search")
 
 
-def board_documents(db: DbSession, board: Board) -> Iterator[Document]:
+def board_documents(
+    db: DbSession, board: Board, *, unreadable_by_name: bool = False
+) -> Iterator[Document]:
     """The documents of a board: the board by its name, and each element with a text. The board
-    names the folder it is in as its context, an element the folder and the board."""
+    names the folder it is in as its context, an element the folder and the board. A board whose
+    texts cannot be read raises, unless `unreadable_by_name`: then it gives its name only."""
     board_id = str(board.id)
     folder = None if board.folder_id is None else db.get(Folder, board.folder_id)
     board_ref = {
@@ -102,7 +108,18 @@ def board_documents(db: DbSession, board: Board) -> Iterator[Document]:
         ref={"board": board_ref},
         path=f"{BOARD_PATH}/{board_id}",
     )
-    for el in elements_of(db, board.id):
+    try:
+        elements = elements_of(db, board.id)
+    except Exception:
+        if not unreadable_by_name:
+            raise
+        # In a rebuild, a board that cannot be read (its stored state is damaged, or reading it
+        # took too long) is found by its name only, and the other boards are indexed all the same
+        log.warning(
+            "The texts of the board %s could not be read for the search", board_id, exc_info=True
+        )
+        elements = []
+    for el in elements:
         if el["type"] == "text":
             kind, text = "text", el.get("text") or ""
         elif el["type"] in LABELED:
@@ -143,7 +160,7 @@ class DrawSearch(SearchSource):
             select(Board).where(Board.workspace_id == workspace_id).order_by(Board.created_at)
         ).all()
         for board in boards:
-            yield from board_documents(db, board)
+            yield from board_documents(db, board, unreadable_by_name=True)
 
     def changed(self, db: DbSession, event: Event) -> Changes | None:
         if event.name in FOLDER_EVENTS:

@@ -343,13 +343,16 @@ any time ([Operations](operations.md)).
 The two tools of the suite are the examples. ManyPens Draw (`manypens.draw.search`) indexes the
 names of the boards, the labels of shapes and arrows, and the text elements, one document per
 element, grouped by board, without scopes: every member and every key of the workspace finds every
-board. It reports `draw.board.content_changed` when the elements of a board change, at most once
-per board within 5 seconds and outside the request that changed them, and reads the board again
-on that event and on `draw.board.created`, `renamed`, and `deleted`. ManyPens Projects
-(`manypens.projects.search`) indexes projects, missions, tasks, and questions with their answers,
-grouped by project, each in the scopes of its project, its mission, and its task: members find
-everything, an agent with a manager access its whole project, an agent with a worker access the
-contexts released to it, and a key that acts as no agent nothing of Projects.
+board. It reports `draw.board.content_changed` when the elements of a board change, at most once per
+board within 5 seconds and outside the request that changed them, and reads the board again on that
+event and on `draw.board.created`, `renamed`, `moved`, and `deleted`; a hit names the folder of its
+board, so a folder that gets another name or is deleted has the boards that were in it read again
+(`draw.folder.renamed`, `draw.folder.deleted`). In a rebuild, a board whose texts cannot be read is
+found by its name only. ManyPens Projects (`manypens.projects.search`) indexes projects, missions,
+tasks, and questions with their answers, grouped by project, each in the scopes of its project, its
+mission, and its task: members find everything, an agent with a manager access its whole project, an
+agent with a worker access the contexts released to it, and a key that acts as no agent nothing of
+Projects.
 
 ## Events
 

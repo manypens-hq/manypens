@@ -48,6 +48,7 @@ from manypens.core.db import make_engine
 from manypens.core.events import Event, EventSink
 from manypens.core.migrate import upgrade
 from manypens.core.models import SearchDocument, SearchSourceState, Workspace
+from manypens.draw import search as draw_search
 from manypens.draw.search import DrawSearch
 from manypens.extensions import Changes, Document, SearchSource, Viewer
 
@@ -390,6 +391,24 @@ def test_a_hit_names_the_folder_of_its_board(team: Any) -> None:
     assert (board["context"], board["ref"]["board"]["folder"]) == ("", None)
 
 
+def test_a_board_that_cannot_be_read_is_found_by_its_name_in_a_rebuild(
+    team: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = new_board(team.owner, team.id, "Broken plans")
+    read = draw_search.elements_of
+
+    def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
+        if str(board_id) == broken:
+            raise RuntimeError("the state of this board is damaged")
+        return read(db, board_id)
+
+    monkeypatch.setattr(draw_search, "elements_of", elements_of)
+    team.client.app.state.search.rebuild("draw", uuid.UUID(str(team.id)))
+    settle(team.client)
+    assert titles(team.owner, team.id, "broken", kind="board") == ["Broken plans"]
+    assert titles(team.owner, team.id, "spring") == ["Ship the café"]
+
+
 def test_an_imported_board_is_found_with_its_texts(team: Any) -> None:
     doc = {
         "format": "manypens-board/v1",
@@ -509,6 +528,62 @@ def test_a_change_writes_only_the_documents_that_changed(settings: Settings) -> 
             assert after["a"] == before["a"]  # unchanged: the same entry
             assert after["b"][0] != before["b"][0]  # another scope: written again
             assert steps  # a step after the batches that were written
+            # A key that is removed and given again, unchanged, stays in the index
+            again = Changes(workspace.id, documents=second, removed=["a"], groups=["g"])
+            search.store(db, "notes", again)
+            db.commit()
+            assert sorted(entries()) == ["a", "b", "d"]
+    finally:
+        engine.dispose()
+
+
+class Slow(SearchSource):
+    """A source that writes to the database from another session while it reads its documents, as
+    a request of the running server would, and measures how long that write waited."""
+
+    version = 1
+    kinds: ClassVar[Mapping[str, Mapping[str, str]]] = {"note": {"en": "Note"}}
+
+    def __init__(self, make_session: Any) -> None:
+        self.make_session = make_session
+        self.waited: float | None = None
+
+    def documents(self, db: DbSession, workspace_id: uuid.UUID) -> Iterable[Document]:
+        yield Document(key="first", kind="note", title="First")
+        started = time.monotonic()
+        with self.make_session() as other:
+            other.add(Workspace(name="Meanwhile"))
+            other.commit()
+        self.waited = time.monotonic() - started
+        yield Document(key="second", kind="note", title="Second")
+
+    def changed(self, db: DbSession, event: Event) -> Changes | None:
+        return None
+
+
+def test_a_rebuild_reads_its_documents_before_it_writes(settings: Settings) -> None:
+    """Reading the documents of a workspace can take long (large boards); the rebuild writes only
+    afterwards, so other writers do not wait for it (on SQLite one writer holds the database)."""
+    upgrade(settings)
+    engine = make_engine(settings.database_url)
+    make_session = sessionmaker(engine)
+    try:
+        with make_session() as db:
+            workspace = Workspace(name="Slow")
+            db.add(workspace)
+            db.commit()
+            search.store(
+                db,
+                "notes",
+                Changes(workspace.id, documents=[Document(key="old", kind="note", title="Old")]),
+            )
+            db.commit()
+            source = Slow(make_session)
+            assert search.rebuild(db, "notes", source, workspace.id) == 2
+            assert source.waited is not None
+            assert source.waited < 2
+            keys = db.scalars(select(SearchDocument.key).where(SearchDocument.app == "notes"))
+            assert sorted(keys) == ["first", "second"]
     finally:
         engine.dispose()
 

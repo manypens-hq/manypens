@@ -346,13 +346,17 @@ def store(
             continue
         documents[document.key] = document
     gone: list[str] = list(changes.removed)
+    # A key that is removed and stored again is written anew, even if it did not change
+    removed = set(changes.removed)
     if changes.groups:
         stored = _stored(db, app, workspace_id, list(dict.fromkeys(changes.groups)))
         for key, (_document_id, content) in stored.items():
             new = documents.get(key)
             if new is None:
                 gone.append(key)
-            elif _content(_row(app, workspace_id, new), new.scopes) == content:
+            elif (
+                key not in removed and _content(_row(app, workspace_id, new), new.scopes) == content
+            ):
                 del documents[key]  # unchanged: stays as it is
     # Documents of the same key in another workspace or group go as well: a key names one thing
     gone.extend(documents)
@@ -426,7 +430,9 @@ def rebuild(
 ) -> int:
     """Rebuild the index of the tool `app` in one workspace, or in every workspace (None), from
     `source.documents`, and note the version of the source (only for every workspace). Commits
-    after every workspace. Returns the number of documents."""
+    after every batch. The documents of a workspace are read before anything is written: reading
+    them can take seconds (large boards), and on SQLite a writing transaction holds the database
+    for every other writer. Returns the number of documents."""
     from .models import Workspace
 
     if workspace_id is None:
@@ -438,15 +444,11 @@ def rebuild(
             if workspaces
             else delete(SearchDocument).where(SearchDocument.app == app)
         )
+        db.commit()
     else:
         workspaces = [workspace_id]
     count = 0
     for ws in workspaces:
-        db.execute(
-            delete(SearchDocument).where(
-                SearchDocument.app == app, SearchDocument.workspace_id == ws
-            )
-        )
         documents: dict[str, Document] = {}
         for document in source.documents(db, ws):
             if (found := problem(document)) is not None:
@@ -457,6 +459,12 @@ def rebuild(
                 )
                 continue
             documents[document.key] = document
+        db.rollback()  # ends the reading, before the first write
+        db.execute(
+            delete(SearchDocument).where(
+                SearchDocument.app == app, SearchDocument.workspace_id == ws
+            )
+        )
         # A key names one thing: if another workspace holds it, it moved here
         if documents:
             keys = list(documents)
