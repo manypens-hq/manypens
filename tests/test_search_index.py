@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import subprocess
 import sys
@@ -419,6 +420,21 @@ def test_a_board_that_cannot_be_read_is_found_by_its_name_in_a_rebuild(
     failure[0] = RuntimeError("the workers ended")
     with app.state.sessionmaker() as db, pytest.raises(RuntimeError):
         list(DrawSearch().documents(db, workspace_id))
+
+
+def test_after_the_end_of_the_workers_the_search_reads_in_its_own_thread() -> None:
+    """The index of the platform closes after the workers of Draw: the boards changed last are
+    read without starting new workers in a process that is ending."""
+
+    async def application() -> None:
+        async with mcp_jobs.running(None):
+            pass
+
+    asyncio.run(application())
+    try:
+        assert mcp_jobs.wait(os.getpid, kind="search") == os.getpid()
+    finally:
+        mcp_jobs._ended.clear()
 
 
 def test_the_texts_of_a_damaged_board_cannot_be_read() -> None:

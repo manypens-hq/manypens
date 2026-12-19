@@ -388,14 +388,23 @@ _workers = {
 }
 
 
+# Set from the end of the workers of an application until the next one starts (`running`). The
+# search index of the platform closes after the workers (FastAPI ends the lifespans of the routers
+# of a tool before that of the application) and still reads the boards changed last then: in its
+# own thread (`wait`), instead of starting new workers in a process that is ending.
+_ended = threading.Event()
+
+
 @asynccontextmanager
 async def running(_app):
     """The lifespan of the worker processes in an application: they start with the first job and end
     with the application. Ended there and not only at the exit of the process: a server stopped with
     SIGTERM (uvicorn ends with that signal again after its shutdown) runs no atexit function."""
+    _ended.clear()
     try:
         yield
     finally:
+        _ended.set()
         for workers in _workers.values():
             await asyncio.to_thread(workers.shutdown, True)
 
@@ -593,8 +602,17 @@ def read_job(state: list[bytes], name: str) -> tuple[list[dict], str, str]:
 
 def wait(fn, *args, kind: str):
     """Run fn(*args) in the worker process `kind` and wait for its result, from a thread that is
-    not the event loop (the thread of the search index)."""
-    return _workers[kind].submit(fn, args).result()
+    not the event loop (the thread of the search index). Once the workers of the application have
+    ended, and for a job their end cancelled or stopped, fn runs in the calling thread: the event
+    loop serves nobody any more then."""
+    if _ended.is_set():
+        return fn(*args)
+    try:
+        return _workers[kind].submit(fn, args).result()
+    except (CancelledError, BrokenProcessPool):
+        if not _ended.is_set():
+            raise
+        return fn(*args)
 
 
 def texts_job(state: list[bytes]) -> list[dict]:
