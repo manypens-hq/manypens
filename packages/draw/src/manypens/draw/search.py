@@ -1,11 +1,13 @@
 """ManyPens Draw in the shared search of the platform (manypens.core.search): the boards of a
 workspace by their names, and the texts on them, the labels of shapes and arrows and the text
-elements, one document per element with its position.
+elements, one document per element with its position. A hit names the folder its board is in in
+its context; the names of folders are not searched themselves.
 
 The documents of a board form one group (the ID of the board): every event about a board
-(draw.board.created, renamed, content_changed, deleted) replaces the group with the board as it is
-now in the database, or drops it. Every member of the workspace sees every board, and so does every
-access key of it: the documents have no scopes.
+(draw.board.created, renamed, moved, content_changed, deleted) replaces the group with the board as
+it is now in the database, or drops it. A folder that gets another name or is deleted replaces the
+groups of the boards that were in it. Every member of the workspace sees every board, and so does
+every access key of it: the documents have no scopes.
 
 A hit opens the board in the web interface at the element (`/draw/b/<id>?element=<element id>`);
 over MCP its ref names the board, the element, and its position, as draw_read_board shows them.
@@ -21,9 +23,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
 from manypens.core.events import Event
+from manypens.core.models import SearchDocument
 from manypens.core.search import Changes, Document, SearchSource
 
-from .models import Board, BoardUpdate
+from .models import Board, BoardUpdate, Folder
 
 # The page of a board below the path of the whiteboard (manypens.draw.tool.BOARD_PAGE)
 BOARD_PATH = "/draw/b"
@@ -33,8 +36,18 @@ TITLE_MAX = 80
 LABELED = ("rectangle", "ellipse", "diamond", "arrow")
 # The events after which the documents of a board are read again (or dropped)
 BOARD_EVENTS = frozenset(
-    {"draw.board.created", "draw.board.renamed", "draw.board.content_changed", "draw.board.deleted"}
+    {
+        "draw.board.created",
+        "draw.board.renamed",
+        "draw.board.moved",
+        "draw.board.content_changed",
+        "draw.board.deleted",
+    }
 )
+# The events after which the documents of the boards in a folder are read again
+FOLDER_EVENTS = frozenset({"draw.folder.renamed", "draw.folder.deleted"})
+# The name of the whiteboard in the index (the name of the tool)
+APP = "draw"
 
 
 def _title(text: str) -> str:
@@ -71,13 +84,20 @@ def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
 
 
 def board_documents(db: DbSession, board: Board) -> Iterator[Document]:
-    """The documents of a board: the board by its name, and each element with a text."""
+    """The documents of a board: the board by its name, and each element with a text. The board
+    names the folder it is in as its context, an element the folder and the board."""
     board_id = str(board.id)
-    board_ref = {"id": board_id, "name": board.name}
+    folder = None if board.folder_id is None else db.get(Folder, board.folder_id)
+    board_ref = {
+        "id": board_id,
+        "name": board.name,
+        "folder": None if folder is None else {"id": str(folder.id), "name": folder.name},
+    }
     yield Document(
         key=board_id,
         kind="board",
         title=board.name,
+        context="" if folder is None else folder.name,
         group=board_id,
         ref={"board": board_ref},
         path=f"{BOARD_PATH}/{board_id}",
@@ -96,7 +116,7 @@ def board_documents(db: DbSession, board: Board) -> Iterator[Document]:
             kind=kind,
             title=_title(text),
             text=text,
-            context=board.name,
+            context=board.name if folder is None else f"{folder.name} / {board.name}",
             group=board_id,
             ref={
                 "board": board_ref,
@@ -111,7 +131,7 @@ def board_documents(db: DbSession, board: Board) -> Iterator[Document]:
 class DrawSearch(SearchSource):
     """The search source of ManyPens Draw (Tool.search)."""
 
-    version = 1
+    version = 2
     kinds: ClassVar[Mapping[str, Mapping[str, str]]] = {
         "board": {"en": "Board", "de": "Board"},
         "label": {"en": "Label", "de": "Beschriftung"},
@@ -126,6 +146,8 @@ class DrawSearch(SearchSource):
             yield from board_documents(db, board)
 
     def changed(self, db: DbSession, event: Event) -> Changes | None:
+        if event.name in FOLDER_EVENTS:
+            return self._folder_changed(db, event)
         if event.name not in BOARD_EVENTS:
             return None
         workspace_id = uuid.UUID(event.data["workspace_id"])
@@ -134,3 +156,42 @@ class DrawSearch(SearchSource):
         if board is None or board.workspace_id != workspace_id:
             return Changes(workspace_id, groups=[board_id])
         return Changes(workspace_id, documents=list(board_documents(db, board)), groups=[board_id])
+
+    def _folder_changed(self, db: DbSession, event: Event) -> Changes:
+        """The boards of a folder that got another name or was deleted, read again. A deleted
+        folder holds no board anymore: the boards that were in it are those whose document in the
+        index still names it."""
+        workspace_id = uuid.UUID(event.data["workspace_id"])
+        folder_id = event.data["folder"]["id"]
+        if event.name == "draw.folder.renamed":
+            board_ids = list(
+                db.scalars(
+                    select(Board.id).where(
+                        Board.workspace_id == workspace_id, Board.folder_id == uuid.UUID(folder_id)
+                    )
+                )
+            )
+        else:
+            stored = db.execute(
+                select(SearchDocument.key, SearchDocument.ref).where(
+                    SearchDocument.app == APP,
+                    SearchDocument.workspace_id == workspace_id,
+                    SearchDocument.kind == "board",
+                )
+            )
+            board_ids = [uuid.UUID(key) for key, ref in stored if _folder_id(ref) == folder_id]
+        groups = [str(board_id) for board_id in board_ids]
+        documents = [
+            document
+            for board_id in board_ids
+            if (board := db.get(Board, board_id)) is not None and board.workspace_id == workspace_id
+            for document in board_documents(db, board)
+        ]
+        return Changes(workspace_id, documents=documents, groups=groups)
+
+
+def _folder_id(ref: object) -> str | None:
+    """The ID of the folder the ref of a board document names, None for none."""
+    board = ref.get("board") if isinstance(ref, dict) else None
+    folder = board.get("folder") if isinstance(board, dict) else None
+    return folder.get("id") if isinstance(folder, dict) else None

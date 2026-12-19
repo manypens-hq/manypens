@@ -327,12 +327,12 @@ A tool becomes searchable with `Tool.search`, an instance of `SearchSource`
   `account_id` (a member in the web interface) or `key_id` and `agent_id` (an access key, with the
   agent it acts as, or None).
 
-A `Document` has a `key` unique in the tool, a `kind`, a `title`, the `text` to search (optional),
-a `context` shown under the title (such as the board of an element), a `group`, the `scopes` it is
-in (`("project:<id>",)`; none: every viewer of the workspace finds it), a `ref` for agents (JSON:
-the IDs an MCP tool of the tool takes), and the `path` of its page in the web interface (with the
-path of the tool, such as `/draw/b/<id>?element=<id>`). Titles, contexts, and words are searched
-without case and accents; every word of a query must begin a word of the title or the text.
+A `Document` has a `key` unique in the tool, a `kind`, a `title`, the `text` to search (optional), a
+`context` shown under the title, not searched (such as the folder and the board of an element), a
+`group`, the `scopes` it is in (`("project:<id>",)`; none: every viewer of the workspace finds it),
+a `ref` for agents (JSON: the IDs an MCP tool of the tool takes), and the `path` of its page in the
+web interface (with the path of the tool, such as `/draw/b/<id>?element=<id>`). Titles and texts are
+searched without case and accents; every word of a query must begin a word of the title or the text.
 
 Events carry no text, so the index reads what changed from the database in `changed`. The index
 gets every event of the tool in a thread of its own, apart from the requests; an event that does

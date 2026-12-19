@@ -34,7 +34,8 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   the element (`/draw/b/<id>?element=<id>`) or the page of the mission or
   task. Agents search with the new MCP tool `search`
   ([MCP](docs/mcp.md#search)), which finds only what their key and their
-  accesses in Projects may see. Draw indexes board names, labels, and texts;
+  accesses in Projects may see. Draw indexes board names, labels, and texts,
+  and names the folder of the board with each hit;
   Projects indexes projects, missions, tasks, and questions with their
   answers. A pen becomes searchable through a search source
   (`Tool.search`, [Extending ManyPens](docs/extending.md#search)). The index

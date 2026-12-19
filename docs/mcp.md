@@ -588,9 +588,10 @@ before they read or change it.
 
 The answer lists the hits, the best first, grouped by tool, as text and as structured content
 `{query, hits: [{app, kind, title, excerpt, context, ref, url}]}`. `excerpt` is up to 200
-characters of the text around the first word that matched, `context` where the hit is (the board
-of an element, the project of a task). `ref` holds the IDs the tools of the hit take: for Draw
-`board {id, name}`, and for a label or a text `element {id, type}`, `x`, and `y`; for Projects
+characters of the text around the first word that matched, `context` where the hit is (the folder
+and the board of an element, the folder of a board, the project of a task). `ref` holds the IDs the
+tools of the hit take: for Draw `board {id, name, folder}` (`folder` is `{id, name}`, or null for a
+board in no folder), and for a label or a text `element {id, type}`, `x`, and `y`; for Projects
 `project {id, name}`, `context` (`M-7`, `T-42`) for a mission, a task, or a question, `mission`
 for a task in a mission, and `question` (`Q-3`). `url` opens the hit in the browser (a board at
 the element, the page of a mission or a task) and is there only when the server has a `base_url`

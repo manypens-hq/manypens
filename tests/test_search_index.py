@@ -264,7 +264,7 @@ def test_boards_labels_and_texts_are_found_by_every_member(team: Any) -> None:
     assert label["excerpt"] == "Ship the café in spring"
     element = label["ref"]["element"]
     assert element["type"] == "rectangle"
-    assert label["ref"]["board"] == {"id": team.board_id, "name": "Roadmap"}
+    assert label["ref"]["board"] == {"id": team.board_id, "name": "Roadmap", "folder": None}
     assert (label["ref"]["x"], label["ref"]["y"]) == (100, 200)
     assert label["path"] == f"/draw/b/{team.board_id}?element={element['id']}"
     [board] = hits(team.viewer, team.id, "roadmap", kind="board")
@@ -361,6 +361,33 @@ def test_changes_of_a_board_reach_the_index(team: Any) -> None:
     settle(team.client)
     assert titles(team.owner, team.id, "hiring") == []
     assert titles(team.owner, team.id, "plan") == []
+
+
+def test_a_hit_names_the_folder_of_its_board(team: Any) -> None:
+    created = team.owner.post(f"/api/workspaces/{team.id}/folders", {"name": "Plans"})
+    assert created.status_code == 201, created.text
+    folder = created.json()["id"]
+    moved = team.owner.put(f"/api/boards/{team.board_id}/folder", {"folderId": folder})
+    assert moved.status_code == 200, moved.text
+    settle(team.client)
+    [label] = hits(team.owner, team.id, "spring")
+    assert label["context"] == "Plans / Roadmap"
+    assert label["ref"]["board"]["folder"] == {"id": folder, "name": "Plans"}
+    [board] = hits(team.owner, team.id, "roadmap", kind="board")
+    assert board["context"] == "Plans"
+    # The names of folders are not searched themselves
+    assert titles(team.owner, team.id, "plans") == []
+
+    renamed = team.owner.patch(f"/api/folders/{folder}", {"name": "Ideas"})
+    assert renamed.status_code == 200, renamed.text
+    settle(team.client)
+    assert [hit["context"] for hit in hits(team.owner, team.id, "budget")] == ["Ideas / Roadmap"]
+
+    assert team.owner.delete(f"/api/folders/{folder}").status_code == 200
+    settle(team.client)
+    assert [hit["context"] for hit in hits(team.owner, team.id, "budget")] == ["Roadmap"]
+    [board] = hits(team.owner, team.id, "roadmap", kind="board")
+    assert (board["context"], board["ref"]["board"]["folder"]) == ("", None)
 
 
 def test_an_imported_board_is_found_with_its_texts(team: Any) -> None:

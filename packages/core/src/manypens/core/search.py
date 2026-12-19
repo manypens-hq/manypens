@@ -348,7 +348,7 @@ def store(
     gone: list[str] = list(changes.removed)
     if changes.groups:
         stored = _stored(db, app, workspace_id, list(dict.fromkeys(changes.groups)))
-        for key, (document_id, content) in stored.items():
+        for key, (_document_id, content) in stored.items():
             new = documents.get(key)
             if new is None:
                 gone.append(key)
