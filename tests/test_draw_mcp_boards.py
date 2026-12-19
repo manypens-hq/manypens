@@ -970,7 +970,13 @@ def test_an_editor_key_renames_a_board_once(team: Team, site: Site) -> None:
     stamp = site.admin.get(f"/api/boards/{team.board}").json()["updatedAt"]
     assert stamp > created
     listed = ok(team.editor.call("draw_list_boards"))["boards"]
-    assert {"id": team.board, "name": "Plan B", "updatedAt": stamp, "url": url} in listed
+    assert {
+        "id": team.board,
+        "name": "Plan B",
+        "updatedAt": stamp,
+        "folder": None,
+        "url": url,
+    } in listed
     # Idempotent: the same name again changes nothing, not even the time of the last change
     again = team.editor.call("draw_rename_board", {"board_id": team.board, "name": "Plan B"})
     assert ok(again) == {"id": team.board, "name": "Plan B", "changed": False, "url": url}

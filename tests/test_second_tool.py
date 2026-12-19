@@ -65,6 +65,7 @@ BOARD_TOOLS = [
     "draw_create_board",
     "draw_rename_board",
     "draw_copy_board",
+    "draw_move_board",
     "draw_upload_image",
 ]
 PROJECTS_TOOLS = [
@@ -208,7 +209,7 @@ def python(code: str, server: Server) -> subprocess.CompletedProcess[str]:
 def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     log = server.log.read_text()
     assert "manypens: The database was migrated from a new database to revision core_0004" in log
-    assert "manypens: The tables of the tool draw were created at revision draw_0002" in log
+    assert "manypens: The tables of the tool draw were created at revision draw_0003" in log
     assert "manypens: The tables of the tool notes were created at revision notes_0001" in log
     assert "manypens: The tables of the tool projects were created at revision projects_0015" in log
     assert (
@@ -218,7 +219,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     )
     found = tables(server.database_url)
     assert found["alembic_version"] == ["core_0004"]
-    assert found["draw_alembic_version"] == ["draw_0002"]
+    assert found["draw_alembic_version"] == ["draw_0003"]
     assert found["notes_alembic_version"] == ["notes_0001"]
     assert found["projects_alembic_version"] == ["projects_0015"]
     assert {"notes_notes", "draw_boards", "projects_projects", "accounts"} <= set(found)
@@ -262,9 +263,10 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     note = note.json()
     foreign = admin.post(f"/api/workspaces/{other}/notes", json={"title": "Secret"}).json()
 
-    # The answers of the platform: the boards first, then the notes, then the projects.
+    # The answers of the platform: the boards and their folders, then the notes and the projects.
     workspace = admin.get(f"/api/workspaces/{ws}").json()
-    assert list(workspace) == ["id", "name", "role", "members", "boards", "notes", "projects"]
+    keys = ["id", "name", "role", "members", "boards", "folders", "notes", "projects"]
+    assert list(workspace) == keys
     assert [b["name"] for b in workspace["boards"]] == ["Plan"]
     assert workspace["notes"] == [{"id": note["id"], "title": "Agenda"}]
     assert workspace["projects"] == []

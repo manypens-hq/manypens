@@ -77,6 +77,28 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   Import button; several files are imported one after another, and the page
   lists how many were imported and why the others were not. Other files are
   not sent, and at the limit of boards of the workspace the rest stop.
+- **Folders for boards.** Owners and editors sort the boards of a workspace
+  into folders, one level deep: a row above the boards shows all boards, the
+  boards of one folder, or those in no folder, each with its number of
+  boards. Owners and editors create folders there, rename and delete the open
+  one, and move a board with Move to folder in its menu or by dragging its
+  card onto a folder; viewers see the folders. A board is in at most one
+  folder; deleting a folder keeps its boards, in no folder. A new board, a
+  board imported with the button or by dropping files, and a copy go into the
+  open folder or that of the original. Folder names follow the rule of board
+  names and are unique in a workspace regardless of case; a workspace has at
+  most 200 folders. The REST API lists, creates, renames, and deletes folders
+  (`/api/workspaces/{id}/folders`, `/api/folders/{id}`) and moves a board with
+  `PUT /api/boards/{id}/folder` and `{folderId}`; the list of boards keeps its
+  fields and adds `folderId`, and the workspace lists its `folders`. The MCP
+  tool `draw_list_boards` names the folder of every board and lists the
+  boards of one folder (`folder`), and the new tool `draw_move_board` (editor)
+  moves a board into a folder and creates the folder if it is missing. The
+  new events `draw.board.moved`, `draw.folder.created`, `draw.folder.renamed`,
+  and `draw.folder.deleted` report the changes. The file format
+  `manypens-board/v1` is unchanged: a folder is not part of an exported board.
+  The migration `draw_0003` adds the folders; going back below it deletes
+  them and leaves every board in no folder.
 - **Rename a workspace.** Owners rename a workspace on its members page;
   the REST API renames with `PATCH /api/workspaces/{id}` and `{name}`, with
   the rule for the name of a new workspace, and reports the new event

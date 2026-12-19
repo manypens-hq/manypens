@@ -325,6 +325,10 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
 | `draw.board.created` | 1 | actor, workspace_id, board; optional: copied_from |
 | `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
 | `draw.board.deleted` | 1 | actor, workspace_id, board |
+| `draw.board.moved` | 1 | actor, workspace_id, board, folder, folder_before |
+| `draw.folder.created` | 1 | actor, workspace_id, folder |
+| `draw.folder.renamed` | 1 | actor, workspace_id, folder, name_before |
+| `draw.folder.deleted` | 1 | actor, workspace_id, folder, boards |
 | `draw.image.uploaded` | 1 | actor, workspace_id, board_id, image |
 | `projects.report.created` | 1 | actor, workspace_id, project, context, run_id, report_id, kind |
 | `projects.question.asked` | 1 | actor, workspace_id, project, context, run_id, question, options |
@@ -354,6 +358,11 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
   have the field, it is not null); `draw.board.renamed` names the board with its new name and
   `name_before`, and is reported only when the name changed; `draw.board.deleted` names the board
   with the name it had.
+- `folder`: a folder of boards, `{id, name}`. `draw.board.moved` is reported when a board goes into
+  another folder; `folder` is the folder it is in now and `folder_before` the one it was in, each
+  null for no folder. `draw.folder.renamed` is reported only when the name changed.
+  `draw.folder.deleted` names the folder with the name it had and `boards`, the number of boards
+  that were in it; they stay, in no folder.
 - `core.member.removed` is reported when an owner removes a member and when a member leaves the
   workspace; `role_before` is the role the member had.
 - `core.workspace.renamed` names the workspace with its new name and `name_before`, and is reported

@@ -37,8 +37,9 @@ export function errorText(code: string | undefined, detail: Record<string, unkno
   const key = `error.${code}`;
   if (policyMessage(detail)) return policyMessage(detail)!;
   if (!own(key)) return shellErrorText(code, detail);
-  // A copy above a size limit names the limit in bytes, like an import of the board would
-  const limit = typeof detail.limit === "number" && COPY_BYTE_CODES.includes(code ?? "") ? bytes(detail.limit) : "";
+  // A copy above a size limit names the limit in bytes, like an import of the board would; other limits are a number
+  const limit =
+    typeof detail.limit !== "number" ? "" : COPY_BYTE_CODES.includes(code ?? "") ? bytes(detail.limit) : detail.limit.toLocaleString(locale());
   return t(key, { limit });
 }
 

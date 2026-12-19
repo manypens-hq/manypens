@@ -1,4 +1,5 @@
-"""Boards over REST: create, read, rename, and delete them. Every request goes through permissions.
+"""Boards over REST: create (in a folder, if given), read, rename, and delete them. Every request
+goes through permissions.
 
 Also the boards in the answers of the platform (manypens.core.registry.Content): in the workspace,
 in the admin area, and in the action log, and the quota of the number of boards in a workspace
@@ -20,6 +21,7 @@ from manypens.core.permissions import Action, Forbidden, NotFound, Role, check_w
 from manypens.core.quotas import Limit, exceeded
 from manypens.core.workspaces import Me, NameIn, checked_name, workspace_role
 
+from . import folders
 from .events import BOARD_CREATED, BOARD_DELETED, BOARD_RENAMED
 from .models import Board
 
@@ -60,6 +62,7 @@ def board_json(board: Board) -> dict:
         "id": str(board.id),
         "workspaceId": str(board.workspace_id),
         "name": board.name,
+        "folderId": None if board.folder_id is None else str(board.folder_id),
         "createdAt": board.created_at.isoformat(),
         "updatedAt": board.updated_at.isoformat(),
     }
@@ -75,7 +78,12 @@ class WorkspaceBoards:
         boards = db.scalars(
             select(Board).where(Board.workspace_id == workspace_id).order_by(Board.name)
         ).all()
-        return {"boards": [board_json(b) for b in boards]}
+        # The folders come as a field of their own: a client that does not know them keeps the
+        # list of boards as it was, with every board in it
+        return {
+            "boards": [board_json(b) for b in boards],
+            "folders": folders.listing(db, workspace_id),
+        }
 
     def counts(self, db: DbSession) -> dict[uuid.UUID, int]:
         return dict(
@@ -175,20 +183,34 @@ def renamed(app, actor: dict, board: Board, before: str) -> None:
     )
 
 
+class NewBoardIn(NameIn):
+    """A new board: its name, and the folder it goes into (None: no folder)."""
+
+    folderId: uuid.UUID | None = None
+
+
 @router.post(
     "/workspaces/{workspace_id}/boards", status_code=201, dependencies=[Depends(require_csrf)]
 )
-def create_board(workspace_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: Me) -> dict:
-    """A new, empty board; within the quota draw.boards (409 too_many_boards)."""
+def create_board(
+    workspace_id: uuid.UUID, body: NewBoardIn, request: Request, db: Db, me: Me
+) -> dict:
+    """A new, empty board, in the folder folderId if given (404 folder_not_found for a folder that
+    is not one of the workspace); within the quota draw.boards (409 too_many_boards)."""
     workspace_role(db, me, workspace_id, Action.EDIT_CONTENT)
     name = checked_name(body.name)
     limit = boards_limit(request.app, workspace_id, me.id)
     board = Board(workspace_id=workspace_id, name=name, created_by=me.id)
     try:
         make_room(db, workspace_id, limit)
+        folder = folders.held(db, workspace_id, body.folderId)
+        board.folder_id = None if folder is None else folder.id
     except TooManyBoards as exc:
         db.rollback()
         raise too_many_boards(exc.limit) from None
+    except folders.FolderMissing:
+        db.rollback()
+        raise error(404, "folder_not_found") from None
     db.add(board)
     db.commit()
     db.refresh(board)

@@ -66,9 +66,10 @@ it: overlapping shapes, labels wider than their shapes, crossing or ambiguous ar
 with draw_update_elements and render again.
 9. Name the link. When you have created, copied, or renamed a board, or drawn or changed \
 elements, give the person the link to the board: url from the last answer that has one \
-(draw_create_board, draw_copy_board, draw_rename_board, draw_list_boards, draw_read_board, \
-draw_create_elements, draw_update_elements; draw_render_png and draw_delete_elements return \
-none); no further call is needed. Give it once, at the end of a change, not after every call. \
+(draw_create_board, draw_copy_board, draw_rename_board, draw_move_board, draw_list_boards, \
+draw_read_board, draw_create_elements, draw_update_elements; draw_render_png and \
+draw_delete_elements return none); no further call is needed. Give it once, at the end of a \
+change, not after every call. \
 When the person asks where a board is, take its url from draw_list_boards. Only if none of \
 these answers had a url, the server has no base_url set: then give the name of the board.
 

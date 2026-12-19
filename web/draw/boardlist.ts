@@ -2,7 +2,36 @@
 // (cards or rows), which the browser keeps.
 import { locale, t, tCount } from "./i18n";
 
-export type BoardItem = { id: string; workspaceId: string; name: string; createdAt: string; updatedAt: string };
+export type BoardItem = {
+  id: string;
+  workspaceId: string;
+  name: string;
+  /** The folder the board is in; null or missing: in none. */
+  folderId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** A folder of boards, as the server lists it: one level, each board in at most one folder. */
+export type FolderItem = { id: string; name: string; boardCount: number };
+
+/** Which boards the page shows: every board, those in no folder, or those of one folder (its id). */
+export type FolderFilter = "all" | "none" | { folder: string };
+
+/** The boards the filter shows, in the order given. */
+export function boardsIn(boards: BoardItem[], filter: FolderFilter): BoardItem[] {
+  if (filter === "all") return boards;
+  if (filter === "none") return boards.filter((b) => !b.folderId);
+  return boards.filter((b) => b.folderId === filter.folder);
+}
+
+/** The filter that still applies once the folders changed: a folder that is gone shows every board again. */
+export function keptFilter(filter: FolderFilter, folders: FolderItem[]): FolderFilter {
+  return typeof filter === "object" && !folders.some((f) => f.id === filter.folder) ? "all" : filter;
+}
+
+/** The folder a new board goes into under the filter: the open folder, or none. */
+export const openFolder = (filter: FolderFilter): string | null => (typeof filter === "object" ? filter.folder : null);
 
 /** How the boards are shown: cards with a preview, or compact rows. */
 export type BoardView = "grid" | "list";
