@@ -596,7 +596,7 @@ the key) that created it, and revoke it there.
 Each call is recorded in the [action log](#the-action-log) with the id of the
 link; the token and the password are not.
 
-#### `draw_create_read_link`
+### `draw_create_read_link`
 
 - `board_id`
 - `expires_in_days` (optional): 1 to 365; without it the link is valid until
@@ -613,7 +613,7 @@ stores the SHA-256 of the token and the Argon2id hash of the password. The
 agent gives both to the person who asked for them. `createdBy` is the name of
 the agent (or of the key), which the list of links in the web interface shows.
 
-#### `draw_list_read_links`
+### `draw_list_read_links`
 
 - `board_id`
 
@@ -621,7 +621,7 @@ Returns `{links: [{id, prefix, createdAt, createdBy, overMcp, expiresAt,
 password}]}`: the links that are neither revoked nor expired, oldest first,
 without tokens or passwords.
 
-#### `draw_revoke_read_link`
+### `draw_revoke_read_link`
 
 - `board_id`
 - `link_id`: the id from `draw_list_read_links`
