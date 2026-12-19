@@ -88,6 +88,8 @@ def test_editing_a_long_label_grows_the_shape_and_the_style_panel_sets_its_text_
     arrow = {
         **shape("arrow", 160, 270, 140, 160, 2),
         "points": [[140, 0], [0, 160]],
+        "startArrowhead": "none",
+        "endArrowhead": "arrow",
         "startBinding": {"elementId": rect["id"], "anchor": [0.5, 1]},
         "endBinding": None,
     }
