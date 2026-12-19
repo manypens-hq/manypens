@@ -134,6 +134,37 @@ def test_import_as_new_board_from_the_workspace(browser: Browser, fresh_instance
     wait_count(setup, board_id, len(source["elements"]))
 
 
+MERMAID = b"flowchart LR\n  A[Order] --> B{Paid?}\n  B -- yes --> C([Ship])\n"
+
+
+def test_a_mermaid_file_is_imported_as_a_diagram_on_a_new_board(browser: Browser, fresh_instance):
+    """A Mermaid file from the Import button becomes a new board named after the file, with the diagram drawn as
+    elements: three shapes and two arrows. A flowchart that cannot be read is refused with its line and reason, and a
+    Mermaid file dropped on the page is imported like a JSON file."""
+    setup = create_board(fresh_instance)
+    page = boards_page(browser, setup)
+    upload = page.get_by_test_id("import-board-input")
+    upload.set_input_files({"name": "broken.mmd", "mimeType": "", "buffer": b"flowchart LR\n  A[Order --> B\n"})
+    expect(page.get_by_test_id("action-error")).to_have_text(
+        re.compile(r"^The Mermaid diagram was not imported\. Line 2: .+")
+    )
+    upload.set_input_files({"name": "sequence.mermaid", "mimeType": "", "buffer": b"sequenceDiagram\n  A->>B: hi\n"})
+    expect(page.get_by_test_id("action-error")).to_contain_text("sequenceDiagram diagrams are not supported")
+    expect(page.get_by_test_id("board-row")).to_have_count(1)
+    upload.set_input_files({"name": "Order flow.mmd", "mimeType": "", "buffer": MERMAID})
+    expect(page.get_by_role("heading", name="Order flow")).to_be_visible(timeout=10000)
+    wait_synced(page)
+    elements = wait_count(setup, page.url.rsplit("/", 1)[1], 5)
+    kinds = sorted(element["type"] for element in elements.values())
+    assert kinds == ["arrow", "arrow", "diamond", "rectangle", "rectangle"]
+    page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    expect(page.get_by_test_id("board-row")).to_have_count(2)
+    drop_files(page, [("first.mmd", "", MERMAID), ("second.mmd", "", MERMAID)])
+    expect(page.get_by_test_id("drop-summary")).to_have_text("2 of 2 files imported.")
+    expect(page.get_by_test_id("board-row")).to_have_count(4)
+    page.context.close()
+
+
 def test_long_text_is_limited_and_stays_in_the_export(browser: Browser, fresh_instance, tmp_path):
     """The editor accepts only as much text as the format holds (10,000 characters)."""
     from editor_helpers import to_screen, tool
@@ -420,7 +451,7 @@ def test_a_file_dropped_on_the_boards_page_is_imported_and_opens(browser: Browse
     is over the page, a hint says what a drop does, also for screen readers."""
     setup = create_board(fresh_instance)
     page = boards_page(browser, setup)
-    hint = "Drop JSON files to import them as boards"
+    hint = "Drop JSON or Mermaid files to import them as boards"
     expect(page.get_by_test_id("board-drop-overlay")).to_have_count(0)
     drop_files(page, [("example.json", "application/json", EXAMPLE.read_bytes())], check_hint=False)
     expect(page.get_by_role("heading", name="Example board: grant application")).to_be_visible(timeout=10000)
@@ -463,7 +494,7 @@ def test_several_dropped_files_are_imported_one_after_another_on_the_page(browse
     expect(results.get_by_test_id("drop-summary")).to_have_text("2 of 4 files imported.")
     failures = results.get_by_test_id("drop-failure")
     expect(failures).to_have_count(2)
-    expect(failures.nth(0)).to_have_text("picture.png: Not a JSON file. It was not sent.")
+    expect(failures.nth(0)).to_have_text("picture.png: Not a JSON or Mermaid file. It was not sent.")
     expect(failures.nth(1)).to_contain_text("broken.json: The file was not imported.")
     expect(page).to_have_url(f"{setup.url}/draw/w/{setup.workspace_id}")
     expect(page.get_by_test_id("board-row")).to_have_count(3)
@@ -484,7 +515,7 @@ def test_several_dropped_files_are_imported_one_after_another_on_the_page(browse
     # Only files that are no JSON files: nothing is sent, the message says why
     drop_files(page, [("notes.txt", "text/plain", b"notes")])
     expect(page.get_by_test_id("action-error")).to_have_text(
-        "Only JSON files can be imported as boards. Nothing was sent."
+        "Only JSON and Mermaid files can be imported as boards. Nothing was sent."
     )
     assert len(sent) == 5
     page.context.close()

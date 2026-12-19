@@ -1,7 +1,7 @@
 // Importing boards from dropped files: which files are taken, how a drop is handled, and the import of several files
 // one after another with the result of each.
 import { describe, expect, it, vi } from "vitest";
-import { carriesFiles, dropPlan, importFiles, isJsonFile, type ImportAnswer } from "./dropimport";
+import { carriesFiles, dropPlan, importFiles, isBoardFile, isJsonFile, isMermaidFile, type ImportAnswer } from "./dropimport";
 
 const file = (name: string, type = "") => new File(["{}"], name, { type });
 
@@ -20,6 +20,16 @@ describe("files of a drop", () => {
     expect(isJsonFile(file("json"))).toBe(false);
   });
 
+  it("takes Mermaid files by their extension in any case", () => {
+    expect(isMermaidFile(file("flow.mmd"))).toBe(true);
+    expect(isMermaidFile(file("Flow.MERMAID"))).toBe(true);
+    expect(isMermaidFile(file("flow.mmd.txt", "text/plain"))).toBe(false);
+    expect(isMermaidFile(file("mmd"))).toBe(false);
+    expect(isBoardFile(file("flow.mmd"))).toBe(true);
+    expect(isBoardFile(file("plan.json"))).toBe(true);
+    expect(isBoardFile(file("notes.md", "text/markdown"))).toBe(false);
+  });
+
   it("counts only drags that carry files", () => {
     expect(carriesFiles(["Files"])).toBe(true);
     expect(carriesFiles(["text/uri-list", "Files"])).toBe(true);
@@ -32,6 +42,8 @@ describe("files of a drop", () => {
     expect(dropPlan([file("a.json"), file("b.json")])).toBe("several");
     // A JSON file next to a refused one: the page stays, to say which file was refused
     expect(dropPlan([file("a.json"), file("b.png")])).toBe("several");
+    expect(dropPlan([file("flow.mmd")])).toBe("single");
+    expect(dropPlan([file("flow.mmd"), file("a.json")])).toBe("several");
     expect(dropPlan([file("b.png")])).toBe("none");
     expect(dropPlan([file("b.png"), file("c.txt")])).toBe("none");
     expect(dropPlan([])).toBe("none");

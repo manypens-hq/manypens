@@ -1,0 +1,492 @@
+%% The flowchart examples of the Mermaid documentation, release mermaid@13.0.0
+%% (packages/docs/syntax/flowchart.md of https://github.com/mermaid-js/mermaid), in their order,
+%% each after a separator line with its number; unchanged except that example 103 names two of its
+%% subgraphs left and right. Mermaid is licensed under the MIT license;
+%% its license text is in the file LICENSE next to this one.
+==== example 1
+flowchart LR
+    draft[Write a draft] --> review{Approved?}
+    review -->|Yes| publish[Publish]
+    review -->|No| revise[Revise]
+==== example 2
+flowchart LR
+    id
+==== example 3
+flowchart LR
+    A[Draft] --> B[Publish]
+==== example 4
+flowchart LR
+    id["This ❤ Unicode"]
+==== example 5
+flowchart LR
+    markdown["`This **is** _Markdown_`"]
+    newLines["`Line1
+    Line 2
+    Line 3`"]
+    markdown --> newLines
+==== example 6
+flowchart TD
+    Start --> Stop
+==== example 7
+flowchart LR
+    Start --> Stop
+==== example 8
+flowchart LR
+    A[Hard edge] -->|Link text| B(Round edge)
+    B --> C{Decision}
+    C -->|One| D[Result one]
+    C -->|Two| E[Result two]
+==== example 9
+flowchart LR
+    id1(This is the text in the box)
+==== example 10
+flowchart LR
+    id1([This is the text in the box])
+==== example 11
+flowchart LR
+    id1[[This is the text in the box]]
+==== example 12
+flowchart LR
+    id1[(Database)]
+==== example 13
+flowchart LR
+    id1((This is the text in the circle))
+==== example 14
+flowchart LR
+    id1>This is the text in the box]
+==== example 15
+flowchart LR
+    id1{This is the text in the box}
+==== example 16
+flowchart LR
+    id1{{This is the text in the box}}
+==== example 17
+flowchart TD
+    id1[/This is the text in the box/]
+==== example 18
+flowchart TD
+    id1[\This is the text in the box\]
+==== example 19
+flowchart TD
+    A[/Christmas\]
+==== example 20
+flowchart TD
+    B[\Go shopping/]
+==== example 21
+flowchart TD
+    id1(((This is the text in the circle)))
+==== example 22
+flowchart TD
+    id1(-This is the text in the ellipse-)
+==== example 23
+flowchart RL
+    A@{ shape: manual-file, label: "File Handling"}
+    B@{ shape: manual-input, label: "User Input"}
+    C@{ shape: docs, label: "Multiple Documents"}
+    D@{ shape: procs, label: "Process Automation"}
+    E@{ shape: paper-tape, label: "Paper Records"}
+==== example 24
+flowchart TD
+    A@{ shape: rect, label: "This is a process" }
+==== example 25
+flowchart TD
+    A@{ shape: rounded, label: "This is an event" }
+==== example 26
+flowchart TD
+    A@{ shape: stadium, label: "Terminal point" }
+==== example 27
+flowchart TD
+    A@{ shape: subproc, label: "This is a subprocess" }
+==== example 28
+flowchart TD
+    A@{ shape: cyl, label: "Database" }
+==== example 29
+flowchart TD
+    A@{ shape: circle, label: "Start" }
+==== example 30
+flowchart TD
+    A@{ shape: odd, label: "Odd shape" }
+==== example 31
+flowchart TD
+    A@{ shape: diamond, label: "Decision" }
+==== example 32
+flowchart TD
+    A@{ shape: hex, label: "Prepare conditional" }
+==== example 33
+flowchart TD
+    A@{ shape: lean-r, label: "Input/Output" }
+==== example 34
+flowchart TD
+    A@{ shape: lean-l, label: "Output/Input" }
+==== example 35
+flowchart TD
+    A@{ shape: datastore, label: "Datastore" }
+==== example 36
+flowchart TD
+    A@{ shape: trap-b, label: "Priority action" }
+==== example 37
+flowchart TD
+    A@{ shape: trap-t, label: "Manual operation" }
+==== example 38
+flowchart TD
+    A@{ shape: dbl-circ, label: "Stop" }
+==== example 39
+flowchart TD
+    A@{ shape: text, label: "This is a text block" }
+==== example 40
+flowchart TD
+    A@{ shape: notch-rect, label: "Card" }
+==== example 41
+flowchart TD
+    A@{ shape: lin-rect, label: "Lined process" }
+==== example 42
+flowchart TD
+    A@{ shape: sm-circ, label: "Small start" }
+==== example 43
+flowchart TD
+    A@{ shape: framed-circle, label: "Stop" }
+==== example 44
+flowchart TD
+    A@{ shape: fork, label: "Fork or Join" }
+==== example 45
+flowchart TD
+    A@{ shape: hourglass, label: "Collate" }
+==== example 46
+flowchart TD
+    A@{ shape: comment, label: "Comment" }
+==== example 47
+flowchart TD
+    A@{ shape: brace-r, label: "Comment" }
+==== example 48
+flowchart TD
+    A@{ shape: braces, label: "Comment" }
+==== example 49
+flowchart TD
+    A@{ shape: bolt, label: "Communication link" }
+==== example 50
+flowchart TD
+    A@{ shape: doc, label: "Document" }
+==== example 51
+flowchart TD
+    A@{ shape: delay, label: "Delay" }
+==== example 52
+flowchart TD
+    A@{ shape: das, label: "Direct access storage" }
+==== example 53
+flowchart TD
+    A@{ shape: lin-cyl, label: "Disk storage" }
+==== example 54
+flowchart TD
+    A@{ shape: curv-trap, label: "Display" }
+==== example 55
+flowchart TD
+    A@{ shape: div-rect, label: "Divided process" }
+==== example 56
+flowchart TD
+    A@{ shape: tri, label: "Extract" }
+==== example 57
+flowchart TD
+    A@{ shape: win-pane, label: "Internal storage" }
+==== example 58
+flowchart TD
+    A@{ shape: f-circ, label: "Junction" }
+==== example 59
+flowchart TD
+    A@{ shape: lin-doc, label: "Lined document" }
+==== example 60
+flowchart TD
+    A@{ shape: notch-pent, label: "Loop limit" }
+==== example 61
+flowchart TD
+    A@{ shape: flip-tri, label: "Manual file" }
+==== example 62
+flowchart TD
+    A@{ shape: sl-rect, label: "Manual input" }
+==== example 63
+flowchart TD
+    A@{ shape: docs, label: "Multiple documents" }
+==== example 64
+flowchart TD
+    A@{ shape: processes, label: "Multiple processes" }
+==== example 65
+flowchart TD
+    A@{ shape: flag, label: "Paper tape" }
+==== example 66
+flowchart TD
+    A@{ shape: bow-rect, label: "Stored data" }
+==== example 67
+flowchart TD
+    A@{ shape: cross-circ, label: "Summary" }
+==== example 68
+flowchart TD
+    A@{ shape: tag-doc, label: "Tagged document" }
+==== example 69
+flowchart TD
+    A@{ shape: tag-rect, label: "Tagged process" }
+==== example 70
+flowchart TD
+    A@{ icon: "fa:user", form: "square", label: "User Icon", pos: "t", h: 60 }
+==== example 71
+flowchart TD
+  %% My image with a constrained aspect ratio
+  A@{ img: "https://mermaid.js.org/favicon.svg", label: "My example image label", pos: "t", h: 60, constraint: "on" }
+==== example 72
+flowchart LR
+    A-->B
+==== example 73
+flowchart LR
+    A --- B
+==== example 74
+flowchart LR
+    A-- This is the text! ---B
+==== example 75
+flowchart LR
+    A---|This is the text|B
+==== example 76
+flowchart LR
+    A-->|text|B
+==== example 77
+flowchart LR
+    A-- text -->B
+==== example 78
+flowchart LR
+   A-.->B;
+==== example 79
+flowchart LR
+   A-. text .-> B
+==== example 80
+flowchart LR
+   A ==> B
+==== example 81
+flowchart LR
+   A == text ==> B
+==== example 82
+flowchart LR
+    A ~~~ B
+==== example 83
+flowchart LR
+   A -- text --> B -- text2 --> C
+==== example 84
+flowchart LR
+   a --> b & c--> d
+==== example 85
+flowchart TB
+    A & B--> C & D
+==== example 86
+flowchart TB
+    A --> C
+    A --> D
+    B --> C
+    B --> D
+==== example 87
+flowchart LR
+  A e1@--> B
+==== example 88
+flowchart LR
+  A e1@==> B
+  e1@{ animate: true }
+==== example 89
+flowchart LR
+  A e1@--> B
+  e1@{ animation: fast }
+==== example 90
+flowchart LR
+  A e1@--> B
+  classDef animate stroke-dasharray: 9,5,stroke-dashoffset: 900,animation: dash 25s linear infinite;
+  class e1 animate
+==== example 91
+flowchart LR
+  Client e1@--> API
+  API e2@--> Cache
+  Cache e3@-->|miss| DB
+  DB e4@--> API
+  API e5@--> Client
+  e1@{ step: 1 }
+  e2@{ step: 2 }
+  e3@{ step: 3 }
+  e4@{ step: 4 }
+  e5@{ step: 5 }
+==== example 92
+---
+config:
+  flowchart:
+    stepDuration: 0.5
+---
+flowchart LR
+  Client e1@--> API
+  API e2@--> Client
+  e1@{ step: 1 }
+  e2@{ step: 2 }
+==== example 93
+flowchart LR
+    A --o B
+==== example 94
+flowchart LR
+    A --x B
+==== example 95
+flowchart LR
+    A o--o B
+    B <--> C
+    C x--x D
+==== example 96
+flowchart TD
+    A[Start] --> B{Is it?}
+    B -->|Yes| C[OK]
+    C --> D[Rethink]
+    D --> B
+    B ---->|No| E[End]
+==== example 97
+flowchart TD
+    A[Start] --> B{Is it?}
+    B -- Yes --> C[OK]
+    C --> D[Rethink]
+    D --> B
+    B -- No ----> E[End]
+==== example 98
+flowchart LR
+    id1["This is the (text) in the box"]
+==== example 99
+    flowchart LR
+        A["A double quote:#quot;"] --> B["A dec char:#9829;"]
+==== example 100
+flowchart TB
+    c1-->a2
+    subgraph one
+    a1-->a2
+    end
+    subgraph two
+    b1-->b2
+    end
+    subgraph three
+    c1-->c2
+    end
+==== example 101
+flowchart TB
+    c1-->a2
+    subgraph ide1 [one]
+    a1-->a2
+    end
+==== example 102
+flowchart TB
+    c1-->a2
+    subgraph one
+    a1-->a2
+    end
+    subgraph two
+    b1-->b2
+    end
+    subgraph three
+    c1-->c2
+    end
+    one --> two
+    three --> two
+    two --> c2
+==== example 103
+flowchart LR
+  subgraph TOP
+    direction TB
+    subgraph left
+        direction RL
+        i1 -->f1
+    end
+    subgraph right
+        direction BT
+        i2 -->f2
+    end
+  end
+  A --> TOP --> B
+  left --> right
+==== example 104
+flowchart LR
+    subgraph subgraph1
+        direction TB
+        top1[top] --> bottom1[bottom]
+    end
+    subgraph subgraph2
+        direction TB
+        top2[top] --> bottom2[bottom]
+    end
+    %% ^ These subgraphs are identical, except for the links to them:
+
+    %% Link *to* subgraph1: subgraph1 direction is maintained
+    outside --> subgraph1
+    %% Link *within* subgraph2:
+    %% subgraph2 inherits the direction of the top-level graph (LR)
+    outside ---> top2
+==== example 105
+flowchart TD
+    Start --> one
+    subgraph one [My Group]
+        A --> B
+        B --> C
+    end
+    one --> End
+    one@{ view: collapsed }
+==== example 106
+flowchart LR
+subgraph "One"
+  a("`The **cat**
+  in the hat`") -- "edge label" --> b{{"`The **dog** in the hog`"}}
+end
+subgraph "`**Two**`"
+  c("`The **cat**
+  in the hat`") -- "`Bold **edge label**`" --> d("The dog in the hog")
+end
+==== example 107
+flowchart LR
+    A-->B
+    B-->C
+    C-->D
+    click A callback "Tooltip for a callback"
+    click B "https://www.github.com" "This is a tooltip for a link"
+    click C call callback() "Tooltip for a callback"
+    click D href "https://www.github.com" "This is a tooltip for a link"
+==== example 108
+flowchart LR
+    A-->B
+    B-->C
+    C-->D
+    D-->E
+    click A "https://www.github.com" _blank
+    click B "https://www.github.com" "Open this in a new tab" _blank
+    click C href "https://www.github.com" _blank
+    click D href "https://www.github.com" "Open this in a new tab" _blank
+==== example 109
+flowchart LR
+%% this is a comment A -- text --> B{node}
+   A -- text --> B -- text2 --> C
+==== example 110
+flowchart LR
+    A e1@==> B
+    A e2@--> C
+    e1@{ curve: linear }
+    e2@{ curve: natural }
+==== example 111
+flowchart LR
+    id1(Start)-->id2(Stop)
+    style id1 fill:#f9f,stroke:#333,stroke-width:4px
+    style id2 fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5
+==== example 112
+flowchart LR
+    A:::someclass --> B
+    classDef someclass fill:#f96
+==== example 113
+flowchart LR
+    A:::foo & B:::bar --> C:::foobar
+    classDef foo stroke:#f00
+    classDef bar stroke:#0f0
+    classDef foobar stroke:#00f
+==== example 114
+flowchart LR
+    A:::myStyle --> B
+    classDef myStyle fill:#ff0000,stroke:#ffff00,stroke-width:4px
+==== example 115
+flowchart TD
+    B["fa:fa-twitter for peace"]
+    B-->C[fa:fa-ban forbidden]
+    B-->D(fa:fa-spinner)
+    B-->E(A fa:fa-camera-retro perhaps?)
+==== example 116
+flowchart TD
+    B["fa:fa-twitter for peace"]
+    B-->C["fab:fa-truck-bold a custom icon"]

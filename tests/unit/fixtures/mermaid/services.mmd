@@ -1,0 +1,16 @@
+flowchart LR
+  user((User)) -->|signs in with a password| login[Login page]
+  login --> check{Valid?}
+  check -- no --> login
+  check -- yes --> app
+  subgraph backend [Backend services]
+    direction TB
+    app[App server] --> db[(Database)]
+    app --> cache[[Cache]]
+    subgraph jobs [Jobs]
+      q[Queue] -.-> w[Worker]
+    end
+    app ==> q
+  end
+  w --> mail>Mail sent]
+  mail --> user

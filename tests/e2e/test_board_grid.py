@@ -161,7 +161,7 @@ def test_a_workspace_without_boards_says_what_to_do(browser: Browser, fresh_inst
         c.delete(f"/api/boards/{setup.board_id}").raise_for_status()
     finally:
         c.close()
-    for name, hint in (("Anna", "Create the first one or import a JSON file."), ("Carla", None)):
+    for name, hint in (("Anna", "Create the first one or import a JSON or Mermaid file."), ("Carla", None)):
         page = open_workspace(browser, setup, name)
         page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
         empty = page.get_by_test_id("workspace").locator(".card")

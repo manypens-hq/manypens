@@ -32,7 +32,7 @@ from test_check_package import RELEASE_CHECK
 from manypens.core.config import REQUEST_THREADS, SECRETS, Settings
 from manypens.core.db import POOL_OVERFLOW, POOL_SIZE
 from manypens.core.permissions import REQUIRED
-from manypens.draw import guide, mcp_tools
+from manypens.draw import guide, mcp_tools, mermaid
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -363,10 +363,32 @@ def test_the_connections_the_guide_counts_are_those_of_the_pool() -> None:
 
 def test_every_mcp_tool_and_prompt_is_documented_and_every_documented_one_exists() -> None:
     tools, prompts = registered()
-    assert len(tools) == 12
+    assert len(tools) == 13
     assert prompts == {guide.NAME}
     assert guide.TOOL in tools
     assert mcp_problems(read("mcp.md"), all_pages(), tools, prompts) == []
+
+
+def test_the_supported_mermaid_syntax_is_the_one_the_parser_reads() -> None:
+    """The section on Mermaid names the version and the limits of the parser, the statements it
+    accepts without applying them, and the diagram types it refuses, as the tool description and
+    the drawing guide do (they take mermaid.SYNTAX)."""
+    page = read("mcp.md")
+    section = page[page.index("## Supported Mermaid syntax") :]
+    section = section[: section.index("\n## ", 1)]
+    assert f"flowchart syntax as documented for Mermaid {mermaid.VERSION}" in section
+    assert mermaid.SYNTAX in guide.guide()
+    for statement in (*mermaid.STYLING, "click", "accTitle", "accDescr"):
+        assert f"`{statement}`" in section, statement
+    for limit in (
+        mermaid.MAX_NODES,
+        mermaid.MAX_EDGES,
+        mermaid.MAX_TEXT,
+        f"{mermaid.MAX_SOURCE:,}",
+    ):
+        assert f"{limit}" in page, limit
+    assert f"one edge spans at most {mermaid.MAX_LENGTH} ranks" in page
+    assert "`sequenceDiagram`, `classDiagram`" in page
 
 
 def test_the_check_of_the_mcp_tools_finds_what_is_missing_and_what_is_too_much() -> None:

@@ -4,8 +4,9 @@ draw.board.created.
 With a quota policy that sets a limit (the stand-in `quota.tight` of tests/providers/standin with
 STANDIN_BOARDS), every place that creates a board stops at it, in the same form as the other
 quotas and with the message of the policy: the web interface (POST .../boards), the import as a new
-board (POST .../boards/import), the copy of a board (POST /api/boards/{id}/copy), and the MCP tools
-draw_create_board and draw_copy_board. The check
+board (POST .../boards/import), a Mermaid diagram as a new board (POST .../boards/mermaid), the
+copy of a board (POST /api/boards/{id}/copy), and the MCP tools draw_create_board, draw_copy_board,
+and draw_create_mermaid. The check
 is made under the lock of the workspace, in the transaction that creates the board, so boards
 created at the same time cannot pass the limit together. Without a limit (the built-in policy)
 nothing changes.
@@ -48,6 +49,7 @@ MESSAGE = "This plan has room for a few boards per workspace."
 REFUSED = {"code": "too_many_boards", "limit": LIMIT, "message": MESSAGE}
 ADMIN = "admin@example.test"
 SMALL = {"format": "manypens-board/v1", "name": "Imported", "elements": []}
+DIAGRAM = "flowchart LR\n  A[Start] --> B[End]\n"
 
 
 @dataclass
@@ -217,6 +219,19 @@ def test_the_web_interface_copies_a_board_up_to_the_limit_and_names_the_original
     assert set(site.asked(ws)) == {(boards.UNLIMITED_BOARDS, site.admin_id)}
 
 
+def test_a_mermaid_diagram_as_a_new_board_stops_at_the_limit(site: Site) -> None:
+    ws = site.workspace()
+    r = site.admin.post(f"/api/workspaces/{ws}/boards/mermaid?name=Diagram", content=DIAGRAM)
+    assert r.status_code == 201, r.text
+    assert site.create(ws, "Second").status_code == 201
+    r = site.admin.post(f"/api/workspaces/{ws}/boards/mermaid?name=Third", content=DIAGRAM)
+    assert (r.status_code, r.json()) == (409, {"detail": REFUSED})
+    # Before the text is read: a text that is no diagram gets the same answer
+    r = site.admin.post(f"/api/workspaces/{ws}/boards/mermaid", content="pie title Pets")
+    assert (r.status_code, r.json()) == (409, {"detail": REFUSED})
+    assert sorted(site.boards(ws).values()) == ["Diagram", "Second"]
+
+
 # --- MCP ---------------------------------------------------------------------------------------
 
 
@@ -257,6 +272,32 @@ def test_draw_copy_board_stops_at_the_limit_and_names_the_original(site: Site) -
     assert set(created) == {original, copy_id}
     assert "copied_from" not in created[original]
     assert created[copy_id]["copied_from"] == original
+
+
+def test_draw_create_mermaid_stops_at_the_limit_and_still_draws_into_a_board(site: Site) -> None:
+    ws = site.workspace()
+    agent = site.agent(ws)
+    first = agent.call("draw_create_mermaid", {"mermaid": DIAGRAM, "name": "First"})
+    assert not first.is_error, text_of(first)
+    assert site.create(ws, "Second").status_code == 201
+    refused = agent.call("draw_create_mermaid", {"mermaid": DIAGRAM, "name": "Third"})
+    assert refused.is_error
+    assert text_of(refused) == MESSAGE
+    assert sorted(site.boards(ws).values()) == ["First", "Second"]
+    # Into an existing board the limit does not apply: no board is created
+    into = agent.call(
+        "draw_create_mermaid",
+        {"mermaid": DIAGRAM, "board_id": first.structured_content["board"]["id"]},
+    )
+    assert not into.is_error, text_of(into)
+    logged = [(a["action"], a["result"]) for a in site.log(ws)]
+    # Newest first
+    assert logged == [
+        ("draw_create_mermaid", "ok"),
+        ("draw_create_mermaid", "invalid"),
+        ("draw_create_mermaid", "ok"),
+    ]
+    assert [e["board"]["name"] for e in site.created(ws, 2)] == ["First", "Second"]
 
 
 def test_the_mcp_tools_have_a_text_of_their_own_without_a_message() -> None:
@@ -304,7 +345,15 @@ def test_a_second_creation_waits_for_the_first_and_then_counts_its_board(site: S
         engine.dispose()
 
 
-PLACES = ["web interface", "import", "copy", "draw_create_board", "draw_copy_board"]
+PLACES = [
+    "web interface",
+    "import",
+    "mermaid",
+    "copy",
+    "draw_create_board",
+    "draw_copy_board",
+    "draw_create_mermaid",
+]
 
 
 def create_at(site: Site, place: str, ws: str, original: str, agent: Agent) -> tuple[bool, Any]:
@@ -315,9 +364,15 @@ def create_at(site: Site, place: str, ws: str, original: str, agent: Agent) -> t
     if place == "import":
         r = site.admin.post(f"/api/workspaces/{ws}/boards/import", json=SMALL)
         return r.status_code == 201, r.json()
+    if place == "mermaid":
+        r = site.admin.post(f"/api/workspaces/{ws}/boards/mermaid", content=DIAGRAM)
+        return r.status_code == 201, r.json()
     if place == "copy":
         r = site.admin.post(f"/api/boards/{original}/copy", json={"name": "Waiting"})
         return r.status_code == 201, r.json()
+    if place == "draw_create_mermaid":
+        result = agent.call(place, {"mermaid": DIAGRAM, "name": "Waiting"})
+        return not result.is_error, text_of(result)
     args = {"name": "Waiting"} if place == "draw_create_board" else {"board_id": original}
     result = agent.call(place, {"name": "Waiting", **args})
     return not result.is_error, text_of(result)

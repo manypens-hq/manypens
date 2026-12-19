@@ -1,0 +1,6 @@
+graph BT
+  draft[Draft] --> review{Review}
+  review -->|changes| draft
+  review -->|approved| merge[[Merge]]
+  merge --> deploy([Deploy])
+  deploy -.->|rollback| merge

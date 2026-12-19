@@ -68,6 +68,14 @@ function bytes(n: number): string {
 export function importErrorText(detail: Record<string, unknown>): string {
   const fromPolicy = policyMessage(detail);
   if (fromPolicy) return fromPolicy;
+  // A Mermaid file that is not a flowchart or cannot be read: the line (0 for the whole text) and the reason of the
+  // server, which names the Mermaid syntax and so stays as it is
+  if (detail.code === "mermaid_invalid") {
+    const reason = String(detail.reason ?? "");
+    return typeof detail.line === "number" && detail.line > 0
+      ? t("import.mermaid", { line: String(detail.line), reason })
+      : t("import.mermaidText", { reason });
+  }
   const kind = String(detail.kind ?? "");
   if (detail.code !== "import_invalid" || !(IMPORT_KINDS as readonly string[]).includes(kind))
     return errorText(typeof detail.code === "string" ? detail.code : undefined, detail);

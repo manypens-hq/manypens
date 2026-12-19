@@ -74,6 +74,7 @@ def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna
         ("POST", f"/api/boards/{board}/copy", "json", {"name": "Smuggled copy"}),
         ("POST", f"/api/boards/{board}/import", "text", doc),
         ("POST", f"/api/workspaces/{ws}/boards/import", "text", doc),
+        ("POST", f"/api/workspaces/{ws}/boards/mermaid", "text", "flowchart TD\nA[Smuggled] --> B"),
         ("POST", f"/api/boards/{board}/images", "file", png()),
         ("POST", f"/api/boards/{board}/images/{image_id}/copy", "json", {"sourceBoardId": other_board}),
         ("PATCH", f"/api/workspaces/{ws}", "json", {"name": "Taken over"}),

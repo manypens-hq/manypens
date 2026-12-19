@@ -41,7 +41,18 @@ from manypens.core.quotas import Limit
 from manypens.core.values import kind_of
 from manypens.core.workspaces import NAME_MAX, checked_name
 
-from . import agent_edits, boards, copying, folders, guide, images, mcp_jobs, yupdate
+from . import (
+    agent_edits,
+    boards,
+    copying,
+    diagram,
+    folders,
+    guide,
+    images,
+    mcp_jobs,
+    mermaid,
+    yupdate,
+)
 from .boardio import file_format
 from .events import IMAGE_UPLOADED
 from .limits import limits
@@ -62,13 +73,14 @@ editor. Arrows with startBinding/endBinding ({"elementId": …}) attach to a rec
 diamond and follow it when it is moved. Your own references in "id" (e.g. "start") are valid within
 one call.
 A key with the editor role can also create boards (draw_create_board), rename and copy them
-(draw_rename_board, draw_copy_board), move them into folders (draw_move_board), and upload images to
-show with image elements (draw_upload_image). Boards cannot be deleted here.
+(draw_rename_board, draw_copy_board), move them into folders (draw_move_board), upload images to
+show with image elements (draw_upload_image), and draw a Mermaid flowchart as a diagram that
+ManyPens lays out (draw_create_mermaid). Boards cannot be deleted here.
 When you have created, copied, or renamed a board, or drawn or changed elements, give the person the
 link to the board once at the end of the change, not after every call: url from the last answer that
 has one (draw_create_board, draw_copy_board, draw_rename_board, draw_move_board, draw_list_boards,
-draw_read_board, draw_create_elements, draw_update_elements; draw_render_png and
-draw_delete_elements return none).
+draw_read_board, draw_create_elements, draw_update_elements, draw_create_mermaid; draw_render_png
+and draw_delete_elements return none).
 When the person asks where a board is, take its url from draw_list_boards. Only if none of these
 answers had a url, the server has no base_url set: then give the name of the board.
 
@@ -744,6 +756,130 @@ class BoardTools(Tools):
 
         return await self.run(ctx, "draw_upload_image", Action.EDIT_CONTENT, board_id, work)
 
+    # --- Diagrams from Mermaid --------------------------------------------------------------------
+
+    async def create_mermaid(
+        self,
+        ctx: Context,
+        mermaid: str,
+        board_id: str | None,
+        name: str | None,
+        x: float | None,
+        y: float | None,
+    ) -> CallToolResult:
+        if (board_id is None) == (name is None):
+            return await self.run(
+                ctx, "draw_create_mermaid", Action.EDIT_CONTENT, None, _refuse(MERMAID_TARGET)
+            )
+        if name is not None and (x is not None or y is not None):
+            return await self.run(
+                ctx, "draw_create_mermaid", Action.EDIT_CONTENT, None, _refuse(MERMAID_PLACE)
+            )
+        if (x is None) != (y is None):
+            return await self.run(
+                ctx, "draw_create_mermaid", Action.EDIT_CONTENT, board_id, _refuse(MERMAID_XY)
+            )
+
+        async def work(key, board):
+            clean = _board_name(name) if name is not None else None
+            try:
+                drawn = await mcp_jobs.read(key["parties"], mcp_jobs.mermaid_job, mermaid)
+            except mcp_jobs.Busy as exc:
+                raise Denied("rate_limited", str(exc)) from None
+            except mcp_jobs.TimedOut:
+                raise Denied(
+                    "error",
+                    f"Drawing the diagram took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was "
+                    "stopped; nothing changed. Draw it in smaller parts.",
+                ) from None
+            if "error" in drawn:
+                where = f"line {drawn['error']['line']}: " if drawn["error"]["line"] else ""
+                raise Denied(
+                    "invalid",
+                    f"The Mermaid diagram cannot be drawn, nothing changed: {where}"
+                    f"{drawn['error']['reason']}.",
+                )
+            created_board = None
+            if board is None:
+                created_board = await run_in_threadpool(self._new_board, key, clean)
+                board = (created_board.id, created_board.name, set())
+            place: list[tuple[float, float]] = []
+
+            def draw(doc, images):
+                if x is not None and y is not None:
+                    at = (x, y)
+                else:
+                    at = diagram.free_place(list(agent_edits.current(doc).values()))
+                place.append(at)
+                return agent_edits.create(doc, diagram.moved(drawn["specs"], *at), images)
+
+            res: agent_edits.Result = await self.hub.change(
+                board[0], lambda doc: draw(doc, board[2]), self.storing
+            )
+            self.presence(key, board, res.focus)
+            at = place[-1]
+            nodes = {k: res.refs.get(ref, ref) for k, ref in drawn["nodes"].items()}
+            frames = {k: res.refs.get(ref, ref) for k, ref in drawn["frames"].items()}
+            box = {"x": at[0], "y": at[1], "width": drawn["width"], "height": drawn["height"]}
+            url = self.link(board[0])
+            data: dict[str, Any] = {
+                "board": {
+                    "id": str(board[0]),
+                    "name": board[1],
+                    "created": created_board is not None,
+                },
+                "ids": res.ids,
+                "nodes": nodes,
+                "edges": drawn["edges"],
+                "box": box,
+            }
+            if frames:
+                data["subgraphs"] = frames
+            hints = drawn["hints"] + res.hints
+            if hints:
+                data["hints"] = hints
+            data |= _url(url)
+            made = "on the new board" if created_board is not None else "on the board"
+            text = (
+                f'Diagram drawn {made} "{board[1]}" (id {board[0]}): '
+                f"{counted(len(nodes), 'node')}, {counted(drawn['edges'], 'arrow')}"
+                + (f", {counted(len(frames), 'subgraph')}" if frames else "")
+                + f", {counted(len(res.ids), 'element')} in all, in the area x {box['x']:g}, "
+                f"y {box['y']:g}, {box['width']:g} x {box['height']:g}.\n"
+                "Nodes (Mermaid id → element id): "
+                + ", ".join(f"{k} → {v}" for k, v in nodes.items())
+            )
+            if frames:
+                text += "\nSubgraphs (frames): " + ", ".join(
+                    f"{k} → {v}" for k, v in frames.items()
+                )
+            if hints:
+                text += "\nHints:\n" + "\n".join(f"- {h}" for h in hints)
+            text += (
+                "\nThe shapes and arrows are ordinary elements: change them with "
+                "draw_update_elements. Look at the result with draw_render_png."
+            )
+            text += "\n" + _where("the board", board[1], url)
+            if created_board is not None:
+                return tool_result(text, data), res.ids, (board[0], board[1])
+            return tool_result(text, data), res.ids
+
+        return await self.run(ctx, "draw_create_mermaid", Action.EDIT_CONTENT, board_id, work)
+
+    def _new_board(self, key: dict, name: str) -> Board:
+        """A new empty board of the workspace of the key, within its limit of boards."""
+        limit = self._boards_limit(key)
+        with self.sessionmaker() as db:
+            board = Board(workspace_id=key["workspace_id"], name=name, created_by=None)
+            self._make_room(db, key, limit)
+            self.storing()
+            db.add(board)
+            db.commit()
+            db.refresh(board)
+            db.expunge(board)
+        boards.created(self.app, self._actor(key), board)
+        return board
+
     def _image_files(self, board_id: uuid.UUID, wanted: set[str]) -> dict:
         """The images of the board for a PNG: per imageId its file (from the built-in store) or its
         content (from another image store, manypens.core.images) and its type; an image the store
@@ -766,6 +902,30 @@ NO_LINKS = (
     + " gives links). People "
     "find a board by its name in the list of boards of the workspace."
 )
+
+
+MERMAID_TARGET = (
+    "Give either board_id (draw into an existing board) or name (draw on a new board), not both "
+    "and not neither. Nothing changed."
+)
+MERMAID_PLACE = (
+    "x and y place the diagram on an existing board (board_id); a new board starts at 0, 0. "
+    "Nothing changed."
+)
+MERMAID_XY = (
+    "Give x and y together, or neither (then the diagram goes below what is on the board). "
+    "Nothing changed."
+)
+
+
+def _refuse(message: str):
+    """The work of a call refused for its arguments, in the frame of the tools (checked key and
+    role, recorded)."""
+
+    async def work(_key, _board):
+        raise Denied("invalid", message)
+
+    return work
 
 
 def _where(what: str, name: str, url: str | None) -> str:
@@ -1162,6 +1322,72 @@ def add_tools(server, tools: BoardTools) -> None:
         ctx: Context,
     ) -> CallToolResult:
         return await tools.delete_elements(ctx, board_id, ids)
+
+    @server.tool(
+        name="draw_create_mermaid",
+        description="Draw a Mermaid flowchart as a diagram: ManyPens lays it out itself and "
+        "creates ordinary, editable elements in one change. Prefer it over draw_create_elements "
+        "for flowcharts, processes, and other graphs of steps and arrows: you compute no "
+        f"positions. It reads the {mermaid.SYNTAX}: flowchart or graph with the direction TD, "
+        "TB, BT, LR, or RL. Every node becomes a shape with its label: A[text] and A(text) a "
+        "rectangle, A{text} a diamond, A((text)) an ellipse; every other shape, also "
+        "A@{ shape: ... }, is drawn as the closest of these (a rectangle unless it is a decision "
+        "or a circle). Every edge becomes an arrow bound at both ends with its label (A -->|yes| "
+        "B or A -- yes --> B; dotted edges dashed, thick ones wider, --- without a head, ~~~ not "
+        "drawn), every subgraph a dashed frame with its title around its nodes. Sizes and gaps "
+        "follow the drawing guide. style, classDef, class, linkStyle, and click are accepted but "
+        "not applied (named in hints); other diagram types (sequenceDiagram, classDiagram, ...) "
+        "and invalid text are refused with the line and the reason, and nothing changes. Draw on "
+        "a new board (name; counted against the limit of boards like draw_create_board) or into an "
+        "existing one (board_id): at x, y (the top left of the diagram) or, without them, 120 "
+        "below what is on the board. Returns as text and as structured content {board {id, name, "
+        "created}, ids, nodes (Mermaid id → element id), subgraphs (Mermaid id → frame id, if "
+        "any), edges (number of arrows), box, hints, url}: box is {x, y, width, height}. "
+        + URL_FIELD
+        + " "
+        + TELL_LINK
+        + " Look at the result with draw_render_png and change it with draw_update_elements. "
+        f"At most {mermaid.MAX_NODES} nodes and subgraphs and {mermaid.MAX_EDGES} edges; one "
+        f"edge spans at most {mermaid.MAX_LENGTH} ranks. Needs an "
+        "access key with the editor role.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=False
+        ),
+        structured_output=False,
+    )
+    async def create_mermaid(
+        mermaid: Annotated[
+            str,
+            Field(
+                description="The Mermaid text, starting with flowchart or graph and a direction, "
+                'e.g. "flowchart LR\\n  A[Order] --> B{Paid?}\\n  B -->|yes| C[Ship]".',
+            ),
+        ],
+        ctx: Context,
+        board_id: Annotated[
+            str | None,
+            Field(
+                description="ID of an existing board to draw into (a UUID, as returned by "
+                "draw_list_boards). Not together with name."
+            ),
+        ] = None,
+        name: Annotated[
+            str | None,
+            Field(
+                description=f"Name of a new board to draw on: 1 to {NAME_MAX} characters, one "
+                "line. Not together with board_id."
+            ),
+        ] = None,
+        x: Annotated[
+            float | None,
+            Field(description="Left edge of the diagram on an existing board; with y."),
+        ] = None,
+        y: Annotated[
+            float | None,
+            Field(description="Top edge of the diagram on an existing board; with x."),
+        ] = None,
+    ) -> CallToolResult:
+        return await tools.create_mermaid(ctx, mermaid, board_id, name, x, y)
 
     @server.tool(
         name="draw_render_png",
