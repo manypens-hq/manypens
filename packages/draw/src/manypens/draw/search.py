@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from manypens.core.events import Event
 from manypens.core.models import SearchDocument
-from manypens.core.search import Changes, Document, SearchSource
+from manypens.core.search import Changes, Document, RebuildStopped, SearchSource
 
 from . import mcp_jobs
 from .models import Board, BoardUpdate, Folder
@@ -75,11 +75,13 @@ def _number(value: object) -> int | float:
     return value if isinstance(value, int | float) else 0
 
 
-def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
+def elements_of(db: DbSession, board_id: uuid.UUID, *, in_rebuild: bool = False) -> list[dict]:
     """The valid elements of a board that can carry a text, as the database holds them (the format
     of the export, with what the search keeps). A large board is put together and checked in a
     worker process (manypens.draw.mcp_jobs): that takes seconds, which in the thread of the index
-    would hold the GIL, and with it the realtime channel of every board."""
+    would hold the GIL, and with it the realtime channel of every board. After the end of the
+    workers, a large board changed last is read in the thread of the index; in a rebuild, the end
+    ends the rebuild instead (RebuildStopped), which the next start does again."""
     state = list(
         db.scalars(
             select(BoardUpdate.data)
@@ -89,7 +91,10 @@ def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
     )
     if sum(len(update) for update in state) <= IN_THREAD_BYTES:
         return mcp_jobs.texts_job(state)
-    return mcp_jobs.wait(mcp_jobs.texts_job, state, kind="search")
+    try:
+        return mcp_jobs.wait(mcp_jobs.texts_job, state, kind="search", after_end=not in_rebuild)
+    except mcp_jobs.WorkersEnded:
+        raise RebuildStopped("draw") from None
 
 
 def board_documents(
@@ -115,7 +120,7 @@ def board_documents(
         path=f"{BOARD_PATH}/{board_id}",
     )
     try:
-        elements = elements_of(db, board.id)
+        elements = elements_of(db, board.id, in_rebuild=unreadable_by_name)
     except (mcp_jobs.UnreadableBoard, mcp_jobs.TimedOut):
         if not unreadable_by_name:
             raise

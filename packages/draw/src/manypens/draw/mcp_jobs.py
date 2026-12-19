@@ -81,6 +81,10 @@ class TimedOut(Exception):
     """A job ran longer than JOB_TIMEOUT_S; it was stopped together with its worker process."""
 
 
+class WorkersEnded(Exception):
+    """The workers of the application have ended (`wait`)."""
+
+
 class UnreadableBoard(Exception):
     """The stored state of a board could not be put together or checked (texts_job): the board
     itself is at fault, not the workers."""
@@ -614,19 +618,25 @@ def read_job(state: list[bytes], name: str) -> tuple[list[dict], str, str]:
     return elements, summary.describe(name, elements), board
 
 
-def wait(fn, *args, kind: str):
+def wait(fn, *args, kind: str, after_end: bool = True):
     """Run fn(*args) in the worker process `kind` and wait for its result, from a thread that is
     not the event loop (the thread of the search index). Once the workers of the application have
-    ended, and for a job their end cancelled or stopped, fn runs in the calling thread: the event
-    loop serves nobody any more then."""
-    if _ended():
+    ended, and for a job their end cancelled or stopped, fn runs in the calling thread (the event
+    loop serves nobody any more then), or, without `after_end`, WorkersEnded."""
+
+    def ended():
+        if not after_end:
+            raise WorkersEnded(kind)
         return fn(*args)
+
+    if _ended():
+        return ended()
     try:
         return _workers[kind].submit(fn, args).result()
     except (CancelledError, BrokenProcessPool):
         if not _ended():
             raise
-        return fn(*args)
+        return ended()
 
 
 def texts_job(state: list[bytes]) -> list[dict]:

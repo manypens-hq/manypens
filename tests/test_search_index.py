@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import secrets
 import subprocess
@@ -403,10 +404,10 @@ def test_a_board_that_cannot_be_read_is_found_by_its_name_in_a_rebuild(
     read = draw_search.elements_of
     failure: list[Exception] = [mcp_jobs.UnreadableBoard("damaged")]
 
-    def elements_of(db: DbSession, board_id: uuid.UUID) -> list[dict]:
+    def elements_of(db: DbSession, board_id: uuid.UUID, **options: Any) -> list[dict]:
         if str(board_id) == broken:
             raise failure[0]
-        return read(db, board_id)
+        return read(db, board_id, **options)
 
     monkeypatch.setattr(draw_search, "elements_of", elements_of)
     with app.state.sessionmaker() as db:
@@ -430,9 +431,9 @@ def test_only_a_large_board_is_read_in_a_worker_process(
     read: list[str] = []
     wait = mcp_jobs.wait
 
-    def recorded(fn: Any, *args: Any, kind: str) -> Any:
+    def recorded(fn: Any, *args: Any, kind: str, after_end: bool = True) -> Any:
         read.append(kind)
-        return wait(fn, *args, kind=kind)
+        return wait(fn, *args, kind=kind, after_end=after_end)
 
     monkeypatch.setattr(mcp_jobs, "wait", recorded)
     board_id = uuid.UUID(team.board_id)
@@ -442,6 +443,14 @@ def test_only_a_large_board_is_read_in_a_worker_process(
         monkeypatch.setattr(draw_search, "IN_THREAD_BYTES", 0)
         assert draw_search.elements_of(db, board_id) == small
         assert read == ["search"]
+
+        # In a rebuild, the end of the workers ends the rebuild
+        def ended(fn: Any, *args: Any, kind: str, after_end: bool = True) -> Any:
+            raise mcp_jobs.WorkersEnded(kind)
+
+        monkeypatch.setattr(mcp_jobs, "wait", ended)
+        with pytest.raises(search.RebuildStopped):
+            draw_search.elements_of(db, board_id, in_rebuild=True)
     assert {el["type"] for el in small} == {"rectangle", "text"}
 
 
@@ -453,8 +462,15 @@ def test_after_the_end_of_the_workers_the_search_reads_in_its_own_thread() -> No
         async with mcp_jobs.running(None):
             pass
 
+    before = dict(mcp_jobs._apps)
     asyncio.run(application())
-    assert mcp_jobs.wait(os.getpid, kind="search") == os.getpid()
+    try:
+        assert mcp_jobs.wait(os.getpid, kind="search") == os.getpid()
+        # A rebuild does not read in the thread: the end ends it, and the next start does it again
+        with pytest.raises(mcp_jobs.WorkersEnded):
+            mcp_jobs.wait(os.getpid, kind="search", after_end=False)
+    finally:
+        mcp_jobs._apps.update(before)
 
 
 def test_the_texts_of_a_damaged_board_cannot_be_read() -> None:
@@ -665,7 +681,9 @@ class Endless(SearchSource):
         return None
 
 
-def test_the_end_of_the_application_ends_a_rebuild_early(settings: Settings) -> None:
+def test_the_end_of_the_application_ends_a_rebuild_early(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
     """A rebuild at the start of a large installation does not hold up the end: it ends between two
     documents, and the version of the source is not noted, so the next start rebuilds again."""
     upgrade(settings)
@@ -687,6 +705,14 @@ def test_the_end_of_the_application_ends_a_rebuild_early(settings: Settings) -> 
             with pytest.raises(search.RebuildStopped):
                 search.rebuild(db, "notes", source, stop=lambda: True)
             assert db.get(SearchSourceState, "notes") is None
+            workspace_id = db.scalars(select(Workspace.id)).one()
+        # A repair the end stops stays noted, and the end warns about it
+        index._dirty.add(("notes", workspace_id))
+        index._repair(lambda: True)
+        assert index._dirty == {("notes", workspace_id)}
+        with caplog.at_level(logging.WARNING, logger="manypens"):
+            index.close()
+        assert "run `manypens search rebuild`" in caplog.text
     finally:
         engine.dispose()
 

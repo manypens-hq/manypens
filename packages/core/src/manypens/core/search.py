@@ -694,7 +694,8 @@ class SearchIndex(EventSink):
         self._thread: threading.Thread | None = None
         # Set by close(): the thread ends after the item it handles
         self._stopping = threading.Event()
-        # Set as soon as close() begins: a rebuild ends early, and the end waits only for events
+        # Set as soon as close() begins: a rebuild ends early, and the end waits only for events.
+        # One per thread, like `_stopping`: a thread that outlives its close() stays stopped.
         self._closing = threading.Event()
         # (tool, workspace) to rebuild once the queue has room: what an event that did not fit, or
         # whose handling failed, may have changed
@@ -712,7 +713,6 @@ class SearchIndex(EventSink):
         the background."""
         with self._lock:
             self._running = True
-            self._closing.clear()
         self._put(("check",))
 
     def receive(self, event: Event) -> None:
@@ -742,8 +742,10 @@ class SearchIndex(EventSink):
         `manypens search rebuild` repairs the rest. An event that comes after the end starts no
         thread; it waits for the next start."""
         deadline = time.monotonic() + timeout
-        self._closing.set()
-        if not self.wait_idle(timeout):
+        with self._lock:
+            self._closing.set()
+        # A repair the end stopped stays noted: its workspaces miss changes
+        if not self.wait_idle(timeout) or self._dirty:
             log.warning(
                 "The search index did not handle every change before the end: run `manypens search "
                 "rebuild` if hits are missing"
@@ -769,9 +771,10 @@ class SearchIndex(EventSink):
         with self._lock:
             if self._running and self._thread is None:
                 self._stopping = threading.Event()
+                self._closing = threading.Event()
                 self._thread = threading.Thread(
                     target=self._run,
-                    args=(self._queue, self._stopping),
+                    args=(self._queue, self._stopping, self._closing),
                     name="search",
                     daemon=True,
                 )
@@ -791,15 +794,15 @@ class SearchIndex(EventSink):
                 self.queue_max,
             )
 
-    def _run(self, items: queue.Queue, stopping: threading.Event) -> None:
+    def _run(self, items: queue.Queue, stopping: threading.Event, closing: threading.Event) -> None:
         while True:
             item = items.get()
             try:
                 if item is _STOP or stopping.is_set():
                     return
-                self._handle(item)
+                self._handle(item, closing.is_set)
                 if items.empty():
-                    self._repair()
+                    self._repair(closing.is_set)
             except RebuildStopped as stopped:
                 log.info("The rebuild of the search index of %s ended with the app", stopped)
             except Exception:
@@ -807,13 +810,13 @@ class SearchIndex(EventSink):
             finally:
                 items.task_done()
 
-    def _handle(self, item: tuple) -> None:
+    def _handle(self, item: tuple, stop: Callable[[], bool]) -> None:
         if item[0] == "check":
             with self.sessionmaker() as db:
                 forget_others(db, self.sources)
                 for app in outdated(db, self.sources):
                     started = time.monotonic()
-                    count = rebuild(db, app, self.sources[app], stop=self._closing.is_set)
+                    count = rebuild(db, app, self.sources[app], stop=stop)
                     log.info(
                         "Search index of %s rebuilt: %d entries in %.1f s",
                         app,
@@ -823,8 +826,13 @@ class SearchIndex(EventSink):
             return
         if item[0] == "rebuild":
             _, app, workspace_id = item
-            with self.sessionmaker() as db:
-                rebuild(db, app, self.sources[app], workspace_id, stop=self._closing.is_set)
+            try:
+                with self.sessionmaker() as db:
+                    rebuild(db, app, self.sources[app], workspace_id, stop=stop)
+            except RebuildStopped:
+                with self._lock:
+                    self._dirty.add((app, workspace_id))
+                raise
             return
         _, app, event = item
         try:
@@ -843,15 +851,19 @@ class SearchIndex(EventSink):
             with self._lock:
                 self._dirty.add((app, _workspace_of(event)))
 
-    def _repair(self) -> None:
-        """Rebuild what events that did not fit into the queue or failed may have changed."""
+    def _repair(self, stop: Callable[[], bool]) -> None:
+        """Rebuild what events that did not fit into the queue or failed may have changed. What
+        the end of the application stops stays noted (close() warns about it)."""
         with self._lock:
             dirty, self._dirty = self._dirty, set()
-        for app, workspace_id in sorted(dirty, key=str):
+        waiting = sorted(dirty, key=str)
+        for number, (app, workspace_id) in enumerate(waiting):
             try:
                 with self.sessionmaker() as db:
-                    rebuild(db, app, self.sources[app], workspace_id, stop=self._closing.is_set)
+                    rebuild(db, app, self.sources[app], workspace_id, stop=stop)
             except RebuildStopped:
+                with self._lock:
+                    self._dirty.update(waiting[number:])
                 return
             except Exception:
                 log.exception("The search index of the tool %s could not be rebuilt", app)
