@@ -282,6 +282,15 @@ describe("Importing a file as a new board", () => {
     expect(fetch.mock.calls[0][1]).toMatchObject({ method: "POST", body: '{"elements":[]}' });
   });
 
+  it("sends the file into the open folder when there is one", async () => {
+    const fetch = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ id: "b2", name: "Plan" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await importBoard("w", file('{"elements":[]}'), "f 1")).toEqual({ boardId: "b2" });
+    expect(fetch.mock.calls[0][0]).toBe("/api/workspaces/w/boards/import?folder=f%201");
+    await importBoard("w", file('{"elements":[]}'), null);
+    expect(fetch.mock.calls[1][0]).toBe("/api/workspaces/w/boards/import");
+  });
+
   it("gives the message of a failed import, and stops further files only when the workspace is full", async () => {
     const detail = { code: "import_invalid", path: "$", kind: "not_json", field: "" };
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail }, { status: 422 })));

@@ -222,6 +222,7 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
     email = "a" * 242 + "@example.test"  # 254 characters
     token, name, password, short = escaped(512), escaped(200), escaped(1024), escaped(40)
     ws, board, account, image = ids["ws"], ids["board"], ids["account"], "a" * 64
+    folder = ids["folder"]
     handle = ids.get("handle", "h" * 43)  # a pending OAuth request
     agent, key = ids.get("agent", "{agent_id}"), ids.get("key", "{key_id}")
     # Instructions of an agent at their largest (16 KiB in UTF-8), every character escaped in JSON
@@ -275,6 +276,9 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
         ("PATCH", f"/api/boards/{board}"): {"name": name},
         ("POST", f"/api/boards/{board}/copy"): {"name": name},
         ("POST", f"/api/boards/{board}/images/{image}/copy"): {"sourceBoardId": board},
+        ("POST", f"/api/workspaces/{ws}/folders"): {"name": name},
+        ("PATCH", f"/api/folders/{folder}"): {"name": name},
+        ("PUT", f"/api/boards/{board}/folder"): {"folderId": folder},
         ("POST", "/api/read-links/open"): {"token": token},
         ("POST", f"/api/oauth/requests/{handle}/approve"): {"workspaceId": ws, "role": short},
         # ManyPens Projects (the lengths of the fields in manypens.projects.models)
@@ -371,6 +375,7 @@ def largest_projects_bodies(ids: dict[str, str]) -> dict[tuple[str, str], tuple[
 PLACEHOLDERS = {
     "ws": "{workspace_id}",
     "board": "{board_id}",
+    "folder": "{folder_id}",
     "account": "{account_id}",
     "agent": "{agent_id}",
     "key": "{key_id}",

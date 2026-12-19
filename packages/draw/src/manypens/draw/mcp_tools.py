@@ -1,6 +1,7 @@
 """The board tools of the MCP server (manypens.core.mcp_server): draw_list_boards, draw_read_board,
 draw_create_elements, draw_update_elements, draw_delete_elements, draw_render_png, and for boards
-and images draw_create_board, draw_rename_board, draw_copy_board, draw_upload_image; and the drawing
+and images draw_create_board, draw_rename_board, draw_copy_board, draw_move_board,
+draw_upload_image; and the drawing
 guide (manypens.draw.guide) as the tool draw_get_guide and as the prompt draw_guide. Like every MCP
 tool of a tool of the platform, their names start with the name of the tool (draw_). Writing
 elements goes through `Hub.change` (one transaction, checked like every update of the realtime
@@ -40,11 +41,11 @@ from manypens.core.quotas import Limit
 from manypens.core.values import kind_of
 from manypens.core.workspaces import NAME_MAX, checked_name
 
-from . import agent_edits, boards, copying, guide, images, mcp_jobs, yupdate
+from . import agent_edits, boards, copying, folders, guide, images, mcp_jobs, yupdate
 from .boardio import file_format
 from .events import IMAGE_UPLOADED
 from .limits import limits
-from .models import Board, BoardImage, Image
+from .models import Board, BoardImage, Folder, Image
 from .summary import counted
 from .tool import board_url
 
@@ -61,12 +62,13 @@ editor. Arrows with startBinding/endBinding ({"elementId": …}) attach to a rec
 diamond and follow it when it is moved. Your own references in "id" (e.g. "start") are valid within
 one call.
 A key with the editor role can also create boards (draw_create_board), rename and copy them
-(draw_rename_board, draw_copy_board), and upload images to show with image elements
-(draw_upload_image). Boards cannot be deleted here.
+(draw_rename_board, draw_copy_board), move them into folders (draw_move_board), and upload images to
+show with image elements (draw_upload_image). Boards cannot be deleted here.
 When you have created, copied, or renamed a board, or drawn or changed elements, give the person the
 link to the board once at the end of the change, not after every call: url from the last answer that
-has one (draw_create_board, draw_copy_board, draw_rename_board, draw_list_boards, draw_read_board,
-draw_create_elements, draw_update_elements; draw_render_png and draw_delete_elements return none).
+has one (draw_create_board, draw_copy_board, draw_rename_board, draw_move_board, draw_list_boards,
+draw_read_board, draw_create_elements, draw_update_elements; draw_render_png and
+draw_delete_elements return none).
 When the person asks where a board is, take its url from draw_list_boards. Only if none of these
 answers had a url, the server has no base_url set: then give the name of the board.
 
@@ -141,32 +143,65 @@ class BoardTools(Tools):
 
     # --- Tools ------------------------------------------------------------------------------------
 
-    async def list_boards(self, ctx: Context) -> CallToolResult:
+    async def list_boards(self, ctx: Context, folder: str | None = None) -> CallToolResult:
         async def work(key, _):
-            def query():
+            def query() -> tuple[list[dict], list[dict], dict | None]:
                 with self.sessionmaker() as db:
-                    rows = db.scalars(
-                        select(Board)
-                        .where(Board.workspace_id == key["workspace_id"])
-                        .order_by(Board.name, Board.created_at)
-                    ).all()
-                    return [
-                        {"id": str(b.id), "name": b.name, "updatedAt": b.updated_at.isoformat()}
+                    workspace = key["workspace_id"]
+                    found = folders.folders_of(db, workspace)
+                    by_id = {f.id: f for f in found}
+                    chosen = None if folder is None else _chosen_folder(found, folder)
+                    query = select(Board).where(Board.workspace_id == workspace)
+                    if chosen is not None:
+                        query = query.where(
+                            Board.folder_id.is_(None)
+                            if chosen["id"] is None
+                            else Board.folder_id == uuid.UUID(chosen["id"])
+                        )
+                    rows = db.scalars(query.order_by(Board.name, Board.created_at)).all()
+                    counts = folders.board_counts(db, workspace)
+                    listed = [
+                        {
+                            "id": str(b.id),
+                            "name": b.name,
+                            "updatedAt": b.updated_at.isoformat(),
+                            "folder": folders.folder_ref(by_id.get(b.folder_id)),
+                        }
                         for b in rows
                     ]
+                    all_folders = [
+                        {"id": str(f.id), "name": f.name, "boards": counts.get(f.id, 0)}
+                        for f in found
+                    ]
+                    return listed, all_folders, chosen
 
-            boards = await run_in_threadpool(query)
+            boards, all_folders, chosen = await run_in_threadpool(query)
             for b in boards:
                 b.update(_url(self.link(b["id"])))
             lines = [
-                f"- {b['name']} (id {b['id']}, changed {b['updatedAt']})"
+                f"- {b['name']} (id {b['id']}, changed {b['updatedAt']}"
+                + (f", folder {b['folder']['name']}" if b["folder"] and chosen is None else "")
+                + ")"
                 + (f": {b['url']}" if "url" in b else "")
                 for b in boards
             ] or ["(no boards)"]
-            text = f"{counted(len(boards), 'board')} in the workspace:\n" + "\n".join(lines)
+            if chosen is None:
+                where = "in the workspace"
+            elif chosen["id"] is None:
+                where = "in no folder"
+            else:
+                where = f'in the folder "{chosen["name"]}"'
+            text = f"{counted(len(boards), 'board')} {where}:\n" + "\n".join(lines)
+            if all_folders and chosen is None:
+                text += "\nFolders: " + ", ".join(
+                    f"{f['name']} ({counted(f['boards'], 'board')})" for f in all_folders
+                )
             if any("url" not in b for b in boards):
                 text += "\n" + NO_LINKS
-            return tool_result(text, {"boards": boards}), []
+            structured: dict[str, Any] = {"boards": boards, "folders": all_folders}
+            if chosen is not None:
+                structured["folder"] = chosen if chosen["id"] is not None else None
+            return tool_result(text, structured), []
 
         return await self.run(ctx, "draw_list_boards", Action.VIEW, None, work)
 
@@ -542,6 +577,84 @@ class BoardTools(Tools):
 
         return await self.run(ctx, "draw_copy_board", Action.EDIT_CONTENT, board_id, work)
 
+    async def move_board(self, ctx: Context, board_id: str, folder: str) -> CallToolResult:
+        async def work(key, board):
+            given = folder.strip() if isinstance(folder, str) else ""
+            clean = _folder_name(given) if given else ""
+
+            def store() -> tuple[dict | None, bool, bool, str]:
+                """The folder the board is in now ({id, name}, None for none), whether it moved,
+                whether the folder was created, and the name of the board."""
+                workspace = key["workspace_id"]
+                with self.sessionmaker() as db:
+                    row = db.get(Board, board[0], with_for_update=True)
+                    if row is None or row.workspace_id != workspace:  # deleted meanwhile
+                        raise Denied("not_found", f"Board {board_id} not found")
+                    target, made = None, False
+                    if clean:
+                        target = _folder_by_id(db, workspace, clean)
+                        if target is None and _is_id(clean):
+                            raise Denied(
+                                "not_found",
+                                f"The workspace has no folder with the id {clean}; give the name "
+                                "of a folder to create one. Nothing changed.",
+                            )
+                        target = target or folders.named(db, workspace, clean)
+                        if target is None:
+                            self.storing()
+                            try:
+                                target = folders.add_folder(db, workspace, clean, None)
+                                made = True
+                            except folders.TooManyFolders:
+                                raise Denied(
+                                    "invalid",
+                                    f"The workspace has {folders.MAX_FOLDERS} folders, the most it "
+                                    "may have; no folder was created and the board was not moved. "
+                                    "Nothing changed.",
+                                ) from None
+                            except folders.FolderExists as exc:  # created at the same moment
+                                target = exc.folder
+                        try:
+                            target = folders.held(db, workspace, target.id)
+                        except folders.FolderMissing:  # deleted meanwhile
+                            raise Denied(
+                                "not_found",
+                                f'The folder "{clean}" was deleted just now; the board was not '
+                                "moved. Nothing changed.",
+                            ) from None
+                    before = folders.move(db, row, target)
+                    now = folders.folder_ref(target)
+                    was = None if before is False else folders.folder_ref(before)
+                    name, ref = row.name, events.ref(row.id, row.name)
+                    if made or before is not False:
+                        self.storing()
+                        db.commit()
+                actor = self._actor(key)
+                if made:
+                    folders.created_ref(self.app, actor, workspace, now)
+                if before is not False:
+                    folders.moved(self.app, actor, workspace, ref, now, was)
+                return now, before is not False, made, name
+
+            target, changed, made, name = await run_in_threadpool(store)
+            where = "no folder" if target is None else f'the folder "{target["name"]}"'
+            if not changed:
+                text = f'Board "{name}" is in {where} already; nothing changed.'
+            else:
+                text = f'Board "{name}" moved into {where}'
+                text += " (created now)." if made else "."
+            url = self.link(board[0])
+            text += " " + _where("the board", name, url)
+            structured = {
+                "id": str(board[0]),
+                "name": name,
+                "folder": None if target is None else {**target, "created": made},
+                "changed": changed,
+            } | _url(url)
+            return tool_result(text, structured), [], (board[0], name)
+
+        return await self.run(ctx, "draw_move_board", Action.EDIT_CONTENT, board_id, work)
+
     async def upload_image(
         self, ctx: Context, board_id: str, data: str, mime_type: str | None
     ) -> CallToolResult:
@@ -666,6 +779,55 @@ def _where(what: str, name: str, url: str | None) -> str:
 def _url(url: str | None) -> dict[str, str]:
     """The field url of a structured answer: only with an address, never null or empty."""
     return {} if url is None else {"url": url}
+
+
+def _chosen_folder(found: list[Folder], wanted: str) -> dict:
+    """The folder that the argument folder of draw_list_boards names, by its ID or its name
+    (regardless of case): {id, name}; {id: None, name: None} for "" (the boards in no folder).
+    Unknown: not found."""
+    wanted = wanted.strip()
+    if not wanted:
+        return {"id": None, "name": None}
+    for f in found:
+        if str(f.id) == wanted.lower():
+            return {"id": str(f.id), "name": f.name}
+    for f in found:
+        if f.name.casefold() == wanted.casefold():
+            return {"id": str(f.id), "name": f.name}
+    names = ", ".join(f'"{f.name}"' for f in found) or "none"
+    raise Denied(
+        "not_found",
+        f'The workspace has no folder "{wanted}" (its folders: {names}). Give "" for the boards '
+        "in no folder.",
+    )
+
+
+def _is_id(given: str) -> bool:
+    """Whether `given` is written as an ID (a UUID) rather than as a name."""
+    try:
+        uuid.UUID(given)
+    except ValueError:
+        return False
+    return True
+
+
+def _folder_by_id(db: DbSession, workspace_id: uuid.UUID, given: str) -> Folder | None:
+    """The folder of the workspace whose ID is `given`, if `given` is one."""
+    try:
+        folder_id = uuid.UUID(given)
+    except ValueError:
+        return None
+    found = db.get(Folder, folder_id)
+    return found if found is not None and found.workspace_id == workspace_id else None
+
+
+def _folder_name(name: str) -> str:
+    """The name of a folder by the rules of board names (_board_name), with the refusal in words
+    about a folder."""
+    try:
+        return _board_name(name)
+    except Denied as exc:
+        raise Denied(exc.result, exc.message.replace("a board", "a folder")) from None
 
 
 def _board_name(name: str) -> str:
@@ -895,15 +1057,27 @@ def add_tools(server, tools: BoardTools) -> None:
 
     @server.tool(
         name="draw_list_boards",
-        description="List the boards of the workspace the access key is bound to. Returns for "
-        "every board its id, name, time of the last change (updatedAt, ISO 8601), and address in "
-        "the browser (url), sorted by name, as text and as structured content {boards: [{id, name, "
-        "updatedAt, url}]}. " + URL_FIELD + " Use an id as board_id of the other tools.",
+        description="List the boards of the workspace the access key is bound to, or those of one "
+        "folder (folder). Returns for every board its id, name, time of the last change "
+        "(updatedAt, ISO 8601), its folder ({id, name}, or null for none), and address in the "
+        "browser (url), sorted by name, and the folders of the workspace with their number of "
+        "boards, as text and as structured content {boards: [{id, name, updatedAt, folder, url}], "
+        "folders: [{id, name, boards}]}; with folder also folder, the folder listed (null for "
+        "no folder). " + URL_FIELD + " Use an id as board_id of the other tools.",
         annotations=read_only,
         structured_output=False,
     )
-    async def list_boards(ctx: Context) -> CallToolResult:
-        return await tools.list_boards(ctx)
+    async def list_boards(
+        ctx: Context,
+        folder: Annotated[
+            str | None,
+            Field(
+                description="Only the boards of this folder, by its name (regardless of case) or "
+                'its id; "" for the boards in no folder. Without it: every board.'
+            ),
+        ] = None,
+    ) -> CallToolResult:
+        return await tools.list_boards(ctx, folder)
 
     @server.tool(
         name="draw_read_board",
@@ -1105,6 +1279,38 @@ def add_tools(server, tools: BoardTools) -> None:
         ctx: Context,
     ) -> CallToolResult:
         return await tools.copy_board(ctx, board_id, name)
+
+    @server.tool(
+        name="draw_move_board",
+        description="Move a board into a folder of its workspace, by the name of the folder "
+        "(regardless of case) or its id; a folder that does not exist yet is created with that "
+        'name (one level, no folders in folders). folder "" takes the board out of its folder. '
+        "A board is in at most one folder; the board itself does not change. Returns as text and "
+        "as structured content {id, name, folder: {id, name, created} or null, changed, url}; "
+        "changed is false if the board was in that folder already. "
+        + URL_FIELD
+        + " "
+        + TELL_LINK
+        + " Fails if the board does not exist in the workspace of the access key. Needs an access "
+        "key with the editor role.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=True
+        ),
+        structured_output=False,
+    )
+    async def move_board(
+        board_id: BoardId,
+        folder: Annotated[
+            str,
+            Field(
+                description="The folder: its name (1 to 100 characters, one line) or its id; "
+                '"" for no folder. A missing folder is created by its name; an unknown id is '
+                "refused."
+            ),
+        ],
+        ctx: Context,
+    ) -> CallToolResult:
+        return await tools.move_board(ctx, board_id, folder)
 
     @server.tool(
         name="draw_upload_image",

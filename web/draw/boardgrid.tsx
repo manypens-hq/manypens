@@ -1,26 +1,45 @@
 // The boards of a workspace as cards with a preview, or as compact rows; each with the time of its last change and a
-// "···" menu: Export for everyone who sees the board, Rename and Copy for those who may change it, Delete for owners.
-import { useEffect, useRef, useState } from "react";
+// "···" menu: Export for everyone who sees the board, Rename, Copy, and Move to folder for those who may change it,
+// Delete for owners. Those who may change a board can also drag its card onto a folder (folders.tsx).
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Icon, Menu, type MenuEntry } from "@manypens/shell";
 import type { Nav } from "./App";
 import { boardTime, boardWhen, type BoardItem, type BoardView } from "./boardlist";
 import { t, type DrawTextKey } from "./i18n";
 import { loadPreview, nextTry, type Preview, type PreviewState } from "./preview";
 import type { Role } from "./workspaces";
+import { BOARD_DRAG } from "./folders";
 
-export type BoardAction = "rename" | "copy" | "export" | "delete";
+export type BoardAction = "rename" | "copy" | "move" | "export" | "delete";
 
 /** The entries of the menu of a board for a role: viewers export (as in the editor, everyone who sees a board may),
- * editors also rename and copy, owners also delete. */
+ * editors also rename, copy, and move it into a folder, owners also delete. */
 export function boardActions(role: Role): BoardAction[] {
-  return role === "owner" ? ["rename", "copy", "export", "delete"] : role === "editor" ? ["rename", "copy", "export"] : ["export"];
+  return role === "owner"
+    ? ["rename", "copy", "move", "export", "delete"]
+    : role === "editor"
+      ? ["rename", "copy", "move", "export"]
+      : ["export"];
 }
 
 const ACTION_LABEL: Record<Exclude<BoardAction, "delete">, DrawTextKey> = {
   rename: "boards.rename",
   copy: "boards.copy",
+  move: "boards.move",
   export: "boards.export",
 };
+
+/** What makes a card or row draggable onto a folder, for those who may move the board. */
+function dragProps(board: BoardItem, role: Role) {
+  if (role === "viewer") return {};
+  return {
+    draggable: true,
+    onDragStart: (e: DragEvent) => {
+      e.dataTransfer.setData(BOARD_DRAG, board.id);
+      e.dataTransfer.effectAllowed = "move";
+    },
+  };
+}
 
 const STATE_TEXT: Record<PreviewState, DrawTextKey> = {
   drawing: "boards.previewDrawing",
@@ -143,7 +162,7 @@ export function BoardList(props: {
     return (
       <ul className="board-rows" data-testid="board-list" data-view="list">
         {props.boards.map((b) => (
-          <li key={b.id} className="board-row" data-testid="board-row">
+          <li key={b.id} className="board-row" data-testid="board-row" {...dragProps(b, props.role)}>
             <Icon name="shapes" className="row-icon" />
             <BoardLink board={b} nav={props.nav} />
             <span className="board-when" title={boardTime(b)} data-testid="board-when">{boardWhen(b, now)}</span>
@@ -156,7 +175,7 @@ export function BoardList(props: {
   return (
     <ul className="board-cards" data-testid="board-list" data-view="grid">
       {props.boards.map((b) => (
-        <li key={b.id} className="board-card" data-testid="board-row">
+        <li key={b.id} className="board-card" data-testid="board-row" {...dragProps(b, props.role)}>
           <BoardPreview boardId={b.id} updatedAt={b.updatedAt} />
           <div className="board-card-foot">
             <span className="board-card-text">

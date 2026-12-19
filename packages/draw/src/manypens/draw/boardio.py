@@ -57,7 +57,7 @@ from manypens.core.permissions import Action, Forbidden, NotFound, check_workspa
 from manypens.core.quotas import Limit, exceeded
 from manypens.core.workspaces import NAME_MAX, Me, checked_name, workspace_role
 
-from . import images, mcp_jobs
+from . import folders, images, mcp_jobs
 from .boards import (
     TooManyBoards,
     board_created,
@@ -1145,11 +1145,14 @@ class NewBoard:
         except TooManyBoards as exc:
             raise too_many_boards(exc.limit) from None
         board = self.board
+        # The folder the import was started in, if it still exists; otherwise no folder
+        board.folder_id = folders.still_held(db, board.workspace_id, board.folder_id)
         db.execute(
             insert(Board).values(
                 id=board.id,
                 workspace_id=board.workspace_id,
                 name=board.name,
+                folder_id=board.folder_id,
                 created_by=board.created_by,
                 created_at=board.created_at,
                 updated_at=board.updated_at,
@@ -1253,9 +1256,12 @@ async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     dependencies=[Depends(require_csrf)],
 )
 async def import_new_board(
-    workspace_id: uuid.UUID, request: Request, db: Db, me: Me
+    workspace_id: uuid.UUID, request: Request, db: Db, me: Me, folder: uuid.UUID | None = None
 ) -> JSONResponse:
-    """A file as a new board; the name comes from the file. On an error no board is created. Within
+    """A file as a new board, in the folder `folder` (a query parameter) if given: 404
+    folder_not_found for a folder that is not one of the workspace; a folder deleted while the file
+    is read leaves the board in no folder. The name comes from the file. On an error no board is
+    created. Within
     the quota draw.boards (409 too_many_boards): checked before the file is read, and again when the
     board is created, under the lock of the workspace (manypens.draw.boards.make_room), in the
     transaction that stores the elements.
@@ -1269,11 +1275,13 @@ async def import_new_board(
     longer names) with 422 import_invalid at $.name (too_long): it is not shortened behind the back
     of whoever imports it."""
     boards: list[Limit] = []
-    board = Board(id=uuid.uuid4(), workspace_id=workspace_id, created_by=me.id)
+    board = Board(id=uuid.uuid4(), workspace_id=workspace_id, created_by=me.id, folder_id=folder)
     commitment = Commitment(lambda ids: {**board_json(board), **imported(ids)})
 
     def check() -> tuple[Limit, Limit]:
         workspace_role(db, me, workspace_id, Action.EDIT_CONTENT)
+        if folder is not None and not folders.exists(db, workspace_id, folder):
+            raise error(404, "folder_not_found")
         boards.append(boards_limit(request.app, workspace_id, me.id))
         try:
             check_room(db, workspace_id, boards[0])

@@ -93,3 +93,18 @@ describe("A copy of a board above a limit of imports", () => {
     expect(errorMessage(new ApiError(422, "copy_too_large", detail))).toBe(IMPORTS);
   });
 });
+
+describe("Folders", () => {
+  it("names the limit of folders and the other refusals, in English and in German", () => {
+    const full = new ApiError(409, "too_many_folders", { code: "too_many_folders", limit: 200 });
+    expect(errorMessage(full)).toBe(dictionaries.en["error.too_many_folders"].replace("{limit}", "200"));
+    expect(errorMessage(new ApiError(409, "folder_exists", { code: "folder_exists", folderId: "f" }))).toBe(
+      dictionaries.en["error.folder_exists"],
+    );
+    expect(errorMessage(new ApiError(404, "folder_not_found", { code: "folder_not_found" }))).toBe(
+      dictionaries.en["error.folder_not_found"],
+    );
+    setLanguage("de");
+    expect(errorMessage(full)).toBe(dictionaries.de["error.too_many_folders"].replace("{limit}", "200"));
+  });
+});

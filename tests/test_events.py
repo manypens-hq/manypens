@@ -35,7 +35,7 @@ from manypens.core.events import Bus, Event, EventSink, EventType
 from manypens.core.models import Account, Membership, PasswordReset, Workspace
 from manypens.core.registry import ExtensionError, Parts, Tool
 from manypens.draw.events import EVENT_TYPES as DRAW_EVENTS
-from manypens.draw.models import Board, BoardImage
+from manypens.draw.models import Board, BoardImage, Folder
 from manypens.main import create_app
 from manypens.projects.events import EVENT_TYPES as PROJECTS_EVENTS
 
@@ -131,6 +131,11 @@ def every_event(app: FastAPI, one_by_one: bool = False) -> dict[str, Any]:
     assert r.status_code == 200
     board = ada.post(f"/api/workspaces/{ws}/boards", json={"name": "Draft"}).json()["id"]
     assert ada.patch(f"/api/boards/{board}", json={"name": "Plan"}).status_code == 200
+    folder = ada.post(f"/api/workspaces/{ws}/folders", json={"name": "Drafts"}).json()["id"]
+    assert ada.patch(f"/api/folders/{folder}", json={"name": "Plans"}).status_code == 200
+    r = ada.put(f"/api/boards/{board}/folder", json={"folderId": folder})
+    assert r.status_code == 200, r.text
+    assert ada.delete(f"/api/folders/{folder}").status_code == 200
     doc = {"format": "manypens-board/v1", "name": "Imported", "elements": []}
     imported = ada.post(f"/api/workspaces/{ws}/boards/import", json=doc)
     assert imported.status_code == 201, imported.text
@@ -441,6 +446,14 @@ class Committed(EventSink):
             elif event.name == "draw.board.renamed":
                 board = db.get(Board, uuid.UUID(data["board"]["id"]))
                 stored = board is not None and board.name == data["board"]["name"]
+            elif event.name in ("draw.folder.created", "draw.folder.renamed"):
+                folder = db.get(Folder, uuid.UUID(data["folder"]["id"]))
+                stored = folder is not None and folder.name == data["folder"]["name"]
+            elif event.name == "draw.folder.deleted":
+                stored = db.get(Folder, uuid.UUID(data["folder"]["id"])) is None
+            elif event.name == "draw.board.moved":
+                board = db.get(Board, uuid.UUID(data["board"]["id"]))
+                stored = board is not None and board.folder_id == uuid.UUID(data["folder"]["id"])
             elif event.name == "draw.image.uploaded":
                 key = (uuid.UUID(data["board_id"]), data["image"]["id"])
                 stored = db.get(BoardImage, key) is not None
@@ -466,6 +479,10 @@ def test_an_event_goes_out_after_the_change_is_committed(app: FastAPI) -> None:
         "draw.board.created",
         "draw.board.renamed",
         "draw.board.deleted",
+        "draw.board.moved",
+        "draw.folder.created",
+        "draw.folder.renamed",
+        "draw.folder.deleted",
         "draw.image.uploaded",
     }
     assert [name for name, stored in committed.seen if not stored] == []

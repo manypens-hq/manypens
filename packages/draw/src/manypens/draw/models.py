@@ -1,5 +1,5 @@
-"""Data model of the whiteboard: boards and their content, images, read links, and previews. Like
-every table of a tool, its tables start with the name of the tool (draw_)."""
+"""Data model of the whiteboard: boards and their content, folders of boards, images, read links,
+and previews. Like every table of a tool, its tables start with the name of the tool (draw_)."""
 
 import uuid
 from datetime import datetime
@@ -11,6 +11,27 @@ from manypens.core.db import Base
 from manypens.core.models import ROW_ID, UTCDateTime, utcnow
 
 
+class Folder(Base):
+    """A folder of boards in a workspace: one level, no folder in a folder. A board is in at most
+    one folder (Board.folder_id); deleting a folder keeps its boards, which are then in none (ON
+    DELETE SET NULL). Its name follows the rule of board names and is unique in the workspace,
+    regardless of case (manypens.draw.folders)."""
+
+    __tablename__ = "draw_folders"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+
+
 class Board(Base):
     __tablename__ = "draw_boards"
 
@@ -19,6 +40,10 @@ class Board(Base):
         ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(100))
+    # The folder the board is in; None: in none
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("draw_folders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )

@@ -363,7 +363,7 @@ def test_a_board_is_exported_as_json_from_its_menu(browser: Browser, fresh_insta
     """The menu of a board exports it as a JSON file without opening it, under the name the editor gives the file;
     a viewer, who changes nothing, gets a menu with the export alone."""
     setup = create_board(fresh_instance, ("Anna", "Carla"), roles={"Carla": "viewer"})
-    for name, entries in (("Anna", ["rename", "copy", "export", "delete"]), ("Carla", ["export"])):
+    for name, entries in (("Anna", ["rename", "copy", "move", "export", "delete"]), ("Carla", ["export"])):
         page = open_workspace(browser, setup, name)
         page.route(PREVIEW, all_empty)
         page.goto(f"{setup.url}/draw/w/{setup.workspace_id}")

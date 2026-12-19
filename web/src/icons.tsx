@@ -47,6 +47,7 @@ const PATHS = {
   menu: ["M4.5 7h15", "M4.5 12h15", "M4.5 17h15"],
   // The boards as cards, and a file to upload (import)
   layoutGrid: [rect(4, 4, 7, 7, 1.5), rect(13, 4, 7, 7, 1.5), rect(13, 13, 7, 7, 1.5), rect(4, 13, 7, 7, 1.5)],
+  folder: ["M3.5 7.5a2 2 0 0 1 2-2h3.8a2 2 0 0 1 1.6.8l1.2 1.7h6.4a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"],
   fileUp: ["M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5Z", "M14 3.5v5h5", "M12 17.5v-6", "m9.5 14 2.5-2.5 2.5 2.5"],
   list: ["M9 7h11", "M9 12h11", "M9 17h11", "M4.5 7h.01", "M4.5 12h.01", "M4.5 17h.01"],
   // The side bar folded and unfolded: a frame with a narrow column on the left

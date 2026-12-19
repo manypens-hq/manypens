@@ -34,7 +34,7 @@ CHAINS = {
              "api_keys", "agent_actions", "admin_actions", "api_oauth_clients", "api_oauth_requests", "api_oauth_codes",
              "api_oauth_tokens", "agents", "agent_instructions", "agent_keys", "agent_sessions"},
     "draw": {"draw_boards", "draw_board_updates", "draw_images", "draw_board_images", "draw_read_links",
-             "draw_board_previews"},
+             "draw_board_previews", "draw_folders"},
     "projects": {"projects_access", "projects_answers", "projects_context_changes", "projects_counters",
                  "projects_imports", "projects_messages", "projects_missions", "projects_pickups",
                  "projects_plan_changes", "projects_projects", "projects_questions", "projects_releases",
@@ -112,7 +112,7 @@ def test_alembic_check_finds_no_difference_after_upgrade(engine, chain):
 
 
 def test_every_chain_has_its_own_start_migration_and_version_table(engine):
-    assert versions(engine) == {"core": ["core_0004"], "draw": ["draw_0002"], "projects": ["projects_0015"]}
+    assert versions(engine) == {"core": ["core_0004"], "draw": ["draw_0003"], "projects": ["projects_0015"]}
 
 
 def test_downgrade_removes_every_table_and_upgrade_restores_them(engine):

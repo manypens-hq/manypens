@@ -1,9 +1,9 @@
 """The address of a board in the answers of the MCP tools of Draw:
 
-- draw_create_board, draw_copy_board, draw_rename_board, draw_list_boards, draw_read_board,
-  draw_create_elements, and draw_update_elements answer with the address of the page of the
-  board in the browser (`url`, and a sentence in the text): the configured base URL without a
-  trailing slash, the path of the whiteboard, and the page of the board, /draw/b/<id>
+- draw_create_board, draw_copy_board, draw_rename_board, draw_move_board, draw_list_boards,
+  draw_read_board, draw_create_elements, and draw_update_elements answer with the address of the
+  page of the board in the browser (`url`, and a sentence in the text): the configured base URL
+  without a trailing slash, the path of the whiteboard, and the page of the board, /draw/b/<id>
   (tests/e2e/test_mcp_board_link.py opens it in the browser); draw_delete_elements and
   draw_render_png do not;
 - the address is that of the page for signed-in members: no answer holds a read link or its
@@ -64,6 +64,7 @@ LINKED_TOOLS = (
     "draw_create_board",
     "draw_copy_board",
     "draw_rename_board",
+    "draw_move_board",
     "draw_list_boards",
     "draw_read_board",
     "draw_create_elements",
@@ -142,6 +143,7 @@ class Site:
         call("draw_update_elements", {"board_id": board, "elements": change})
         call("draw_rename_board", {"board_id": board, "name": "Roadmap"})
         call("draw_copy_board", {"board_id": board, "name": "Roadmap copy"})
+        call("draw_move_board", {"board_id": board, "folder": "Plans"})
         call("draw_list_boards")
         call("draw_read_board", {"board_id": board})
         call("draw_render_png", {"board_id": board})
@@ -241,11 +243,18 @@ def check_links(answers: dict[str, tuple[str, dict]], base: str) -> None:
     assert (data["id"], data["name"], data["url"]) == (copy, "Roadmap copy", copy_link)
     assert data["source"] == {"id": board, "name": "Roadmap"}  # the original has no url here
     assert text.endswith(f"The copy in the browser: {copy_link}"), text
+    text, data = answers["draw_move_board"]
+    assert (data["id"], data["name"], data["url"]) == (board, "Roadmap", link)
+    assert text.endswith(f"The board in the browser: {link}"), text
     text, data = answers["draw_list_boards"]
     listed = {b["id"]: b for b in data["boards"]}
     assert (listed[board]["url"], listed[copy]["url"]) == (link, copy_link)
-    assert {frozenset(b) for b in data["boards"]} == {frozenset({"id", "name", "updatedAt", "url"})}
-    assert f"- Roadmap (id {board}, changed {listed[board]['updatedAt']}): {link}" in text
+    fields = frozenset({"id", "name", "updatedAt", "folder", "url"})
+    assert {frozenset(b) for b in data["boards"]} == {fields}
+    assert (
+        f"- Roadmap (id {board}, changed {listed[board]['updatedAt']}, folder Plans): {link}"
+        in text
+    )
     assert f"- Roadmap copy (id {copy}, changed {listed[copy]['updatedAt']}): {copy_link}" in text
     assert "base_url" not in text
     text, data = answers["draw_read_board"]
@@ -301,8 +310,12 @@ def check_no_links(answers: dict[str, tuple[str, dict]]) -> None:
         f'There is no link to the copy: {NO_LINK}. People find it by its name "Roadmap copy"'
         in text
     )
+    text, data = answers["draw_move_board"]
+    assert "url" not in data
+    assert f'There is no link to the board: {NO_LINK}. People find it by its name "Roadmap"' in text
     text, data = answers["draw_list_boards"]
-    assert {frozenset(b) for b in data["boards"]} == {frozenset({"id", "name", "updatedAt"})}
+    fields = frozenset({"id", "name", "updatedAt", "folder"})
+    assert {frozenset(b) for b in data["boards"]} == {fields}
     assert text.count(NO_LINK) == 1  # once for the list, not per board
     assert text.endswith(
         f"There are no links to the boards: {NO_LINK}. People find a board by its name in the "
@@ -354,7 +367,7 @@ def test_without_a_base_url_no_board_tool_answers_with_an_address(
 
 def test_an_empty_list_of_boards_needs_no_note(make_site: Callable[..., Site]) -> None:
     text, data = make_site().call("draw_list_boards")
-    assert data == {"boards": []}
+    assert data == {"boards": [], "folders": []}
     assert text == "0 boards in the workspace:\n(no boards)"
 
 
@@ -469,7 +482,8 @@ def test_the_descriptions_name_the_address_and_when_it_is_there() -> None:
         "draw_create_board": "{id, name, url}",
         "draw_rename_board": "{id, name, changed, url}",
         "draw_copy_board": "elements, images, skipped, url}",
-        "draw_list_boards": "{boards: [{id, name, updatedAt, url}]}",
+        "draw_move_board": "changed, url}",
+        "draw_list_boards": "{boards: [{id, name, updatedAt, folder, url}]",
         "draw_read_board": "summary, url}",
         "draw_create_elements": "hints, url}",
         "draw_update_elements": "(only if there are any), url}",
