@@ -114,8 +114,11 @@ def create_workspace(body: NameIn, db: Db, me: Me) -> dict:
 
 
 @router.patch("/workspaces/{workspace_id}", dependencies=[Depends(require_csrf)])
-async def rename_workspace(workspace_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: Me) -> dict:
-    """Give the workspace a new name; owners only. The event is reported only when the name changed."""
+async def rename_workspace(
+    workspace_id: uuid.UUID, body: NameIn, request: Request, db: Db, me: Me
+) -> dict:
+    """Give the workspace a new name; owners only. The event comes only when the name changed."""
+
     def store() -> tuple[str, str, Role]:
         role = workspace_role(db, me, workspace_id, Action.MANAGE)
         ws = db.get(Workspace, workspace_id)
@@ -127,8 +130,11 @@ async def rename_workspace(workspace_id: uuid.UUID, body: NameIn, request: Reque
     before, name, role = await run_in_threadpool(store)
     if name != before:
         await request.app.state.events.emitter("core").publish(
-            events.WORKSPACE_RENAMED, actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
-            workspace=events.ref(workspace_id, name), name_before=before)
+            events.WORKSPACE_RENAMED,
+            actor=events.actor(ACTOR_ACCOUNT, me.id, me.name),
+            workspace=events.ref(workspace_id, name),
+            name_before=before,
+        )
     return {"id": str(workspace_id), "name": name, "role": role}
 
 
