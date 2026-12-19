@@ -1,4 +1,4 @@
-// Saving a board as a file: the JSON export of the server (manypens-board/v1), from the editor and from the menu of a
+// Saving a board as a file: the JSON export of the server (manypens-board/v1, or v2 with label colors), from the editor and from the menu of a
 // board on the boards page, and the download of any file the browser made.
 import { apiWithHeaders } from "@manypens/shell";
 import { clampText } from "./board/limits";

@@ -3,7 +3,7 @@
 The MCP tool draw_get_guide and the MCP prompt draw_guide return GUIDE (`guide()`, one text for
 both): agents call tools by themselves, while an MCP client offers prompts to the person who uses
 it. The instructions of the MCP server carry SHORT, which points to the tool. Both stay within what
-the manypens-board/v1 format and the MCP tools can do: bound arrows, labels of shapes, font sizes 8
+the manypens-board format and the MCP tools can do: bound arrows, labels of shapes, font sizes 8
 to 200 (20 by default), the colors of the editor, and draw_render_png to look at the result. Every
 JSON object in GUIDE uses the field names of the format at their place (colors in `style`), and
 its example is one draw_create_elements call as it stands (both tested).

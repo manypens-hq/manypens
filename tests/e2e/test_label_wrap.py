@@ -84,10 +84,17 @@ def test_the_editor_wraps_labels_into_the_lines_of_the_server(browser: Browser, 
 
 def test_editing_a_long_label_grows_the_shape_and_the_style_panel_sets_its_text_color(browser: Browser, fresh_instance):
     rect = shape("rectangle", 200, 200, 200, 60, 1)
+    # An arrow from the bottom of the shape down to the left: its start follows the shape when it grows
+    arrow = {
+        **shape("arrow", 160, 270, 140, 160, 2),
+        "points": [[140, 0], [0, 160]],
+        "startBinding": {"elementId": rect["id"], "anchor": [0.5, 1]},
+        "endBinding": None,
+    }
     setup = create_board(fresh_instance, ("Anna",))
     c = setup.client()
     try:
-        write_elements(c, setup.board_id, [rect])
+        write_elements(c, setup.board_id, [rect, arrow])
     finally:
         c.close()
     page = open_board(browser, setup)
@@ -109,6 +116,12 @@ def test_editing_a_long_label_grows_the_shape_and_the_style_panel_sets_its_text_
     stored = els[rect["id"]]
     assert stored["label"] == {"text": text, "fontSize": 20}  # the text stays as typed
     assert (stored["y"], stored["width"], stored["height"]) == (200, 200, height)  # grown downward
+    moved = els[arrow["id"]]
+    start = (moved["x"] + moved["points"][0][0], moved["y"] + moved["points"][0][1])
+    end = (moved["x"] + moved["points"][-1][0], moved["y"] + moved["points"][-1][1])
+    assert start[1] >= 200 + height  # below the grown shape
+    assert start[1] < 200 + height + 20
+    assert end == pytest.approx((160, 430), abs=0.01)  # the free end stays
 
     # Text color: the style panel of the selected shape; the stroke color is no color of its own
     page.mouse.click(*at(300, 200 + height / 2))

@@ -1335,13 +1335,14 @@ export function Editor(props: {
       const label = blank ? undefined : { text: value, fontSize: LABEL_FONT_SIZE, ...(el?.label?.color ? { color: el.label.color } : {}) };
       transact(() => {
         applyPatch(doc, id, { label });
-        // A shape grows downward when its wrapped label needs more height than it has (it never shrinks); bound arrows follow
+        // A shape grows downward when its wrapped label needs more height than it has, at most to the largest size (it
+        // never shrinks); bound arrows follow
         if (!el || !label || labelWrapWidth(el.type, el.width, el.height, LABEL_FONT_SIZE, 1) === null) return;
         const lines = wrapLabel(value, el.type, el.width, el.height, LABEL_FONT_SIZE, lineWidths);
         const widest = Math.max(...lineWidths(lines, LABEL_FONT_SIZE));
         const needed = labelShapeHeight(el.type, el.width, lines.length, LABEL_FONT_SIZE, widest);
-        const height = needed === null ? 0 : Math.ceil(needed);
-        if (height > el.height && height <= LIMITS.size.max) {
+        const height = needed === null ? 0 : Math.min(Math.ceil(needed), LIMITS.size.max);
+        if (height > el.height) {
           applyPatch(doc, id, { height });
           followInDoc([id]);
         }

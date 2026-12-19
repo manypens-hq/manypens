@@ -197,8 +197,9 @@ of its shape, 8 units from its edge, and never narrower than the font size.
 In a rectangle every line has its full width less 16 units. In an ellipse and
 a diamond the lines (each 1.25 font sizes high, centered together) are as wide
 as the shape at the top and the bottom of all of them, less 16 units: the more
-lines, the narrower each of them. A word wider than that breaks
-between its letters. The line breaks of the text stay. Wrapping is how the
+lines, the narrower each of them. A word wider than that breaks between its
+characters (a letter with its accents, a flag, or an emoji stays whole). The
+line breaks of the text stay. Wrapping is how the
 label is drawn, not part of the file: `text` keeps the line breaks it was
 written with. Drawing never changes the size of a shape: text that needs
 more height than the shape has reaches over its top and bottom. The editor

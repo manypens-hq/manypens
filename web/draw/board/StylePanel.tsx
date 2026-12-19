@@ -117,7 +117,7 @@ export function StylePanel(props: {
   const hasDash = types.some((ty) => HAS_DASH.includes(ty));
   // A label without a color of its own is drawn in the stroke color: that is its text color here
   const labeled = elements.filter((e) => e.label?.text);
-  const ownTextColor = labeled.length && labeled.every((e) => (e.label!.color ?? e.style.strokeColor) === (labeled[0].label!.color ?? labeled[0].style.strokeColor))
+  const ownTextColor = labeled.length > 0 && labeled.every((e) => (e.label!.color ?? e.style.strokeColor) === (labeled[0].label!.color ?? labeled[0].style.strokeColor))
     ? (labeled[0].label!.color ?? labeled[0].style.strokeColor)
     : undefined;
 

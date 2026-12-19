@@ -53,7 +53,7 @@ INSTRUCTIONS = (
 the access key is bound to. A key with the viewer role can read (draw_list_boards, draw_read_board,
 draw_render_png, draw_get_guide) but not change.
 Coordinates are in board units (1 unit = 1 px at 100% zoom); x grows to the right, y grows downward.
-Elements use the manypens-board/v1 format (see draw_read_board). To create an element, give its type
+Elements use the manypens-board format (see draw_read_board). To create an element, give its type
 and what the type needs: x, y, width, height for rectangle, ellipse, diamond, and image (an image
 also imageId); x, y, and text for text; points for line, arrow, and freehand (an arrow bound at both
 ends needs none). draw_create_elements has the details. Other missing fields get the defaults of the
@@ -792,7 +792,7 @@ ElementList = Annotated[
     list[dict[str, Any]],
     Field(
         description=(
-            "Elements in the manypens-board/v1 format, at least one. Required: type "
+            "Elements in the manypens-board format, at least one. Required: type "
             "(rectangle, ellipse, diamond, line, "
             "arrow, freehand, text, image) and, depending on the type, x, y, width, height, "
             "or points, or text. points are "
@@ -910,8 +910,9 @@ def add_tools(server, tools: BoardTools) -> None:
         description="Read a board. Returns a short description as text (number of elements per "
         "type, texts of labeled shapes, text elements, and labeled arrows, arrow connections "
         "between shapes; truncated for large boards), followed by the complete board as "
-        "manypens-board/v1 JSON. Structured content: {board: {format, name, elements}, images: "
-        "{imageId: {mimeType, width, height, elementIds}}, summary, url}. "
+        "manypens-board JSON (v1, or v2 once a label has a color). Structured content: "
+        "{board: {format, name, elements}, images: {imageId: {mimeType, width, height, "
+        "elementIds}}, summary, url}. "
         + URL_FIELD
         + " Images are given as references, not as data: to see one, render its image elements "
         "(elementIds) with draw_render_png and element_ids. Fails if the board does not exist in "

@@ -108,6 +108,6 @@ def describe(board_name: str, elements: list[dict]) -> str:
     if truncated:
         out.append(
             f"Note: this description is truncated (at most {MAX_ITEMS} entries per list and "
-            f"{MAX_CHARS} characters); the data in the manypens-board/v1 format is complete."
+            f"{MAX_CHARS} characters); the data in the manypens-board format is complete."
         )
     return "\n".join(out)

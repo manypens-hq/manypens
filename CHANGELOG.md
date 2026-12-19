@@ -164,12 +164,11 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   their body themselves, after the session and the CSRF token are checked,
   with a limit of their own that holds the longest texts their fields allow.
   The focus ring of the checkboxes in the backlog is drawn in Firefox as well.
-
 - Draw: **labels wrap inside their shape.** The label of a rectangle, an
   ellipse, or a diamond wraps at spaces to the inside of its shape (in an
   ellipse and a diamond the more lines, the narrower each, so that they stay
-  inside the outline), a word wider than that between its letters, in the editor, in its SVG and PNG
-  export, and in the PNG images of the server alike; its own line breaks stay,
+  inside the outline), a word wider than that between its characters, in the
+  editor, in its SVG and PNG export, and in the PNG images of the server alike; its own line breaks stay,
   and the stored text does not change. Boards with long labels look different:
   their lines no longer run over the edge of the shape. When a person finishes
   editing a label that needs more height than its shape has, the shape grows
