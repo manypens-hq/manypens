@@ -299,6 +299,8 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   useTitle(ws?.name);
   // Editors import by dropping files anywhere on the page; the latest workspace and state are used at the drop
   const dropped = useRef<(files: File[]) => void>(() => {});
+  // Whether files are being sent: one import at a time, from the button or from a drop
+  const sending = useRef(false);
   const dragging = useFileDrop(ws !== null && canEdit(ws.role), (files) => dropped.current(files));
   const { setWorkspace } = props;
   useEffect(() => {
@@ -332,14 +334,17 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   };
   // One file, chosen with the button or dropped alone: the new board opens
   const importOne = async (file: File) => {
+    if (sending.current) return;
+    sending.current = true;
     clearMessages();
     const answer = await importBoard(ws.id, file);
+    sending.current = false;
     if ("boardId" in answer) props.nav(`/b/${answer.boardId}`);
     else setError(answer.failure);
   };
   // Several files: one after another, the page stays and lists the result of each file
   dropped.current = (files: File[]) => {
-    if (importing || dialog !== null) return;
+    if (sending.current || dialog !== null) return;
     const plan = dropPlan(files);
     if (plan === "single") {
       void importOne(files[0]);
@@ -351,8 +356,10 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
       return;
     }
     const total = files.filter(isJsonFile).length;
+    sending.current = true;
     setImporting({ sent: 0, total });
     void importFiles(files, (file) => importBoard(ws.id, file), (sent) => setImporting({ sent, total })).then(async (done) => {
+      sending.current = false;
       setImporting(null);
       setResults(done);
       await reload();
@@ -384,6 +391,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
                 accept=".json,application/json"
                 className="visually-hidden"
                 data-testid="import-board-input"
+                disabled={importing !== null}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
@@ -442,7 +450,16 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
       )}
       {reloadFailure}
       <ErrorLine error={error} />
-      <DropStatus notice={notice} importing={importing} results={results} onDismiss={() => setResults(null)} />
+      <DropStatus
+        notice={notice}
+        importing={importing}
+        results={results}
+        onDismiss={() => {
+          setResults(null);
+          // The button that took the focus is gone with the result: the heading of the page takes it, as after a delete
+          heading.current?.focus();
+        }}
+      />
       {ws.boards.length === 0 ? (
         <section className="card">
           <EmptyState text={t("boards.none")} hint={editor ? t("boards.noneHint") : undefined} />

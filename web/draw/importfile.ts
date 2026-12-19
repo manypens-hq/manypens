@@ -43,8 +43,8 @@ export async function importBoard(workspaceId: string, file: Blob): Promise<Impo
 }
 
 /** The id of the board that an import into a workspace created, from the answer of the server: a string that is not
- * empty. Anything else is an answer outside what the server promises; it throws, so that importFile shows the general
- * message instead of leading to a board that does not exist. */
+ * empty. Anything else is an answer outside what the server promises; it throws, so that importFile and importBoard
+ * give the general message instead of leading to a board that does not exist. */
 export function importedBoardId(answer: unknown): string {
   const id = answer !== null && typeof answer === "object" ? (answer as { id?: unknown }).id : undefined;
   if (typeof id !== "string" || id === "") throw new TypeError("The answer of the import names no board.");

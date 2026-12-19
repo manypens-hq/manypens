@@ -1,7 +1,7 @@
 // The members of a workspace: people and agents in one list. Every member sees it; owners change the roles of people,
-// remove them, add people, and rename the workspace, each through a dialog. Removing a member always asks first. A change of the role asks
-// first when it revokes access keys or disconnects apps (memberChangeWarning); the question names what ends. Owners
-// and editors add agents and open the page of an agent, where they change it.
+// remove them, add people, and rename the workspace, each through a dialog. Removing a member always asks first. A
+// change of the role asks first when it revokes access keys or disconnects apps (memberChangeWarning); the question
+// names what ends. Owners and editors add agents and open the page of an agent, where they change it.
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { AGENT_ROLES, agentRoleText, handleFor, type Agent, type AgentRole } from "./agents";

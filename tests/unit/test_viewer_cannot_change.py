@@ -75,6 +75,7 @@ def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna
         ("POST", f"/api/workspaces/{ws}/boards/import", "text", doc),
         ("POST", f"/api/boards/{board}/images", "file", png()),
         ("POST", f"/api/boards/{board}/images/{image_id}/copy", "json", {"sourceBoardId": other_board}),
+        ("PATCH", f"/api/workspaces/{ws}", "json", {"name": "Taken over"}),
         ("POST", f"/api/workspaces/{ws}/members", "json", {"email": "x@example.test", "role": "owner"}),
         ("PATCH", f"/api/workspaces/{ws}/members/{anna_id}", "json", {"role": "viewer"}),
         ("DELETE", f"/api/workspaces/{ws}/members/{anna_id}", None, None),

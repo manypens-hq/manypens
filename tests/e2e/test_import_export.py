@@ -472,6 +472,8 @@ def test_several_dropped_files_are_imported_one_after_another_on_the_page(browse
     # The result stays until it is dismissed
     results.get_by_test_id("drop-dismiss").click()
     expect(page.get_by_test_id("drop-results")).to_have_count(0)
+    # The button is gone with the result: the heading of the page has the focus
+    expect(page.get_by_role("heading", level=1, name="Boards")).to_be_focused()
 
     # Two files: both are imported, the page stays
     drop_files(page, [("a.json", "application/json", example), ("b.json", "application/json", example)])
