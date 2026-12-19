@@ -203,15 +203,16 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(ben.get_by_test_id("member-remove")).to_have_count(0)
     expect(role_of(ben, "Carla")).to_have_count(0)
     ben.goto(ws_url)
-    # As an editor Ben may rename, copy, and export both boards, but delete none
+    # As an editor Ben may rename, copy, move, and export both boards, but delete none
     expect(ben.get_by_test_id("board-menu")).to_have_count(2)
     ben.get_by_test_id("board-menu").first.click()
-    expect(ben.get_by_role("menuitem")).to_have_text(["Rename", "Copy", "Export as JSON"])
+    editing = ["Rename", "Copy", "Move to folder", "Export as JSON"]
+    expect(ben.get_by_role("menuitem")).to_have_text(editing)
     ben.keyboard.press("Escape")
     anna.goto(ws_url)
     workflow = boards(anna).filter(has_text="Workflow")
     workflow.get_by_test_id("board-menu").click()
-    expect(anna.get_by_role("menuitem")).to_have_text(["Rename", "Copy", "Export as JSON", "Delete"])
+    expect(anna.get_by_role("menuitem")).to_have_text([*editing, "Delete"])
     workflow.get_by_test_id("board-menu-delete").click()
     confirm = anna.get_by_test_id("delete-board")
     expect(confirm.get_by_role("heading")).to_have_text("Delete board")

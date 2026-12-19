@@ -470,6 +470,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
     }),
     frozenset({  # 5
         "test_agent_texts.py",
+        "test_board_folders.py",
         "test_ci_workflow.py",
         "test_counting_in_constant_time.py",
         "test_disabled_account_login.py",
@@ -555,6 +556,7 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_admin_area.py",
         "e2e/test_admin_log_page.py",
         "e2e/test_arrow_binding.py",
+        "e2e/test_board_folders_page.py",
         "e2e/test_board_grid.py",
         "e2e/test_board_limit.py",
         "e2e/test_cli_instance.py",

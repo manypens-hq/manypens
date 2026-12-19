@@ -47,7 +47,7 @@ from manypens.core.models import (
     Workspace,
     utcnow,
 )
-from manypens.draw.models import Board
+from manypens.draw.models import Board, Folder
 
 SECRET_KEY = "k" * 10 + "Random-1234567890-abcdefghijklmnop"
 CONFIRM = "Going back needs a confirmation: run the command in a terminal, or add --yes."
@@ -134,7 +134,7 @@ def columns(url: str, table: str) -> set[str]:
 
 
 def add(url: str, *make) -> None:
-    """Rows made by the functions `make`, each given the session and what the previous returned."""
+    """Rows made by the functions `make`, each given the account and the workspace, in order."""
     engine = make_engine(url)
     try:
         with Session(engine) as db, db.begin():
@@ -144,6 +144,7 @@ def add(url: str, *make) -> None:
             db.flush()
             for item in make:
                 db.add(item(account, workspace))
+                db.flush()
     finally:
         engine.dispose()
 
@@ -183,35 +184,71 @@ def test_the_whiteboard_goes_back_and_forward_again_and_keeps_its_boards(databas
     back = manypens(database, tmp_path, "--to", "draw_0001", "--yes")
     assert back.returncode == 0, back.stdout + back.stderr
     lines = back.stdout.splitlines()
-    assert lines[1:3] == [
-        "Going back with the chain draw from revision draw_0002 to draw_0001 undoes:",
+    assert lines[1:4] == [
+        "Going back with the chain draw from revision draw_0003 to draw_0001 undoes:",
+        "  draw_0003: deletes nothing the earlier revision cannot keep",
         "  draw_0002: deletes nothing the earlier revision cannot keep",
     ]
-    assert lines[3].startswith("Stop the server first and make a backup of the database: ")
+    assert lines[4].startswith("Stop the server first and make a backup of the database: ")
     assert lines[-1] == (
-        "The tables of the tool draw went back from revision draw_0002 to revision draw_0001 "
-        "(1 migration undone)."
+        "The tables of the tool draw went back from revision draw_0003 to revision draw_0001 "
+        "(2 migrations undone)."
     )
     after = versions(database)
     assert after["draw_alembic_version"] == ["draw_0001"]
     assert after["alembic_version"] == ["core_0004"]
     assert "draw_board_previews" not in after["tables"]
+    assert "draw_folders" not in after["tables"]
+    assert "folder_id" not in columns(database, "draw_boards")
     assert "draw_boards" in after["tables"]
-    again = manypens(database, tmp_path, "--to", "draw_0002")
+    again = manypens(database, tmp_path, "--to", "draw_0003")
     assert again.returncode == 0, again.stdout + again.stderr
     assert again.stdout.splitlines()[-1] == (
-        "The tables of the tool draw went from revision draw_0001 to revision draw_0002 "
-        "(1 migration)."
+        "The tables of the tool draw went from revision draw_0001 to revision draw_0003 "
+        "(2 migrations)."
     )
-    assert versions(database)["draw_alembic_version"] == ["draw_0002"]
-    same = manypens(database, tmp_path, "--to", "draw_0002")
+    assert versions(database)["draw_alembic_version"] == ["draw_0003"]
+    same = manypens(database, tmp_path, "--to", "draw_0003")
     assert same.stdout.splitlines()[-1] == (
-        "The chain draw is at revision draw_0002 already. Nothing changed."
+        "The chain draw is at revision draw_0003 already. Nothing changed."
     )
     engine = make_engine(database)
     try:
         with engine.connect() as conn:
             assert conn.execute(text("SELECT name FROM draw_boards")).scalars().all() == ["Plan"]
+    finally:
+        engine.dispose()
+
+
+def test_going_back_below_the_folders_names_them_and_keeps_the_boards(database, tmp_path):
+    folder_id = uuid.uuid4()
+
+    def folder(account, workspace):
+        return Folder(id=folder_id, workspace_id=workspace.id, name="Plans")
+
+    def filed(account, workspace):
+        return Board(workspace_id=workspace.id, name="Plan", folder_id=folder_id)
+
+    add(database, folder, filed)
+    refused = manypens(database, tmp_path, "--to", "draw_0002", "--yes")
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    assert refused.stdout.splitlines()[1:3] == [
+        "Going back with the chain draw from revision draw_0003 to draw_0002 undoes:",
+        "  draw_0003: deletes 1 folder of boards (its board stays, in no folder)",
+    ]
+    assert refused.stderr == LOSS
+    assert versions(database)["draw_alembic_version"] == ["draw_0003"]
+    back = manypens(database, tmp_path, "--to", "draw_0002", "--yes", "--discard")
+    assert back.returncode == 0, back.stdout + back.stderr
+    assert "draw_folders" not in versions(database)["tables"]
+    again = manypens(database, tmp_path, "--to", "draw_0003")
+    assert again.returncode == 0, again.stdout + again.stderr
+    engine = make_engine(database)
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT name, folder_id FROM draw_boards")).all()
+            assert [tuple(r) for r in rows] == [("Plan", None)]
+            assert conn.execute(text("SELECT COUNT(*) FROM draw_folders")).scalar_one() == 0
     finally:
         engine.dispose()
 
@@ -257,12 +294,12 @@ def test_without_a_terminal_and_without_yes_nothing_changes(database, tmp_path):
     proc = manypens(database, tmp_path, "--to", "draw_0001")
     assert proc.returncode == 2
     assert proc.stderr == f"manypens migrate: {CONFIRM} Nothing changed.\n"
-    assert versions(database)["draw_alembic_version"] == ["draw_0002"]
+    assert versions(database)["draw_alembic_version"] == ["draw_0003"]
 
 
 @pytest.mark.parametrize(
     ("typed", "code", "revision"),
-    [("draw", 0, "draw_0001"), ("core", 1, "draw_0002"), ("", 1, "draw_0002")],
+    [("draw", 0, "draw_0001"), ("core", 1, "draw_0003"), ("", 1, "draw_0003")],
 )
 def test_in_a_terminal_going_back_needs_the_name_of_the_chain(
     database, monkeypatch, capsys, typed, code, revision
@@ -301,9 +338,10 @@ def test_the_platform_goes_to_base_only_after_the_tools(database, tmp_path):
     )
     draw = manypens(database, tmp_path, "--to", "base", "--chain", "draw", "--yes")
     assert draw.returncode == 0, draw.stdout + draw.stderr
-    assert draw.stdout.splitlines()[1:4] == [
-        "Going back with the chain draw from revision draw_0002 to base (none of its tables) "
+    assert draw.stdout.splitlines()[1:5] == [
+        "Going back with the chain draw from revision draw_0003 to base (none of its tables) "
         "undoes:",
+        "  draw_0003: deletes nothing the earlier revision cannot keep",
         "  draw_0002: deletes nothing the earlier revision cannot keep",
         "  draw_0001: deletes nothing the earlier revision cannot keep",
     ]
@@ -348,14 +386,15 @@ def test_every_account_and_board_is_named_before_the_start_revisions_go(database
         (
             ["--to", "core_0009"],
             "No chain of migrations has the revision core_0009 (core: core_0001, "
-            "core_0002, core_0003, core_0004; draw: draw_0001, draw_0002; projects: "
+            "core_0002, core_0003, core_0004; draw: draw_0001, draw_0002, draw_0003; projects: "
             "projects_0001, projects_0002, projects_0003, projects_0004, projects_0005, "
             "projects_0006, projects_0007, projects_0008, projects_0009, projects_0010, "
             "projects_0011, projects_0012, projects_0013, projects_0014, projects_0015)",
         ),
         (
             ["--to", "core_0001", "--chain", "draw"],
-            "The chain draw has no revision core_0001 (revisions: draw_0001, draw_0002, or base)",
+            "The chain draw has no revision core_0001 (revisions: draw_0001, draw_0002, "
+            "draw_0003, or base)",
         ),
         (
             ["--to", "base"],

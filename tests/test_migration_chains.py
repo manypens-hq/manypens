@@ -93,18 +93,18 @@ def test_migrate_runs_the_platform_first_then_the_tools(empty_database, tmp_path
     lines = first.stdout.splitlines()
     assert lines[-3:] == [
         "The database was migrated from a new database to revision core_0004 (4 migrations).",
-        "The tables of the tool draw were created at revision draw_0002 (2 migrations).",
+        "The tables of the tool draw were created at revision draw_0003 (3 migrations).",
         "The tables of the tool projects were created at revision projects_0015 (15 migrations).",
     ]
     tables = schema(empty_database)
     assert tables["alembic_version"] == ["core_0004"]
-    assert tables["draw_alembic_version"] == ["draw_0002"]
+    assert tables["draw_alembic_version"] == ["draw_0003"]
     assert tables["projects_alembic_version"] == ["projects_0015"]
     second = manypens("migrate", empty_database, tmp_path)
     assert second.returncode == 0, second.stderr
     assert second.stdout.splitlines()[-3:] == [
         "The database is up to date (revision core_0004).",
-        "The tables of the tool draw are up to date (revision draw_0002).",
+        "The tables of the tool draw are up to date (revision draw_0003).",
         "The tables of the tool projects are up to date (revision projects_0015).",
     ]
     assert schema(empty_database) == tables
@@ -254,5 +254,5 @@ def test_a_failing_migration_of_a_tool_names_the_tool_not_an_unreachable_databas
         assert "manypens-dev" not in proc.stderr  # no password of the URL
     tables = schema(empty_database)
     assert tables["alembic_version"] == ["core_0004"]
-    assert tables["draw_alembic_version"] == ["draw_0002"]
+    assert tables["draw_alembic_version"] == ["draw_0003"]
     assert tables.get("wrong_alembic_version", []) == []

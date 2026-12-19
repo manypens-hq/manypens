@@ -386,7 +386,7 @@ overview.
 | Tool | Role | What it does |
 |---|---|---|
 | `draw_get_guide` | viewer | Returns the drawing guide: how to lay out a clear diagram. |
-| `draw_list_boards` | viewer | Lists the boards of the workspace: id, name, time of the last change. |
+| `draw_list_boards` | viewer | Lists the boards of the workspace, or those of one folder: id, name, time of the last change, folder. |
 | `draw_read_board` | viewer | Returns a short description of a board and the whole board as `manypens-board/v1`. |
 | `draw_render_png` | viewer | Renders a board, an area, or certain elements as a PNG image. |
 | `draw_create_elements` | editor | Creates elements on a board. |
@@ -395,6 +395,7 @@ overview.
 | `draw_create_board` | editor | Creates an empty board. |
 | `draw_rename_board` | editor | Renames a board. |
 | `draw_copy_board` | editor | Copies a board into a new one. |
+| `draw_move_board` | editor | Moves a board into a folder, and creates the folder if it is missing. |
 | `draw_upload_image` | editor | Uploads an image to a board, to be shown by image elements. |
 
 A call with a viewer key to a tool that needs the editor role fails with a
@@ -417,9 +418,17 @@ server sends to every client say so.
 
 ### `draw_list_boards`
 
-No arguments. Returns the boards sorted by name, as text and as structured
-content `{boards: [{id, name, updatedAt, url}]}`. The `id` is the `board_id` of
-the other tools; `url` is the [link to the board](#links-to-boards).
+- `folder` (optional): only the boards of this folder, by its name (regardless
+  of case) or its id; `""` for the boards in no folder
+
+Returns the boards sorted by name, as text and as structured content
+`{boards: [{id, name, updatedAt, folder, url}], folders: [{id, name,
+boards}]}`, with `folder` the folder listed when the argument is given. The
+`id` is the `board_id` of the other tools; `folder` of a board is `{id, name}`,
+or null for a board in no folder; `folders` names every folder of the
+workspace with its number of boards; `url` is the
+[link to the board](#links-to-boards). A folder the workspace does not have is
+not found, and the error names the folders it has.
 
 ### `draw_read_board`
 
@@ -525,12 +534,29 @@ had that name, and `url` is the [link to the board](#links-to-boards).
 - `name`: the name of the new board
 
 Copies every element (with new ids; groups and arrow bindings kept) and the
-images they show into a new board of the same workspace. The copy is
+images they show into a new board of the same workspace and folder. The copy is
 independent of the original. A copy counts like an import of the board as a
 file: a board too large to import cannot be copied
 ([Configuration](configuration.md#imports)). Returns `{id, name, source,
 elements, images, skipped, url}`: `id`, `name`, and `url` (the
 [link](#links-to-boards)) are those of the copy.
+
+### `draw_move_board`
+
+- `board_id`
+- `folder`: the name of the folder (1 to 100 characters, one line) or its id;
+  `""` takes the board out of its folder
+
+Moves the board into the folder. A folder that does not exist yet is created
+with that name; names are compared regardless of case, so `plans` finds the
+folder `Plans`. An id that is no folder of the workspace is refused (not
+found) rather than taken as a name. Folders have one level, and a board is in
+at most one folder; the board itself, its content, and its time of the last
+change do not change.
+A workspace has at most 200 folders. Returns `{id, name, folder, changed,
+url}`: `folder` is `{id, name, created}`, or null for no folder; `changed` is
+false if the board was in that folder already; `url` is the
+[link to the board](#links-to-boards).
 
 ### `draw_upload_image`
 
@@ -585,15 +611,15 @@ for its arguments.
 ## Links to boards
 
 `draw_create_board`, `draw_copy_board`, `draw_rename_board`,
-`draw_list_boards`, `draw_read_board`, `draw_create_elements`, and
-`draw_update_elements` answer with the address of the board in the browser:
-`url` in the structured content (per board for `draw_list_boards`), and a
-sentence in the text. It is the base URL with the page of the board,
-`https://board.example.org/draw/b/<id>`. `draw_delete_elements` and
-`draw_render_png` give no link. The instructions of the server and the
-drawing guide tell an agent to give the person the link once at the end of a
-change (a board created, copied, or renamed, elements drawn or changed), and
-when the person asks where a board is.
+`draw_move_board`, `draw_list_boards`, `draw_read_board`,
+`draw_create_elements`, and `draw_update_elements` answer with the address of
+the board in the browser: `url` in the structured content (per board for
+`draw_list_boards`), and a sentence in the text. It is the base URL with the
+page of the board, `https://board.example.org/draw/b/<id>`.
+`draw_delete_elements` and `draw_render_png` give no link. The instructions of
+the server and the drawing guide tell an agent to give the person the link
+once at the end of a change (a board created, copied, or renamed, elements
+drawn or changed), and when the person asks where a board is.
 
 The link exists only if the server has a [`base_url`](configuration.md#server)
 set (`MP_BASE_URL`, or `base_url` in `manypens.toml`). Without it `url` is
