@@ -27,7 +27,7 @@ class BoardUpdate(Base):
     """Content of a board as a sequence of Yjs updates; compaction replaces them with a single snapshot."""
 
     __tablename__ = "draw_board_updates"
-    __table_args__ = {"sqlite_autoincrement": True}
+    __table_args__ = {"sqlite_autoincrement": True}  # noqa: RUF012 (SQLAlchemy reads it from the class)
 
     id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
     board_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draw_boards.id", ondelete="CASCADE"), index=True)

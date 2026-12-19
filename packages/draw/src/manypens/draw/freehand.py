@@ -31,6 +31,7 @@
 # SOFTWARE.
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
@@ -449,13 +450,13 @@ def densify(pts: list[list[float]]) -> list[list[float]]:
     if len(pts) < 2:
         return pts
     steps = []
-    for a, b in zip(pts, pts[1:], strict=False):
+    for a, b in itertools.pairwise(pts):
         dx, dy = b[0] - a[0], b[1] - a[1]
         steps.append(min(FREEHAND_MAX_SEGMENT, max(1, math.ceil(math.sqrt(dx * dx + dy * dy) / FREEHAND_STEP))))
     if 1 + sum(steps) > FREEHAND_MAX_POINTS:
         return pts
     out = [pts[0]]
-    for (a, b), n in zip(zip(pts, pts[1:], strict=False), steps, strict=True):
+    for (a, b), n in zip(itertools.pairwise(pts), steps, strict=True):
         dx, dy = b[0] - a[0], b[1] - a[1]
         for k in range(1, n + 1):
             t = k / n

@@ -898,45 +898,49 @@ def test_further_sigints_during_the_stop_end_it_in_time_without_a_traceback(
     """Ctrl+C three times during the check of a large import: at once, after 1 s (uvicorn would
     "force quit" and skip the end of the application), and while the process waits for the working
     thread after the application has ended. The stop ends in time, with exit code 0, without a
-    traceback, and the database is intact and unchanged."""
-    site_, proc = site
-    before = snapshot(site_)
-    body = json.dumps(
-        {
-            "format": boardio.FORMAT,
-            "name": "Large",
-            "elements": [rectangle(i) for i in range(ELEMENTS)],
-        }
-    ).encode()
-    answers: list[bytes] = []
-    head = (
-        f"POST /api/boards/{site_.board}/import HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
-        f"Cookie: {site_.cookie}\r\nX-CSRF-Token: {csrf(site_)}\r\n"
-        f"Origin: {site_.url}\r\nContent-Type: application/json\r\n"
-        f"Content-Length: {len(body)}\r\n\r\n"
-    )
-    thread = request(site_, head, body, answers)
-    time.sleep(3)  # the file has arrived and is being checked
-    log = site_.tmp / "serve.log"
-    began = time.monotonic()
-    os.killpg(proc.pid, signal.SIGINT)
-    time.sleep(1)
-    os.killpg(proc.pid, signal.SIGINT)
-    # The server has ended (uvicorn's last line): the process now waits for the thread of the check
-    while "Finished server process" not in log.read_text(errors="replace"):
-        assert time.monotonic() - began < STOP_LIMIT_S, log.read_text(errors="replace")[-3000:]
-        time.sleep(0.01)
-    os.killpg(proc.pid, signal.SIGINT)
-    code = proc.wait(timeout=60)
-    took = time.monotonic() - began
-    thread.join(DOCKER_STOP_S + 5)
-    text = check_the_end(site_, "SIGINT", code, took, answers)
-    assert "Stop signal SIGINT again: the server is stopping already" in text, text[-3000:]
-    assert "Stop signal SIGINT again: the process ends now" in text, text[-3000:]
-    assert HARD_EXIT in text, text[-3000:]
-    with contextlib.closing(sqlite3.connect(database(site_))) as db:
-        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-    assert snapshot(site_) == before
+    traceback, and the database is intact and unchanged. The check is held until the process has
+    ended, so that the thread still works when the third Ctrl+C comes, however fast the machine."""
+    site_, first = site
+    marker = site_.tmp / "checking"
+    with held_server(site_, first, "check_document", marker) as proc:
+        before = snapshot(site_)
+        body = json.dumps(
+            {
+                "format": boardio.FORMAT,
+                "name": "Large",
+                "elements": [rectangle(i) for i in range(ELEMENTS)],
+            }
+        ).encode()
+        answers: list[bytes] = []
+        head = (
+            f"POST /api/boards/{site_.board}/import HTTP/1.1\r\nHost: 127.0.0.1:{site_.port}\r\n"
+            f"Cookie: {site_.cookie}\r\nX-CSRF-Token: {csrf(site_)}\r\n"
+            f"Origin: {site_.url}\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n"
+        )
+        thread = request(site_, head, body, answers)
+        reached(marker, "the import did not reach its check")
+        log = site_.tmp / "serve.log"
+        began = time.monotonic()
+        os.killpg(proc.pid, signal.SIGINT)
+        time.sleep(1)
+        os.killpg(proc.pid, signal.SIGINT)
+        # The server has ended (uvicorn's last line): the process now waits for the thread of the
+        # check
+        while "Finished server process" not in log.read_text(errors="replace"):
+            assert time.monotonic() - began < STOP_LIMIT_S, log.read_text(errors="replace")[-3000:]
+            time.sleep(0.01)
+        os.killpg(proc.pid, signal.SIGINT)
+        code = proc.wait(timeout=60)
+        took = time.monotonic() - began
+        thread.join(DOCKER_STOP_S + 5)
+        text = check_the_end(site_, "SIGINT", code, took, answers)
+        assert "Stop signal SIGINT again: the server is stopping already" in text, text[-3000:]
+        assert "Stop signal SIGINT again: the process ends now" in text, text[-3000:]
+        assert HARD_EXIT in text, text[-3000:]
+        with contextlib.closing(sqlite3.connect(database(site_))) as db:
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert snapshot(site_) == before
 
 
 # How long Ctrl+C is pressed again and again after the first one, and how often per second

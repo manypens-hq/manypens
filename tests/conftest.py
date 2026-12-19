@@ -314,7 +314,8 @@ DOCS_MODULES = {
 # the sum of the durations of its parallel tests divided by the two workers of the continuous integration, plus
 # the sum of its serial tests (marker "serial"), both from `pytest --durations=0` of full runs on SQLite and on
 # PostgreSQL (the slower of the two counts; for the browser tests, Chromium and Firefox together). The modules were
-# placed from the longest to the shortest, each into the group that was the shortest so far. A new test module goes
+# placed from the longest to the shortest, each into the group that was the shortest so far; later balances move as
+# few modules as they can, from the longest groups to the shortest, to keep the table stable. A new test module goes
 # into the group that is the shortest now; a module that takes minutes calls for a new balance of the whole table,
 # and so does a group that takes clearly longer than the others in the continuous integration.
 #
@@ -366,7 +367,6 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_forgot_password_timing.py",
         "test_hash_outside_the_lock.py",
         "test_head_requests.py",
-        "test_large_imports.py",
         "test_list_queries.py",
         "test_mcp_local_addresses.py",
         "test_migrate_to.py",
@@ -376,6 +376,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_rename_a_deleted_board.py",
         "test_stand_in_providers.py",
         "test_stop_while_the_own_name_is_looked_up.py",
+        "test_stop_with_a_mail_server_that_hangs.py",
         "test_tool_registry.py",
         "projects/test_access_api.py",
         "projects/test_after_done.py",
@@ -384,6 +385,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_forwarded_headers.py",
         "unit/test_freehand_port.py",
         "unit/test_key_revocation.py",
+        "unit/test_limits.py",
         "unit/test_mcp_descriptions.py",
         "unit/test_rough_port.py",
         "unit/test_startup_time.py",
@@ -404,13 +406,16 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_mcp_boundary.py",
         "test_mcp_read_slots.py",
         "test_moving_between_instances.py",
+        "test_oauth_registration.py",
         "test_package_workflows.py",
         "test_passwords_with_another_authentication.py",
         "test_public_interface.py",
         "test_release_notes.py",
+        "test_check_upload.py",
         "test_second_tool.py",
         "test_session_accounts.py",
         "test_stop_of_a_pool.py",
+        "test_stop_with_a_silent_mail_server.py",
         "test_tool_interfaces.py",
         "projects/test_links.py",
         "projects/test_open_questions.py",
@@ -423,7 +428,6 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_channel_attacks_helper.py",
         "unit/test_element_check.py",
         "unit/test_invitations.py",
-        "unit/test_limits.py",
         "unit/test_mcp_access.py",
         "unit/test_mcp_field_run.py",
         "unit/test_presence_channel.py",
@@ -444,13 +448,11 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_providers.py",
         "test_role_change_rights.py",
         "test_signin_per_address.py",
-        "test_stop_during_long_work.py",
         "test_stop_with_a_name_server_that_hangs.py",
         "test_valid_key_from_a_throttled_address.py",
         "test_web_client_answers.py",
         "projects/test_mission_state.py",
         "projects/test_planning.py",
-        "projects/test_quiet_polling.py",
         "unit/test_api_keys.py",
         "unit/test_channel_checks.py",
         "unit/test_cli.py",
@@ -482,7 +484,6 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_recheck_under_the_lock.py",
         "test_reset_work_threads.py",
         "test_sign_in_checks.py",
-        "test_stop_with_a_silent_mail_server.py",
         "test_sync_requests.py",
         "test_tool_names.py",
         "test_web_boundary.py",
@@ -509,11 +510,9 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_import_recheck.py",
         "test_install_test.py",
         "test_mcp_read_queue.py",
-        "test_oauth_registration.py",
         "test_package_uploads.py",
         "test_prune_images.py",
         "test_serve_shutdown.py",
-        "test_stop_with_a_mail_server_that_hangs.py",
         "test_unused_images.py",
         "test_usable_cpus.py",
         "test_worker_processes_end.py",
@@ -542,6 +541,11 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_server_svg_safety.py",
         "unit/test_setup_and_auth.py",
     }),
+    frozenset({  # 7: two long serial modules and a long module of Projects
+        "test_large_imports.py",
+        "test_stop_during_long_work.py",
+        "projects/test_quiet_polling.py",
+    }),
 )
 
 BROWSER_GROUPS: tuple[frozenset[str], ...] = (
@@ -561,16 +565,13 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_links_without_mail_server.py",
         "e2e/test_login_throttle.py",
         "e2e/test_mcp_board_link.py",
-        "e2e/test_oauth_consent_page.py",
         "e2e/test_password_reset_flow.py",
         "e2e/test_provider_sign_in_page.py",
         "e2e/test_realtime_heartbeat.py",
         "e2e/test_reset_keys_hint_page.py",
         "e2e/test_shared_libraries.py",
         "e2e/test_shell_parts.py",
-        "e2e/test_sidebar.py",
         "e2e/test_tool_interface_version.py",
-        "e2e/test_touch_input.py",
         "e2e/test_undo_redo.py",
         "e2e/test_upload_checks.py",
         "e2e/test_viewer_live.py",
@@ -587,10 +588,8 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_import_sanitizing.py",
         "e2e/test_invitation_flow.py",
         "e2e/test_last_pointer_position.py",
-        "e2e/test_layout.py",
         "e2e/test_load_errors.py",
         "e2e/test_mcp_live.py",
-        "e2e/test_offline_resync.py",
         "e2e/test_policy_messages.py",
         "e2e/test_presence.py",
         "e2e/test_select.py",
@@ -620,7 +619,6 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_readme_image.py",
         "e2e/test_reference_image.py",
         "e2e/test_responsive.py",
-        "e2e/test_return_after_the_session_ended.py",
         "e2e/test_select_transform.py",
         "e2e/test_setup.py",
         "e2e/test_shortcuts.py",
@@ -630,8 +628,9 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_workspace_flow.py",
         "test_large_imports.py",
     }),
-    frozenset({  # 4: the browser tests of Projects, and of the pages of agents
+    frozenset({  # 4: mostly the browser tests of Projects
         "e2e/test_agent_pages.py",
+        "e2e/test_offline_resync.py",
         "projects/test_access_browser.py",
         "projects/test_answers_browser.py",
         "projects/test_choices_browser.py",
@@ -645,7 +644,9 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "projects/test_responsive_browser.py",
         "projects/test_thread_browser.py",
     }),
-    frozenset({  # 5: the browser tests of Projects
+    frozenset({  # 5: mostly the browser tests of Projects
+        "e2e/test_return_after_the_session_ended.py",
+        "e2e/test_touch_input.py",
         "projects/test_access_cards_browser.py",
         "projects/test_board_view_browser.py",
         "projects/test_browser.py",
@@ -657,6 +658,11 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "projects/test_project_pages_browser.py",
         "projects/test_quiet_hours_browser.py",
         "projects/test_stale_browser.py",
+    }),
+    frozenset({  # 6
+        "e2e/test_layout.py",
+        "e2e/test_oauth_consent_page.py",
+        "e2e/test_sidebar.py",
     }),
 )
 

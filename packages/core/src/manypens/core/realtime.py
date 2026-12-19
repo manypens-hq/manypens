@@ -28,7 +28,7 @@ from .permissions import Action, Role
 HEARTBEAT = b"\x01\x01\x00"
 HEARTBEAT_S = 10.0
 
-# Close codes (4000–4999 are free for applications)
+# Close codes (4000-4999 are free for applications)
 CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_INVALID = 4400  # message cannot be read

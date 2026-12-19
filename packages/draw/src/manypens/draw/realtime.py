@@ -290,7 +290,7 @@ def stage(shadow: Doc, write, checked: bool = False) -> None:
                 for key, info in event.keys.items():
                     touched.add(key)
                     added = added or info["action"] == "add"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             problems.append(repr(exc))
 
     sub = elements.observe_deep(record)
@@ -559,7 +559,7 @@ class Hub(foundation.Hub):
             await run_in_threadpool(self._append, room, update_bytes, touch)
             if touch:
                 room.touched_at = now
-        except Exception as exc:  # noqa: BLE001  (every exception counts as invalid)
+        except Exception as exc:  # every exception counts as invalid
             log.info("Update rejected (board %s): %s", room.board_id, exc)
             room.rebuild_shadow()
             return None
@@ -720,7 +720,7 @@ async def _send_all(client: WebSocket, messages: list[bytes]) -> None:
     for message in messages:
         try:
             await client.send_bytes(message)
-        except Exception:  # noqa: BLE001  (closed meanwhile: it loads the state when it connects again)
+        except Exception:  # closed meanwhile: it loads the state when it connects again
             return
         await asyncio.sleep(0)
 
@@ -886,7 +886,7 @@ class SyncAnswers:
                     shared.turn.release()
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001  (closed meanwhile: the connection ends in board_channel)
+        except Exception:  # closed meanwhile: the connection ends in board_channel
             log.debug("Delayed answer to a request for the state not sent (board %s)", self.room.board_id)
         finally:
             if shared is not None:
@@ -912,7 +912,7 @@ async def _heartbeat(ws: WebSocket) -> None:
             await ws.send_bytes(HEARTBEAT)
     except asyncio.CancelledError:
         raise
-    except Exception:  # noqa: BLE001  (closed meanwhile: the connection ends in board_channel)
+    except Exception:  # closed meanwhile: the connection ends in board_channel
         return
 
 

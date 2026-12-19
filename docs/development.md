@@ -689,7 +689,12 @@ release.
    if uv --version | awk '{ split($2, v, "."); ok = (v[1] + 0 > 0 || v[2] + 0 > 13 ||
        (v[2] + 0 == 13 && v[3] + 0 >= 2)) } END { exit ok ? 0 : 1 }'; then
      uv publish --dry-run --publish-url https://upload.pypi.org/legacy/ "${files[@]}" &&
-       uv publish --publish-url https://upload.pypi.org/legacy/ "${files[@]}"
+       set -- "${files[@]}" &&
+       while [ $# -gt 1 ]; do
+         echo "Uploading ${1##*/} and ${2##*/}"
+         uv publish --publish-url https://upload.pypi.org/legacy/ "$1" "$2" || break
+         shift 2
+       done
    else
      echo "Nothing was uploaded: this needs uv 0.13.2 or newer, not $(uv --version 2>&1)." >&2
      echo "Update uv the way it was installed: brew upgrade uv (Homebrew)," >&2
@@ -705,14 +710,35 @@ release.
    the token instead of pasting it. Nothing was uploaded: run the commands
    of the upload again, in the same shell.
 
-   `uv publish` uploads the files one by one, in the order of `files`. Each
-   package has a project of its own on the index, and the token has to
-   cover all of them. The first upload of a new package needs a token for
-   the whole account: a token for one project exists only once the project
-   does. If the upload stops
-   halfway, run the commands of the upload again: the index answers a file
-   it has already with success and leaves it as it is, as long as it is the
-   same file.
+   `uv publish` does not keep the order of the files it is given: with all
+   of them in one call, the suite may come first. So the dry run checks all
+   files at once, and the upload then takes them two at a time, in the order
+   of `files`: the wheel and the source distribution of one package per call
+   of `uv publish`, the suite last. A call starts only after the one before
+   it succeeded; if one fails, the packages after it are not uploaded.
+
+   uv asks for the credentials at each call, and the line before it names
+   the files: paste a token for the whole account each time, or the token of
+   the project of that package. Each package has a project of its own on
+   the index. The first upload of a new package needs a token for the whole
+   account: a token for one project exists only once the project does. If
+   the upload stops halfway, run the commands of the upload again: the
+   index answers a file it has already with success and leaves it as it is,
+   as long as it is the same file.
+
+   Then check what the index has: the wheel and the source distribution of
+   every package, each package complete before the first file of the next
+   one, the suite last.
+
+   ```bash
+   uv run python scripts/check_upload.py "$version"
+   ```
+
+   It lists the files with the time of their upload and ends with a line
+   that says they are all there in the order of the upload; otherwise it
+   names what is missing or which package came too early, and exits with 1.
+   A file the index got moments ago may be missing from its answer for a
+   minute: run the check again before you look further.
 
 5. Only if the files of the draft cannot be taken: build and check your own
    on the checked-out tag, as described under
@@ -741,7 +767,8 @@ release.
    ```
 
    Then, in the same shell, upload these files with the commands of the
-   upload in step 4: `files` names them now.
+   upload in step 4: `files` names them now. Check the index afterwards
+   with `scripts/check_upload.py`, as there.
 
    The image stays the one built from the wheels of the workflow, and the
    attestation of the files covers only the files of the workflow. This

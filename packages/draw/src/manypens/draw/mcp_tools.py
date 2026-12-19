@@ -455,7 +455,8 @@ class BoardTools(Tools):
                 return image_id
 
             image_id = await run_in_threadpool(keep)
-            text = (f"Image uploaded to the board: imageId {image_id}, {mime}, {width} × {height} px. Show it with "
+            text = (f"Image uploaded to the board: imageId {image_id}, {mime}, "
+                    f"{width} × {height} px. Show it with "  # noqa: RUF001 (the multiplication sign of the text)
                     f'draw_create_elements: {{"type": "image", "imageId": "{image_id}", "x": …, "y": …, "width": '
                     f'{width}, "height": {height}}} (scale width and height alike to keep its proportions).')
             structured = {"imageId": image_id, "mimeType": mime, "width": width, "height": height,
@@ -526,8 +527,8 @@ def _mb(size: int) -> str:
 
 
 def _range(limit) -> str:
-    """A range of the format as the descriptions write it, e.g. 8–200."""
-    return f"{limit.min:g}–{limit.max:g}"
+    """A range of the format as the descriptions write it: the two limits with an en dash between them."""
+    return f"{limit.min:g}–{limit.max:g}"  # noqa: RUF001 (the en dash of the text)
 
 
 def _declared_type(data: str, mime_type: str | None) -> tuple[str | None, str]:
@@ -556,7 +557,7 @@ def _describe(d: dict, ref: str | None) -> str:
     head = f"- {d['id']}" + (f" ({ref})" if ref else "") + f": {d['type']}"
     if d.get("deleted"):
         return head + ", deleted (empty text)"
-    line = f"{head} at x {d['x']:g}, y {d['y']:g}, {d['width']:g} × {d['height']:g}"
+    line = f"{head} at x {d['x']:g}, y {d['y']:g}, {d['width']:g} × {d['height']:g}"  # noqa: RUF001 (the multiplication sign of the text)
     if "changed" in d:
         line += "; changed: " + (", ".join(d["changed"]) or "nothing")
     if d.get("followed"):
@@ -580,7 +581,8 @@ BoardName = Annotated[str, Field(description=(
 ElementList = Annotated[list[dict[str, Any]], Field(description=(
     "Elements in the manypens-board/v1 format, at least one. Required: type (rectangle, ellipse, diamond, line, "
     "arrow, freehand, text, image) and, depending on the type, x, y, width, height, or points, or text. points are "
-    "relative to x, y: for line and arrow each point is [x, y], for freehand [x, y] or [x, y, pressure 0–1] "
+    "relative to x, y: for line and arrow each point is [x, y], for freehand [x, y] or "
+    "[x, y, pressure 0–1] "  # noqa: RUF001 (the en dash of the text)
     "(pressure 0.5 if left out). After storing, x, y of a line, arrow, or freehand element is the top left corner "
     "of its points (the response gives the stored position). An arrow with startBinding and endBinding needs no "
     "points and runs from shape to shape; with one binding it needs points. A text element is sized from its text "

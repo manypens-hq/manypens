@@ -69,7 +69,7 @@ class Result:
     hints: list[str] = field(default_factory=list)
 
 
-POINT_FORMAT = {"line": "[x, y]", "arrow": "[x, y]", "freehand": "[x, y] or [x, y, pressure 0–1]"}
+POINT_FORMAT = {"line": "[x, y]", "arrow": "[x, y]", "freehand": "[x, y] or [x, y, pressure 0–1]"}  # noqa: RUF001 (the en dash of the text)
 DEFAULT_PRESSURE = 0.5
 NO_FILL = ("line", "freehand", "arrow", "text", "image")  # fill is stored (format) but not drawn
 
@@ -125,7 +125,7 @@ def _moved_hint(el: dict, spec: dict) -> str | None:
 
 
 def _elements(doc: Doc) -> Map | None:
-    return doc.get("elements", type=Map) if "elements" in doc.keys() else None
+    return doc.get("elements", type=Map) if "elements" in doc else None
 
 
 def current(doc: Doc) -> dict[str, dict]:
@@ -762,7 +762,7 @@ def _delete(target: Map, els: dict[str, dict], gone: set[str]) -> None:
 
 
 def _ensure(doc: Doc) -> Map:
-    if "elements" not in doc.keys():
+    if "elements" not in doc:
         doc["elements"] = Map()
     return doc.get("elements", type=Map)
 

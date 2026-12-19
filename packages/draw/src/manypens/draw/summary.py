@@ -36,7 +36,7 @@ def _name(el: dict) -> str:
 
 
 def describe(board_name: str, elements: list[dict]) -> str:
-    counts = {t: 0 for t in ORDER}
+    counts = dict.fromkeys(ORDER, 0)
     for el in elements:
         counts[el["type"]] = counts.get(el["type"], 0) + 1
     parts = [f"{TYPE_NAMES[t]} {n}" for t, n in counts.items() if n]

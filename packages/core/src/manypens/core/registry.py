@@ -630,10 +630,11 @@ def _route_paths(routes: Sequence[Any], prefix: str = "") -> list[tuple[str, str
             found += _route_paths(route.routes, prefix)
         elif isinstance(getattr(route, "path", None), str):
             methods = getattr(route, "methods", None)
-            if methods:
-                kind = " ".join(sorted(methods))
-            else:
-                kind = "WEBSOCKET" if isinstance(route, WebSocketRoute) else "*"
+            kind = (
+                " ".join(sorted(methods))
+                if methods
+                else ("WEBSOCKET" if isinstance(route, WebSocketRoute) else "*")
+            )
             found.append((kind, prefix + route.path))
     return found
 

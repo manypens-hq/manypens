@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import contextvars
 import copy
 import json
@@ -594,10 +595,7 @@ def _with_agent_token(result):
     if tools is None and isinstance(result, dict):
         tools = result.get("tools")
     for tool in tools or []:
-        if isinstance(tool, dict):
-            schema = tool.get("inputSchema") or {}
-        else:
-            schema = getattr(tool, "input_schema", None) or {}
+        schema = (tool.get("inputSchema") if isinstance(tool, dict) else getattr(tool, "input_schema", None)) or {}
         properties = dict(schema.get("properties") or {})
         properties[AGENT_ARGUMENT] = dict(AGENT_TOKEN_SCHEMA)
         schema = {**schema, "properties": properties}
@@ -748,15 +746,13 @@ def _without_values(text: str, arguments, *more) -> str | None:
             if value.lstrip()[:1] in ("{", "["):
                 # The SDK reads an argument given as a JSON text as the list or object in it before it checks it:
                 # its keys and values may then appear in the text on their own.
-                try:
+                # No JSON, or nested too deeply to read (the SDK leaves it so): nothing more to look at
+                with contextlib.suppress(ValueError, RecursionError):
                     todo.append(json.loads(value))
-                except (ValueError, RecursionError):  # no JSON, or nested too deeply to read (the SDK leaves it so)
-                    pass
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
-            try:
+            # An integer too long for Python to write as text: no text can quote it either
+            with contextlib.suppress(ValueError):
                 found.update((str(value), repr(value), json.dumps(value)))
-            except ValueError:  # an integer too long for Python to write as text: no text can quote it either
-                pass
         elif isinstance(value, dict):
             todo.extend(value.keys())
             todo.extend(value.values())
