@@ -63,7 +63,8 @@ def png() -> bytes:
 
 def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna_id: str,
                       link_id: str = "f" * 36, key_id: str = "9" * 36,
-                      agent_id: str = "88888888-8888-4888-8888-888888888888") -> list[tuple]:
+                      agent_id: str = "88888888-8888-4888-8888-888888888888",
+                      folder_id: str = "77777777-7777-4777-8777-777777777777") -> list[tuple]:
     """(method, path, kind of content, content): every changing request against the board and the workspace."""
     doc = json.dumps({**EXAMPLE, "name": "Smuggled in"})
     return [
@@ -89,6 +90,10 @@ def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna
         ("POST", f"/api/workspaces/{ws}/agents", "json", {"handle": "smuggled", "name": "Smuggled", "role": "editor"}),
         ("PATCH", f"/api/workspaces/{ws}/agents/{agent_id}", "json", {"name": "Renamed"}),
         ("PUT", f"/api/workspaces/{ws}/keys/{key_id}/agents", "json", {"all": True, "agents": []}),
+        ("POST", f"/api/workspaces/{ws}/folders", "json", {"name": "Smuggled"}),
+        ("PATCH", f"/api/folders/{folder_id}", "json", {"name": "Renamed"}),
+        ("PUT", f"/api/boards/{board}/folder", "json", {"folderId": None}),
+        ("DELETE", f"/api/folders/{folder_id}", None, None),
     ]
 
 
@@ -108,7 +113,7 @@ def template(path: str) -> str:
     parts = path.split("/")
     for i, p in enumerate(parts):
         if len(p) in (36, 64) and parts[i - 1] in ("workspaces", "boards", "members", "accounts", "images",
-                                                            "read-links", "keys", "agents"):
+                                                            "read-links", "keys", "agents", "folders"):
             parts[i] = "{id}"
     return "/".join(parts)
 
@@ -146,6 +151,9 @@ def team(fresh_instance):
     anna_id = next(m["accountId"] for m in anna.get(f"/api/workspaces/{ws}").json()["members"]
                    if m["email"] == emails["Anna"])
     anna.post(f"/api/boards/{board}/read-links", headers=csrf).raise_for_status()  # a read link
+    folder = anna.post(f"/api/workspaces/{ws}/folders", json={"name": "Plans"}, headers=csrf).json()["id"]
+    anna.put(f"/api/boards/{board}/folder", json={"folderId": folder},
+             headers=csrf).raise_for_status()  # the board in a folder
     anna.post(f"/api/workspaces/{ws}/keys", json={"name": "Build agent", "role": "editor", "expiresInDays": 30},
               headers=csrf).raise_for_status()  # an API key
     yield fresh_instance, emails, anna, ws, board, other, image_id, anna_id
@@ -188,7 +196,9 @@ def test_viewer_and_non_member_change_nothing_over_http(team, who, expected):
         assert user.get(f"/api/boards/{board}").json()["role"] == "viewer"
     link_id = before["read_links"]["links"][0]["id"]
     key_id = before["keys"]["keys"][0]["id"]
-    for method, path, kind, body in changing_requests(ws, board, other, image_id, anna_id, link_id, key_id):
+    folder_id = before["workspace"]["folders"][0]["id"]
+    for method, path, kind, body in changing_requests(ws, board, other, image_id, anna_id, link_id, key_id,
+                                                      folder_id=folder_id):
         r = send(user, csrf, method, path, kind, body)
         assert r.status_code in expected, f"{who}: {method} {path} -> {r.status_code} {r.text[:200]}"
     after = snapshot(anna, ws, board, image_id)
@@ -217,6 +227,8 @@ def test_without_csrf_token_nothing_changes_either(team):
     before = snapshot(anna, ws, board, image_id)
     link_id = before["read_links"]["links"][0]["id"]
     key_id = before["keys"]["keys"][0]["id"]
-    for method, path, kind, body in changing_requests(ws, board, other, image_id, anna_id, link_id, key_id):
+    folder_id = before["workspace"]["folders"][0]["id"]
+    for method, path, kind, body in changing_requests(ws, board, other, image_id, anna_id, link_id, key_id,
+                                                      folder_id=folder_id):
         assert send(anna, "wrong", method, path, kind, body).status_code == 403, path
     assert snapshot(anna, ws, board, image_id) == before

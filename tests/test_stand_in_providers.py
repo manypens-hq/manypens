@@ -216,6 +216,15 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
         r = admin.patch(f"/api/workspaces/{ws}/agents/{writer}", json=change)
         assert r.status_code == 200, r.text
 
+    # A folder: created, renamed, the board moved into it, deleted
+    folder = admin.post(f"/api/workspaces/{ws}/folders", json={"name": "Plans"})
+    assert folder.status_code == 201, folder.text
+    folder_id = folder.json()["id"]
+    assert admin.patch(f"/api/folders/{folder_id}", json={"name": "Archive"}).status_code == 200
+    moved = admin.put(f"/api/boards/{board}/folder", json={"folderId": folder_id})
+    assert moved.status_code == 200, moved.text
+    assert admin.delete(f"/api/folders/{folder_id}").json() == {"ok": True, "boards": 1}
+
     # Admin actions
     accounts = {a["email"]: a["id"] for a in admin.get("/api/admin/accounts").json()["accounts"]}
     # No reset link: there are no passwords with another authentication.

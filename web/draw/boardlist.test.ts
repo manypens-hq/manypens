@@ -4,7 +4,21 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setLanguage } from "../src/i18n";
 import { boardActions, previewText, replacesPicture } from "./boardgrid";
 import { de } from "./locales/de";
-import { boardWhen, copyName, sortBoards, storedSort, storedView, storeSort, storeView, SORT_KEY, VIEW_KEY, type BoardItem } from "./boardlist";
+import {
+  boardsIn,
+  boardWhen,
+  copyName,
+  keptFilter,
+  openFolder,
+  sortBoards,
+  storedSort,
+  storedView,
+  storeSort,
+  storeView,
+  SORT_KEY,
+  VIEW_KEY,
+  type BoardItem,
+} from "./boardlist";
 import { DRAWING_RETRY_S, MAX_RETRY_S, MAX_TRIES, nextTry, OUTDATED_RETRY_S, readPreview } from "./preview";
 
 const board = (name: string, createdAt: string, updatedAt = createdAt, id = name): BoardItem => ({
@@ -119,8 +133,8 @@ describe("view and order kept by the browser", () => {
 
 describe("menu of a board", () => {
   it("offers export to everyone, rename and copy to editors, and delete only to owners", () => {
-    expect(boardActions("owner")).toEqual(["rename", "copy", "export", "delete"]);
-    expect(boardActions("editor")).toEqual(["rename", "copy", "export"]);
+    expect(boardActions("owner")).toEqual(["rename", "copy", "move", "export", "delete"]);
+    expect(boardActions("editor")).toEqual(["rename", "copy", "move", "export"]);
     expect(boardActions("viewer")).toEqual(["export"]);
   });
 });
@@ -210,5 +224,30 @@ describe("answers of the preview address", () => {
       expect(nextTry(preview, 1)).toBeNull();
       expect(previewText(preview)).toBe("No preview");
     }
+  });
+});
+
+describe("The folders of the boards", () => {
+  const filed = (name: string, folderId: string | null | undefined): BoardItem => ({ ...board(name, "2026-01-01T00:00:00Z"), folderId });
+  const boards = [filed("A", "plans"), filed("B", null), filed("C", "drafts"), filed("D", undefined)];
+  const names = (list: BoardItem[]) => list.map((b) => b.name);
+
+  it("shows every board, those in no folder, or those of one folder", () => {
+    expect(names(boardsIn(boards, "all"))).toEqual(["A", "B", "C", "D"]);
+    expect(names(boardsIn(boards, "none"))).toEqual(["B", "D"]);
+    expect(names(boardsIn(boards, { folder: "drafts" }))).toEqual(["C"]);
+  });
+
+  it("shows every board again once the open folder is gone", () => {
+    const folders = [{ id: "plans", name: "One", boardCount: 1 }];
+    expect(keptFilter({ folder: "plans" }, folders)).toEqual({ folder: "plans" });
+    expect(keptFilter({ folder: "drafts" }, folders)).toBe("all");
+    expect(keptFilter("none", [])).toBe("none");
+  });
+
+  it("puts a new board into the open folder only", () => {
+    expect(openFolder({ folder: "plans" })).toBe("plans");
+    expect(openFolder("all")).toBeNull();
+    expect(openFolder("none")).toBeNull();
   });
 });

@@ -1,8 +1,8 @@
-"""A copy of a board as a new board in the same workspace: the valid elements of the original with
-new ids (groups and bindings rewritten), and the same images, which the copy shows as well (no new
-content). The copy counts like a new board (quota draw.boards) and like the import of the board as a
-file (draw.import_document_bytes and draw.import_bytes); the event draw.board.created names the
-original (copied_from).
+"""A copy of a board as a new board in the same workspace and folder: the valid elements of the
+original with new ids (groups and bindings rewritten), and the same images, which the copy shows as
+well (no new content). The copy counts like a new board (quota draw.boards) and like the import of
+the board as a file (draw.import_document_bytes and draw.import_bytes); the event
+draw.board.created names the original (copied_from).
 
 Shared by the web interface (POST /api/boards/{id}/copy, here) and the MCP tool draw_copy_board
 (manypens.draw.mcp_tools), which answer the same refusals in their own form."""
@@ -29,7 +29,7 @@ from manypens.core.permissions import Action
 from manypens.core.quotas import Limit, exceeded
 from manypens.core.workspaces import Me, NameIn, checked_name
 
-from . import boardio, boards, mcp_jobs
+from . import boardio, boards, folders, mcp_jobs
 from .models import Board, BoardImage, BoardUpdate, Image
 
 router = APIRouter(prefix="/api")
@@ -139,7 +139,14 @@ async def copy_board(
             _within_import_quotas(app, workspace_id, account_id, copy["document"], shown)
             boards.make_room(db, workspace_id, limit)
             storing()
-            new = Board(workspace_id=workspace_id, name=name, created_by=account_id)
+            # The copy goes into the folder of the original, if both still exist
+            original = db.get(Board, source)
+            folder_id = folders.still_held(
+                db, workspace_id, None if original is None else original.folder_id
+            )
+            new = Board(
+                workspace_id=workspace_id, name=name, created_by=account_id, folder_id=folder_id
+            )
             db.add(new)
             db.flush()
             if copy["elements"]:

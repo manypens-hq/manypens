@@ -1,5 +1,6 @@
-"""The events of ManyPens Draw (manypens.core.events): a board was created, renamed, or deleted,
-its content changed, an image was uploaded."""
+"""The events of ManyPens Draw (manypens.core.events): a board was created, renamed, deleted, or
+moved into another folder, its content changed, a folder of boards was created, renamed, or
+deleted, an image was uploaded."""
 
 from manypens.core.events import EventType
 
@@ -44,4 +45,42 @@ IMAGE_UPLOADED = EventType(
     "the size of the stored content in bytes.",
 )
 
-EVENT_TYPES = (BOARD_CREATED, BOARD_RENAMED, BOARD_DELETED, BOARD_CONTENT_CHANGED, IMAGE_UPLOADED)
+BOARD_MOVED = EventType(
+    "draw.board.moved",
+    1,
+    ("actor", "workspace_id", "board", "folder", "folder_before"),
+    "A board was moved into another folder; board is {id, name}, folder the folder it is in now "
+    "and folder_before the one it was in, each {id, name}, or null for no folder.",
+)
+FOLDER_CREATED = EventType(
+    "draw.folder.created",
+    1,
+    ("actor", "workspace_id", "folder"),
+    "A folder of boards was created; folder is {id, name}.",
+)
+FOLDER_RENAMED = EventType(
+    "draw.folder.renamed",
+    1,
+    ("actor", "workspace_id", "folder", "name_before"),
+    "A folder of boards got another name; folder is {id, name} with the new name, name_before the "
+    "name it had.",
+)
+FOLDER_DELETED = EventType(
+    "draw.folder.deleted",
+    1,
+    ("actor", "workspace_id", "folder", "boards"),
+    "A folder of boards was deleted; folder is {id, name} with the name it had, boards the number "
+    "of boards that were in it. Its boards stay, in no folder.",
+)
+
+EVENT_TYPES = (
+    BOARD_CREATED,
+    BOARD_RENAMED,
+    BOARD_DELETED,
+    BOARD_MOVED,
+    BOARD_CONTENT_CHANGED,
+    FOLDER_CREATED,
+    FOLDER_RENAMED,
+    FOLDER_DELETED,
+    IMAGE_UPLOADED,
+)

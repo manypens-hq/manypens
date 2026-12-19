@@ -12,9 +12,13 @@ import { dropPlan, importFiles, isJsonFile, useFileDrop, type FileResult } from 
 import { LoadError, useLoadAttempts } from "./loaderror";
 import { BoardList, type BoardAction } from "./boardgrid";
 import { copyName } from "./boardlist";
+import { FolderBar, type FolderAction } from "./folders";
 import {
   BOARD_SORTS,
   boardCount,
+  boardsIn,
+  keptFilter,
+  openFolder,
   sortBoards,
   storedSort,
   storedView,
@@ -23,11 +27,14 @@ import {
   type BoardItem,
   type BoardSort,
   type BoardView,
+  type FolderFilter,
+  type FolderItem,
 } from "./boardlist";
 
 export type Role = "owner" | "editor" | "viewer";
 type WorkspaceItem = { id: string; name: string; role: Role };
-type WorkspaceDetail = { id: string; name: string; role: Role; boards: BoardItem[] };
+// The folders are missing only in the answer of a server from before folders: then every board is in none
+type WorkspaceDetail = { id: string; name: string; role: Role; boards: BoardItem[]; folders?: FolderItem[] };
 
 export const canEdit = (r: Role) => r === "owner" || r === "editor";
 export const canManage = (r: Role) => r === "owner";
@@ -257,10 +264,16 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
   // The result of every file of the last drop of several files, and how far a drop is while its files are sent
   const [results, setResults] = useState<FileResult[] | null>(null);
   const [importing, setImporting] = useState<{ sent: number; total: number } | null>(null);
-  // The dialog that is open: creating a board, or renaming, copying or deleting one
-  const [dialog, setDialog] = useState<{ kind: "create" } | { kind: Exclude<BoardAction, "export">; board: BoardItem } | null>(
-    null,
-  );
+  // Which boards are shown: all, those in no folder, or those of one folder
+  const [filter, setFilter] = useState<FolderFilter>("all");
+  // The dialog that is open: creating a board or a folder, renaming, copying, moving or deleting a board, renaming or
+  // deleting a folder
+  const [dialog, setDialog] = useState<
+    | { kind: "create" | "createFolder" }
+    | { kind: Exclude<BoardAction, "export">; board: BoardItem }
+    | { kind: "renameFolder" | "deleteFolder"; folder: FolderItem }
+    | null
+  >(null);
   // After a delete the menu that opened the dialog is gone with its board: the heading of the page takes the focus,
   // once the dialog has closed and the page is no longer inert
   const heading = useRef<HTMLHeadingElement>(null);
@@ -296,6 +309,8 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     setFailure("");
     reload();
   }, [reload, attempt]);
+  // Another workspace starts with all its boards
+  useEffect(() => setFilter("all"), [props.id]);
   useTitle(ws?.name);
   // Editors import by dropping files anywhere on the page; the latest workspace and state are used at the drop
   const dropped = useRef<(files: File[]) => void>(() => {});
@@ -326,7 +341,11 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     />
   ) : null;
   const editor = canEdit(ws.role);
-  const boards = sortBoards(ws.boards, sort);
+  const folders = ws.folders ?? [];
+  // A folder deleted meanwhile (here or elsewhere) shows all boards again
+  const shown = keptFilter(filter, folders);
+  const boards = sortBoards(boardsIn(ws.boards, shown), sort);
+  const into = openFolder(shown);
   const clearMessages = () => {
     setError("");
     setNotice("");
@@ -337,7 +356,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     if (sending.current) return;
     sending.current = true;
     clearMessages();
-    const answer = await importBoard(ws.id, file);
+    const answer = await importBoard(ws.id, file, into);
     sending.current = false;
     if ("boardId" in answer) props.nav(`/b/${answer.boardId}`);
     else setError(answer.failure);
@@ -358,12 +377,21 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     const total = files.filter(isJsonFile).length;
     sending.current = true;
     setImporting({ sent: 0, total });
-    void importFiles(files, (file) => importBoard(ws.id, file), (sent) => setImporting({ sent, total })).then(async (done) => {
+    void importFiles(files, (file) => importBoard(ws.id, file, into), (sent) => setImporting({ sent, total })).then(async (done) => {
       sending.current = false;
       setImporting(null);
       setResults(done);
       await reload();
     });
+  };
+  const moveBoard = async (boardId: string, folderId: string | null) => {
+    clearMessages();
+    try {
+      await api("PUT", `/api/boards/${boardId}/folder`, { folderId });
+      await reload();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   };
   const exportBoard = async (board: BoardItem) => {
     clearMessages();
@@ -406,6 +434,16 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
           </span>
         )}
       </header>
+      <FolderBar
+        folders={folders}
+        boards={ws.boards}
+        filter={shown}
+        editor={editor}
+        onFilter={setFilter}
+        onCreate={() => setDialog({ kind: "createFolder" })}
+        onAction={(kind: FolderAction, folder) => setDialog({ kind: kind === "rename" ? "renameFolder" : "deleteFolder", folder })}
+        onDropBoard={(boardId, folderId) => void moveBoard(boardId, folderId)}
+      />
       {ws.boards.length > 0 && (
         <div className="board-controls">
           <span className="segmented" role="radiogroup" aria-label={t("boards.view")}>
@@ -460,9 +498,16 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
           heading.current?.focus();
         }}
       />
-      {ws.boards.length === 0 ? (
+      {ws.boards.length === 0 && shown === "all" ? (
         <section className="card">
           <EmptyState text={t("boards.none")} hint={editor ? t("boards.noneHint") : undefined} />
+        </section>
+      ) : boards.length === 0 ? (
+        <section className="card" data-testid="folder-empty">
+          <EmptyState
+            text={t(shown === "none" ? "folders.noneEmpty" : "folders.empty")}
+            hint={editor && shown !== "none" ? t("folders.emptyHint") : undefined}
+          />
         </section>
       ) : (
         <BoardList
@@ -494,7 +539,71 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
           testId="create-board"
           onClose={() => setDialog(null)}
           onSubmit={async (name) => {
-            await api("POST", `/api/workspaces/${ws.id}/boards`, { name });
+            await api("POST", `/api/workspaces/${ws.id}/boards`, { name, folderId: into });
+            setDialog(null);
+            await reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "createFolder" && (
+        <NameDialog
+          title={t("folders.createTitle")}
+          label={t("folders.newName")}
+          submit={t("folders.createSubmit")}
+          fieldId="folder-name"
+          testId="create-folder"
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            const folder = await api<FolderItem>("POST", `/api/workspaces/${ws.id}/folders`, { name });
+            setDialog(null);
+            setFilter({ folder: folder.id });
+            await reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "renameFolder" && (
+        <NameDialog
+          title={t("folders.renameTitle")}
+          label={t("folders.newName")}
+          submit={t("boards.save")}
+          fieldId="rename-folder-name"
+          initial={dialog.folder.name}
+          testId="rename-folder"
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            await api("PATCH", `/api/folders/${dialog.folder.id}`, { name });
+            setDialog(null);
+            await reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "deleteFolder" && (
+        <ConfirmDialog
+          title={t("folders.deleteTitle")}
+          message={
+            dialog.folder.boardCount === 0
+              ? t("folders.deleteQuestionEmpty", { name: dialog.folder.name })
+              : tCount("folders.deleteQuestion", dialog.folder.boardCount, { name: dialog.folder.name })
+          }
+          confirmLabel={t("folders.delete")}
+          danger
+          testId="delete-folder"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await api("DELETE", `/api/folders/${dialog.folder.id}`);
+            deleted.current = true;
+            setFilter("all");
+            await reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "move" && (
+        <MoveDialog
+          board={dialog.board}
+          folders={folders}
+          onClose={() => setDialog(null)}
+          onSubmit={async (folderId) => {
+            await api("PUT", `/api/boards/${dialog.board.id}/folder`, { folderId });
             setDialog(null);
             await reload();
           }}
@@ -548,6 +657,70 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
         />
       )}
     </section>
+  );
+}
+
+/** Moving a board into a folder: the folders of the workspace and "No folder" to choose from. While it is sent the
+ * buttons wait; if it fails, the dialog stays open and says why. */
+function MoveDialog(props: {
+  board: BoardItem;
+  folders: FolderItem[];
+  onSubmit: (folderId: string | null) => Promise<void>;
+  onClose: () => void;
+}) {
+  const NONE = "";
+  const [chosen, setChosen] = useState<string>(props.board.folderId ?? NONE);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const formId = useId();
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await props.onSubmit(chosen === NONE ? null : chosen);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      title={t("boards.moveTitle", { name: props.board.name })}
+      onClose={() => {
+        if (!busy) props.onClose();
+      }}
+      testId="move-board"
+      actions={
+        <>
+          <button type="button" className="secondary" disabled={busy} onClick={props.onClose}>
+            {t("app.cancel")}
+          </button>
+          <button type="submit" form={formId} disabled={busy} aria-busy={busy}>
+            {t("boards.moveSubmit")}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} className="modal-form" onSubmit={submit} noValidate>
+        <div className="field">
+          <label htmlFor="move-board-folder">{t("boards.moveTo")}</label>
+          <Select
+            id="move-board-folder"
+            testId="move-board-folder"
+            value={chosen}
+            options={[{ value: NONE, label: t("folders.noFolder") }, ...props.folders.map((f) => ({ value: f.id, label: f.name }))]}
+            onChange={setChosen}
+          />
+          {props.folders.length === 0 && <small className="hint">{t("boards.moveNoFolders")}</small>}
+        </div>
+        {error && (
+          <p className="error" role="alert" data-testid="form-error">
+            {error}
+          </p>
+        )}
+      </form>
+    </Dialog>
   );
 }
 

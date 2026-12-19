@@ -258,7 +258,7 @@ def test_every_tool_lists_the_agent_token_and_the_platform_brings_the_agent_tool
 def test_a_key_that_may_act_as_no_agent_works_as_before(site: Site) -> None:
     key, _ = site.key()
     site.agent("tom")  # an agent of the workspace that this key may not act as
-    assert site.ok(key, "draw_list_boards") == {"boards": []}
+    assert site.ok(key, "draw_list_boards") == {"boards": [], "folders": []}
     assert site.ok(key, "agent_list") == {"agents": []}
     assert "may not act as the agent tom" in site.refused(key, "agent_start", {"agent": "tom"})
     entry = site.log()[0]

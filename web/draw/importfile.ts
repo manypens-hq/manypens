@@ -29,11 +29,13 @@ export async function importFile<T>(path: string, file: Blob, use: (answer: T) =
   }
 }
 
-/** Imports `file` as a new board of the workspace, as the Import button and a drop of files on the boards page do:
- * the id of the new board, or the message for the failure as importFile gives it. A failure because the workspace
- * has as many boards as it may have (too_many_boards) is marked to stop, so that no further file of a drop is sent. */
-export async function importBoard(workspaceId: string, file: Blob): Promise<ImportAnswer> {
-  const sent = await sendImport<unknown>(`/api/workspaces/${workspaceId}/boards/import`, file);
+/** Imports `file` as a new board of the workspace, as the Import button and a drop of files on the boards page do,
+ * into the folder `folderId` if given (the folder open on the page): the id of the new board, or the message for the
+ * failure as importFile gives it. A failure because the workspace has as many boards as it may have
+ * (too_many_boards) is marked to stop, so that no further file of a drop is sent. */
+export async function importBoard(workspaceId: string, file: Blob, folderId: string | null = null): Promise<ImportAnswer> {
+  const into = folderId ? `?folder=${encodeURIComponent(folderId)}` : "";
+  const sent = await sendImport<unknown>(`/api/workspaces/${workspaceId}/boards/import${into}`, file);
   if ("failure" in sent) return { failure: sent.failure, stop: sent.code === "too_many_boards" };
   try {
     return { boardId: importedBoardId(sent.answer) };
