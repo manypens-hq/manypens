@@ -76,7 +76,10 @@ draw_read_board, draw_create_elements, draw_update_elements; draw_render_png and
 draw_delete_elements return none); no further call is needed. Give it once, at the end of a \
 change, not after every call. \
 When the person asks where a board is, take its url from draw_list_boards. Only if none of \
-these answers had a url, the server has no base_url set: then give the name of the board.
+these answers had a url, the server has no base_url set: then give the name of the board. \
+That url opens the board for members of the workspace only. For people without an account, \
+create a read link with draw_create_read_link: only where an owner allowed agents to manage \
+read links in the settings of the workspace, and with the editor role.
 
 Example, the elements of one draw_create_elements call: a filled step, a decision, and a bound \
 arrow with a label between them.

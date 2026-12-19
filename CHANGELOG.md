@@ -114,6 +114,22 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   one it is drawn in the stroke color, as before. The server draws it the same
   way in its PNG images, and agents read and set it over MCP as `color` of the
   label (`draw_create_elements`, `draw_update_elements`, `draw_read_board`).
+- Draw: **read links with an expiry and a password.** An owner can give a new
+  read link an expiry (1, 7, or 30 days, or a day up to a year ahead) and a
+  password. An expired link acts like a revoked one, and views open through it
+  end at the expiry. A link with a password asks for it before it opens; the
+  password is stored as an Argon2id hash, attempts count like sign-ins, and a
+  wrong password gets the same answer as a link that does not exist. The list
+  of links shows the expiry, whether a link has a password, and who created
+  it. Existing links keep working as before. See
+  [Security](docs/security.md#read-links).
+- Draw: **read links over MCP**, with the tools `draw_create_read_link`,
+  `draw_list_read_links`, and `draw_revoke_read_link`, only in a workspace
+  whose owners turned on **Agents may manage read links** (off by default),
+  and then with the editor role. A link created this way can expire and need a
+  password the server generates; both are only in the answer of the call. Each
+  call is in the action log. The database migration `draw_0004` adds the
+  columns and the setting. See [MCP](docs/mcp.md#read-links).
 - The board format `manypens-board/v2`: `manypens-board/v1` with the text
   color of a label (`label.color`), with its schema
   `schema/manypens-board-v2.json`. Import reads both versions. An export, and

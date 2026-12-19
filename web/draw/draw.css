@@ -312,7 +312,13 @@
   border-bottom: 1px solid var(--line); font-size: 14px; }
 .share-list li button { margin-left: auto; height: 32px; font-size: 13.5px; }
 /* Notice instead of a board (link invalid or revoked): a card as high as its content, not across the whole page */
-.readlink-gone { max-width: 560px; margin: 48px auto; align-self: flex-start; }
+.share-options { display: flex; flex-direction: column; gap: 12px; }
+.share-options .field { margin: 0; }
+.select-button.share-expiry { min-width: 220px; }
+.readlink-gone, .readlink-password { max-width: 560px; margin: 48px auto; align-self: flex-start; }
+.readlink-password h1 { margin-bottom: 12px; }
+.readlink-password form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.readlink-password button[type="submit"] { align-self: flex-start; }
 .readlink-gone h1 { margin-bottom: 12px; }
 .readlink-gone p:last-child { margin-bottom: 0; color: var(--text-2); }
 /* A failed load (loaderror.tsx): the message, below it the button that loads again and, where there is one, the

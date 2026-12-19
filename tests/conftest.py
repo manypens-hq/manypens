@@ -206,6 +206,7 @@ SERIAL_MODULES = {
     "test_presence_channel.py",   # at most 20 awareness messages per second
     "test_rate_limits.py",        # time windows of the rate limits; starts its own instances
     "test_read_links.py",         # a connection is cut off in < 2 s
+    "test_read_link_options.py",  # a connection ends within seconds of the expiry of its link
     "test_realtime_clients.py",   # pump() waits at most 5 s, which parallel load can exceed
     "test_realtime_stress.py",    # endurance test of the realtime channel
     "test_editors_and_agent_at_once.py",  # two editors and an agent under load for 10 s, changes arrive in < 15 s
@@ -435,6 +436,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_mcp_field_run.py",
         "unit/test_presence_channel.py",
         "unit/test_read_link_cookie.py",
+        "unit/test_read_link_options.py",
         "unit/test_read_links.py",
         "unit/test_secrets_config.py",
         "unit/test_serve_forwarded_headers.py",
@@ -500,6 +502,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_account_disable_api.py",
         "unit/test_database_guarantees.py",
         "unit/test_docs_example_board.py",
+        "unit/test_mcp_read_links.py",
         "unit/test_package.py",
         "unit/test_rate_limits.py",
         "unit/test_realtime_clients.py",
