@@ -1,13 +1,15 @@
 """The board tools of the MCP server (manypens.core.mcp_server): draw_list_boards, draw_read_board,
 draw_create_elements, draw_update_elements, draw_delete_elements, draw_render_png, and for boards
 and images draw_create_board, draw_rename_board, draw_copy_board, draw_move_board,
-draw_upload_image; the read link tools of manypens.draw.mcp_readlinks; and the drawing
-guide (manypens.draw.guide) as the tool draw_get_guide and as the prompt draw_guide. Like every MCP
+draw_upload_image; draw_list_suggestions and draw_withdraw_suggestion for the suggestions of the
+caller; the read link tools of manypens.draw.mcp_readlinks; and the drawing guide
+(manypens.draw.guide) as the tool draw_get_guide and as the prompt draw_guide. Like every MCP
 tool of a tool of the platform, their names start with the name of the tool (draw_). Writing
 elements goes through `Hub.change` (one transaction, checked like every update of the realtime
-channel) with the rules of the editor (`agent_edits`). Boards and images follow the rules of the web
-interface: the same permissions, name rules, image checks, and quotas. Boards are not deleted over
-MCP.
+channel) with the rules of the editor (`agent_edits`); where the suggestion mode is on for a
+board, the change is stored as a suggestion instead (manypens.draw.suggestions). Boards and images
+follow the rules of the web interface: the same permissions, name rules, image checks, and quotas.
+Boards are not deleted over MCP.
 
 The whiteboard adds them to the MCP server of the application with `register` (manypens.draw.tool);
 `build` makes a server with these tools alone.
@@ -52,12 +54,13 @@ from . import (
     mcp_jobs,
     mcp_readlinks,
     mermaid,
+    suggestions,
     yupdate,
 )
 from .boardio import file_format
-from .events import IMAGE_UPLOADED
+from .events import IMAGE_UPLOADED, SUGGESTION_CREATED, SUGGESTION_WITHDRAWN
 from .limits import limits
-from .models import Board, BoardImage, Folder, Image
+from .models import Board, BoardImage, Folder, Image, Suggestion
 from .summary import counted
 from .tool import board_url
 
@@ -289,20 +292,69 @@ class BoardTools(Tools):
                 for i in rows
             }
 
+    def _mode_on(self, key: dict, board_id: uuid.UUID) -> bool:
+        with self.sessionmaker() as db:
+            return suggestions.mode_on(db, key["workspace_id"], board_id)
+
+    async def _change(self, key: dict, board, tool: str, note: str | None, fn):
+        """Make the change `fn(doc)` of elements on the board, or, where the suggestion mode is on
+        for it, store it as a suggestion instead (manypens.draw.suggestions): checked the same way
+        on a copy of the board, which stays as it is. Result: the result of `fn` and the
+        suggestion (a dict: id, status, counts), None for a change that was made, or {} for one
+        that would change nothing (nothing is stored then)."""
+        if not await run_in_threadpool(self._mode_on, key, board[0]):
+            return await self.hub.change(board[0], fn, self.storing), None
+        state = await self.hub.snapshot(board[0])
+        result, changes = await run_in_threadpool(suggestions.compute, state, fn)
+        if not changes:
+            return result, {}
+
+        def keep() -> dict:
+            with self.sessionmaker() as db, db.begin():
+                row = suggestions.store(db, key, board[0], tool, note, changes)
+                return {
+                    "id": str(row.id),
+                    "status": row.status,
+                    "counts": suggestions.counts(changes),
+                    "ref": suggestions.event_ref(row),
+                    "workspace_id": str(row.workspace_id),
+                }
+
+        made = await run_in_threadpool(keep)
+        self.hub.suggestions_changed(board[0])
+        self.app.state.events.emitter("draw").emit(
+            SUGGESTION_CREATED,
+            actor=self._actor(key),
+            workspace_id=made.pop("workspace_id"),
+            board=events.ref(board[0], board[1]),
+            suggestion=made.pop("ref"),
+        )
+        self.remark(f"suggestion {made['id']}")
+        return result, made
+
     async def _edit(
-        self, ctx, tool: str, board_id: str, fn, elements: list | None = None, linked: bool = False
+        self,
+        ctx,
+        tool: str,
+        board_id: str,
+        fn,
+        elements: list | None = None,
+        linked: bool = False,
+        note: str | None = None,
     ) -> CallToolResult:
         """A change of elements as one call; `linked`: the answer names the address of the board
-        (after creating and changing, where the person may want to look; not after deleting)."""
+        (after creating and changing, where the person may want to look; not after deleting).
+        Where the suggestion mode is on, the change becomes a suggestion (`_change`)."""
 
         async def work(key, board):
             if elements is not None:
                 _within_call(elements)
-            res: agent_edits.Result = await self.hub.change(
-                board[0], lambda doc: fn(doc, board[2]), self.storing
+            res: agent_edits.Result
+            res, suggested = await self._change(
+                key, board, tool, note, lambda doc: fn(doc, board[2])
             )
             self.presence(key, board, res.focus)
-            data = {"ids": res.ids}
+            data: dict[str, Any] = {"ids": res.ids, "applied": suggested is None}
             if res.refs:
                 data["refs"] = res.refs
             if res.details:
@@ -314,12 +366,17 @@ class BoardTools(Tools):
                 "draw_update_elements": "changed",
                 "draw_delete_elements": "deleted",
             }[tool]
-            text = f"{counted(len(res.ids), 'element')} {verb}: " + ", ".join(res.ids)
+            if suggested is None:
+                text = f"{counted(len(res.ids), 'element')} {verb}: " + ", ".join(res.ids)
+            else:
+                data["suggestion"] = suggested or None
+                text = _suggested(suggested, f"{counted(len(res.ids), 'element')} to be {verb}")
+                text += ": " + ", ".join(res.ids)
             if res.refs:
                 text += "\nReferences: " + ", ".join(f"{k} → {v}" for k, v in res.refs.items())
             if res.details:
                 names = {v: k for k, v in res.refs.items()}
-                text += "\nStored:\n" + "\n".join(
+                text += ("\nStored:\n" if suggested is None else "\nSuggested:\n") + "\n".join(
                     _describe(d, names.get(d["id"])) for d in res.details
                 )
             if res.hints:
@@ -328,12 +385,14 @@ class BoardTools(Tools):
                 url = self.link(board[0])
                 data |= _url(url)
                 text += "\n" + _where("the board", board[1], url)
+            if suggested:
+                text += "\n" + SUGGESTION_NOTE
             return tool_result(text, data), res.ids
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, board_id, work)
 
     async def create_elements(
-        self, ctx: Context, board_id: str, elements: list[dict[str, Any]]
+        self, ctx: Context, board_id: str, elements: list[dict[str, Any]], note: str | None = None
     ) -> CallToolResult:
         return await self._edit(
             ctx,
@@ -342,10 +401,11 @@ class BoardTools(Tools):
             lambda doc, images: agent_edits.create(doc, elements, images),
             elements,
             linked=True,
+            note=note,
         )
 
     async def update_elements(
-        self, ctx: Context, board_id: str, elements: list[dict[str, Any]]
+        self, ctx: Context, board_id: str, elements: list[dict[str, Any]], note: str | None = None
     ) -> CallToolResult:
         return await self._edit(
             ctx,
@@ -354,12 +414,144 @@ class BoardTools(Tools):
             lambda doc, images: agent_edits.update(doc, elements, images),
             elements,
             linked=True,
+            note=note,
         )
 
-    async def delete_elements(self, ctx: Context, board_id: str, ids: list[str]) -> CallToolResult:
+    async def delete_elements(
+        self, ctx: Context, board_id: str, ids: list[str], note: str | None = None
+    ) -> CallToolResult:
         return await self._edit(
-            ctx, "draw_delete_elements", board_id, lambda doc, images: agent_edits.delete(doc, ids)
+            ctx,
+            "draw_delete_elements",
+            board_id,
+            lambda doc, images: agent_edits.delete(doc, ids),
+            note=note,
         )
+
+    # --- Suggestions ------------------------------------------------------------------------------
+
+    def _own(self, key: dict):
+        """The suggestions of the caller: those of the agent it acts as, or of its key when it acts
+        as none."""
+        agent = key.get("agent")
+        if agent is not None:
+            return Suggestion.agent_id == agent["id"]
+        return (Suggestion.key_id == key["id"]) & Suggestion.agent_id.is_(None)
+
+    async def list_suggestions(
+        self, ctx: Context, board_id: str | None, status: str
+    ) -> CallToolResult:
+        async def work(key, board):
+            def query() -> list[tuple[Suggestion, str]]:
+                with self.sessionmaker() as db:
+                    q = (
+                        select(Suggestion, Board.name)
+                        .join(Board, Board.id == Suggestion.board_id)
+                        .where(Suggestion.workspace_id == key["workspace_id"], self._own(key))
+                    )
+                    if board is not None:
+                        q = q.where(Suggestion.board_id == board[0])
+                    if status != "all":
+                        q = q.where(Suggestion.status == status)
+                    rows = db.execute(
+                        q.order_by(Suggestion.created_at.desc(), Suggestion.id).limit(
+                            LISTED_SUGGESTIONS
+                        )
+                    ).all()
+                    db.expunge_all()
+                    return [(r[0], r[1]) for r in rows]
+
+            rows = await run_in_threadpool(query)
+            stale: dict[uuid.UUID, list[str]] = {}
+            for board_of in {r.board_id for r, _ in rows if r.status == suggestions.OPEN}:
+                states = await self.hub.read(board_of, lambda doc: suggestions.states(doc))
+                for r, _ in rows:
+                    if r.board_id == board_of and r.status == suggestions.OPEN:
+                        stale[r.id] = suggestions.stale_ids(states, r.changes)
+            listed = []
+            for r, name in rows:
+                item = suggestions.suggestion_json(r, with_changes=False)
+                item["board"] = {"id": str(r.board_id), "name": name}
+                item["ids"] = [c["id"] for c in r.changes]
+                if r.status == suggestions.OPEN:
+                    item["stale"] = bool(stale.get(r.id))
+                listed.append(item)
+            if not listed:
+                text = "No suggestions of yours" + (" on this board." if board else ".")
+            else:
+                lines = []
+                for item in listed:
+                    c = item["counts"]
+                    mark = (
+                        " (stale: the board changed since; it can only be rejected)"
+                        if item.get("stale")
+                        else ""
+                    )
+                    lines.append(
+                        f'- {item["id"]} on "{item["board"]["name"]}": {item["status"]}{mark}, '
+                        f"{c['create']} to create, {c['update']} to change, {c['delete']} to "
+                        f"delete, made {item['createdAt']}"
+                        + (f", note: {item['note']}" if item["note"] else "")
+                    )
+                text = f"{counted(len(listed), 'suggestion')}, newest first:\n" + "\n".join(lines)
+            return tool_result(text, {"suggestions": listed}), [i["id"] for i in listed]
+
+        return await self.run(ctx, "draw_list_suggestions", Action.VIEW, board_id, work)
+
+    async def withdraw_suggestion(self, ctx: Context, suggestion_id: str) -> CallToolResult:
+        async def work(key, _):
+            try:
+                sid = uuid.UUID(str(suggestion_id))
+            except ValueError:
+                raise Denied("not_found", f"Suggestion {suggestion_id} not found") from None
+
+            def withdraw() -> tuple[dict, dict, str, uuid.UUID]:
+                with self.sessionmaker() as db, db.begin():
+                    row = db.scalars(
+                        select(Suggestion)
+                        .where(
+                            Suggestion.id == sid,
+                            Suggestion.workspace_id == key["workspace_id"],
+                            self._own(key),
+                        )
+                        .with_for_update()
+                    ).first()
+                    if row is None:
+                        raise Denied("not_found", f"Suggestion {suggestion_id} not found")
+                    if row.status != suggestions.OPEN:
+                        raise Denied(
+                            "invalid",
+                            f"Suggestion {suggestion_id} is {row.status} already; only an open "
+                            "suggestion can be withdrawn.",
+                        )
+                    row.status = suggestions.WITHDRAWN
+                    row.decided_at = utcnow()
+                    board = db.get(Board, row.board_id)
+                    db.flush()
+                    return (
+                        suggestions.suggestion_json(row, with_changes=False),
+                        suggestions.event_ref(row),
+                        board.name if board else "",
+                        row.board_id,
+                    )
+
+            item, ref, board_name, board_id = await run_in_threadpool(withdraw)
+            self.hub.suggestions_changed(board_id)
+            self.app.state.events.emitter("draw").emit(
+                SUGGESTION_WITHDRAWN,
+                actor=self._actor(key),
+                workspace_id=str(key["workspace_id"]),
+                board=events.ref(board_id, board_name),
+                suggestion=ref,
+            )
+            text = f'Suggestion {item["id"]} on "{board_name}" withdrawn; the board is unchanged.'
+            return (
+                tool_result(text, {"suggestion": item}),
+                [item["id"]],
+                (board_id, board_name),
+            )
+
+        return await self.run(ctx, "draw_withdraw_suggestion", Action.EDIT_CONTENT, None, work)
 
     async def render_png(
         self,
@@ -770,6 +962,7 @@ class BoardTools(Tools):
         name: str | None,
         x: float | None,
         y: float | None,
+        note: str | None = None,
     ) -> CallToolResult:
         if (board_id is None) == (name is None):
             return await self.run(
@@ -817,8 +1010,9 @@ class BoardTools(Tools):
                 place.append(at)
                 return agent_edits.create(doc, diagram.moved(drawn["specs"], *at), images)
 
-            res: agent_edits.Result = await self.hub.change(
-                board[0], lambda doc: draw(doc, board[2]), self.storing
+            res: agent_edits.Result
+            res, suggested = await self._change(
+                key, board, "draw_create_mermaid", note, lambda doc: draw(doc, board[2])
             )
             self.presence(key, board, res.focus)
             at = place[-1]
@@ -836,7 +1030,10 @@ class BoardTools(Tools):
                 "nodes": nodes,
                 "edges": drawn["edges"],
                 "box": box,
+                "applied": suggested is None,
             }
+            if suggested is not None:
+                data["suggestion"] = suggested or None
             if frames:
                 data["subgraphs"] = frames
             hints = drawn["hints"] + res.hints
@@ -844,8 +1041,10 @@ class BoardTools(Tools):
                 data["hints"] = hints
             data |= _url(url)
             made = "on the new board" if created_board is not None else "on the board"
-            text = (
-                f'Diagram drawn {made} "{board[1]}" (id {board[0]}): '
+            text = "" if suggested is None else _suggested(suggested, "a diagram") + "\n"
+            drawn_or = "drawn" if suggested is None else "suggested"
+            text += (
+                f'Diagram {drawn_or} {made} "{board[1]}" (id {board[0]}): '
                 f"{counted(len(nodes), 'node')}, {counted(drawn['edges'], 'arrow')}"
                 + (f", {counted(len(frames), 'subgraph')}" if frames else "")
                 + f", {counted(len(res.ids), 'element')} in all, in the area x {box['x']:g}, "
@@ -864,6 +1063,8 @@ class BoardTools(Tools):
                 "draw_update_elements. Look at the result with draw_render_png."
             )
             text += "\n" + _where("the board", board[1], url)
+            if suggested:
+                text += "\n" + SUGGESTION_NOTE
             if created_board is not None:
                 return tool_result(text, data), res.ids, (board[0], board[1])
             return tool_result(text, data), res.ids
@@ -920,6 +1121,41 @@ MERMAID_XY = (
     "Give x and y together, or neither (then the diagram goes below what is on the board). "
     "Nothing changed."
 )
+
+
+# The suggestions draw_list_suggestions lists at most, newest first
+LISTED_SUGGESTIONS = 100
+
+
+def _suggested(suggested: dict, what: str) -> str:
+    """The first line of the answer to a change that became a suggestion (or would change
+    nothing)."""
+    if not suggested:
+        return (
+            f"The suggestion mode is on for this board, and {what} would change nothing on it: no "
+            "suggestion stored"
+        )
+    c = suggested["counts"]
+    return (
+        f"Suggestion {suggested['id']} stored, not applied (the suggestion mode is on for this "
+        "board; a person accepts or rejects it in the editor; on the board it creates "
+        f"{c['create']}, changes {c['update']}, and deletes {c['delete']} elements): {what}"
+    )
+
+
+# The end of the answer to a change that became a suggestion
+SUGGESTION_NOTE = (
+    "The elements of a suggestion are not on the board until it is accepted, so later calls "
+    "cannot refer to them: suggest what belongs together in one call. draw_list_suggestions lists "
+    "your suggestions, draw_withdraw_suggestion withdraws one."
+)
+
+
+def _note(note: str | None) -> str | None:
+    """The note of a suggestion as one line without surrounding spaces; None for an empty one."""
+    if note is None:
+        return None
+    return " ".join(note.split()) or None
 
 
 def _refuse(message: str):
@@ -1096,6 +1332,21 @@ URL_FIELD = (
     "link for people without an account. Read links come from draw_create_read_link, where the "
     "workspace allows agents to manage them."
 )
+# What the descriptions of the tools that change elements say about the suggestion mode
+SUGGEST_MODE = (
+    "Where the suggestion mode is on for the board (a setting of the workspace or of the board), "
+    "the change is not made but stored as a suggestion that a person accepts or rejects in the "
+    "editor: the answer then has applied false and suggestion {id, status, counts}; otherwise "
+    "applied is true. Give a short note to say what the change is for."
+)
+NoteArg = Annotated[
+    str | None,
+    Field(
+        description="A short note for the person who decides on the change, if it becomes a "
+        f"suggestion: at most {suggestions.NOTE_MAX} characters, one line.",
+        max_length=suggestions.NOTE_MAX,
+    ),
+]
 TELL_LINK = (
     "Tell the person the link (or the name of the board if there is no url) once at the end of a "
     "change, not after every call."
@@ -1275,14 +1526,15 @@ def add_tools(server, tools: BoardTools) -> None:
         "$.elements[0].points[0]. Needs "
         "an access key with the editor role. Before you draw for the first time, read the "
         "drawing guide "
-        "with draw_get_guide: it shows how to lay out a clear diagram with these elements.",
+        "with draw_get_guide: it shows how to lay out a clear diagram with these elements. "
+        + SUGGEST_MODE,
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False),
         structured_output=False,
     )
     async def create_elements(
-        board_id: BoardId, elements: ElementList, ctx: Context
+        board_id: BoardId, elements: ElementList, ctx: Context, note: NoteArg = None
     ) -> CallToolResult:
-        return await tools.create_elements(ctx, board_id, elements)
+        return await tools.create_elements(ctx, board_id, elements, _note(note))
 
     @server.tool(
         name="draw_update_elements",
@@ -1298,23 +1550,23 @@ def add_tools(server, tools: BoardTools) -> None:
         + " "
         + TELL_LINK
         + " If one entry is invalid or its id does not exist in the board, nothing is changed and "
-        "the error names the place. Needs an access key with the editor role.",
+        "the error names the place. Needs an access key with the editor role. " + SUGGEST_MODE,
         annotations=ToolAnnotations(
             read_only_hint=False, destructive_hint=False, idempotent_hint=True
         ),
         structured_output=False,
     )
     async def update_elements(
-        board_id: BoardId, elements: UpdateList, ctx: Context
+        board_id: BoardId, elements: UpdateList, ctx: Context, note: NoteArg = None
     ) -> CallToolResult:
-        return await tools.update_elements(ctx, board_id, elements)
+        return await tools.update_elements(ctx, board_id, elements, _note(note))
 
     @server.tool(
         name="draw_delete_elements",
         description="Delete elements. Arrows bound to a deleted element stay but lose that "
         "binding. Returns the deleted ids, each once, as text and as structured content {ids}. If "
         "one id does not exist in the board, nothing is deleted. Needs an access key with the "
-        "editor role.",
+        "editor role. " + SUGGEST_MODE,
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True),
         structured_output=False,
     )
@@ -1324,8 +1576,9 @@ def add_tools(server, tools: BoardTools) -> None:
             list[str], Field(description="IDs (UUIDs) of the elements to delete, at least one.")
         ],
         ctx: Context,
+        note: NoteArg = None,
     ) -> CallToolResult:
-        return await tools.delete_elements(ctx, board_id, ids)
+        return await tools.delete_elements(ctx, board_id, ids, _note(note))
 
     @server.tool(
         name="draw_create_mermaid",
@@ -1353,7 +1606,7 @@ def add_tools(server, tools: BoardTools) -> None:
         + " Look at the result with draw_render_png and change it with draw_update_elements. "
         f"At most {mermaid.MAX_NODES} nodes and subgraphs and {mermaid.MAX_EDGES} edges; one "
         f"edge spans at most {mermaid.MAX_LENGTH} ranks, and the edges together pass at most "
-        f"{diagram.MAX_BENDS:,} ranks. Needs an access key with the editor role.",
+        f"{diagram.MAX_BENDS:,} ranks. Needs an access key with the editor role. " + SUGGEST_MODE,
         annotations=ToolAnnotations(
             read_only_hint=False, destructive_hint=False, idempotent_hint=False
         ),
@@ -1390,8 +1643,9 @@ def add_tools(server, tools: BoardTools) -> None:
             float | None,
             Field(description="Top edge of the diagram on an existing board; with x."),
         ] = None,
+        note: NoteArg = None,
     ) -> CallToolResult:
-        return await tools.create_mermaid(ctx, mermaid, board_id, name, x, y)
+        return await tools.create_mermaid(ctx, mermaid, board_id, name, x, y, _note(note))
 
     @server.tool(
         name="draw_render_png",
@@ -1581,3 +1835,45 @@ def add_tools(server, tools: BoardTools) -> None:
         return await tools.upload_image(ctx, board_id, data, mime_type)
 
     mcp_readlinks.add_tools(server, tools, BoardId)
+
+    @server.tool(
+        name="draw_list_suggestions",
+        description="List your own suggestions (those of the agent you act as, or of your access "
+        "key when it acts as none): changes of elements stored, not applied, because the "
+        "suggestion mode was on for their board. Without board_id those of every board, newest "
+        f"first, at most {LISTED_SUGGESTIONS}. Each has id, board {{id, name}}, status (open, "
+        "accepted, rejected, withdrawn), counts {create, update, delete}, ids (the elements it "
+        "touches), note, createdAt, decidedAt, and for an open one stale: true when the board "
+        "changed since, so that it can only be rejected. Structured content {suggestions}.",
+        annotations=read_only,
+        structured_output=False,
+    )
+    async def list_suggestions(
+        ctx: Context,
+        board_id: Annotated[
+            str | None, Field(description="Only the suggestions on this board (its ID).")
+        ] = None,
+        status: Annotated[
+            Literal["open", "accepted", "rejected", "withdrawn", "all"],
+            Field(description="Only suggestions with this status (default open)."),
+        ] = "open",
+    ) -> CallToolResult:
+        return await tools.list_suggestions(ctx, board_id, status)
+
+    @server.tool(
+        name="draw_withdraw_suggestion",
+        description="Withdraw one of your own open suggestions (draw_list_suggestions): nobody can "
+        "accept it any more, and the board stays as it is. Make a new one if the change is still "
+        "wanted. Structured content {suggestion}. Needs an access key with the editor role.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=True
+        ),
+        structured_output=False,
+    )
+    async def withdraw_suggestion(
+        suggestion_id: Annotated[
+            str, Field(description="ID of the suggestion, as draw_list_suggestions names it.")
+        ],
+        ctx: Context,
+    ) -> CallToolResult:
+        return await tools.withdraw_suggestion(ctx, suggestion_id)

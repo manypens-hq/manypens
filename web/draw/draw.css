@@ -303,6 +303,40 @@
 .board-share.short { width: 32px; padding: 0; justify-content: center; }
 .board-share.short .island-label { display: none; }
 .modal.share-dialog { width: 560px; }
+
+/* Suggestions of agents: the button with their number next to the participants, the panel below it at the right, and
+   the notice of a new or accepted one (Editor.tsx, SuggestionPanel.tsx) */
+.board-suggestions { height: 32px; padding: 0 10px; gap: 6px; font-size: 13px; font-weight: 500; }
+.board-suggestions.short { padding: 0 8px; }
+.board-suggestions.short .island-label { display: none; }
+.suggestion-count { min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 12px; line-height: 18px; text-align: center;
+  color: #ffffff; background: #7048e8; }
+.suggestion-panel { position: absolute; top: 80px; right: 16px; z-index: 2; width: 320px; display: flex; flex-direction: column;
+  gap: 10px; padding: 12px; font-size: 13px; background: var(--island); border: 1px solid var(--line);
+  border-radius: var(--r-panel); box-shadow: var(--shadow-pop); max-height: calc(100% - 80px - 122px); overflow-y: auto;
+  animation: pop-in 140ms var(--ease); transform-origin: top right; }
+.suggestion-head { display: flex; align-items: center; justify-content: space-between; }
+.suggestion-head h2 { margin: 0; font-size: 15px; }
+.suggestion-head button { width: 28px; height: 28px; padding: 0; justify-content: center; }
+.suggestion-mode { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+.suggestion-intro, .suggestion-empty { margin: 0; font-size: 12px; line-height: 1.45; }
+.suggestion-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.suggestion { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line);
+  border-left: 3px solid var(--agent); border-radius: 8px; }
+.suggestion.shown { background: var(--island-hover); }
+.suggestion-pick { display: flex; gap: 8px; align-items: flex-start; width: 100%; height: auto; padding: 0; text-align: left;
+  font-weight: 400; color: var(--text); background: transparent; border: 0; }
+.suggestion-agent { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 600; }
+.suggestion-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.suggestion-author { font-weight: 600; }
+.suggestion-note { overflow-wrap: anywhere; }
+.suggestion-meta { font-size: 12px; color: var(--text-2); }
+.suggestion-stale { font-size: 12px; color: var(--danger); }
+.suggestion-actions { display: flex; gap: 8px; }
+.suggestion-actions button { height: 30px; padding: 0 10px; gap: 4px; font-size: 13px; }
+.editor-message.notice { color: var(--text); border-color: var(--line); }
+
 .share-dialog .modal-body > p { margin: 0; }
 .share-dialog .modal-body > p.muted { font-size: 14px; color: var(--text-2); }
 .share-dialog .share-create { align-self: flex-start; }
@@ -391,6 +425,7 @@
   .editor { --island-height: 52px; }
   .board-share { height: 44px; }
   .board-share.short { width: 44px; }
+  .board-suggestions, .suggestion-actions button { height: 44px; }
   .participants-toggle, .board-layout { min-height: 44px; min-width: 44px; }
   .dialog-close { width: 44px; height: 44px; margin: -10px -12px -10px 0; }
   .dialog :is(button, input:not([type="checkbox"], [type="radio"], [type="file"]), select) { min-height: 44px; }

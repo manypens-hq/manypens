@@ -5,6 +5,7 @@ import { Editor } from "./board/Editor";
 import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, Select, SketchTile, useQueryParam, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ReadLinkSettingsDialog, ShareDialog } from "./readlinks";
+import { SuggestionSettingsDialog } from "./suggestionsettings";
 import { errorMessage, t, tCount, type TextKey } from "./i18n";
 import { importBoard } from "./importfile";
 import { exportBoardJson } from "./boardexport";
@@ -278,6 +279,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     | { kind: Exclude<BoardAction, "export">; board: BoardItem }
     | { kind: "renameFolder" | "deleteFolder"; folder: FolderItem }
     | { kind: "readLinks" }
+    | { kind: "suggestions" }
     | null
   >(null);
   // After a delete the menu that opened the dialog is gone with its board: the heading of the page takes the focus,
@@ -422,6 +424,12 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
                 {t("share.settingsOpen")}
               </button>
             )}
+            {canManage(ws.role) && (
+              <button type="button" className="page-action secondary" data-testid="suggestion-settings-open" onClick={() => setDialog({ kind: "suggestions" })}>
+                <Icon name="list" size={15} />
+                {t("suggestions.settingsOpen")}
+              </button>
+            )}
             {/* The file selection as a white button; the input stays reachable by keyboard */}
             <label className="page-action file-action" data-testid="import-board">
               <Icon name="fileUp" size={15} />
@@ -544,6 +552,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
         {dragging && dialog === null && !importing ? t("boards.dropHint") : ""}
       </p>
       {dialog?.kind === "readLinks" && <ReadLinkSettingsDialog workspaceId={ws.id} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "suggestions" && <SuggestionSettingsDialog workspaceId={ws.id} onClose={() => setDialog(null)} />}
       {dialog?.kind === "create" && (
         <NameDialog
           title={t("boards.create")}
@@ -798,6 +807,7 @@ export function BoardPage(props: {
           },
         }}
         roleText={t("editor.readOnly")}
+        suggestions={board.role !== "guest"}
         openSidebar={props.openSidebar}
         focus={{ element: focus.value, at: focus.at }}
         side={(short) =>

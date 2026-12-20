@@ -118,6 +118,26 @@ def png() -> bytes:
     return out.getvalue()
 
 
+def mcp_call(client: TestClient, key: str, tool: str, **arguments: Any) -> dict:
+    """The structured content of a successful call of an MCP tool."""
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments},
+    }
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {key}",
+    }
+    r = client.post("/mcp", content=json.dumps(body), headers=headers)
+    assert r.status_code == 200, r.text[:300]
+    result = r.json()["result"]
+    assert not result.get("isError"), result
+    return result["structuredContent"]
+
+
 def every_event(app: FastAPI, one_by_one: bool = False) -> dict[str, Any]:
     """Does everything that reports an event; returns the IDs involved. With one_by_one, each
     request waits until its events are delivered before the next one starts."""
@@ -195,6 +215,21 @@ def every_event(app: FastAPI, one_by_one: bool = False) -> dict[str, Any]:
     assert ada.post("/api/admin/demo/seed").status_code == 200
     assert ada.post("/api/admin/demo/reset").status_code == 200
     assert ada.delete("/api/admin/demo").status_code == 200
+    # The suggestion mode: changes of an agent wait as suggestions, which are withdrawn, accepted,
+    # or rejected; the MCP endpoint needs the running application, which this client starts
+    r = ada.put(f"/api/workspaces/{ws}/suggestion-settings", json={"enabled": True})
+    assert r.status_code == 200, r.text
+    with TestClient(app) as running:
+        box = {"type": "rectangle", "x": 0, "y": 100, "width": 100, "height": 60}
+        made = [
+            mcp_call(running, key["key"], "draw_create_elements", board_id=board, elements=[box])
+            for _ in range(3)
+        ]
+        suggested = [m["suggestion"]["id"] for m in made]
+        mcp_call(running, key["key"], "draw_withdraw_suggestion", suggestion_id=suggested[0])
+        for verb, suggestion in (("accept", suggested[1]), ("reject", suggested[2])):
+            r = ada.post(f"/api/boards/{board}/suggestions/{suggestion}/{verb}")
+            assert r.status_code == 200, r.text
     secrets = [PASSWORD, link.json()["link"], link.json()["link"].split("#")[-1], key["key"]]
     secrets += [*ada.cookies.values(), *ben.cookies.values()]
     delivered(app.state.events)

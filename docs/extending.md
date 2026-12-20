@@ -422,6 +422,10 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
 | `draw.folder.renamed` | 1 | actor, workspace_id, folder, name_before |
 | `draw.folder.deleted` | 1 | actor, workspace_id, folder, boards |
 | `draw.image.uploaded` | 1 | actor, workspace_id, board_id, image |
+| `draw.suggestion.created` | 1 | actor, workspace_id, board, suggestion |
+| `draw.suggestion.accepted` | 1 | actor, workspace_id, board, suggestion |
+| `draw.suggestion.rejected` | 1 | actor, workspace_id, board, suggestion |
+| `draw.suggestion.withdrawn` | 1 | actor, workspace_id, board, suggestion |
 | `projects.project.created` | 1 | actor, workspace_id, project |
 | `projects.project.updated` | 1 | actor, workspace_id, project, changed |
 | `projects.project.deleted` | 1 | actor, workspace_id, project |
@@ -463,6 +467,10 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
   null for no folder. `draw.folder.renamed` is reported only when the name changed.
   `draw.folder.deleted` names the folder with the name it had and `boards`, the number of boards
   that were in it; they stay, in no folder.
+- `suggestion` of `draw.suggestion.*`: `{id, author, counts}`, with `author` the agent or the key
+  that made it (`{id, name}`) and `counts` the number of elements it creates, changes, and deletes
+  (`{create, update, delete}`). `actor` is the key (or agent) for `created` and `withdrawn`, and
+  the person who decided for `accepted` and `rejected`.
 - `core.member.removed` is reported when an owner removes a member and when a member leaves the
   workspace; `role_before` is the role the member had.
 - `core.workspace.renamed` names the workspace with its new name and `name_before`, and is reported
