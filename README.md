@@ -199,7 +199,7 @@ services or under separate commercial licences. We will not make an existing
 open-source feature available only to paying customers.
 
 - **Your data is yours.** Every board can be exported at any time in the open,
-  documented format [`manypens-board`](docs/data-format.md) and imported
+  documented format [`manypens-board/v1`](docs/data-format.md) and imported
   into any ManyPens installation.
 - **You can always self-host.** Whatever you run with ManyPens can
   [move to an installation of your own](docs/operations.md#moving-to-another-installation).
