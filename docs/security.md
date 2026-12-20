@@ -250,6 +250,50 @@ have several, and each is revoked on its own. Revoking a link cuts its open
 connections at once. Treat a read link like the board's content: whoever gets
 the link sees the board.
 
+The link holds a random token of 256 bits in its fragment
+(`/draw/r#<token>`), which browsers do not send to the server, so it stays out
+of access logs; the server stores only its SHA-256 and its first six
+characters, which the list of links shows to tell them apart.
+
+When an owner creates a link, they can choose two options:
+
+- **An expiry**: 1, 7, or 30 days, or a day up to a year ahead, which ends at
+  the end of that day in the time zone of the browser. From then on the link
+  acts as if it had been revoked: it no longer opens, the cookie of a browser
+  that opened it no longer gives access to the board, its images, or its
+  export, and views open through it end at that moment. Without an expiry a
+  link is valid until it is revoked.
+- **A password**, with the rules of account passwords (10 to 256
+  characters). It is stored as an Argon2id hash, like account passwords, and
+  shown nowhere after the link is created. Opening the link asks for it before
+  the browser gets the cookie that gives access. A wrong password gets the
+  same answer as a link that does not exist, so it tells nothing about the
+  link. Attempts with a password count like sign-ins: per link and client
+  address at most `MP_LOGIN_MAX_FAILURES` failures in
+  `MP_LOGIN_WINDOW_SECONDS`, after which even the right password is refused
+  until the window is over, and per client address at most
+  `MP_SIGNIN_IP_RATE_LIMIT` attempts in `MP_SIGNIN_IP_RATE_WINDOW_SECONDS`.
+  Give the password to people on another way than the link. A browser that
+  opened the link keeps its access until the browser session ends, the link
+  expires, or it is revoked.
+
+Links created before these options have neither and stay valid as they were.
+Going back to an earlier version of the database (`manypens migrate --to`)
+revokes the links that have an expiry or a password, rather than opening them
+to anyone who has them.
+
+Agents create, list, and revoke read links over MCP only where an owner
+allowed it: in Draw, the button **Read links** on the list of boards of a
+workspace has the switch **Agents may manage read links**, off in every
+workspace until an owner turns it on. With it on, agents (and access keys)
+with the editor role create, list, and revoke read links for every board of
+the workspace, while in the web interface only owners do; viewers never do.
+Every call is in the action log of the workspace, with the link it created or
+revoked; the token and a generated password are only in the answer to the
+agent. Turning the switch off keeps the links agents created; the list of links
+of a board names the agent that created each, and owners revoke them there.
+See [MCP](mcp.md#read-links).
+
 Guests of a read link appear on the board with a pointer, at most 20 of one
 link per client address and 200 per link; further guests see the board
 without a pointer until there is room. A client address is an IPv4 address

@@ -1,5 +1,6 @@
 """An owner creates a read link through which anyone follows the board live without an account; a revoked read
-link gives no access any more at once."""
+link gives no access any more at once. A link can expire and need a password, which the guest gives before the board
+opens; owners allow agents to manage read links in the settings of the workspace."""
 
 import time
 
@@ -9,6 +10,7 @@ from multi_helpers import local, wait_local
 from playwright.sync_api import Browser, Page, expect
 
 pytestmark = pytest.mark.e2e
+GONE = "This read link is invalid, has expired, or has been revoked."
 
 
 def create_link(page: Page) -> str:
@@ -97,7 +99,7 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     start = time.monotonic()
     dialog.locator(f'[data-testid="share-link"][data-id="{first_id}"]').get_by_test_id("share-revoke").click()
     expect(guest.get_by_test_id("readlink-message")).to_have_text(
-        "The read link has been revoked. The board can no longer be viewed through it.", timeout=2000
+        "The read link has expired or has been revoked. The board can no longer be viewed through it.", timeout=2000
     )
     assert time.monotonic() - start < 2.5
     expect(guest.get_by_test_id("board-canvas")).to_have_count(0)  # the board is no longer shown
@@ -105,9 +107,9 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     # opening the link again: refused
     guest.goto("about:blank")
     guest.goto(url)
-    expect(guest.get_by_test_id("readlink-message")).to_have_text("This read link is invalid or has been revoked.")
+    expect(guest.get_by_test_id("readlink-message")).to_have_text(GONE)
     guest.reload()
-    expect(guest.get_by_test_id("readlink-message")).to_have_text("This read link is invalid or has been revoked.")
+    expect(guest.get_by_test_id("readlink-message")).to_have_text(GONE)
     # The second link stays valid and live
     dialog.get_by_test_id("share-close").click()
     tool(anna, "ellipse")
@@ -178,3 +180,66 @@ def test_the_read_links_dialog_takes_the_focus_and_closes_with_escape(browser: B
         assert button.evaluate("b => b.getBoundingClientRect().height") >= 32
     assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
     anna.context.close()
+
+
+def test_read_link_with_password_and_expiry(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna", "Ben"))
+    anna = open_board(browser, setup, "Anna")
+    anna.get_by_test_id("board-share").click()
+    dialog = anna.get_by_test_id("share-dialog")
+    # Valid for 7 days, with a password
+    dialog.get_by_test_id("share-expiry").click()
+    anna.get_by_role("option", name="7 days").click()
+    dialog.get_by_test_id("share-with-password").check()
+    dialog.get_by_label("Password", exact=True).fill("short")
+    dialog.get_by_test_id("share-create").click()
+    expect(dialog.get_by_role("alert")).to_have_text("The password must be at least 10 characters long.")
+    expect(dialog.get_by_test_id("share-link")).to_have_count(0)
+    dialog.get_by_label("Password", exact=True).fill("a long secret phrase")
+    dialog.get_by_test_id("share-create").click()
+    url = dialog.get_by_test_id("share-url").input_value()
+    expect(dialog.get_by_test_id("share-password-note")).to_be_visible()
+    link = dialog.get_by_test_id("share-link")
+    expect(link).to_have_count(1)
+    expect(link.get_by_test_id("share-link-password")).to_have_text("with password")
+    expect(link.get_by_test_id("share-link-expiry")).to_contain_text("expires")
+    dialog.get_by_test_id("share-close").click()
+
+    # The guest is asked for the password before the board opens
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+    guest = ctx.new_page()
+    guest.goto(url)
+    form = guest.get_by_test_id("readlink-password")
+    expect(form).to_be_visible()
+    expect(guest.get_by_test_id("board-canvas")).to_have_count(0)
+    form.get_by_label("Password", exact=True).fill("not the password")
+    form.get_by_test_id("readlink-password-submit").click()
+    expect(guest.get_by_test_id("readlink-password-error")).to_have_text(
+        "The password is wrong, or the link is invalid."
+    )
+    form.get_by_label("Password", exact=True).fill("a long secret phrase")
+    form.get_by_test_id("readlink-password-submit").click()
+    wait_synced(guest)
+    expect(guest.get_by_test_id("board-role")).to_have_text("Read link · View only")
+    ctx.close()
+
+
+def test_owner_allows_agents_to_manage_read_links(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna", "Ben"))
+    anna = open_board(browser, setup, "Anna")
+    anna.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    anna.get_by_test_id("read-link-settings-open").click()
+    dialog = anna.get_by_test_id("read-link-settings")
+    switch = dialog.get_by_test_id("read-link-agents")
+    expect(switch).not_to_be_checked()
+    switch.check()
+    expect(switch).to_be_checked()
+    dialog.get_by_test_id("read-link-settings-close").click()
+    anna.reload()
+    anna.get_by_test_id("read-link-settings-open").click()
+    expect(anna.get_by_test_id("read-link-agents")).to_be_checked()
+    # An editor has no such button
+    ben = open_board(browser, setup, "Ben")
+    ben.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
+    expect(ben.get_by_test_id("workspace")).to_be_visible()
+    expect(ben.get_by_test_id("read-link-settings-open")).to_have_count(0)

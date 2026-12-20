@@ -279,7 +279,12 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
         ("POST", f"/api/workspaces/{ws}/folders"): {"name": name},
         ("PATCH", f"/api/folders/{folder}"): {"name": name},
         ("PUT", f"/api/boards/{board}/folder"): {"folderId": folder},
-        ("POST", "/api/read-links/open"): {"token": token},
+        ("POST", f"/api/boards/{board}/read-links"): {
+            "expiresAt": "2030-12-31T23:59:59.999+14:00",
+            "password": password,
+        },
+        ("PUT", f"/api/workspaces/{ws}/read-link-settings"): {"agents": True},
+        ("POST", "/api/read-links/open"): {"token": token, "password": password},
         ("POST", f"/api/oauth/requests/{handle}/approve"): {"workspaceId": ws, "role": short},
         # ManyPens Projects (the lengths of the fields in manypens.projects.models)
         ("POST", f"/api/projects/tasks/{ids['task']}/move"): {"projectId": str(uuid.uuid4())},

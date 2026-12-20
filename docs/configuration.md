@@ -145,9 +145,9 @@ live in the memory of the server process; a restart resets them.
 
 | Setting | Variable | Default | Meaning |
 |---|---|---|---|
-| `login_max_failures` | `MP_LOGIN_MAX_FAILURES` | `10` | Sign-in attempts per email address and client address within the window. After that many attempts without a successful one, every further attempt is refused until the window is over, also with the correct password. A successful sign-in resets the count. |
+| `login_max_failures` | `MP_LOGIN_MAX_FAILURES` | `10` | Sign-in attempts per email address and client address within the window. After that many attempts without a successful one, every further attempt is refused until the window is over, also with the correct password. A successful sign-in resets the count. Attempts to open a [read link with a password](security.md#read-links) count the same way, per link and client address. |
 | `login_window_seconds` | `MP_LOGIN_WINDOW_SECONDS` | `900` | Its window (15 minutes). |
-| `signin_ip_rate_limit` | `MP_SIGNIN_IP_RATE_LIMIT` | `30` | Sign-in attempts per client address within the window, whatever the email address; and, counted on its own, requests for a password reset link per client address. |
+| `signin_ip_rate_limit` | `MP_SIGNIN_IP_RATE_LIMIT` | `30` | Sign-in attempts per client address within the window, whatever the email address; and, counted on its own each, requests for a password reset link and attempts to open a read link with a password per client address. |
 | `signin_ip_rate_window_seconds` | `MP_SIGNIN_IP_RATE_WINDOW_SECONDS` | `60` | Its window. |
 | `reset_request_max` | `MP_RESET_REQUEST_MAX` | `5` | Requests for a password reset link ("Forgot your password?") per email address within the window, whether the address has an account or not. |
 | `reset_request_window_seconds` | `MP_RESET_REQUEST_WINDOW_SECONDS` | `3600` | Its window (1 hour). |

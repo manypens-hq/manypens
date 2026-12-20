@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Editor } from "./board/Editor";
 import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, Select, SketchTile, useQueryParam, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
-import { ShareDialog } from "./readlinks";
+import { ReadLinkSettingsDialog, ShareDialog } from "./readlinks";
 import { errorMessage, t, tCount, type TextKey } from "./i18n";
 import { importBoard } from "./importfile";
 import { exportBoardJson } from "./boardexport";
@@ -272,6 +272,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     | { kind: "create" | "createFolder" }
     | { kind: Exclude<BoardAction, "export">; board: BoardItem }
     | { kind: "renameFolder" | "deleteFolder"; folder: FolderItem }
+    | { kind: "readLinks" }
     | null
   >(null);
   // After a delete the menu that opened the dialog is gone with its board: the heading of the page takes the focus,
@@ -410,6 +411,12 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
         </div>
         {editor && (
           <span className="page-actions">
+            {canManage(ws.role) && (
+              <button type="button" className="page-action secondary" data-testid="read-link-settings-open" onClick={() => setDialog({ kind: "readLinks" })}>
+                <Icon name="share" size={15} />
+                {t("share.settingsOpen")}
+              </button>
+            )}
             {/* The file selection as a white button; the input stays reachable by keyboard */}
             <label className="page-action file-action" data-testid="import-board">
               <Icon name="fileUp" size={15} />
@@ -530,6 +537,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
       <p className="visually-hidden" aria-live="polite" data-testid="board-drop-announce">
         {dragging && dialog === null && !importing ? t("boards.dropHint") : ""}
       </p>
+      {dialog?.kind === "readLinks" && <ReadLinkSettingsDialog workspaceId={ws.id} onClose={() => setDialog(null)} />}
       {dialog?.kind === "create" && (
         <NameDialog
           title={t("boards.create")}

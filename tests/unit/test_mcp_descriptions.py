@@ -35,7 +35,8 @@ from manypens.draw import mcp_tools as mcp_server
 
 TOOLS = {"draw_get_guide", "draw_list_boards", "draw_read_board", "draw_create_elements", "draw_update_elements",
          "draw_delete_elements", "draw_render_png", "draw_create_board", "draw_rename_board", "draw_copy_board",
-         "draw_move_board", "draw_upload_image"}
+         "draw_move_board", "draw_upload_image", "draw_create_read_link", "draw_list_read_links",
+         "draw_revoke_read_link"}
 PROMPTS = {"draw_guide"}
 GERMAN_RULES = {check_clean.RULE_GERMAN_CHARS, check_clean.RULE_GERMAN_WORDS}
 # The umlauts and the sharp s, lower and upper case, by code point: this file itself stays free of them.

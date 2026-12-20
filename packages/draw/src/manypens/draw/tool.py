@@ -47,6 +47,12 @@ def board_url(base_url: str, board_id: object) -> str:
     return f"{base_url.rstrip('/')}{INTERFACE.path}{BOARD_PAGE}/{board_id}"
 
 
+def read_link_url(base_url: str, token: str) -> str:
+    """The address of a read link: the page for read links with the token in the fragment, which a
+    browser does not send to the server."""
+    return f"{base_url.rstrip('/')}{INTERFACE.path}/r#{token}"
+
+
 def start(app: FastAPI) -> Parts:
     """The whiteboard in an application: its routes, the board channel with its hub (app.state.hub),
     its boards in the answers of the platform, the board tools of the MCP server, and the former

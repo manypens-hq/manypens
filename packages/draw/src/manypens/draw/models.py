@@ -1,10 +1,11 @@
 """Data model of the whiteboard: boards and their content, folders of boards, images, read links,
-and previews. Like every table of a tool, its tables start with the name of the tool (draw_)."""
+previews, and the settings of the whiteboard per workspace. Like every table of a tool, its tables
+start with the name of the tool (draw_)."""
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Integer, LargeBinary, String, func
+from sqlalchemy import Boolean, ForeignKey, Integer, LargeBinary, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from manypens.core.db import Base
@@ -105,7 +106,10 @@ class BoardImage(Base):
 class ReadLink(Base):
     """Read link of a board: live read-only access without an account. The link holds the token;
     only its SHA-256 and its first characters (for recognizing it) are stored here. A link is
-    revoked when revoked_at is set; existing connections end immediately."""
+    revoked when revoked_at is set; existing connections end immediately. A link with expires_at
+    ends at that time as if it were revoked then. A link with password_hash (Argon2id, as for
+    account passwords) opens only with its password. Links without either are valid until they are
+    revoked."""
 
     __tablename__ = "draw_read_links"
 
@@ -122,6 +126,10 @@ class ReadLink(Base):
         UTCDateTime(), default=utcnow, server_default=func.now()
     )
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # A link an agent created over MCP: the name of the agent (or of the access key) at that time.
+    created_via: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
 
 class BoardPreview(Base):
@@ -140,5 +148,24 @@ class BoardPreview(Base):
     state: Mapped[str] = mapped_column(String(16))
     png: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+
+
+class WorkspaceSettings(Base):
+    """The settings of the whiteboard for a workspace, set by its owners. `agents_read_links`:
+    agents may create, list, and revoke read links over MCP (off by default). A workspace without a
+    row has the defaults."""
+
+    __tablename__ = "draw_workspace_settings"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    agents_read_links: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utcnow, server_default=func.now()
     )

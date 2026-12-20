@@ -878,7 +878,7 @@ def _role_for(ws: WebSocket, board_id: uuid.UUID) -> Role | int:
                 code = CLOSE_NOT_FOUND
             except permissions.Forbidden:
                 code = CLOSE_FORBIDDEN
-        link = readlinks.link_from_cookie(db, ws.cookies, secure, board_id)
+        link = readlinks.link_from_cookie(db, ws.cookies, secure, board_id, settings.secret_key)
         if link is None:
             # A guest whose cookie holds read links, but not one for this board (any more): told
             # with a close code after the handshake, so that its view can open its link again (a
@@ -887,6 +887,7 @@ def _role_for(ws: WebSocket, board_id: uuid.UUID) -> Role | int:
             ws.state.guest_refused = sess is None and readlinks.has_cookie(ws.cookies, secure)
             return code
         ws.state.read_link_id = link.id
+        ws.state.read_link_expires_at = link.expires_at
         # The guests of a read link count per client address as the other limits per address do: an
         # IPv6 client by its /64 network, which it can fill with addresses of its own
         # (manypens.core.ratelimit.client_key)
@@ -1025,6 +1026,14 @@ class SyncAnswers:
             self.task.cancel()
 
 
+async def _close_at_expiry(ws: WebSocket, expires_at) -> None:
+    """Close a connection through a read link with CLOSE_LINK_REVOKED when the link expires, as a
+    revocation would; board_channel cancels it when the connection ends before."""
+    await asyncio.sleep(max(0.0, (expires_at - utcnow()).total_seconds()))
+    with contextlib.suppress(Exception):
+        await ws.close(code=CLOSE_LINK_REVOKED)
+
+
 async def _heartbeat(ws: WebSocket) -> None:
     """Sends HEARTBEAT every HEARTBEAT_S, whatever the browser sends, until board_channel cancels it
     at the end of the connection."""
@@ -1057,6 +1066,7 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
     room = await hub.join(board_id, ws)
     answers: SyncAnswers | None = None
     heartbeat: asyncio.Task | None = None
+    expiry: asyncio.Task | None = None
     try:
         # The session ended (account disabled, new password set) between its check in _role_for and
         # joining: such a connection is not reached by end_sessions, because it was not in the room
@@ -1069,6 +1079,12 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
         if getattr(ws.state, "read_link_id", None) in hub.revoked_links:
             await ws.close(code=CLOSE_LINK_REVOKED)
             return
+        if (expires_at := getattr(ws.state, "read_link_expires_at", None)) is not None:
+            # a link that expired between _role_for and joining sends no state at all
+            if expires_at <= utcnow():
+                await ws.close(code=CLOSE_LINK_REVOKED)
+                return
+            expiry = asyncio.ensure_future(_close_at_expiry(ws, expires_at))
         # Send the state first (before the first await, so that no distributed update arrives ahead
         # of it).
         await ws.send_bytes(create_sync_message(room.doc))
@@ -1132,6 +1148,8 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
     finally:
         if heartbeat is not None:
             heartbeat.cancel()
+        if expiry is not None:
+            expiry.cancel()
         if answers is not None:
             answers.close()
         with contextlib.suppress(Exception):
