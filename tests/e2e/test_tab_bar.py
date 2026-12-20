@@ -7,8 +7,11 @@ import pytest
 from editor_helpers import create_board, drag, eventually, local, open_board, to_screen, tool, wait_synced
 from playwright.sync_api import Page, expect
 from pycrdt import Map
+from test_suggestion_mode import key_for, ok
 
 from board_tools import channel
+from manypens.draw import tabs
+from mcp_client import Agent
 
 pytestmark = pytest.mark.e2e
 
@@ -197,3 +200,23 @@ def test_a_read_link_opens_at_the_page_shown(browser, fresh_instance):
     assert shown_tab(guest) == "main"
     guest.context.close()
     anna.context.close()
+
+
+def test_the_first_page_is_named_in_the_language_of_the_account(browser, fresh_instance):
+    """An agent adds a second page to a board with one: the first page gets its entry from the server, named in the
+    language of the account the access key belongs to, as the editor would name it."""
+    setup = create_board(fresh_instance, ("Anna",))
+    c = setup.client()
+    try:
+        csrf = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
+        assert c.patch("/api/account", json={"language": "de"}, headers=csrf).status_code == 200
+    finally:
+        c.close()
+    german = tabs.FIRST_NAMES["de"]
+    page = open_board(browser, setup)
+    assert tab_names(page) == [german]
+    agent = Agent(setup.url, key_for(setup))
+    ok(agent.call("draw_create_tab", {"board_id": setup.board_id, "name": "Details"}))
+    eventually(lambda: tab_names(page), lambda names: names == [german, "Details"], timeout=5.0)
+    assert [name for _, name in stored_tabs(setup)] == [german, "Details"]
+    page.context.close()

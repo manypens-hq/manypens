@@ -12,7 +12,7 @@ import {
   sameValue,
   staleIds,
   storedState,
-  suggestionTab,
+  suggestionTabs,
   takeBack,
   writeStored,
   type StoredElement,
@@ -130,10 +130,18 @@ describe("Suggestions", () => {
       { op: "create", id: "a", before: null, after: box("a", 0, { tab: "t2" }) },
       { op: "delete", id: "b", before: box("b", 0), after: null },
     ];
-    expect(suggestionTab(changes, new Set(["main", "t2"]), "main")).toBe("t2");
     // An element without a tab is on the first tab, also when the first tab is not "main"
-    expect(suggestionTab([changes[1]], new Set(["t1"]), "t1")).toBe("t1");
-    expect(suggestionTab([], new Set(["main"]), "main")).toBeNull();
+    expect(suggestionTabs([changes[1]], [{ id: "t1" }])).toEqual(["t1"]);
+    // Every tab it changes, in the order of the board: also that of an element it deletes
+    const order = [{ id: "main" }, { id: "t1" }, { id: "t2" }];
+    expect(suggestionTabs(changes, order)).toEqual(["main", "t2"]);
+    expect(suggestionTabs([changes[0]], order)).toEqual(["t2"]);
+    // An element of a tab that is gone is on the first tab, as the board shows it
+    expect(suggestionTabs([changes[0]], [{ id: "t1" }])).toEqual(["t1"]);
+    expect(suggestionTabs([], order)).toEqual([]);
+    // An element moved to another tab changes both
+    const moved: SuggestionChange = { op: "update", id: "c", before: box("c", 0, { tab: "t1" }), after: box("c", 0, { tab: "t2" }) };
+    expect(suggestionTabs([moved], order)).toEqual(["t1", "t2"]);
     expect(lostTabIds(changes, new Set(["main", "t2"]))).toEqual([]);
     // Only what the suggestion would create on a missing tab counts; an element it changes or deletes is compared as
     // it was (an element shown on the first tab because its own tab is gone can still be changed)

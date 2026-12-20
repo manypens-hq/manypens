@@ -594,8 +594,11 @@ The boards page of the web interface imports a Mermaid file (`.mmd`,
 
 Returns the tabs of the board in their order, as text and as structured
 content `{tabs: [{id, name}]}`. Every board has at least one tab; a board
-that never had several has one, `main` ("Page 1" until it is renamed; when the
-editor adds a second tab, it names `main` in the language of the editor).
+that never had several has one, `main`, named like the first page of the
+editor ("Page 1" in English) in the language of the account the access key
+belongs to (English for a key without one) until it is renamed. When a
+second tab is added, `main` keeps the name it had then: in the language of the
+editor, or of the account of the key that called `draw_create_tab`.
 
 ### `draw_create_tab`
 
@@ -775,7 +778,10 @@ applies it in one step, which the person who accepted can undo. A
 suggestion whose elements changed in the meantime, or whose tab was deleted,
 is stale: it can only be rejected. The elements of a suggestion carry their tab
 like every element, so a suggestion made with `tab_id` is shown and applied on
-that tab. Each suggestion, acceptance, rejection, and withdrawal is reported
+that tab. A change without `tab_id` (`draw_update_elements`,
+`draw_delete_elements` by ID) can reach elements on several tabs: the editor
+then marks every tab the suggestion changes while it is previewed and names
+them in the list. Each suggestion, acceptance, rejection, and withdrawal is reported
 as an event (`draw.suggestion.*`), and the [action log](#the-action-log) has
 the call with "suggestion <id>" and the decision of the person
 (`suggestion_accepted`, `suggestion_rejected`).

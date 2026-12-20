@@ -386,6 +386,11 @@ brings it back for the person who deleted it. Undo and redo take back the
 changes of this person on every page, also on a page not shown. A board has at
 most 50 pages.
 Boards from before pages have one page, and nothing about them changes.
+The first page of a board is named "Page 1" in the language of the interface
+until it is renamed; when a second page is added it keeps the name in the
+language of whoever added it (an agent: the account its access key belongs
+to). A suggestion of an agent that changes several pages marks each of them
+in the bar while it is previewed, and the list of suggestions names them.
 
 The address of a board names the page shown (`/draw/b/<id>?tab=<page id>`), so
 a link opens the board at that page; a link without it opens the first page.

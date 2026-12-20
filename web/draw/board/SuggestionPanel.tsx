@@ -1,5 +1,6 @@
 // The suggestions of agents in the editor: the button with the number of open suggestions and the panel below it,
-// with the switch of the board, the list (agent, note, time, what it changes, stale), the preview of one, and Accept
+// with the switch of the board, the list (agent, note, time, what it changes, the pages of a suggestion that changes
+// several, stale), the preview of one, and Accept
 // and Reject. The editor holds the state and draws the preview (Editor.tsx); this is the part people click.
 import { useId } from "react";
 import { Icon, Select } from "@manypens/shell";
@@ -33,6 +34,8 @@ export function SuggestionPanel(props: {
   canEdit: boolean;
   previewId: string | null;
   stale: (s: Suggestion) => boolean;
+  /** The names of the pages the suggestion changes, in the order of the board. */
+  pages: (s: Suggestion) => string[];
   busy: boolean;
   onPreview: (id: string | null) => void;
   onAccept: (s: Suggestion) => void;
@@ -77,6 +80,7 @@ export function SuggestionPanel(props: {
             const stale = props.stale(s);
             const shown = props.previewId === s.id;
             const color = suggestionColor(s);
+            const pages = props.pages(s);
             return (
               <li key={s.id} className={shown ? "suggestion shown" : "suggestion"} data-testid="suggestion" data-id={s.id}
                 data-stale={stale ? "true" : "false"} style={{ "--agent": color } as React.CSSProperties}>
@@ -97,6 +101,11 @@ export function SuggestionPanel(props: {
                       {" · "}
                       <time dateTime={s.createdAt}>{new Date(s.createdAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}</time>
                     </span>
+                    {pages.length > 1 && (
+                      <span className="suggestion-pages" data-testid="suggestion-pages">
+                        {tCount("suggestions.pages", pages.length, { names: pages.join(", ") })}
+                      </span>
+                    )}
                     {stale && <span className="suggestion-stale" data-testid="suggestion-stale">{t("suggestions.stale")}</span>}
                   </span>
                 </button>

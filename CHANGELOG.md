@@ -155,7 +155,12 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   first page, as before. A board with several pages is exported as the new
   format version `manypens-board/v3`, a board with one page as before, and
   every earlier file still imports. Copies keep the pages, and the search finds
-  the content of every page. Existing boards have one page and do not change;
+  the content of every page. The first page is named in the language of the
+  person, or of the account of the agent's access key, that adds the second; a
+  suggestion that changes several pages marks them all in the bar while it is
+  previewed and names them in the list; a page created while a file with
+  several pages is imported into an empty board keeps its place and the pages
+  of the file keep their names. Existing boards have one page and do not change;
   no database migration. See [Operations](docs/operations.md#pages-of-a-board)
   and [Board format](docs/data-format.md#tabs).
 - Draw: **read links with an expiry and a password.** An owner can give a new
