@@ -28,6 +28,7 @@ their own after those of the platform (manypens.core.migrate).
 from __future__ import annotations
 
 import collections
+import contextlib
 import functools
 import inspect
 import logging
@@ -35,7 +36,7 @@ import posixpath
 import re
 import sys
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib import metadata
 from pathlib import Path
@@ -260,6 +261,36 @@ class Events(Protocol):
         ...
 
 
+class Demo(Protocol):
+    """The part of a tool in the demo workspace (manypens.core.demo): it keeps a copy of its content
+    of the workspace, the saved state, in tables of its own and puts it back at every reset. The
+    platform calls the methods that take `db` in the thread pool, within a transaction it commits
+    (a reset of every tool in one transaction); they change nothing outside the workspace. A tool
+    without a part keeps its content as it is at a reset.
+
+    `restore` replaces the content with the saved state; a tool whose state was never saved
+    (installed later) empties its content. `holding(workspace_id)` is entered in the event loop
+    around a reset: from its start no change through a realtime channel reaches the content of the
+    workspace, and at its end the open connections load the content again (or are closed so that
+    their clients do)."""
+
+    def save(self, db: DbSession, workspace_id: uuid.UUID) -> None:
+        """Replace the saved state of the workspace with its current content."""
+        ...
+
+    def restore(self, db: DbSession, workspace_id: uuid.UUID) -> None:
+        """Replace the content of the workspace with its saved state."""
+        ...
+
+    def forget(self, db: DbSession, workspace_id: uuid.UUID) -> None:
+        """Delete the saved state of the workspace (it is no longer the demo)."""
+        ...
+
+    def holding(self, workspace_id: uuid.UUID) -> contextlib.AbstractAsyncContextManager[None]:
+        """Hold the realtime channels of the workspace while its content is replaced."""
+        ...
+
+
 @dataclass(frozen=True)
 class Parts:
     """What a running tool brings into the application.
@@ -272,6 +303,7 @@ class Parts:
       refused for them;
     - `events`: the receiver of the events of the platform for the realtime channels (`Events`);
     - `content`: its part of the answers of the platform (`Content`);
+    - `demo`: its part in the demo workspace (`Demo`): the saved state and the reset;
     - `instructions` and `mcp`: its part of the MCP server. `mcp(server)` adds the MCP tools with
       `server.tool(...)`, and MCP prompts with `server.prompt(...)` if it has any, and returns the
       frame of its MCP tools (manypens.core.mcp_server.Tools), which checks every call and names
@@ -283,6 +315,7 @@ class Parts:
     content: Content | None = None
     instructions: str = ""
     mcp: Callable[[Any], Tools] | None = None
+    demo: Demo | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -816,6 +849,49 @@ class Registry:
             except Exception as exc:
                 failures.append((name, exc))
         _raise_first("agent_gone", failures)
+
+    # --- The demo workspace (manypens.core.demo) ---------------------------------------------
+
+    def _demos(self) -> list[tuple[str, Demo]]:
+        return [
+            (tool.name, parts.demo)
+            for tool, parts in zip(self.tools, self.parts, strict=True)
+            if parts.demo is not None
+        ]
+
+    def demo_tools(self) -> tuple[list[str], list[str]]:
+        """The names of the tools with a part in the demo, and of those with content but none (a
+        reset leaves their content as it is)."""
+        taking = [name for name, _ in self._demos()]
+        untouched = [
+            tool.name
+            for tool, parts in zip(self.tools, self.parts, strict=True)
+            if parts.demo is None and parts.content is not None
+        ]
+        return taking, untouched
+
+    def save_demo(self, db: DbSession, workspace_id: uuid.UUID) -> list[str]:
+        for _, demo in self._demos():
+            demo.save(db, workspace_id)
+        return [name for name, _ in self._demos()]
+
+    def restore_demo(self, db: DbSession, workspace_id: uuid.UUID) -> list[str]:
+        for _, demo in self._demos():
+            demo.restore(db, workspace_id)
+        return [name for name, _ in self._demos()]
+
+    def forget_demo(self, db: DbSession, workspace_id: uuid.UUID) -> None:
+        for _, demo in self._demos():
+            demo.forget(db, workspace_id)
+
+    @contextlib.asynccontextmanager
+    async def holding_demo(self, workspace_id: uuid.UUID) -> AsyncIterator[None]:
+        """Every tool holds the realtime channels of the workspace (`Demo.holding`) while its
+        content is replaced; they are let go in the reverse order."""
+        async with contextlib.AsyncExitStack() as stack:
+            for _, demo in self._demos():
+                await stack.enter_async_context(demo.holding(workspace_id))
+            yield
 
     # --- MCP ---------------------------------------------------------------------------------
 

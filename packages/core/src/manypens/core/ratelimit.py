@@ -5,7 +5,10 @@ Defaults, changeable through environment variables:
 - Sign-in: 10 failed attempts per account and address in 15 min, then locked until the end of the
   window (`MP_LOGIN_MAX_FAILURES`, `MP_LOGIN_WINDOW_SECONDS`).
 - HTTP API: 300 requests per signed-in account and minute (`MP_API_RATE_LIMIT`,
-  `MP_API_RATE_WINDOW_SECONDS`).
+  `MP_API_RATE_WINDOW_SECONDS`); a guest of the demo workspace (manypens.core.demo) 60 in the same
+  window (`MP_GUEST_API_RATE_LIMIT`).
+- Guests of the demo workspace: 10 new guests per client address in 1 h, counted per address as
+  below (`MP_GUEST_ENTRY_LIMIT`, `MP_GUEST_ENTRY_WINDOW_SECONDS`).
 - MCP: 120 tool calls per access key and minute (`MP_MCP_RATE_LIMIT`, `MP_MCP_RATE_WINDOW_SECONDS`).
 - Invalid access keys: 10 per address in 10 min (an IPv6 client per /64, as below), then throttled
   until the end of the window: further requests without a valid key are answered 429; a valid key
@@ -28,8 +31,9 @@ Defaults, changeable through environment variables:
   `MP_OAUTH_TOKEN_WINDOW_SECONDS`).
 
 The quota policy of the application decides these limits when it starts (manypens.core.quotas:
-core.login_failures, core.api_requests, core.mcp_calls, core.invalid_keys, core.reset_requests,
-core.oauth_registrations, core.oauth_token_requests); the built-in one takes the settings above; the
+core.login_failures, core.api_requests, core.guest_api_requests, core.guest_entries,
+core.mcp_calls, core.invalid_keys, core.reset_requests, core.oauth_registrations,
+core.oauth_token_requests); the built-in one takes the settings above; the
 limit per client address of sign-in and reset requests is the setting alone. Updates on the realtime
 channel are not counted. The counters live in the memory of the single application process; a
 restart resets them. Counting uses a sliding window: timestamps of the events, and those older than
@@ -257,6 +261,24 @@ class Limits:
             rule("core.api_requests", settings.api_rate_limit, settings.api_rate_window_seconds),
             clock,
         )
+        # A guest of the demo workspace, per guest account (keys "guest:<id>"), and the new guests
+        # per client address (an IPv6 address counts per /64, client_key)
+        self.guest_api = Limiter(
+            rule(
+                "core.guest_api_requests",
+                settings.guest_api_rate_limit,
+                settings.api_rate_window_seconds,
+            ),
+            clock,
+        )
+        self.guest_entry = Limiter(
+            rule(
+                "core.guest_entries",
+                settings.guest_entry_limit,
+                settings.guest_entry_window_seconds,
+            ),
+            clock,
+        )
         self.mcp = Limiter(
             rule("core.mcp_calls", settings.mcp_rate_limit, settings.mcp_rate_window_seconds), clock
         )
@@ -346,6 +368,10 @@ def client_ip(scope) -> str:
     return client[0] if client else "unknown"
 
 
+# How SessionAccounts names the account of a guest of the demo workspace: its own limit counts it.
+GUEST = "guest:"
+
+
 class SessionAccounts:
     """Which account a session cookie belongs to, as the API limit (ApiRateLimit) remembers it for a
     short time (TTL_S), so that not every request looks the session up in the database. At most
@@ -401,10 +427,10 @@ class SessionAccounts:
 
     def forget_account(self, account_id: object) -> None:
         """Every session of the account ended (disabled, password reset)."""
-        account = str(account_id)
+        names = {str(account_id), f"{GUEST}{account_id}"}
         with self.lock:
             self.generation += 1
-            for token in [t for t, (a, _) in self.entries.items() if a == account]:
+            for token in [t for t, (a, _) in self.entries.items() if a in names]:
                 del self.entries[token]
 
 
@@ -438,7 +464,8 @@ class ApiRateLimit:
         )  # before the lookup: a session ended meanwhile is not remembered
         with state.sessionmaker() as db:
             sess = auth.session_for_token(db, token)
-            account = str(sess.account_id) if sess else None
+            found = db.get(auth.Account, sess.account_id) if sess else None
+            account = None if found is None else f"{GUEST if found.guest else ''}{found.id}"
         self.accounts.put(token, account, generation)
         return account
 
@@ -466,9 +493,14 @@ class ApiRateLimit:
 
             account = await run_in_threadpool(self._account, app.state, token)
             if account is not None:
-                retry = app.state.limits.api.hit(account)
+                limiter = (
+                    app.state.limits.guest_api
+                    if account.startswith(GUEST)
+                    else app.state.limits.api
+                )
+                retry = limiter.hit(account)
                 if retry:
-                    exc = too_many(retry, app.state.limits.api.rule.message)
+                    exc = too_many(retry, limiter.rule.message)
                     response = JSONResponse(
                         {"detail": exc.detail}, status_code=429, headers=exc.headers
                     )

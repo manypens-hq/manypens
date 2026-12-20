@@ -61,7 +61,12 @@ export function useSidebarForm(): SidebarForm {
 
 const VIEW_TEXT: Record<WorkspaceView, TextKey> = { members: "nav.members", keys: "nav.keys", log: "nav.log" };
 const VIEW_ICON: Record<WorkspaceView, IconName> = { members: "users", keys: "key", log: "log" };
-const ROLE_TEXT: Record<WorkspaceEntry["role"], TextKey> = { owner: "role.owner", editor: "role.editor", viewer: "role.viewer" };
+const ROLE_TEXT: Record<WorkspaceEntry["role"], TextKey> = {
+  owner: "role.owner",
+  editor: "role.editor",
+  viewer: "role.viewer",
+  guest: "role.guest",
+};
 
 export type SidebarProps = {
   account: Account;
@@ -408,9 +413,16 @@ export function Sidebar(props: SidebarProps) {
           {account.isAdmin && (
             <Entry to="/admin" icon="shield" label={t("app.admin")} current={props.section === "admin"} rail={rail} go={go} testId="nav-admin" />
           )}
-          <Entry to="/settings" icon="settings" label={t("app.settings")} current={props.section === "settings"} rail={rail} go={go} testId="nav-settings" />
+          {!account.isGuest && (
+            <Entry to="/settings" icon="settings" label={t("app.settings")} current={props.section === "settings"} rail={rail} go={go} testId="nav-settings" />
+          )}
         </div>
       </nav>
+      {account.isGuest && !rail && (
+        <p className="side-demo" role="note" data-testid="demo-banner">
+          {t("demo.banner")}
+        </p>
+      )}
       <div className="side-account">
         {props.logoutError && (
           <p className="error side-error" role="alert" data-testid="logout-error">
@@ -423,7 +435,7 @@ export function Sidebar(props: SidebarProps) {
         )}
         {rail ? (
           <Menu
-            items={[{ id: "logout", label: t("app.logout") }]}
+            items={[{ id: "logout", label: t(account.isGuest ? "demo.leave" : "app.logout") }]}
             onSelect={() => props.onLogout()}
             label={t("nav.account", { name: account.name })}
             trigger={<span className="side-initials" aria-hidden="true">{initials(account.name)}</span>}
@@ -434,7 +446,7 @@ export function Sidebar(props: SidebarProps) {
           <>
             <span className="side-initials" aria-hidden="true">{initials(account.name)}</span>
             <span className="side-name account-name">{account.name}</span>
-            <button type="button" className="side-logout ghost" aria-label={t("app.logout")} data-tip={t("app.logout")} data-testid="logout"
+            <button type="button" className="side-logout ghost" aria-label={t(account.isGuest ? "demo.leave" : "app.logout")} data-tip={t(account.isGuest ? "demo.leave" : "app.logout")} data-testid="logout"
               onClick={() => props.onLogout()}>
               <Icon name="logOut" size={15} />
             </button>

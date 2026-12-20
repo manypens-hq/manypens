@@ -21,7 +21,7 @@ from manypens.core.migrate import Chain, alembic_config, chains, upgrade
 VERSION_TABLE = "projects_alembic_version"
 # A time as raw SQL inserts take it on both databases.
 STAMP = "2026-01-01 00:00:00"
-HEAD = "projects_0015"
+HEAD = "projects_0016"
 TABLES = {
     VERSION_TABLE,
     "projects_counters",
@@ -42,6 +42,7 @@ TABLES = {
     "projects_plan_changes",
     "projects_context_changes",
     "projects_workspace_settings",
+    "projects_demo",
 }
 
 
@@ -74,6 +75,7 @@ def test_the_chain_has_its_own_version_table_and_start_revision() -> None:
     assert script.get_current_head() == HEAD
     assert [r.revision for r in script.walk_revisions()] == [
         HEAD,
+        "projects_0015",
         "projects_0014",
         "projects_0013",
         "projects_0012",
@@ -776,7 +778,7 @@ def test_quiet_hours_and_kept_intervals_are_added_and_the_way_back_removes_them(
     command.downgrade(alembic_config(settings, chain), "projects_0013")
     after, revisions = database_state(settings)
     assert revisions == ["projects_0013"]
-    assert tables - after == {"projects_workspace_settings"}
+    assert tables - after == {"projects_workspace_settings", "projects_demo"}
     engine = make_engine(settings.database_url)
     try:
         with engine.connect() as conn:

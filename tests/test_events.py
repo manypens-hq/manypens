@@ -189,6 +189,12 @@ def every_event(app: FastAPI, one_by_one: bool = False) -> dict[str, Any]:
     assert ada.delete(f"/api/workspaces/{ws}/members/{ben_id}").status_code == 200
     gone = ada.post(f"/api/workspaces/{ws}/boards", json={"name": "Old"}).json()["id"]
     assert ada.delete(f"/api/boards/{gone}").status_code == 200
+    # The workspace as the demo: set up, its state saved, reset, and ended
+    demo = {"workspaceId": ws, "resetMinutes": 60}
+    assert ada.put("/api/admin/demo", json=demo).status_code == 200
+    assert ada.post("/api/admin/demo/seed").status_code == 200
+    assert ada.post("/api/admin/demo/reset").status_code == 200
+    assert ada.delete("/api/admin/demo").status_code == 200
     secrets = [PASSWORD, link.json()["link"], link.json()["link"].split("#")[-1], key["key"]]
     secrets += [*ada.cookies.values(), *ben.cookies.values()]
     delivered(app.state.events)
@@ -253,8 +259,8 @@ def test_a_failing_receiver_keeps_neither_the_request_nor_the_others(
     # The admin log, the first receiver, kept its entries as well.
     ada = login(app, "Ada")
     assert (
-        len(ada.get("/api/admin/actions").json()["actions"]) == 9
-    )  # 5 about accounts, 4 about the agent
+        len(ada.get("/api/admin/actions").json()["actions"]) == 12
+    )  # 5 about accounts, 4 about the agent, 3 about the demo (its reset is not kept there)
 
 
 # --- Checks of the events themselves -------------------------------------------------------------

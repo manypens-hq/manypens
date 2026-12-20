@@ -54,7 +54,8 @@ def sign_in(
     redirect), committed, and the event core.account.signed_in with `method`. Returns what the web
     client gets after a sign-in (the account and the CSRF token of the session). A disabled account
     gets 403 account_disabled (the password login turns it away before, as a wrong password)."""
-    if account.disabled:
+    # A guest of the demo workspace has no sign-in of its own (manypens.core.demo)
+    if account.disabled or account.guest:
         raise error(403, "account_disabled")
     sess = start_session(request, response, db, account)
     db.commit()

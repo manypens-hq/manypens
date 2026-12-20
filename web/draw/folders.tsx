@@ -24,6 +24,8 @@ export function FolderBar(props: {
   boards: BoardItem[];
   filter: FolderFilter;
   editor: boolean;
+  /** Whether the menu of a folder offers deleting it (a guest of the demo workspace deletes nothing). */
+  canDelete?: boolean;
   onFilter: (filter: FolderFilter) => void;
   onCreate: () => void;
   onAction: (action: FolderAction, folder: FolderItem) => void;
@@ -87,7 +89,7 @@ export function FolderBar(props: {
                 <Menu
                   items={[
                     { id: "rename", label: t("folders.rename") },
-                    { id: "delete", label: t("folders.delete"), danger: true },
+                    ...(props.canDelete === false ? [] : [{ id: "delete", label: t("folders.delete"), danger: true }]),
                   ]}
                   onSelect={(id) => props.onAction(id as FolderAction, entry.folder!)}
                   label={t("folders.menu", { name: entry.folder.name })}

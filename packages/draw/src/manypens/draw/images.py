@@ -31,6 +31,7 @@ from starlette.datastructures import UploadFile
 from manypens.core import bodylimit, events
 from manypens.core.auth import CurrentSession, Db, error, require_csrf
 from manypens.core.db import insert_ignore
+from manypens.core.demo import guest_limit
 from manypens.core.images import ImageStore
 from manypens.core.models import ACTOR_ACCOUNT
 from manypens.core.permissions import Action
@@ -246,8 +247,11 @@ async def upload_image(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
     # meanwhile.
     def check() -> tuple[uuid.UUID, Limit]:
         board, _ = board_for(db, me, board_id, Action.EDIT_CONTENT)
-        limit = request.app.state.quotas.limit(
-            QUOTA, MAX_BYTES, workspace_id=board.workspace_id, account_id=me.id
+        limit = guest_limit(
+            me,
+            request.app.state.quotas.limit(
+                QUOTA, MAX_BYTES, workspace_id=board.workspace_id, account_id=me.id
+            ),
         )
         # Return the database connection before waiting and re-encoding: otherwise 15 waiting
         # uploads would hold all connections of the pool and every other request would stall

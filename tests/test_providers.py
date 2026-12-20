@@ -580,6 +580,8 @@ def test_the_limits_of_the_platform_come_from_the_quota_policy(tmp_path: Path) -
     assert [q.name for q in policy.asked] == [
         "core.login_failures",
         "core.api_requests",
+        "core.guest_api_requests",
+        "core.guest_entries",
         "core.mcp_calls",
         "core.invalid_keys",
         "core.reset_requests",
@@ -589,6 +591,8 @@ def test_the_limits_of_the_platform_come_from_the_quota_policy(tmp_path: Path) -
     assert [q.limit for q in policy.asked] == [
         given.login_max_failures,
         given.api_rate_limit,
+        given.guest_api_rate_limit,
+        given.guest_entry_limit,
         given.mcp_rate_limit,
         given.invalid_key_max,
         given.reset_request_max,
@@ -598,6 +602,8 @@ def test_the_limits_of_the_platform_come_from_the_quota_policy(tmp_path: Path) -
     for limiter in (
         limits.login,
         limits.api,
+        limits.guest_api,
+        limits.guest_entry,
         limits.mcp,
         limits.invalid_key,
         limits.reset,

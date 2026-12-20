@@ -185,6 +185,52 @@ be deleted in 0.1.0.
 - At most 5 requests per email address and hour
   ([Configuration](configuration.md#limits)).
 
+## A demo workspace for visitors
+
+An instance can show itself to visitors without an account: an administrator
+marks one workspace as the demo under Administration → Demo workspace. It is
+off until then, and there is at most one.
+
+1. Create a workspace and fill it the way visitors should first see it: boards,
+   folders, a project with missions and tasks.
+2. Under Administration → Demo workspace choose it and the interval of the
+   reset (15 minutes to 24 hours, 1 hour by default), and choose **Set up as
+   demo**.
+3. Choose **Save the current state**. Every reset goes back to this state;
+   save again whenever you change the starting content.
+
+From then on the sign-in page has the button **Try the demo without an
+account**, and `/demo` leads in directly. Each visitor becomes a guest with an
+account of its own, signed in for 24 hours (`MP_GUEST_SESSION_HOURS`), and
+lands in the boards of the demo.
+
+What guests may do there: draw, create, rename, copy, and move boards, create
+and rename folders, and read Projects. What they may not: delete boards or
+folders, create read
+links, invite people or see the members, create access keys or agents,
+change the settings of the workspace or their own account, open the
+administration area, upload images or import files above 1 MB, or reach any
+other workspace. The details are in [Security](security.md#guests-of-the-demo-workspace).
+
+The reset runs in the server at its interval and puts the saved state back:
+boards come back with their saved content and names (boards added since go,
+deleted ones come back), folders as saved, and the projects, missions, and
+tasks of Projects as saved. Everything else Projects holds in the workspace
+goes with each reset: accesses of agents, releases, runs, reports, questions,
+and messages; its quiet hours stay. Save the state again after installing a
+further tool: until then each reset leaves the workspace without content of
+that tool. Read links of saved boards keep working. Open
+boards reload with a note, and guests stay signed in. Other workspaces are not
+touched. Each reset writes a line to the server log naming the tools it put
+back and those it left as they are (a tool without support for the demo); an
+administrator can also reset at once with **Reset now**.
+
+**End the demo** turns the workspace back into an ordinary one as it is at
+that moment: the way in disappears, every guest is signed out and deleted,
+and the saved state is deleted. Choosing another workspace as the demo does
+the same for the former one. These changes, and saving the state, are in the
+admin log.
+
 ## Cleaning up old data
 
 The server removes data that has ended by itself, at its start and then once
@@ -198,13 +244,14 @@ an hour:
   administration area still shows what became of them),
 - sessions as agents ([MCP](mcp.md#agents)), once they have ended or after
   a day without a call,
+- guests of the demo workspace, once their session has ended,
 - of OAuth: pending requests of the consent page, codes, and tokens once
   they have expired; registered clients that nobody connected within 24
   hours; and clients without a valid connection that were not used for 90
   days.
 
 Images go once no board shows them any more, after their last board was
-deleted: their rows and their files in `images/`, checked at the same times.
+deleted, unless the saved state of the demo workspace shows them: their rows and their files in `images/`, checked at the same times.
 Files in `images/` that belong to no image (an import or upload that was cut
 off between saving a file and storing it) and unfinished files (`*.tmp`, from
 a save that was cut off) are removed once they are older than an hour.

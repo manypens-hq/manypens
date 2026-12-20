@@ -356,6 +356,14 @@ class Settings(BaseSettings):
     # the email address.
     signin_ip_rate_limit: int = Field(30, ge=1)
     signin_ip_rate_window_seconds: float = Field(60, gt=0)
+    # The guests of the demo workspace (manypens.core.demo): how long the session of a guest lasts,
+    # how many guests one client address may make in the window (as the limits per client address
+    # above), and how many requests to the API a guest may make in the window of the API limit
+    # (api_rate_window_seconds).
+    guest_session_hours: int = Field(24, ge=1, le=720)
+    guest_entry_limit: int = Field(10, ge=1)
+    guest_entry_window_seconds: float = Field(3600, gt=0)
+    guest_api_rate_limit: int = Field(60, ge=1)
     # Size limits of an imported board file in bytes (decimal: 100 MB = 100,000,000): the whole
     # file, and the file without the data of its embedded images (that part decides the memory and
     # the time an import needs). They are the values of the built-in quota policy

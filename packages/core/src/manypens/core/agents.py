@@ -546,8 +546,10 @@ def _unprocessable(exc: AgentError):
 
 @router.get("/workspaces/{workspace_id}/agents")
 def list_agents(workspace_id: uuid.UUID, db: Db, me: Me) -> dict:
-    """The agents of the workspace, disabled ones too (every member sees them)."""
-    _role(db, me, workspace_id, Action.VIEW)
+    """The agents of the workspace, disabled ones too (every member sees them; a guest of the demo
+    workspace does not, as agents are no part of the demo)."""
+    if _role(db, me, workspace_id, Action.VIEW) == Role.GUEST:
+        raise error(403, "forbidden")
     agents = db.scalars(
         select(Agent).where(Agent.workspace_id == workspace_id).order_by(Agent.name, Agent.handle)
     )

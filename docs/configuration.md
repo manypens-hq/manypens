@@ -209,6 +209,19 @@ An uploaded image is at most 10 MB; that is not a setting.
 |---|---|---|---|
 | `agent_idle_seconds` | `MP_AGENT_IDLE_SECONDS` | `30` | An agent appears on a board as a participant with a pointer while it works there. After this many seconds without a call, it disappears from the list of participants. |
 
+## Demo workspace
+
+These apply only while an administrator has set up a demo workspace
+([Operations](operations.md#a-demo-workspace-for-visitors)); the workspace
+itself and the interval of its reset are chosen in the administration area.
+
+| Setting | Variable | Default | Meaning |
+|---|---|---|---|
+| `guest_session_hours` | `MP_GUEST_SESSION_HOURS` | `24` | How long the session of a guest of the demo lasts, in hours (1 to 720). When it ends, the guest is removed by the next cleanup. |
+| `guest_entry_limit` | `MP_GUEST_ENTRY_LIMIT` | `10` | New guests per client address within the window. Counted like the limits per client address above. |
+| `guest_entry_window_seconds` | `MP_GUEST_ENTRY_WINDOW_SECONDS` | `3600` | Its window (1 hour). |
+| `guest_api_rate_limit` | `MP_GUEST_API_RATE_LIMIT` | `60` | Requests of the web interface per guest within the window of `api_rate_limit`. |
+
 ## OAuth
 
 MCP clients that only connect with OAuth sign in to `/mcp` with the consent

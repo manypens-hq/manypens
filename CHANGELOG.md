@@ -166,6 +166,21 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   of its own; a file with a label color is `manypens-board/v2` and needs
   ManyPens 0.4.0 or later to be imported. See
   [Board format](docs/data-format.md#versions).
+- **A demo workspace for visitors.** An administrator can mark one workspace
+  as the demo (Administration → Demo workspace, off by default). Visitors then
+  enter it without an account, from a button on the sign-in page or at
+  `/demo`, as guests with the new role `guest`: they draw, create and rename
+  boards, and read Projects, and may do nothing else (no deleting, read links,
+  members, keys, agents, settings, other workspaces, or MCP; uploads and
+  imports up to 1 MB). New guests per client address and the requests of each
+  guest are limited (`MP_GUEST_ENTRY_LIMIT`, `MP_GUEST_API_RATE_LIMIT`), and a
+  guest session lasts `MP_GUEST_SESSION_HOURS`. The workspace goes back to a
+  saved state at an interval (1 hour by default), boards and Projects alike;
+  open boards reload. Tools take part through `Parts.demo`; setting up, ending,
+  and saving the demo are in the admin log (`core.demo.*`). The database
+  migrations `core_0006`, `draw_0005`, and `projects_0016` add the tables. See
+  [Operations](docs/operations.md#a-demo-workspace-for-visitors) and
+  [Security](docs/security.md#guests-of-the-demo-workspace).
 
 ### Changed
 

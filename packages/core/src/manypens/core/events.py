@@ -512,6 +512,35 @@ AGENT_INSTRUCTIONS_CHANGED = EventType(
     "is not part of the event).",
 )
 
+DEMO_SET = EventType(
+    "core.demo.set",
+    1,
+    ("actor", "workspace", "reset_minutes", "new"),
+    "An administrator made a workspace the demo (new true), or changed the interval of its reset "
+    "in minutes (new false).",
+)
+DEMO_ENDED = EventType(
+    "core.demo.ended",
+    1,
+    ("actor", "workspace", "removed_guests"),
+    "An administrator ended the demo; removed_guests is the number of guest accounts deleted with "
+    "it (the workspace and its content stay).",
+)
+DEMO_SEED_SAVED = EventType(
+    "core.demo.seed_saved",
+    1,
+    ("actor", "workspace", "tools"),
+    "An administrator saved the content of the demo workspace as the state every reset puts back; "
+    "tools names the tools that saved their part.",
+)
+DEMO_RESET = EventType(
+    "core.demo.reset",
+    1,
+    ("actor", "workspace", "tools"),
+    "The demo workspace was put back to its saved state, at its interval (actor system) or by an "
+    "administrator; tools names the tools whose content was put back.",
+)
+
 CORE_EVENTS = (
     SIGNED_IN,
     MEMBER_ADDED,
@@ -526,10 +555,15 @@ CORE_EVENTS = (
     AGENT_UPDATED,
     AGENT_DISABLED,
     AGENT_INSTRUCTIONS_CHANGED,
+    DEMO_SET,
+    DEMO_ENDED,
+    DEMO_SEED_SAVED,
+    DEMO_RESET,
 )
 # The events the admin log keeps (manypens.core.adminlog): what an administrator did to an
-# account, every change of a role in a workspace, the end of a membership included, and every
-# change of an agent.
+# account, every change of a role in a workspace, the end of a membership included, every change
+# of an agent, and what an administrator did to the demo (its resets go to the log of the server:
+# one at every interval would crowd out the rest).
 ADMIN_EVENTS = (
     RESET_LINK_CREATED,
     ACCOUNT_DISABLED,
@@ -540,4 +574,7 @@ ADMIN_EVENTS = (
     AGENT_UPDATED,
     AGENT_DISABLED,
     AGENT_INSTRUCTIONS_CHANGED,
+    DEMO_SET,
+    DEMO_ENDED,
+    DEMO_SEED_SAVED,
 )
