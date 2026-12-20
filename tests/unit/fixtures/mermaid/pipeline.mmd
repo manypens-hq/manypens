@@ -1,0 +1,5 @@
+flowchart RL
+  src[Sources] --> build[Build] --> test{Tests pass?}
+  test -- yes --> pkg[(Package)]
+  test -- no --> src
+  pkg ---> pub>Publish]

@@ -159,7 +159,7 @@ def test_the_mcp_tools_that_create_a_board_ask_for_the_quota_of_boards() -> None
     )
     assert sentence
     named = re.search(
-        r"((?:`draw_[a-z_]+`(?:,\s+|\s+and\s+))*`draw_[a-z_]+`)\s+for\s+`draw\.boards`",
+        r"((?:`draw_[a-z_]+`(?:,\s+and\s+|,\s+|\s+and\s+))*`draw_[a-z_]+`)\s+for\s+`draw\.boards`",
         sentence.group(1),
     )
     assert named

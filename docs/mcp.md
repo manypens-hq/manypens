@@ -392,6 +392,7 @@ overview.
 | `draw_create_elements` | editor | Creates elements on a board. |
 | `draw_update_elements` | editor | Changes existing elements. |
 | `draw_delete_elements` | editor | Deletes elements. |
+| `draw_create_mermaid` | editor | Draws a Mermaid flowchart as a diagram of ordinary elements, laid out by ManyPens, on a new or an existing board. |
 | `draw_create_board` | editor | Creates an empty board. |
 | `draw_rename_board` | editor | Renames a board. |
 | `draw_copy_board` | editor | Copies a board into a new one. |
@@ -519,6 +520,43 @@ the [link to the board](#links-to-boards) (`url`).
 
 Arrows bound to a deleted element stay and lose that binding. If one id does
 not exist, nothing is deleted.
+
+### `draw_create_mermaid`
+
+- `mermaid`: the text of a Mermaid flowchart, starting with `flowchart` or
+  `graph` and a direction (`TD`, `TB`, `BT`, `LR`, `RL`)
+- `name`: draw on a new board with this name, or
+- `board_id`: draw into this existing board
+- `x`, `y` (optional, only with `board_id`): the top left corner of the
+  diagram; without them it goes 120 units below what is on the board, at its
+  left edge
+
+An agent writes the diagram as Mermaid and ManyPens draws it: it lays the
+nodes out in ranks along the direction, orders them so that few edges cross,
+and puts everything on the grid of the [drawing guide](#the-drawing-guide)
+(multiples of 20, at least 60 between shapes, 120 between ranks where an edge
+has a label). The result is ordinary elements in one change, which people and
+agents edit like any others; the Mermaid text is not kept.
+
+The [supported Mermaid syntax](#supported-mermaid-syntax) below lists what
+is drawn, what is drawn approximately, and what is accepted but not applied.
+Other diagram types (`sequenceDiagram`, `classDiagram`, …) and text that
+cannot be read are refused with the line and the reason, and nothing changes.
+A diagram has at most 300 nodes and subgraphs, 600 edges, 500 characters in
+one label, and 100,000 characters in all; one edge spans at most 6 ranks, and
+the edges together pass at most 25,000 ranks (an edge from the first to the
+last node of a long chain passes all ranks between them).
+
+A new board counts against the limit of boards of the workspace like
+`draw_create_board`. Returns `{board: {id, name, created}, ids, nodes,
+subgraphs, edges, box, hints, url}`: `nodes` maps every Mermaid id to the id
+of its shape and `subgraphs` every subgraph to its frame, so that the diagram
+can be changed later with `draw_update_elements`; `box` is the area of the
+diagram; `url` is the [link to the board](#links-to-boards).
+
+The boards page of the web interface imports a Mermaid file (`.mmd`,
+`.mermaid`) the same way, as a new board named after the file
+([Data format](data-format.md#mermaid-flowcharts)).
 
 ### `draw_create_board`
 
@@ -705,7 +743,8 @@ for its arguments.
 
 `draw_create_board`, `draw_copy_board`, `draw_rename_board`,
 `draw_move_board`, `draw_list_boards`, `draw_read_board`,
-`draw_create_elements`, and `draw_update_elements` answer with the address of
+`draw_create_elements`, `draw_update_elements`, and `draw_create_mermaid`
+answer with the address of
 the board in the browser: `url` in the structured content (per board for
 `draw_list_boards`), and a sentence in the text. It is the base URL with the
 page of the board, `https://board.example.org/draw/b/<id>`.
@@ -728,6 +767,56 @@ The link opens the board for the members of the workspace after they sign in.
 It is not a read link: read links, which show a board without an account,
 come from `draw_create_read_link`, only where the workspace allows agents to
 manage them ([Read links](#read-links)).
+
+## Supported Mermaid syntax
+
+`draw_create_mermaid` and the Mermaid import of the web interface read the
+flowchart syntax as documented for Mermaid 13. The examples of the flowchart
+page of that documentation are drawn in the tests of ManyPens.
+
+Supported:
+
+| Mermaid | Drawn as |
+|---|---|
+| `flowchart` or `graph` with `TD`, `TB`, `BT`, `LR`, `RL` (`TB` without one) | the ranks run in that direction |
+| `A`, `A[text]` | rectangle with the text as its label (the id when there is no text) |
+| `A{text}` | diamond |
+| `A((text))`, `A(((text)))` | ellipse |
+| `A@{ shape: diamond, label: "text" }` with the shape names of Mermaid | diamond for `diam`, `decision`, `question`; ellipse for the circles (`circle`, `sm-circ`, `dbl-circ`, `fr-circ`, `f-circ`, `cross-circ`, `start`, `stop`, …); rectangle for every other name |
+| `"quoted text"`, `` "`markdown`" `` (also over several lines), `<br>`, `#quot;` and `#35;` | the text of the label, with its line breaks; emphasis and tags removed |
+| `-->`, `---` | arrow bound to both shapes, `---` without a head |
+| `<-->` | arrow with a head at both ends |
+| `-.->`, `-.-` | dashed arrow |
+| `==>`, `===` | wide arrow |
+| `-->\|text\|`, `-- text -->`, `-. text .->`, `== text ==>` | arrow with a label |
+| `--->`, `-..->`, `===>` (longer, up to 6 ranks) | an edge across more ranks |
+| `A--text-->B`, `A---oB` (without spaces) | read as in Mermaid: a label, a head |
+| `~~~` | no arrow; only the layout follows it |
+| `A --> B --> C`, `A & B --> C & D` | one edge for every pair |
+| `subgraph id [title] … end`, nested, with its own `direction` | dashed frame with its title, around its nodes |
+| an edge to or from a subgraph | arrow bound to its frame |
+| front matter `title:` | a title above the diagram |
+| `%%` comments, `;` between statements | as in Mermaid |
+
+Drawn approximately: the other shapes of Mermaid have no counterpart on a
+board and become rectangles with their label: the rounded `(text)` and the
+stadium `([text])`, the subroutine `[[text]]`, the cylinder `[(text)]`, the
+hexagon `{{text}}`, the asymmetric `>text]`, the parallelograms and trapezoids
+`[/text/]`, `[\text\]`, `[/text\]`, `[\text/]`, and a node with an icon or
+an image (`@{ icon: … }`, `@{ img: … }`). The circle and cross heads `--o`,
+`--x`, `o--o`, `x--x` become ordinary arrow heads.
+
+Accepted but not applied, each named in the `hints` of the answer: `style`,
+`classDef`, `class`, `:::class`, `linkStyle` (the shapes keep the colors of
+the drawing guide), `click`, `accTitle`, `accDescr`, directives `%%{ … }%%`,
+the configuration in front matter, edge ids (`A e1@--> B`) with their
+animation data, other fields of `@{ … }`, and data `@{ … }` of an edge or a
+subgraph.
+
+Refused, with the line and the reason: every other diagram type, an unknown
+direction, unclosed texts, labels, subgraphs, `accDescr { … }`, and `@{ … }`,
+`end` as a node id, a subgraph defined twice, a subgraph id used as a node
+with a shape, and diagrams above the limits.
 
 ## The drawing guide
 

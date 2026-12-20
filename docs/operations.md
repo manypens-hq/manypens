@@ -342,6 +342,10 @@ other ManyPens installation.
   it in the file. Needs the editor or owner role.
 - **Import into an open board**: File → "Import JSON …". The elements
   are added on top of what is there.
+- **A Mermaid flowchart as a new board**: the same button, "Import board from
+  JSON or Mermaid file", also takes a `.mmd` or `.mermaid` file. ManyPens
+  lays the flowchart out and draws it as ordinary elements on a new board
+  named after the file ([Mermaid flowcharts](data-format.md#mermaid-flowcharts)).
 
 An import checks the whole file first. If anything is wrong, nothing is
 imported, and the message names the place in the file. Imported elements get

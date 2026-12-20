@@ -96,6 +96,16 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   Import button; several files are imported one after another, and the page
   lists how many were imported and why the others were not. Other files are
   not sent, and at the limit of boards of the workspace the rest stop.
+- **Diagrams from Mermaid.** Agents write a flowchart in Mermaid and the new
+  MCP tool `draw_create_mermaid` draws it on a new or an existing board:
+  nodes become shapes with their labels, edges arrows bound at both ends,
+  subgraphs dashed frames. ManyPens lays the diagram out itself, in ranks
+  along the direction of the flowchart and on the grid of the drawing guide;
+  the result is ordinary elements that people and agents edit like any
+  others. Other diagram types and invalid text are refused with the line and
+  the reason. The drawing guide has a section on it, and the board list
+  imports `.mmd` and `.mermaid` files the same way. See
+  [Supported Mermaid syntax](docs/mcp.md#supported-mermaid-syntax).
 - **Folders for boards.** Owners and editors sort the boards of a workspace
   into folders, one level deep: a row above the boards shows all boards, the
   boards of one folder, or those in no folder, each with its number of

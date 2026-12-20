@@ -268,8 +268,8 @@ setting `import_max_bytes`, 100 MB), `draw.import_document_bytes` (an imported f
 data of its embedded images, the setting `import_document_max_bytes`, 25 MB), and `draw.boards`
 (the number of boards in a workspace, without a limit built in: the built-in value is 2^53 − 1).
 The MCP tools ask for the same quotas: `draw_upload_image` for `draw.image_bytes`,
-`draw_copy_board` for both import quotas, measured on the board as a file, and `draw_create_board`
-and `draw_copy_board` for `draw.boards`; for an access key there is no account (`account_id` is
+`draw_copy_board` for both import quotas, measured on the board as a file, and `draw_create_board`,
+`draw_copy_board`, and `draw_create_mermaid` for `draw.boards`; for an access key there is no account (`account_id` is
 None). Copying a board in the web interface (`POST /api/boards/{id}/copy`) asks for the
 same quotas as `draw_copy_board`, with the account of the person. `draw.boards` applies wherever
 a board is created (a new board, the import of a file as a new board, a copy) and is checked under

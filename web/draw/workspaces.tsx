@@ -8,7 +8,7 @@ import { ReadLinkSettingsDialog, ShareDialog } from "./readlinks";
 import { errorMessage, t, tCount, type TextKey } from "./i18n";
 import { importBoard } from "./importfile";
 import { exportBoardJson } from "./boardexport";
-import { dropPlan, importFiles, isJsonFile, useFileDrop, type FileResult } from "./dropimport";
+import { dropPlan, importFiles, isBoardFile, useFileDrop, type FileResult } from "./dropimport";
 import { LoadError, useLoadAttempts } from "./loaderror";
 import { BoardList, type BoardAction } from "./boardgrid";
 import { copyName } from "./boardlist";
@@ -375,7 +375,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
       setError(t("boards.dropNoJson"));
       return;
     }
-    const total = files.filter(isJsonFile).length;
+    const total = files.filter(isBoardFile).length;
     sending.current = true;
     setImporting({ sent: 0, total });
     void importFiles(files, (file) => importBoard(ws.id, file, into), (sent) => setImporting({ sent, total })).then(async (done) => {
@@ -423,7 +423,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
               {t("boards.import")}
               <input
                 type="file"
-                accept=".json,application/json"
+                accept=".json,application/json,.mmd,.mermaid"
                 className="visually-hidden"
                 data-testid="import-board-input"
                 disabled={importing !== null}
