@@ -1,7 +1,7 @@
-// Limits of the board format, derived in one place from its schema (schema/manypens-board-v2.json)
+// Limits of the board format, derived in one place from its schema (schema/manypens-board-v3.json)
 // (the server does the same in packages/draw/src/manypens/draw/limits.py). The editor writes only elements within the limits,
 // so that everything that is drawn is also part of the export.
-import schema from "../../../schema/manypens-board-v2.json";
+import schema from "../../../schema/manypens-board-v3.json";
 import type { BoardElement } from "./model";
 
 export type Range = { min: number; max: number; maxExclusive: boolean };
@@ -39,6 +39,8 @@ export const LIMITS = {
   textLength: d.text.properties.text.maxLength,
   labelLength: d.label.properties.text.maxLength,
   elements: schema.properties.elements.maxItems,
+  tabs: schema.properties.tabs.maxItems,
+  tabName: d.tab.properties.name.maxLength,
 } as const;
 
 // Length in characters as in the schema: JSON Schema `maxLength` counts Unicode characters (code points), and so

@@ -149,7 +149,7 @@ async def copy_board(
             )
             db.add(new)
             db.flush()
-            if copy["elements"]:
+            if copy["elements"] or copy["tabs"]:  # an empty board with the implicit tab needs none
                 db.add(BoardUpdate(board_id=new.id, data=copy["update"]))
             for image in shown:  # the same images, shown by the copy as well (no new content)
                 insert_ignore(db, BoardImage, board_id=new.id, image_id=image.id)

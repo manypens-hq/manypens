@@ -18,8 +18,9 @@ cannot be seen there:
 
 - **Keys of deleted items:** A deleted map item keeps its key when it is garbage collected; Yjs
   passes it on with every update, even after compaction. Keys (`parentSub`) are therefore only field
-  names of the schema or element IDs, root names only `elements`, for deleted items as well. Which
-  key appears in which place is checked for visible items by `realtime.stage`.
+  names of the schema or of a tab, element IDs, or tab IDs, root names only `elements` and `tabs`,
+  for deleted items as well. Which key appears in which place is checked for visible items by
+  `realtime.stage`.
 
 Only content that the editor writes is allowed: JSON values (ContentAny), Y.Map (ContentType 1), and
 deleted content.
@@ -35,6 +36,7 @@ from functools import cache
 
 from manypens.core.ydecode import Invalid, Reader
 
+from . import tabs
 from .limits import field_names, id_pattern
 
 # Content kinds (info & 0x1f) that an update of the editor holds: 0 GC, 1 deleted, 7 type, 8 any, 10
@@ -44,7 +46,9 @@ Y_MAP = 1  # typeRef of Y.Map
 ORIGIN, RIGHT_ORIGIN, PARENT_SUB = 0x80, 0x40, 0x20
 
 
-ROOT = "elements"  # the only root the editor creates (elementsMap in the web client)
+ROOT = "elements"  # the root of the elements (elementsMap in the web client)
+# The roots the editor creates: the elements and the tabs of the board (manypens.draw.tabs)
+ROOTS = frozenset({ROOT, tabs.ROOT})
 
 
 @cache
@@ -53,8 +57,14 @@ def _id() -> re.Pattern:
 
 
 def key_ok(key: str) -> bool:
-    """May `key` be the key of a map item? Field name of the schema or element ID."""
-    return key in field_names() or _id().fullmatch(key) is not None
+    """May `key` be the key of a map item? Field name of the schema or of a tab, element ID, or tab
+    ID."""
+    return (
+        key in field_names()
+        or key in tabs.FIELDS
+        or _id().fullmatch(key) is not None
+        or tabs.valid_id(key)
+    )
 
 
 @dataclass
@@ -96,7 +106,7 @@ def parse(update: bytes) -> Parsed:
             keyed: bool | None = None
             if not info & (ORIGIN | RIGHT_ORIGIN):
                 if r.uint() == 1:
-                    if r.string() != ROOT:
+                    if r.string() not in ROOTS:
                         raise Invalid("root type")
                 else:
                     r.uint(), r.uint()  # ID of the parent type
@@ -213,4 +223,4 @@ def pending(parsed: Parsed, sv_after: dict[int, int]) -> bool:
     return any(clock + length > sv_after.get(c, 0) for c, clock, length in parsed.deletes)
 
 
-__all__ = ["ROOT", "Invalid", "Parsed", "key_ok", "parse", "pending", "state"]
+__all__ = ["ROOT", "ROOTS", "Invalid", "Parsed", "key_ok", "parse", "pending", "state"]

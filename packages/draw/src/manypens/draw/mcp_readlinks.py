@@ -26,9 +26,9 @@ from manypens.core.mcp_server import Denied, tool_result
 from manypens.core.models import utcnow
 from manypens.core.permissions import Action
 
-from . import readlinks
+from . import readlinks, tabs
 from .models import Board
-from .tool import read_link_url
+from .tool import read_link_fragment, read_link_url
 
 if TYPE_CHECKING:
     from .mcp_tools import BoardTools
@@ -48,6 +48,7 @@ NOT_ALLOWED = (
     "Agents may not manage read links in this workspace: an owner allows it in the settings of "
     'the workspace (Draw, the button "Read links" on the list of boards). Nothing changed.'
 )
+NO_TAB = "Tab not found in this board (draw_list_tabs lists its tabs)."
 LINK_FIELDS = "{id, prefix, createdAt, createdBy, overMcp, expiresAt, password}"
 
 
@@ -73,9 +74,19 @@ def _describe(link: dict) -> str:
 
 
 async def create(
-    tools: "BoardTools", ctx: Context, board_id: str, expires_in_days: int | None, password: bool
+    tools: "BoardTools",
+    ctx: Context,
+    board_id: str,
+    expires_in_days: int | None,
+    password: bool,
+    tab_id: str | None = None,
 ) -> CallToolResult:
     async def work(key, board):
+        if tab_id is not None:
+            try:
+                tabs.find(await tools.hub.read(board[0], tabs.of), tab_id)
+            except tabs.TabError:
+                raise Denied("not_found", NO_TAB) from None
         expires_at = (
             utcnow() + timedelta(days=expires_in_days) if expires_in_days is not None else None
         )
@@ -97,14 +108,16 @@ async def create(
 
         link, token, plain = await run_in_threadpool(store)
         settings = tools.app.state.settings
-        address = read_link_url(settings.base_url, token) if settings.base_url_given else None
+        address = (
+            read_link_url(settings.base_url, token, tab_id) if settings.base_url_given else None
+        )
         lines = [f'Read link {link["prefix"]}… created for the board "{board[1]}".']
         if address is not None:
             lines.append(f"Link: {address}")
         else:
             lines.append(
                 "The server has no base_url set, so there is no complete link: it is the address "
-                f"of the server followed by /draw/r#{token}"
+                f"of the server followed by /draw/r#{read_link_fragment(token, tab_id)}"
             )
         if plain is not None:
             lines.append(f"Password: {plain}")
@@ -176,7 +189,9 @@ def add_tools(server, tools: "BoardTools", board_id_type) -> None:
         description="Create a read link for a board: anyone with it views the board live and "
         "exports it, without an account, and changes nothing. Optionally it expires after "
         f"expires_in_days ({DAYS_MIN} to {DAYS_MAX}) and needs a password (password true: the "
-        "server generates one). " + SWITCH + " Returns as text and as structured content "
+        "server generates one), and opens the board at a tab (tab_id; the link still shows every "
+        "tab of the board, and the guest can switch between them). " + SWITCH + " Returns as text "
+        "and as structured content "
         f"{LINK_FIELDS[:-1]}, token, link, passwordText}}: link is the complete address (null if "
         "the server has no base_url set), passwordText only with a password. The link and the "
         "password are shown only in this answer and stored nowhere: give them to the person who "
@@ -202,8 +217,15 @@ def add_tools(server, tools: "BoardTools", board_id_type) -> None:
             bool,
             Field(description="true: the link needs a password, which the server generates."),
         ] = False,
+        tab_id: Annotated[
+            str | None,
+            Field(
+                description="ID of the tab the board opens at (main or a UUID, as draw_list_tabs "
+                "returns it). Without it: the first tab."
+            ),
+        ] = None,
     ) -> CallToolResult:
-        return await create(tools, ctx, board_id, expires_in_days, password)
+        return await create(tools, ctx, board_id, expires_in_days, password, tab_id)
 
     @server.tool(
         name=LIST,

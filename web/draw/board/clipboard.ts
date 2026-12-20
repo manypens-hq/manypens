@@ -1,6 +1,6 @@
 // Copy and paste: content of the clipboard and pasting with new IDs. Also works across boards (same instance):
 // images are made available in the target board through their source board.
-import schema from "../../../schema/manypens-board-v2.json";
+import schema from "../../../schema/manypens-board-v3.json";
 import { cleanStyle, newId, validValue, type BoardElement, type Binding, type ElementType } from "./model";
 
 export const CLIP_FORMAT = "manypens-board/clipboard";

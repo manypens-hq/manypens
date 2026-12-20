@@ -42,8 +42,8 @@ def test_v2_is_v1_plus_the_label_color():
     for key in ("$id", "title", "description"):
         v1.pop(key), v2.pop(key)
     assert v1 == v2
-    # the server checks elements against the current version
-    assert limits.schema() == V2 and limits.schema_v1() == V1
+    # import checks a file of this version against its own schema
+    assert limits.schema_v2() == V2 and limits.schema_v1() == V1
 
 
 def test_a_board_without_label_colors_round_trips_as_v1(boards):  # noqa: F811  (fixture from test_board_import_export)

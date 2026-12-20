@@ -374,6 +374,26 @@ is repaired or deleted.
   missing (an incomplete installation), the server logs a warning when it
   renders its first image.
 
+## Pages of a board
+
+A board has one or more pages (tabs), like the sheets of a spreadsheet. Each
+page has its own elements and its own view; the bar at the bottom of the board
+shows them, calm while there is only one. Editors add a page with **+**,
+rename one with a double click (or F2), reorder them by dragging, and
+duplicate, move, or delete the page shown from its menu (**⋯**). Deleting a
+page asks first and deletes everything on it for everyone on the board; Ctrl+Z
+brings it back for the person who deleted it. Undo and redo take back the
+changes of this person on every page, also on a page not shown. A board has at
+most 50 pages.
+Boards from before pages have one page, and nothing about them changes.
+
+The address of a board names the page shown (`/draw/b/<id>?tab=<page id>`), so
+a link opens the board at that page; a link without it opens the first page.
+A read link shows the whole board; an owner can create one that opens at the
+page shown ("Open at the page …" in **Read links**). Agents work with pages
+over MCP ([MCP](mcp.md#tools)), and the search finds the content of every
+page and names the page of a hit.
+
 ## Exporting and importing single boards
 
 Every board can be saved as one file in the open format
@@ -381,14 +401,17 @@ Every board can be saved as one file in the open format
 other ManyPens installation.
 
 - **Export**: open the board and choose File → "Export as JSON" in its menu bar. The file holds
-  every element and, embedded, the images they show. Everyone who can view
+  every element and, embedded, the images they show; a board with several
+  pages is written with its pages (`manypens-board/v3`). Everyone who can view
   the board can export it, including guests of a read link.
 - **Import as a new board**: on the page of a workspace, "Import board from
   JSON file". The new board gets the name stored in the file. A name longer
   than a board name may be (100 characters) is refused, not shortened: edit
   it in the file. Needs the editor or owner role.
 - **Import into an open board**: File → "Import JSON …". The elements
-  are added on top of what is there.
+  are added on top of what is there, on the page shown; the pages of a file
+  with several are added after the pages of the board (a board with nothing
+  on it takes them as its own).
 - **A Mermaid flowchart as a new board**: the same button, "Import board from
   JSON or Mermaid file", also takes a `.mmd` or `.mermaid` file. ManyPens
   lays the flowchart out and draws it as ordinary elements on a new board

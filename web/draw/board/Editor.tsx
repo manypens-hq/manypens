@@ -28,6 +28,18 @@ import {
   readElement,
   sortByZ,
   round2,
+  MAIN_TAB,
+  TabLimit,
+  addTab,
+  deleteTab,
+  moveTab,
+  placedOn,
+  readTabs,
+  renameTab,
+  tabOf,
+  tabsMap,
+  validTabName,
+  type Tab,
   type BoardElement,
   type Binding,
   type ElementType,
@@ -50,7 +62,8 @@ import {
 } from "./layout";
 import { LayoutMenu } from "./LayoutMenu";
 import { Menu, type MenuItem } from "./Menu";
-import { makePayload, parsePayload, pasteElements, PASTE_OFFSET, type ClipPayload } from "./clipboard";
+import { CLIP_FORMAT, makePayload, parsePayload, pasteElements, PASTE_OFFSET, type ClipPayload } from "./clipboard";
+import { TabBar, type TabActions } from "./TabBar";
 import { matchShortcut, type ShortcutAction } from "./shortcuts";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { Participants, peersFrom, Pointers, type Peer } from "./Presence";
@@ -112,13 +125,15 @@ type Gesture =
   | { kind: "freehand"; points: number[][] }
   | null;
 
-function viewKey(boardId: string): string {
-  return `mp-view-${boardId}`;
+/** Where the view of a tab is remembered: the first tab of a board without tabs of its own under the key the view of
+ * the board had before tabs existed, every other tab under a key of its own. */
+function viewKey(boardId: string, tabId: string = MAIN_TAB): string {
+  return tabId === MAIN_TAB ? `mp-view-${boardId}` : `mp-view-${boardId}-${tabId}`;
 }
 
-function loadView(boardId: string): View | null {
+function loadView(boardId: string, tabId?: string): View | null {
   try {
-    const v = JSON.parse(localStorage.getItem(viewKey(boardId)) ?? "null");
+    const v = JSON.parse(localStorage.getItem(viewKey(boardId, tabId)) ?? "null");
     if (v && typeof v === "object") return sanitizeView(v);
   } catch {
     /* no stored view */
@@ -126,9 +141,9 @@ function loadView(boardId: string): View | null {
   return null;
 }
 
-function saveView(boardId: string, v: View): void {
+function saveView(boardId: string, v: View, tabId?: string): void {
   try {
-    localStorage.setItem(viewKey(boardId), JSON.stringify(v));
+    localStorage.setItem(viewKey(boardId, tabId), JSON.stringify(v));
   } catch {
     /* storage not available */
   }
@@ -218,6 +233,9 @@ function onControl(target: EventTarget | null): boolean {
   return focusByKeyboard && !!el?.closest?.("button, a[href], input");
 }
 
+/** The tab shown in the editor, as Editor tells it (onTabChange). */
+export type ShownTab = { id: string; name: string; first: boolean; count: number };
+
 export function Editor(props: {
   boardId: string;
   boardName?: string;
@@ -239,6 +257,12 @@ export function Editor(props: {
   /** An element to select and center once the board is there (a hit of the search opens the board at it), with the
    * number of the navigation that asked for it: the same element asked for again is centered again. */
   focus?: { element: string | null; at: number };
+  /** The tab the address asks for (?tab=<id>, or the tab of a read link), with the number of the navigation that asked
+   * for it; without it, or for a tab the board does not have, the first tab. */
+  tab?: { id: string | null; at: number };
+  /** Told which tab is shown, whenever that or the tabs change: its id and name, whether it is the first tab, and the
+   * number of tabs (the address names a tab other than the first; a read link may open at it). */
+  onTabChange?: (tab: ShownTab) => void;
 }) {
   const { boardId, boardName, canEdit } = props;
   const accessLostRef = useRef(props.onAccessLost);
@@ -251,6 +275,7 @@ export function Editor(props: {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const viewbarRef = useRef<HTMLDivElement>(null);
+  const tabbarRef = useRef<HTMLDivElement>(null);
 
   // Rotation handle in screen coordinates: above the top edge; if it would lie under a bar there (toolbar, menu,
   // style panel, view bar), at the bottom edge, so that it stays reachable
@@ -301,7 +326,7 @@ export function Editor(props: {
   const headRef = useRef<HTMLDivElement>(null);
   const participantsRef = useRef<HTMLDivElement>(null);
   const panelEl = (id: PanelId): HTMLDivElement | null =>
-    ({ toolbar: toolbarRef, viewbar: viewbarRef, participants: participantsRef })[id].current;
+    ({ toolbar: toolbarRef, viewbar: viewbarRef, participants: participantsRef, tabbar: tabbarRef })[id].current;
   /** The head of the board on the area: it stays at the top left, and no bar may cover it. */
   const headBox = () => {
     const el = headRef.current;
@@ -488,7 +513,7 @@ export function Editor(props: {
   useEffect(() => {
     if (typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(() => setMeasured((n) => n + 1));
-    for (const el of [headRef.current, toolbarRef.current, participantsRef.current]) if (el) observer.observe(el);
+    for (const el of [headRef.current, toolbarRef.current, participantsRef.current, tabbarRef.current]) if (el) observer.observe(el);
     return () => observer.disconnect();
   }, []);
   // No bar covers another one, even without dragging (at a width of 740–880 px tools, menu, and participants would
@@ -597,6 +622,12 @@ export function Editor(props: {
     const el = nameRef.current;
     setNameCut(!!el && el.scrollWidth > el.clientWidth + 1);
   }, [boardName, size.width, compact, measured]);
+  // The tabs of the board (model.ts, "Tabs") and the one shown; its elements are the ones in elsRef
+  const [tabs, setTabs] = useState<Tab[]>([{ id: MAIN_TAB, name: null, order: 0 }]);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const [tabId, setTabIdState] = useState<string>(MAIN_TAB);
+  const tabRef = useRef(tabId);
   const [view, setViewState] = useState<View>(() => loadView(boardId) ?? { x: 0, y: 0, zoom: 1 });
 
   const viewRef = useRef(view);
@@ -638,7 +669,7 @@ export function Editor(props: {
       const v = sanitizeView(next);
       viewRef.current = v;
       setViewState(v);
-      saveView(boardId, v);
+      saveView(boardId, v, tabRef.current);
     },
     [boardId],
   );
@@ -648,6 +679,31 @@ export function Editor(props: {
     [boardId],
   );
   const scheduleRef = useRef<() => void>(() => {});
+
+  // --- Tabs -------------------------------------------------------------------------------------------------------
+  // The elements of the tab shown are read again (set by the effect that follows the document)
+  const rereadRef = useRef<() => void>(() => {});
+  const tabChangeRef = useRef(props.onTabChange);
+  tabChangeRef.current = props.onTabChange;
+  /** Show another tab: its elements and its view as it was left in this browser, with nothing selected. */
+  const showTab = (id: string) => {
+    if (id === tabRef.current) return;
+    tabRef.current = id;
+    setTabIdState(id);
+    setSelected([]);
+    const v = loadView(boardId, id) ?? { x: 0, y: 0, zoom: 1 };
+    viewRef.current = v;
+    setViewState(v);
+    rereadRef.current();
+  };
+  const showTabRef = useRef(showTab);
+  showTabRef.current = showTab;
+  const shownTab = tabs.find((x) => x.id === tabId);
+  const shownName = shownTab ? (shownTab.name ?? t("tabs.first")) : "";
+  // Told once the board is synchronized: before that the first tab stands in for the one the address asks for
+  useEffect(() => {
+    if (shownTab && synced) tabChangeRef.current?.({ id: tabId, name: shownName, first: tabs[0].id === tabId, count: tabs.length });
+  }, [tabId, shownName, tabs.length, tabs[0].id, synced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- Drawing ----------------------------------------------------------------------------------------------
 
@@ -874,19 +930,28 @@ export function Editor(props: {
     const onPresence = () => setPeers(peersFrom(awareness.getStates() as Map<number, Record<string, unknown>>, awareness.clientID));
     awareness.on("change", onPresence);
     const elements = elementsMap(doc);
+    // Only the elements of the tab shown are read; an element of another tab counts as absent
+    // The ids of the tabs, built once per list of tabs (not once per element)
+    let tabIds: { of: Tab[]; ids: Set<string> } | null = null;
+    const shown = (el: BoardElement) => {
+      const all = tabsRef.current;
+      if (tabIds?.of !== all) tabIds = { of: all, ids: new Set(all.map((x) => x.id)) };
+      return tabOf(el, tabIds.ids, all[0].id) === tabRef.current;
+    };
     // On a change read only the affected elements again, not all of them (5,000 elements, many participants).
     // Unchanged elements keep their object; sorting again happens only when the set or a layer changes.
     const onChange = (events?: Y.YEvent<Y.AbstractType<unknown>>[]) => {
       const changed = events ? changedIds(events) : null;
       if (!changed) {
-        elsRef.current = readAll(doc);
+        elsRef.current = readAll(doc).filter(shown);
         renderer.prune(new Set(elsRef.current.map((e) => e.id)));
       } else if (changed.size) {
         const byId = new Map(elsRef.current.map((e) => [e.id, e] as const));
         let reorder = false;
         for (const id of changed) {
           const m = elements.get(id);
-          const el = m instanceof Y.Map ? readElement(m) : null;
+          const read = m instanceof Y.Map ? readElement(m) : null;
+          const el = read && shown(read) ? read : null;
           const old = byId.get(id);
           if (!el) {
             if (old) {
@@ -907,11 +972,24 @@ export function Editor(props: {
       if (import.meta.env.MODE === "test") probeChanges(events);
     };
     elements.observeDeep(onChange);
-    onChange();
+    rereadRef.current = () => onChange();
+    // A change of the tabs: the list again, and the elements of the tab shown (an element of a tab that is gone is on
+    // the first tab now). If the tab shown was deleted (by someone else, or by undo), the first tab is shown.
+    const tabsY = tabsMap(doc);
+    const onTabs = () => {
+      const next = readTabs(doc);
+      tabsRef.current = next;
+      setTabs(next);
+      if (next.some((x) => x.id === tabRef.current)) onChange();
+      else showTabRef.current(next[0].id);
+    };
+    tabsY.observeDeep(onTabs);
+    onTabs();
     // For the multi-user tests and the frame counter (scripts/frame_counter.js); test build only (testHooks.ts)
     if (import.meta.env.MODE === "test")
       exposeBoard({
         elements: () => elsRef.current,
+        tab: () => tabRef.current,
         measure: {
           view: () => viewRef.current,
           size: () => sizeRef.current,
@@ -925,6 +1003,7 @@ export function Editor(props: {
       window.removeEventListener("offline", goneOffline);
       window.removeEventListener("online", backOnline);
       elements.unobserveDeep(onChange);
+      tabsY.unobserveDeep(onTabs);
       provider.destroy();
       doc.destroy();
     };
@@ -1114,7 +1193,7 @@ export function Editor(props: {
   // Records only changes of this tab (origin); changes of others stay untouched. Every gesture is one
   // transaction and therefore exactly one step.
   const undoManager = useMemo(
-    () => new Y.UndoManager(elementsMap(doc), { trackedOrigins: new Set([origin]), captureTimeout: 0 }),
+    () => new Y.UndoManager([elementsMap(doc), tabsMap(doc)], { trackedOrigins: new Set([origin]), captureTimeout: 0 }),
     [doc, origin],
   );
   historyRef.current = undoManager;
@@ -1188,7 +1267,7 @@ export function Editor(props: {
       els = els.map((el) => ({ ...el, x: round2(el.x + dx), y: round2(el.y + dy) }));
     }
     els = insideCoordinates(els);
-    transact(() => els.forEach((el) => addElement(doc, el)));
+    transact(() => els.forEach((el) => addElement(doc, placedOn(el, tabRef.current))));
     if (els.every((el) => elementsMap(doc).has(el.id))) setSelected(els.map((el) => el.id));
     selectNew();
   };
@@ -1267,7 +1346,7 @@ export function Editor(props: {
     (fields: Omit<BoardElement, "id" | "z" | "seed" | "angle" | "groupIds" | "style"> & Partial<BoardElement>) => {
       // beyond the coordinate limit (the view reaches that far) the element is created at the limit
       const [el] = insideCoordinates([{ id: newId(), z: nextZ(doc), seed: newSeed(), angle: 0, groupIds: [], style: { ...currentStyle, fill: { ...currentStyle.fill } }, ...fields } as BoardElement]);
-      transact(() => addElement(doc, el));
+      transact(() => addElement(doc, placedOn(el, tabRef.current)));
       return el;
     },
     [doc, transact, currentStyle],
@@ -1937,6 +2016,20 @@ export function Editor(props: {
   };
   const fitContent = () => setView(fitView(unionBox(elsRef.current), size.width, size.height, 40, freeInsets()));
 
+  // The tab of the address (props.tab), once the board is synchronized and has it; a tab it does not have is left
+  // alone, and the first tab stays shown
+  const tabAskedRef = useRef<string | null>(null);
+  const askedTab = props.tab?.id ?? null;
+  const askedTabAt = props.tab?.at ?? 0;
+  useEffect(() => {
+    if (!askedTab || !synced) return;
+    const asked = `${askedTabAt}:${askedTab}`;
+    if (tabAskedRef.current === asked) return;
+    if (!tabs.some((x) => x.id === askedTab)) return;
+    tabAskedRef.current = asked;
+    showTab(askedTab);
+  }, [askedTab, askedTabAt, synced, tabs]);
+
   // The element of the address (props.focus): selected and in the middle of the view, at most at 100 %, once the board
   // is synchronized and holds it; for viewers too, whose selection only shows it. A missing element (deleted since) is
   // left alone.
@@ -1948,7 +2041,16 @@ export function Editor(props: {
     const asked = `${focusAt}:${focusElement}`;
     if (focusedRef.current === asked) return;
     const el = elsRef.current.find((e) => e.id === focusElement);
-    if (!el) return;
+    if (!el) {
+      // An element on another tab: that tab is shown first, then the element is found there
+      const m = elementsMap(doc).get(focusElement);
+      const other = m instanceof Y.Map ? readElement(m) : null;
+      if (!other) return;
+      const all = tabsRef.current;
+      const on = tabOf(other, new Set(all.map((x) => x.id)), all[0].id);
+      if (on !== tabRef.current) showTab(on);
+      return;
+    }
     focusedRef.current = asked;
     setSelected([el.id]);
     setView(fitView(elementBox(el), size.width, size.height, FOCUS_PAD, freeInsets()));
@@ -2011,8 +2113,49 @@ export function Editor(props: {
   const duplicateSelected = () => {
     if (!canEdit || !selected.length) return;
     const els = insideCoordinates(pasteElements(makePayload(window.location.origin, boardId, elsRef.current, selected), PASTE_OFFSET, nextZ(doc)));
-    transact(() => els.forEach((el) => addElement(doc, el)));
+    transact(() => els.forEach((el) => addElement(doc, placedOn(el, tabRef.current))));
     if (els.every((el) => elementsMap(doc).has(el.id))) setSelected(els.map((el) => el.id));
+  };
+
+  // --- Tab actions (the tab bar) ---------------------------------------------------------------------------------
+  // Each is one transaction of this participant, so Ctrl+Z takes it back: a deleted tab returns with its elements.
+  const tabChange = (fn: () => void) => {
+    try {
+      transact(fn);
+    } catch (err) {
+      if (!(err instanceof TabLimit)) throw err;
+      setMessage(t(err.reason, { max: String(LIMITS.tabs) }));
+    }
+  };
+  const tabActions: TabActions = {
+    select: (id) => showTab(id),
+    add: () => {
+      let id = "";
+      tabChange(() => {
+        id = addTab(doc, t("tabs.new", { number: String(tabsRef.current.length + 1) }), t("tabs.first"), tabRef.current);
+      });
+      if (id && tabsMap(doc).has(id)) showTab(id);
+    },
+    rename: (id, name) => tabChange(() => renameTab(doc, id, name, t("tabs.first"))),
+    move: (id, to) => tabChange(() => moveTab(doc, id, to, t("tabs.first"))),
+    duplicate: (id) => {
+      const source = tabsRef.current.find((x) => x.id === id);
+      if (!source) return;
+      const sourceName = source.name ?? t("tabs.first");
+      const copyName = t("tabs.copyName", { name: sourceName });
+      const all = tabsRef.current;
+      const ids = new Set(all.map((x) => x.id));
+      const elements = readAll(doc).filter((el) => tabOf(el, ids, all[0].id) === id);
+      // The copy of every element, with new ids, its groups and the bindings among the copies, on the new tab
+      const payload: ClipPayload = { format: CLIP_FORMAT, version: 1, origin: window.location.origin, sourceBoardId: boardId, elements };
+      let added = "";
+      tabChange(() => {
+        added = addTab(doc, validTabName(copyName) ? copyName : sourceName, t("tabs.first"), id);
+        for (const el of pasteElements(payload, 0, nextZ(doc))) addElement(doc, placedOn(el, added));
+      });
+      if (added && tabsMap(doc).has(added)) showTab(added);
+    },
+    remove: (id) => tabChange(() => deleteTab(doc, id)),
   };
 
   /** Next or previous element (a group counts as one), top to bottom, left to right.
@@ -2206,7 +2349,9 @@ export function Editor(props: {
   async function importJson(file: File) {
     setMessage("");
     // An answer without the ids of the new elements gets the general message and selects nothing
-    const failure = await importFile<unknown>(`/api/boards/${boardId}/import`, file, (answer) =>
+    // Into the tab shown; the server takes the first tab without one
+    const tab = tabRef.current === tabsRef.current[0].id ? "" : `?tab=${encodeURIComponent(tabRef.current)}`;
+    const failure = await importFile<unknown>(`/api/boards/${boardId}/import${tab}`, file, (answer) =>
       setSelected(importedElementIds(answer)),
     );
     if (failure) setMessage(failure);
@@ -2521,6 +2666,17 @@ export function Editor(props: {
             <Icon name="grid" size={16} />
           </button>
         </div>
+        {/* Tabs: the pages of the board, at the bottom; calm while the board has only one */}
+        <TabBar
+          tabs={tabs}
+          current={tabId}
+          canEdit={canEdit}
+          actions={tabActions}
+          className={panelClass("tabbar", tabs.length === 1 ? " single" : "")}
+          style={panelStyle("tabbar")}
+          panelRef={tabbarRef}
+          grip={grip("tabbar")}
+        />
       </div>
     </div>
   );

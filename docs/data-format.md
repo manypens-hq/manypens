@@ -1,19 +1,21 @@
-# The board format `manypens-board/v2`
+# The board format `manypens-board/v3`
 
 A board is exported as, and imported from, one JSON file in the format
-`manypens-board/v2`, or its first version `manypens-board/v1`. The format is
+`manypens-board/v3`, or its earlier versions `manypens-board/v2` and
+`manypens-board/v1`. The format is
 open and stable: use it to back up single boards, to move them between
 installations, or to read and produce boards with your own programs.
 `draw_read_board` returns boards in this format to agents
 ([MCP](mcp.md#draw_read_board)).
 
 The JSON Schema of the format is
-[schema/manypens-board-v2.json](../schema/manypens-board-v2.json) (JSON Schema
-2020-12), that of the first version
+[schema/manypens-board-v3.json](../schema/manypens-board-v3.json) (JSON Schema
+2020-12), those of the earlier versions
+[schema/manypens-board-v2.json](../schema/manypens-board-v2.json) and
 [schema/manypens-board-v1.json](../schema/manypens-board-v1.json). They are
-the reference; this page explains them. The two versions differ in one field,
-the text color of a label ([Versions](#versions)). How to export and import in
-the web interface is in
+the reference; this page explains them. The versions differ in the text
+color of a label (v2) and in the tabs of a board (v3) ([Versions](#versions)).
+How to export and import in the web interface is in
 [Operations](operations.md#exporting-and-importing-single-boards).
 
 ## An example
@@ -143,8 +145,9 @@ that is turned by 30° (0.5236 radians) and half transparent
 
 | Field | Required | Content |
 |---|---|---|
-| `format` | yes | The version: the text `manypens-board/v2` or `manypens-board/v1`. |
+| `format` | yes | The version: the text `manypens-board/v3`, `manypens-board/v2`, or `manypens-board/v1`. |
 | `name` | yes | The name of the board, 1 to 200 characters. |
+| `tabs` | no (v3 only) | The tabs (pages) of the board in their order, at most 50 ([Tabs](#tabs)). |
 | `elements` | yes | The elements, at most 50,000. |
 | `images` | if there are image elements | The embedded images, by their `imageId`. |
 
@@ -155,6 +158,30 @@ and no script or event attribute, gets into a board through an import.
 Coordinates and sizes are in board units: one unit is one pixel at 100 %
 zoom, x grows to the right, y grows downward. Angles are in radians,
 clockwise around the center of the element.
+
+## Tabs
+
+A board has one or more tabs (pages), like the sheets of a spreadsheet, each
+with its own elements and coordinates. A `manypens-board/v3` file lists them
+in `tabs`, in their order, each as `{"id": …, "name": …}`: the id is `main` or
+a UUID, unique in the file, the name 1 to 100 characters (names need not be
+unique, and not only white space). Each element names its tab in its field
+`tab`, one of the ids in `tabs`; an element without it is on the first tab. A
+file without `tabs` has one tab, and its elements have no `tab` field.
+
+```json
+{
+  "format": "manypens-board/v3",
+  "name": "Plans",
+  "tabs": [
+    {"id": "main", "name": "Overview"},
+    {"id": "0f4c3c5e-7f51-4f3d-9f0e-2a3b4c5d6e7f", "name": "Details"}
+  ],
+  "elements": [
+    {"id": "a", "tab": "main", "type": "text", "…": "…"}
+  ]
+}
+```
 
 ## Elements
 
@@ -244,6 +271,9 @@ image element names has to be in `images`.
 ## What an export contains
 
 - Every element of the board, sorted by `z`, each valid against the schema.
+  A board with one tab is written without tabs, as `manypens-board/v1` or
+  `v2`; a board with several tabs as `manypens-board/v3`, with its tabs and
+  the tab of each element.
   An element that is not (written by another client, or stored before a limit
   existed) is left out; the web interface says how many were.
 - Every image that an image element shows. An image element whose image is
@@ -258,6 +288,15 @@ image element names has to be in `images`.
   (`$.elements[3].x`) and the kind of mistake.
 - Every element gets a new id. Groups and bindings are rewritten to the new
   ids; a binding to an element that is not in the file becomes null.
+- A file without tabs, or with one, goes onto one tab: the first tab of a
+  new board, or, imported into an existing board, the tab open in the editor
+  (`?tab=<tab id>` of the request; without it the first tab).
+- A file with several tabs imported as a new board, or into a board with
+  nothing on it and only its first, unnamed page, gives the board its tabs,
+  with their names and order; the first becomes `main`. Imported into any
+  other board, its tabs are added after the tabs of the board, with new ids.
+  Either way a board has at most 50 tabs: a file that would give it more is
+  refused at `$.tabs` (`too_many_tabs`).
 - Imported as a new board, the elements keep their `z`, and the board gets
   the `name` of the file. A board name has at most 100 characters, fewer than
   the format allows (200): a longer name is refused at `$.name`, and nothing
@@ -289,6 +328,7 @@ syntax](mcp.md#supported-mermaid-syntax) lists what is read.
 | Limit | Value |
 |---|---|
 | Elements in a board, also after an import into an existing board | 50,000 |
+| Tabs in a board, also after an import into an existing board | 50 |
 | Size of a file | 100 MB by default (`import_max_bytes`) |
 | Size of a file without the data of its images | 25 MB by default (`import_document_max_bytes`) |
 | Size of one image | 10 MB |
@@ -310,10 +350,13 @@ a new name. The board format is one of the stable parts of ManyPens
 |---|---|---|
 | `manypens-board/v1` | 0.1.0 | The first version. |
 | `manypens-board/v2` | 0.4.0 | A `label` may have a `color` of its own. |
+| `manypens-board/v3` | 0.4.0 | A board may have several tabs: `tabs`, and the `tab` of an element. |
 
-An import reads both versions, each against the schema of its version: a
+An import reads all three versions, each against the schema of its version: a
 `manypens-board/v1` file with a label `color` is refused as a file with an
 unknown field. An export, and `draw_read_board`, write `manypens-board/v1` as
 long as no label of the board has a color of its own, so that such a file can
 still be imported by versions of ManyPens before 0.4.0; a board with a label
 color is written as `manypens-board/v2`, which needs ManyPens 0.4.0 or later.
+A board with several tabs is written as `manypens-board/v3`; a board with one
+tab never is, so its files stay readable as before.

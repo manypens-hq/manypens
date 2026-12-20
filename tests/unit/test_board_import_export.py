@@ -125,7 +125,7 @@ def test_bound_arrow_and_groups_survive(boards):
 
 
 @pytest.mark.parametrize("change,path,kind,field", [
-    (lambda d: d.update(format="manypens-board/v3"), "$.format", "format_version", ""),
+    (lambda d: d.update(format="manypens-board/v4"), "$.format", "format_version", ""),
     (lambda d: d.pop("name"), "$.name", "missing_field", "name"),
     (lambda d: d["elements"][0].pop("style"), "$.elements[0].style", "missing_field", "style"),
     (lambda d: d["elements"][1].update(onload="alert(1)"), "$.elements[1].onload", "unknown_field", "onload"),

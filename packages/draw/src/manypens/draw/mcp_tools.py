@@ -1,7 +1,8 @@
 """The board tools of the MCP server (manypens.core.mcp_server): draw_list_boards, draw_read_board,
 draw_create_elements, draw_update_elements, draw_delete_elements, draw_render_png, and for boards
 and images draw_create_board, draw_rename_board, draw_copy_board, draw_move_board,
-draw_upload_image; the read link tools of manypens.draw.mcp_readlinks; and the drawing
+draw_upload_image; the tab tools of manypens.draw.mcp_tabs; the read link tools of
+manypens.draw.mcp_readlinks; and the drawing
 guide (manypens.draw.guide) as the tool draw_get_guide and as the prompt draw_guide. Like every MCP
 tool of a tool of the platform, their names start with the name of the tool (draw_). Writing
 elements goes through `Hub.change` (one transaction, checked like every update of the realtime
@@ -51,6 +52,7 @@ from . import (
     images,
     mcp_jobs,
     mcp_readlinks,
+    mcp_tabs,
     mermaid,
     yupdate,
 )
@@ -148,14 +150,14 @@ class BoardTools(Tools):
                 color=agent.get("color", ""),
             )
 
-    def link(self, board_id: uuid.UUID | str) -> str | None:
+    def link(self, board_id: uuid.UUID | str, tab_id: str | None = None) -> str | None:
         """The address of the page of a board in the browser, for the answers of the board tools;
         None if no base URL is configured. It comes from the configuration alone, never from the
         request: its Host, Origin, and forwarded headers are whatever the client sends, and a link
         built from them could lead the person elsewhere. The address of host and port that stands in
         for a missing base URL is a guess and gives no link either."""
         settings = self.app.state.settings
-        return board_url(settings.base_url, board_id) if settings.base_url_given else None
+        return board_url(settings.base_url, board_id, tab_id) if settings.base_url_given else None
 
     # --- Tools ------------------------------------------------------------------------------------
 
@@ -230,15 +232,18 @@ class BoardTools(Tools):
 
         return await self.run(ctx, guide.TOOL, Action.VIEW, None, work)
 
-    async def read_board(self, ctx: Context, board_id: str) -> CallToolResult:
+    async def read_board(
+        self, ctx: Context, board_id: str, tab_id: str | None = None
+    ) -> CallToolResult:
         async def work(key, board):
             # In the event loop only the state of the board (Hub.snapshot), taken when the job's
             # turn has come; reading, checking, and the JSON of the elements in a worker process
             try:
-                elements, text, board_json = await mcp_jobs.read(
+                status, read = await mcp_jobs.read(
                     key["parties"],
                     mcp_jobs.read_job,
                     board[1],
+                    tab_id,
                     snapshot=lambda: self.hub.snapshot(board[0]),
                 )
             except mcp_jobs.Busy as exc:
@@ -249,6 +254,9 @@ class BoardTools(Tools):
                     f"Reading the board took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was "
                     "stopped; nothing changed. Try again later.",
                 ) from None
+            if status != "ok":
+                raise Denied("not_found", NO_TAB)
+            board_tabs, tab, elements, text, board_json = read
             doc = {"format": file_format(elements), "name": board[1], "elements": elements}
             shown: dict[str, list[str]] = {}  # per image the image elements that show it
             for e in elements:
@@ -256,11 +264,20 @@ class BoardTools(Tools):
                     shown.setdefault(e["imageId"], []).append(e["id"])
             images = await run_in_threadpool(self._image_refs, board[0], shown)
             self.presence(key, board, None)
-            url = self.link(board[0])
-            structured = {"board": doc, "images": images, "summary": text} | _url(url)
+            url = self.link(board[0], tab_id and tab.id)
+            listed = [t.json() for t in board_tabs]
+            structured = {
+                "board": doc,
+                "tab": tab.json(),
+                "tabs": listed,
+                "images": images,
+                "summary": text,
+            } | _url(url)
             where = _where("the board", board[1], url)
             return tool_result(
-                f"{text}\n\n{where}\n\nBoard as {doc['format']}:\n{board_json}", structured
+                f"{text}\n\n{tabs_line(board_tabs, tab)}\n{where}\n\n"
+                f"{'Board' if len(board_tabs) == 1 else 'Tab'} as {doc['format']}:\n{board_json}",
+                structured,
             ), []
 
         return await self.run(ctx, "draw_read_board", Action.VIEW, board_id, work)
@@ -290,7 +307,14 @@ class BoardTools(Tools):
             }
 
     async def _edit(
-        self, ctx, tool: str, board_id: str, fn, elements: list | None = None, linked: bool = False
+        self,
+        ctx,
+        tool: str,
+        board_id: str,
+        fn,
+        elements: list | None = None,
+        linked: bool = False,
+        tab_id: str | None = None,
     ) -> CallToolResult:
         """A change of elements as one call; `linked`: the answer names the address of the board
         (after creating and changing, where the person may want to look; not after deleting)."""
@@ -325,7 +349,7 @@ class BoardTools(Tools):
             if res.hints:
                 text += "\nHints:\n" + "\n".join(f"- {h}" for h in res.hints)
             if linked:
-                url = self.link(board[0])
+                url = self.link(board[0], tab_id)
                 data |= _url(url)
                 text += "\n" + _where("the board", board[1], url)
             return tool_result(text, data), res.ids
@@ -333,32 +357,47 @@ class BoardTools(Tools):
         return await self.run(ctx, tool, Action.EDIT_CONTENT, board_id, work)
 
     async def create_elements(
-        self, ctx: Context, board_id: str, elements: list[dict[str, Any]]
+        self,
+        ctx: Context,
+        board_id: str,
+        elements: list[dict[str, Any]],
+        tab_id: str | None = None,
     ) -> CallToolResult:
         return await self._edit(
             ctx,
             "draw_create_elements",
             board_id,
-            lambda doc, images: agent_edits.create(doc, elements, images),
+            lambda doc, images: agent_edits.create(doc, elements, images, tab_id),
             elements,
             linked=True,
+            tab_id=tab_id,
         )
 
     async def update_elements(
-        self, ctx: Context, board_id: str, elements: list[dict[str, Any]]
+        self,
+        ctx: Context,
+        board_id: str,
+        elements: list[dict[str, Any]],
+        tab_id: str | None = None,
     ) -> CallToolResult:
         return await self._edit(
             ctx,
             "draw_update_elements",
             board_id,
-            lambda doc, images: agent_edits.update(doc, elements, images),
+            lambda doc, images: agent_edits.update(doc, elements, images, tab_id),
             elements,
             linked=True,
+            tab_id=tab_id,
         )
 
-    async def delete_elements(self, ctx: Context, board_id: str, ids: list[str]) -> CallToolResult:
+    async def delete_elements(
+        self, ctx: Context, board_id: str, ids: list[str], tab_id: str | None = None
+    ) -> CallToolResult:
         return await self._edit(
-            ctx, "draw_delete_elements", board_id, lambda doc, images: agent_edits.delete(doc, ids)
+            ctx,
+            "draw_delete_elements",
+            board_id,
+            lambda doc, images: agent_edits.delete(doc, ids, tab_id),
         )
 
     async def render_png(
@@ -368,6 +407,7 @@ class BoardTools(Tools):
         area: dict[str, float] | None,
         element_ids: list[str] | None,
         scale: float,
+        tab_id: str | None = None,
     ) -> CallToolResult:
         async def work(key, board):
             # As for reading: in the event loop only the state of the board, taken when the read
@@ -385,7 +425,14 @@ class BoardTools(Tools):
                 state = taken[0]
                 files = await run_in_threadpool(self._image_files, board[0], wanted)
                 status, result = await mcp_jobs.render(
-                    key["parties"], mcp_jobs.render_job, state, files, area, element_ids, scale
+                    key["parties"],
+                    mcp_jobs.render_job,
+                    state,
+                    files,
+                    area,
+                    element_ids,
+                    scale,
+                    tab_id,
                 )
             except mcp_jobs.Busy as exc:
                 raise Denied("rate_limited", str(exc)) from None
@@ -395,6 +442,8 @@ class BoardTools(Tools):
                     f"The PNG took longer than {mcp_jobs.JOB_TIMEOUT_S:g} s and was stopped. "
                     "Render a smaller area or use a lower scale.",
                 ) from None
+            if status == "missing":
+                raise Denied("not_found", NO_TAB)
             if status != "ok":
                 raise Denied("invalid", result)
             png, info = result
@@ -770,12 +819,13 @@ class BoardTools(Tools):
         name: str | None,
         x: float | None,
         y: float | None,
+        tab_id: str | None = None,
     ) -> CallToolResult:
         if (board_id is None) == (name is None):
             return await self.run(
                 ctx, "draw_create_mermaid", Action.EDIT_CONTENT, None, _refuse(MERMAID_TARGET)
             )
-        if name is not None and (x is not None or y is not None):
+        if name is not None and (x is not None or y is not None or tab_id is not None):
             return await self.run(
                 ctx, "draw_create_mermaid", Action.EDIT_CONTENT, None, _refuse(MERMAID_PLACE)
             )
@@ -810,12 +860,14 @@ class BoardTools(Tools):
             place: list[tuple[float, float]] = []
 
             def draw(doc, images):
+                tab = agent_edits.chosen_tab(doc, tab_id)
                 if x is not None and y is not None:
                     at = (x, y)
                 else:
-                    at = diagram.free_place(list(agent_edits.current(doc).values()))
+                    on_tab = [el for el in agent_edits.current(doc).values() if el["tab"] == tab.id]
+                    at = diagram.free_place(on_tab)
                 place.append(at)
-                return agent_edits.create(doc, diagram.moved(drawn["specs"], *at), images)
+                return agent_edits.create(doc, diagram.moved(drawn["specs"], *at), images, tab.id)
 
             res: agent_edits.Result = await self.hub.change(
                 board[0], lambda doc: draw(doc, board[2]), self.storing
@@ -825,7 +877,7 @@ class BoardTools(Tools):
             nodes = {k: res.refs.get(ref, ref) for k, ref in drawn["nodes"].items()}
             frames = {k: res.refs.get(ref, ref) for k, ref in drawn["frames"].items()}
             box = {"x": at[0], "y": at[1], "width": drawn["width"], "height": drawn["height"]}
-            url = self.link(board[0])
+            url = self.link(board[0], tab_id)
             data: dict[str, Any] = {
                 "board": {
                     "id": str(board[0]),
@@ -913,8 +965,8 @@ MERMAID_TARGET = (
     "and not neither. Nothing changed."
 )
 MERMAID_PLACE = (
-    "x and y place the diagram on an existing board (board_id); a new board starts at 0, 0. "
-    "Nothing changed."
+    "x and y place the diagram on an existing board (board_id), and so does tab_id; a new board "
+    "starts at 0, 0 on its only tab. Nothing changed."
 )
 MERMAID_XY = (
     "Give x and y together, or neither (then the diagram goes below what is on the board). "
@@ -1104,6 +1156,26 @@ TELL_LINK = (
 BoardId = Annotated[
     str, Field(description="ID of the board (a UUID, as returned by draw_list_boards).")
 ]
+NO_TAB = "Tab not found in this board (draw_list_tabs lists its tabs)."
+
+
+def tab_id_field(what: str) -> Any:
+    """The optional argument tab_id of a tool that works on one tab of a board."""
+    return Field(
+        description=f"ID of the tab {what} (main or a UUID, as draw_list_tabs and draw_read_board "
+        "return it). Without it: the first tab. A board has one or more tabs (pages); a board "
+        "without tabs of its own has one, main.",
+    )
+
+
+def tabs_line(board_tabs: list, tab) -> str:
+    """The tabs of a board in one line of text, the one shown named."""
+    if len(board_tabs) == 1:
+        return f'The board has one tab: "{tab.name}" (id {tab.id}).'
+    listed = ", ".join(f'"{t.name}" (id {t.id})' for t in board_tabs)
+    return f'Tab "{tab.name}" (id {tab.id}) of {len(board_tabs)} tabs: {listed}.'
+
+
 BoardName = Annotated[
     str,
     Field(
@@ -1247,10 +1319,11 @@ def add_tools(server, tools: BoardTools) -> None:
         name="draw_read_board",
         description="Read a board. Returns a short description as text (number of elements per "
         "type, texts of labeled shapes, text elements, and labeled arrows, arrow connections "
-        "between shapes; truncated for large boards), followed by the complete board as "
+        "between shapes; truncated for large boards), followed by the complete tab read as "
         "manypens-board JSON (v1, or v2 once a label has a color). Structured content: "
-        "{board: {format, name, elements}, images: {imageId: {mimeType, width, height, "
-        "elementIds}}, summary, url}. "
+        "{board: {format, name, elements}, tab: {id, name}, tabs: [{id, name}], images: {imageId: "
+        "{mimeType, width, height, elementIds}}, summary, url}. A board has one or more tabs "
+        "(pages); this reads one of them (tab_id, by default the first) and lists them all. "
         + URL_FIELD
         + " Images are given as references, not as data: to see one, render its image elements "
         "(elementIds) with draw_render_png and element_ids. Fails if the board does not exist in "
@@ -1258,8 +1331,12 @@ def add_tools(server, tools: BoardTools) -> None:
         annotations=read_only,
         structured_output=False,
     )
-    async def read_board(board_id: BoardId, ctx: Context) -> CallToolResult:
-        return await tools.read_board(ctx, board_id)
+    async def read_board(
+        board_id: BoardId,
+        ctx: Context,
+        tab_id: Annotated[str | None, tab_id_field("to read")] = None,
+    ) -> CallToolResult:
+        return await tools.read_board(ctx, board_id, tab_id)
 
     @server.tool(
         name="draw_create_elements",
@@ -1275,14 +1352,19 @@ def add_tools(server, tools: BoardTools) -> None:
         "$.elements[0].points[0]. Needs "
         "an access key with the editor role. Before you draw for the first time, read the "
         "drawing guide "
-        "with draw_get_guide: it shows how to lay out a clear diagram with these elements.",
+        "with draw_get_guide: it shows how to lay out a clear diagram with these elements. The "
+        "elements go on one tab of the board (tab_id, by default the first); arrows bind only to "
+        "shapes on the same tab.",
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False),
         structured_output=False,
     )
     async def create_elements(
-        board_id: BoardId, elements: ElementList, ctx: Context
+        board_id: BoardId,
+        elements: ElementList,
+        ctx: Context,
+        tab_id: Annotated[str | None, tab_id_field("to draw on")] = None,
     ) -> CallToolResult:
-        return await tools.create_elements(ctx, board_id, elements)
+        return await tools.create_elements(ctx, board_id, elements, tab_id)
 
     @server.tool(
         name="draw_update_elements",
@@ -1298,23 +1380,34 @@ def add_tools(server, tools: BoardTools) -> None:
         + " "
         + TELL_LINK
         + " If one entry is invalid or its id does not exist in the board, nothing is changed and "
-        "the error names the place. Needs an access key with the editor role.",
+        "the error names the place. Elements are found by their id on any tab; with tab_id only "
+        "elements on that tab may be changed. Needs an access key with the editor role.",
         annotations=ToolAnnotations(
             read_only_hint=False, destructive_hint=False, idempotent_hint=True
         ),
         structured_output=False,
     )
     async def update_elements(
-        board_id: BoardId, elements: UpdateList, ctx: Context
+        board_id: BoardId,
+        elements: UpdateList,
+        ctx: Context,
+        tab_id: Annotated[
+            str | None,
+            Field(
+                description="ID of a tab: only elements on it may be changed. Without it: "
+                "elements on any tab."
+            ),
+        ] = None,
     ) -> CallToolResult:
-        return await tools.update_elements(ctx, board_id, elements)
+        return await tools.update_elements(ctx, board_id, elements, tab_id)
 
     @server.tool(
         name="draw_delete_elements",
         description="Delete elements. Arrows bound to a deleted element stay but lose that "
         "binding. Returns the deleted ids, each once, as text and as structured content {ids}. If "
-        "one id does not exist in the board, nothing is deleted. Needs an access key with the "
-        "editor role.",
+        "one id does not exist in the board, nothing is deleted. Elements are found by their id "
+        "on any tab; with tab_id only elements on that tab may be deleted. Needs an access key "
+        "with the editor role.",
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True),
         structured_output=False,
     )
@@ -1324,8 +1417,15 @@ def add_tools(server, tools: BoardTools) -> None:
             list[str], Field(description="IDs (UUIDs) of the elements to delete, at least one.")
         ],
         ctx: Context,
+        tab_id: Annotated[
+            str | None,
+            Field(
+                description="ID of a tab: only elements on it may be deleted. Without it: "
+                "elements on any tab."
+            ),
+        ] = None,
     ) -> CallToolResult:
-        return await tools.delete_elements(ctx, board_id, ids)
+        return await tools.delete_elements(ctx, board_id, ids, tab_id)
 
     @server.tool(
         name="draw_create_mermaid",
@@ -1343,8 +1443,9 @@ def add_tools(server, tools: BoardTools) -> None:
         "not applied (named in hints); other diagram types (sequenceDiagram, classDiagram, ...) "
         "and invalid text are refused with the line and the reason, and nothing changes. Draw on "
         "a new board (name; counted against the limit of boards like draw_create_board) or into an "
-        "existing one (board_id): at x, y (the top left of the diagram) or, without them, 120 "
-        "below what is on the board. Returns as text and as structured content {board {id, name, "
+        "existing one (board_id, on its tab tab_id, by default the first): at x, y (the top left "
+        "of the diagram) or, without them, 120 below what is on the tab. Returns as text and as "
+        "structured content {board {id, name, "
         "created}, ids, nodes (Mermaid id → element id), subgraphs (Mermaid id → frame id, if "
         "any), edges (number of arrows), box, hints, url}: box is {x, y, width, height}. "
         + URL_FIELD
@@ -1390,18 +1491,21 @@ def add_tools(server, tools: BoardTools) -> None:
             float | None,
             Field(description="Top edge of the diagram on an existing board; with x."),
         ] = None,
+        tab_id: Annotated[str | None, tab_id_field("of an existing board to draw on")] = None,
     ) -> CallToolResult:
-        return await tools.create_mermaid(ctx, mermaid, board_id, name, x, y)
+        return await tools.create_mermaid(ctx, mermaid, board_id, name, x, y, tab_id)
 
     @server.tool(
         name="draw_render_png",
-        description="Render a board or a part of it as a PNG image: the whole board (default), a "
+        description="Render one tab of a board (tab_id, by default the first) or a part of it as a "
+        "PNG image: the whole tab (default), a "
         "rectangle in board coordinates (area), or the region of certain elements including their "
         "labels (element_ids). The whole board and the region of elements get a margin of 40 "
         "board units; every element that intersects the region is drawn. Returns the image and "
         "one line of text with the size in pixels, the region in board units, the scale used, and "
         "the number of elements drawn. Fails if area and element_ids are both given, if an "
-        "element does not exist, or if the whole of an empty board is asked for. Several calls of "
+        "element does not exist on the tab, or if the whole of an empty tab is asked for. Several "
+        "calls of "
         "the same access key at the same time run one after another (at most "
         f"{mcp_jobs.RENDER_QUEUE_PER_KEY} per key at once: one rendering, the others waiting; one "
         f"more is refused). A call that gets no free renderer within {mcp_jobs.RENDER_WAIT_S:g} s "
@@ -1438,8 +1542,9 @@ def add_tools(server, tools: BoardTools) -> None:
                 ),
             ),
         ] = 1.0,
+        tab_id: Annotated[str | None, tab_id_field("to render")] = None,
     ) -> CallToolResult:
-        return await tools.render_png(ctx, board_id, area, element_ids, scale)
+        return await tools.render_png(ctx, board_id, area, element_ids, scale, tab_id)
 
     @server.tool(
         name="draw_create_board",
@@ -1481,7 +1586,8 @@ def add_tools(server, tools: BoardTools) -> None:
     @server.tool(
         name="draw_copy_board",
         description="Copy a board into a new board of the same workspace, with a name of its own: "
-        "every element (with new ids; groups and arrow bindings kept) and the images they show. "
+        "every element (with new ids; groups and arrow bindings kept), the tabs of the board, and "
+        "the images they show. "
         "The copy is independent: later changes to one board do not reach the other, and the "
         "images stay available in the copy if the original is deleted. Elements that are invalid "
         "in the original are left out, as in an export, and counted. Returns as text and as "
@@ -1580,4 +1686,5 @@ def add_tools(server, tools: BoardTools) -> None:
     ) -> CallToolResult:
         return await tools.upload_image(ctx, board_id, data, mime_type)
 
+    mcp_tabs.add_tools(server, tools, BoardId)
     mcp_readlinks.add_tools(server, tools, BoardId)

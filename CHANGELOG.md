@@ -143,6 +143,21 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   one it is drawn in the stroke color, as before. The server draws it the same
   way in its PNG images, and agents read and set it over MCP as `color` of the
   label (`draw_create_elements`, `draw_update_elements`, `draw_read_board`).
+- Draw: **pages (tabs) on a board**, like the sheets of a spreadsheet. The bar
+  at the bottom of a board shows its pages; editors add, rename, reorder,
+  duplicate, and delete them, and deleting a page can be undone. Each page has
+  its own elements and view; the address names the page shown (`?tab=`), and
+  a read link can open at a page. Agents get the tools `draw_list_tabs`,
+  `draw_create_tab`, `draw_rename_tab`, and `draw_delete_tab`, and an optional
+  `tab_id` for `draw_read_board`, `draw_create_elements`,
+  `draw_update_elements`, `draw_delete_elements`, `draw_create_mermaid`,
+  `draw_render_png`, and `draw_create_read_link`; without it they work on the
+  first page, as before. A board with several pages is exported as the new
+  format version `manypens-board/v3`, a board with one page as before, and
+  every earlier file still imports. Copies keep the pages, and the search finds
+  the content of every page. Existing boards have one page and do not change;
+  no database migration. See [Operations](docs/operations.md#pages-of-a-board)
+  and [Board format](docs/data-format.md#tabs).
 - Draw: **read links with an expiry and a password.** An owner can give a new
   read link an expiry (1, 7, or 30 days, or a day up to a year ahead) and a
   password. An expired link acts like a revoked one, and views open through it

@@ -52,8 +52,8 @@ Stable:
 - **The MCP tools**: their names (each starts with the name of its tool, for
   example `draw_read_board`), their arguments, and the meaning of their
   results. See [MCP](mcp.md).
-- **The board format** `manypens-board/v2` and its first version
-  `manypens-board/v1`: their fields and their meaning.
+- **The board format** `manypens-board/v3` and its earlier versions
+  `manypens-board/v2` and `manypens-board/v1`: their fields and their meaning.
   See [Board format](data-format.md).
 - **The commands** `manypens init`, `manypens serve`, and `manypens migrate`
   with their options (`manypens migrate --to` is new in 0.3.0). See

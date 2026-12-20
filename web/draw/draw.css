@@ -32,16 +32,16 @@
   line-height: 20px; }
 .board-role { flex: none; padding: 0 9px; font-size: 13px; color: var(--text-3); white-space: nowrap; }
 /* Bars above the canvas: dragging does not select text */
-.toolbar, .viewbar, .style-panel, .menubar { user-select: none; -webkit-user-select: none; }
+.toolbar, .viewbar, .style-panel, .menubar, .tabbar { user-select: none; -webkit-user-select: none; }
 
 /* Islands above the canvas: same surface, edge, shadow, and rounding */
-.toolbar, .viewbar, .style-panel, .participants {
+.toolbar, .viewbar, .style-panel, .participants, .tabbar {
   background: var(--island); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-float); }
 /* While somebody draws or moves elements on the canvas or drags the view, the bars step back: almost transparent
    and without catching the pointer, so that nothing covers the content. Only after a moment, so that a simple
    click makes nothing flicker; on release they are back at once. */
-.board-head, .toolbar, .viewbar, .participants, .style-panel { transition: opacity 140ms var(--ease); }
-.editor:has(.board-canvas:active) :is(.board-head, .toolbar, .viewbar, .participants, .style-panel) { opacity: 0.22; pointer-events: none;
+.board-head, .toolbar, .viewbar, .participants, .style-panel, .tabbar { transition: opacity 140ms var(--ease); }
+.editor:has(.board-canvas:active) :is(.board-head, .toolbar, .viewbar, .participants, .style-panel, .tabbar) { opacity: 0.22; pointer-events: none;
   transition: opacity 200ms var(--ease) 220ms; }
 /* Grip of a bar (layout.ts): a short round stroke by which it can be dragged across the canvas. In bars that lie
    horizontally it is on the left; in upright bars and in panels at the top. */
@@ -55,7 +55,7 @@
 .bar-grip:hover::before, .bar-grip:focus-visible::before, .dragging > .bar-grip::before { background: var(--text-2); }
 .bar-grip:active:not(:disabled) { transform: none; }
 .dragging > .bar-grip { cursor: grabbing; }
-.toolbar.dragging, .viewbar.dragging, .participants.dragging { box-shadow: var(--shadow-pop); }
+.toolbar.dragging, .viewbar.dragging, .participants.dragging, .tabbar.dragging { box-shadow: var(--shadow-pop); }
 .viewbar > .bar-grip, .toolbar.upright > .bar-grip { width: 100%; height: 12px; }
 .viewbar > .bar-grip::before, .toolbar.upright > .bar-grip::before { width: 24px; height: 4px; }
 .viewbar > .bar-grip { grid-column: 1 / -1; }
@@ -126,6 +126,29 @@
 .empty-hint .empty-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; font-size: 13.5px; color: var(--text-3); }
 .empty-hint .empty-keys span { display: inline-flex; align-items: center; gap: 8px; }
 .editor:has(.board-canvas:active) .empty-hint { opacity: 0; }
+
+/* Tabs (TabBar.tsx): the pages of the board in a row, like the sheets of a spreadsheet; without a choice at the bottom
+   center. The row scrolls in itself when there are more tabs than room. A board with one tab shows a calmer bar:
+   its one tab without the frame of a selected one. */
+.tabbar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center;
+  gap: 2px; height: var(--island-height); padding: 0 4px; max-width: min(720px, calc(100% - 360px)); color: var(--text-2); }
+.tab-list { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.tab { position: relative; flex: none; display: flex; align-items: center; border-radius: 8px; }
+.tab.active { background: var(--accent-wash); color: var(--accent-ink); }
+.tab.dragging { opacity: 0.5; }
+.tab-button { max-width: 200px; height: 30px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: transparent; color: inherit; border-color: transparent; box-shadow: none; font-size: 12.5px; font-weight: 500; }
+.tab-button:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
+.tab.active .tab-button:hover:not(:disabled) { background: transparent; color: var(--accent-ink); }
+.tabbar .action-menu-button.icon-only { width: 28px; height: 28px; }
+.tab-name-input { flex: none; width: 160px; height: 30px; font-size: 12.5px; }
+.tab-add { flex: none; width: 30px; height: 30px; padding: 0; background: transparent; color: var(--text-2); border-color: transparent;
+  box-shadow: none; }
+.tab-add:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
+.tabbar.single .tab.active { background: transparent; color: var(--text-2); }
+.tabbar.single .tab-button { font-weight: 400; }
+/* The menu of a tab opens upward: the bar is at the bottom of the board */
+.tabbar .action-menu-list { top: auto; bottom: calc(100% + 6px); }
 
 /* View bar: a small panel of icons, two rows of three: zoom out, zoom level, zoom in; below them back to 100 %,
    zoom to content, dot grid. Without a choice at the bottom left. The area belongs to the board. */
@@ -360,6 +383,7 @@
   .toolbar .tool { flex: none; }
   .participants { top: 68px; right: 12px; }
   .viewbar { left: 12px; bottom: 68px; }
+  .tabbar { left: auto; right: 12px; bottom: 68px; transform: none; max-width: calc(100% - 176px); }
   .style-panel { top: 120px; left: 12px; }
   /* Moving bars and layouts do not exist here: on the phone this fixed layout applies */
   .bar-grip { display: none; }
@@ -404,10 +428,14 @@
   .toolbar [data-testid="tool-hand"]:not(:last-child)::before { top: 10px; bottom: 10px; }
   .viewbar { grid-template-columns: repeat(3, 44px); }
   .viewbar button { width: 44px; height: 44px; }
+  .tab-button, .tab-add, .tab-name-input { height: 44px; }
+  .tab-add { width: 44px; }
+  .tabbar .action-menu-button.icon-only { width: 44px; height: 44px; }
 }
 @media (max-width: 720px) and (pointer: coarse), (max-height: 480px) and (pointer: coarse) {
   .participants { top: 76px; }
   .viewbar { bottom: 80px; }
+  .tabbar { bottom: 80px; max-width: calc(100% - 200px); }
   .style-panel { top: 128px; }
 }
 

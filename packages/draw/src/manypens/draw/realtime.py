@@ -92,7 +92,7 @@ from manypens.core.realtime import (
     origin_ok,
 )
 
-from . import boards, readlinks, yupdate
+from . import boards, readlinks, tabs, yupdate
 from .boardio import element_valid
 from .limits import limits, violations
 from .models import Board, BoardUpdate
@@ -105,7 +105,7 @@ EMPTY_UPDATE = b"\x00\x00"
 # A request for the state with an empty state vector: sync, step 1, a state vector without any
 # client. The answer is the whole board (Room.whole_state).
 WHOLE_STATE_REQUEST = bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP1, 1, 0])
-ROOTS = frozenset({"elements"})  # the only root the editor creates (elementsMap in the web client)
+ROOTS = yupdate.ROOTS  # the roots the editor creates: elements and tabs
 # The updates that follow the shared answer with the whole board (Room.whole_state) may take up to
 # this part of its size, and be at most this many messages; beyond that the answer is built anew. A
 # client that opens the board gets them after the whole board; a few small messages more cost it
@@ -291,40 +291,63 @@ def element_error(eid, m, checked: bool = False) -> str | None:
     return None
 
 
+def tab_error(tab_id, m) -> str | None:
+    """Why an entry under `tabs` does not match the storage layout of the editor (one Y.Map per tab
+    with its name and order as JSON values, manypens.draw.tabs), or None."""
+    if not isinstance(m, Map):
+        return "tab is not a Y.Map"
+    for key in list(m.keys()):
+        if not _json(m[key]):
+            return f"tab {key} is not a JSON value"
+    return tabs.entry_error(tab_id, m)
+
+
 def stage(shadow: Doc, write, checked: bool = False) -> None:
     """Run `write(shadow)` and check everything that changes in the process; raises on anything
     invalid. The shadow copy is modified afterward and has to be rebuilt after an exception.
     `checked`: `write` writes only elements whose values passed the schema and the limits already
     (element_error)."""
     elements = shadow.get("elements", type=Map)
+    tab_root = shadow.get(tabs.ROOT, type=Map)
     touched: set = set()
+    touched_tabs: set = set()
     problems: list[str] = []
     added = False
+    added_tab = False
 
-    def record(events) -> None:
-        nonlocal added
-        try:
-            for event in events:
-                if not isinstance(
-                    event, MapEvent
-                ):  # Y.Array, Y.Text, … are not part of the storage layout
-                    problems.append(type(event).__name__)
-                    continue
-                path = list(event.path)
-                if path:
-                    touched.add(path[0])
-                    continue
-                for key, info in event.keys.items():
-                    touched.add(key)
-                    added = added or info["action"] == "add"
-        except Exception as exc:
-            problems.append(repr(exc))
+    def recorder(keys: set, tab_root: bool):
+        def record(events) -> None:
+            nonlocal added, added_tab
+            try:
+                for event in events:
+                    if not isinstance(
+                        event, MapEvent
+                    ):  # Y.Array, Y.Text, … are not part of the storage layout
+                        problems.append(type(event).__name__)
+                        continue
+                    path = list(event.path)
+                    if path:
+                        keys.add(path[0])
+                        continue
+                    for key, info in event.keys.items():
+                        keys.add(key)
+                        if info["action"] == "add":
+                            if tab_root:
+                                added_tab = True
+                            else:
+                                added = True
+            except Exception as exc:
+                problems.append(repr(exc))
 
-    sub = elements.observe_deep(record)
+        return record
+
+    sub = elements.observe_deep(recorder(touched, False))
+    tab_sub = tab_root.observe_deep(recorder(touched_tabs, True))
     try:
         write(shadow)
     finally:
         elements.unobserve(sub)
+        tab_root.unobserve(tab_sub)
     if problems:
         raise yupdate.Invalid(problems[0])
     if foreign := set(shadow.keys()) - ROOTS:
@@ -332,8 +355,13 @@ def stage(shadow: Doc, write, checked: bool = False) -> None:
     for eid in touched:
         if eid in elements and (error := element_error(eid, elements[eid], checked)):
             raise yupdate.Invalid(error)
+    for tab_id in touched_tabs:
+        if tab_id in tab_root and (error := tab_error(tab_id, tab_root[tab_id])):
+            raise yupdate.Invalid(error)
     if added and len(elements) > limits().elements:
         raise yupdate.Invalid("too many elements")
+    if added_tab and len(tab_root) > tabs.max_tabs():
+        raise yupdate.Invalid("too many tabs")
 
 
 def check_update(shadow: Doc, update_bytes: bytes) -> bytes:

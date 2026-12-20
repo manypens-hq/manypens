@@ -53,7 +53,7 @@ export function errorMessage(err: unknown): string {
 }
 
 const IMPORT_KINDS = ["format_version", "missing_field", "unknown_field", "wrong_type", "invalid_value", "duplicate_id",
-  "image_missing", "image_invalid", "image_too_large", "image_too_large_cleaned", "too_large", "document_too_large", "not_json", "too_many", "too_long", "too_many_elements", "too_deep"] as const;
+  "tab_missing", "too_many_tabs", "image_missing", "image_invalid", "image_too_large", "image_too_large_cleaned", "too_large", "document_too_large", "not_json", "too_many", "too_long", "too_many_elements", "too_deep"] as const;
 // Kinds whose limit is a number of bytes: named in MB (decimal, like the limits of the server), below 1 MB in kB.
 const BYTE_KINDS = ["too_large", "document_too_large"];
 

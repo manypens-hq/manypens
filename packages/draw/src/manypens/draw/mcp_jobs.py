@@ -603,19 +603,40 @@ def _raw(state: list[bytes]) -> dict:
     return raw_elements(doc)
 
 
-def read_job(state: list[bytes], name: str) -> tuple[list[dict], str, str]:
-    """The valid elements, the short description, and the board as JSON in the board format (v1
-    unless a label has a text color, boardio.file_format)."""
+def _board(state: list[bytes]) -> tuple[list, list[dict], int]:
+    """The tabs and the valid elements of the board, each with its tab (boardio.clean_board), and
+    the number of elements left out."""
+    from pycrdt import Doc
+
+    from . import tabs
+    from .boardio import clean_board, raw_elements
+
+    doc = Doc()
+    for update in state:
+        doc.apply_update(update)
+    return clean_board(tabs.raw_tabs(doc), raw_elements(doc))
+
+
+def read_job(state: list[bytes], name: str, tab_id: str | None = None):
+    """One tab of the board (`tab_id`, the first one for None): the tabs of the board, the tab, its
+    valid elements, the short description, and the tab as JSON in the board format (a board of this
+    tab alone: v1 unless a label has a text color, boardio.file_format). ("missing", None) if the
+    board has no tab `tab_id`."""
     import json
 
-    from . import summary
-    from .boardio import clean_raw, file_format
+    from . import summary, tabs
+    from .boardio import file_format, on_tab
 
-    elements, _ = clean_raw(_raw(state))
+    board_tabs, all_elements, _ = _board(state)
+    try:
+        tab = tabs.find(board_tabs, tab_id)
+    except tabs.TabError:
+        return "missing", None
+    elements = on_tab(all_elements, tab.id)
     board = json.dumps(
         {"format": file_format(elements), "name": name, "elements": elements}, ensure_ascii=False
     )
-    return elements, summary.describe(name, elements), board
+    return "ok", (board_tabs, tab, elements, summary.describe(name, elements), board)
 
 
 def wait(fn, *args, kind: str, after_end: bool = True):
@@ -642,26 +663,27 @@ def wait(fn, *args, kind: str, after_end: bool = True):
 def texts_job(state: list[bytes]) -> list[dict]:
     """The valid elements of the board that can carry a text (text elements, shapes and arrows),
     with only what the search keeps of them. UnreadableBoard if the state cannot be read."""
-    from .boardio import clean_raw
-
     try:
-        elements, _ = clean_raw(_raw(state))
+        board_tabs, elements, _ = _board(state)
     except Exception as exc:
         raise UnreadableBoard(f"{type(exc).__name__}: {exc}") from None
+    # The search names the tab of a hit when the board has several
+    names = {t.id: t.name for t in board_tabs} if len(board_tabs) > 1 else {}
     keep = ("id", "type", "x", "y", "text", "label")
-    return [
-        {k: el[k] for k in keep if k in el}
-        for el in elements
-        if el.get("type") in ("text", "rectangle", "ellipse", "diamond", "arrow")
-    ]
+    out = []
+    for el in elements:
+        if el.get("type") in ("text", "rectangle", "ellipse", "diamond", "arrow"):
+            kept = {k: el[k] for k in keep if k in el}
+            if names:
+                kept["tab"] = {"id": el["tab"], "name": names[el["tab"]]}
+            out.append(kept)
+    return out
 
 
-def export_job(state: list[bytes]) -> tuple[list[dict], int]:
-    """The valid elements of the board for its export, sorted by layer, and the number of elements
-    left out."""
-    from .boardio import clean_raw
-
-    return clean_raw(_raw(state))
+def export_job(state: list[bytes]) -> tuple[list, list[dict], int]:
+    """The tabs and the valid elements of the board for its export (each with its tab), sorted by
+    layer, and the number of elements left out."""
+    return _board(state)
 
 
 def image_ids_job(state: list[bytes]) -> set[str]:
@@ -673,11 +695,20 @@ def image_ids_job(state: list[bytes]) -> set[str]:
     }
 
 
-def render_job(state: list[bytes], files: dict, area, element_ids, scale: float):
-    from . import render
-    from .boardio import clean_raw
+def render_job(
+    state: list[bytes], files: dict, area, element_ids, scale: float, tab_id: str | None = None
+):
+    """The PNG of one tab of the board (`tab_id`, the first one for None); ("missing", None) if the
+    board has no such tab."""
+    from . import render, tabs
+    from .boardio import on_tab
 
-    elements, _ = clean_raw(_raw(state))
+    board_tabs, all_elements, _ = _board(state)
+    try:
+        tab = tabs.find(board_tabs, tab_id)
+    except tabs.TabError:
+        return "missing", None
+    elements = on_tab(all_elements, tab.id)
     try:
         return "ok", render.board_png(elements, files, area, element_ids, scale)
     except render.RenderError as exc:
@@ -688,11 +719,12 @@ def preview_job(state: list[bytes], files: dict | None, width: int, height: int)
     """The preview of a board (manypens.draw.previews): ("ok", (png, width, height)), or ("empty",
     None) for a board without elements. With files None and image elements on the board: ("images",
     the imageIds), so that the caller can hand over the files of exactly these images and run the
-    job again."""
+    job again. The preview shows the first tab of the board."""
     from . import render
-    from .boardio import clean_raw
+    from .boardio import on_tab
 
-    elements, _ = clean_raw(_raw(state))
+    board_tabs, all_elements, _ = _board(state)
+    elements = on_tab(all_elements, board_tabs[0].id)
     if files is None and (wanted := {el["imageId"] for el in elements if el["type"] == "image"}):
         return "images", wanted
     try:
@@ -717,41 +749,44 @@ def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
     written copy covers only the layout and the number of elements (the schema is the larger part of
     a copy; checking each element twice at the element limit would take most of JOB_TIMEOUT_S).
     `images` are the images that belong to the board; an image element whose image does not is left
-    out, as in the export. Result: `update` (the new board as one Yjs update), `elements`, `skipped`
+    out, as in the export. Result: `update` (the new board as one Yjs update), `elements`, `tabs`
+    (whether the update holds tabs of their own), `skipped`
     (elements left out), `images` (the images the copy shows), and `document` (the size in bytes of
     the board as a file of the board format without its images, which the quotas of an import
-    measure)."""
+    measure). The copy has the tabs of the board, with their IDs."""
     import json
 
     from pycrdt import Doc, Map
 
-    from .boardio import clean_raw, file_format, remap, write_elements
+    from . import tabs
+    from .boardio import document, remap, write_elements, write_tabs
     from .realtime import stage
 
-    elements, skipped = clean_raw(_raw(state))
+    board_tabs, elements, skipped = _board(state)
     kept = [el for el in elements if el["type"] != "image" or el["imageId"] in images]
     skipped += len(elements) - len(kept)
     used = {el["imageId"] for el in kept if el["type"] == "image"}
-    document = len(
-        json.dumps(
-            {"format": file_format(kept), "name": name, "elements": kept},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    )
-    new, _ = remap(kept, {i: i for i in used}, None)
+    file = document(name, board_tabs, kept)
+    size = len(json.dumps(file, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    new, _ = remap(file["elements"], {i: i for i in used}, None)
     doc = Doc()
     doc.get("elements", type=Map)
 
+    # Tabs of their own, also a single one that was renamed or is not the implicit first
+    own_tabs = board_tabs != list(tabs.IMPLICIT)
+
     def write(d: Doc) -> None:
         with d.transaction():
+            if own_tabs:
+                write_tabs(d, board_tabs)
             write_elements(d, new)
 
     stage(doc, write, checked=True)
     return {
         "update": doc.get_update(),
         "elements": len(new),
+        "tabs": own_tabs,
         "skipped": skipped,
         "images": used,
-        "document": document,
+        "document": size,
     }

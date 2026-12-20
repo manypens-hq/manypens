@@ -1,4 +1,4 @@
-"""Limits of the board format, derived in one place from its schema (schema/manypens-board-v2.json).
+"""Limits of the board format, derived in one place from its schema (schema/manypens-board-v3.json).
 
 The numbers are stated only in the schema. This module reads them from there (the editor does the
 same in web/draw/board/limits.ts) and checks an element against them without the slow schema
@@ -15,15 +15,22 @@ import re
 from dataclasses import dataclass
 from functools import cache
 
-from .resources import SCHEMA_V1_FILE, schema_file
+from .resources import SCHEMA_V1_FILE, SCHEMA_V2_FILE, schema_file
 
 
 @cache
 def schema() -> dict:
-    """Schema of the current version of the format, manypens-board/v2, from the package (in a
+    """Schema of the current version of the format, manypens-board/v3, from the package (in a
     checkout from schema/, see manypens.draw.resources). Every element of manypens-board/v1 is an
-    element of v2 as well: v2 only adds the text color of labels (label.color)."""
+    element of v2 as well, and every element of v2 one of v3: v2 adds the text color of labels
+    (label.color), v3 the tabs of a board (tabs) and the tab of an element (tab)."""
     return json.loads(schema_file().read_text(encoding="utf-8"))
+
+
+@cache
+def schema_v2() -> dict:
+    """Schema of manypens-board/v2, for files of that version on import."""
+    return json.loads(schema_file(SCHEMA_V2_FILE).read_text(encoding="utf-8"))
 
 
 @cache
@@ -101,6 +108,8 @@ class FormatLimits:
     label_length: int
     elements: int
     name_length: int
+    tabs: int
+    tab_name_length: int
     image_side: int
     image_base64_length: int
 
@@ -132,6 +141,8 @@ def limits() -> FormatLimits:
         label_length=d["label"]["properties"]["text"]["maxLength"],
         elements=s["properties"]["elements"]["maxItems"],
         name_length=s["properties"]["name"]["maxLength"],
+        tabs=s["properties"]["tabs"]["maxItems"],
+        tab_name_length=d["tab"]["properties"]["name"]["maxLength"],
         image_side=min(d["embeddedImage"]["properties"][k]["maximum"] for k in ("width", "height")),
         image_base64_length=d["embeddedImage"]["properties"]["data"]["maxLength"],
     )

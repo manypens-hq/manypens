@@ -1,8 +1,12 @@
-"""Import and export in the board format manypens-board/v2 and its first version v1.
+"""Import and export in the board format manypens-board/v3 and its earlier versions v2 and v1.
 
-The two versions differ only in the text color of labels (label.color), which v2 adds. An export is
-a v1 file as long as no label has a color of its own, so that older versions of ManyPens can import
-it; otherwise it is a v2 file. An import reads both, each against the schema of its version.
+v2 adds the text color of labels (label.color) to v1, v3 the tabs of a board (tabs, and the tab of
+each element). An export is a v1 file as long as the board has one tab and no label has a color of
+its own, so that older versions of ManyPens can import it; a board with one tab and a label color is
+a v2 file, a board with several tabs a v3 file. An import reads all three, each against the schema
+of its version. A file with one tab goes into one tab of the board (into a new board: its only tab);
+the tabs of a file with several become tabs of their own: of a new board with the order and names
+of the file, of an existing board after its tabs.
 
 Export: elements from the Yjs document of the board, cleaned the way the editor reads them, each one
 validated against the schema; images are embedded. Import: the whole file is validated against the
@@ -58,7 +62,7 @@ from manypens.core.permissions import Action, Forbidden, NotFound, check_workspa
 from manypens.core.quotas import Limit, exceeded
 from manypens.core.workspaces import NAME_MAX, Me, checked_name, workspace_role
 
-from . import folders, images, mcp_jobs
+from . import folders, images, mcp_jobs, tabs
 from .boards import (
     TooManyBoards,
     board_created,
@@ -76,6 +80,7 @@ from .limits import (
     non_finite,
     schema,
     schema_v1,
+    schema_v2,
     style_values,
     violations,
 )
@@ -86,7 +91,8 @@ log = logging.getLogger("manypens")
 
 router = APIRouter(prefix="/api")
 
-FORMAT = "manypens-board/v2"
+FORMAT = "manypens-board/v3"
+FORMAT_V2 = "manypens-board/v2"
 FORMAT_V1 = "manypens-board/v1"
 # The defaults of the settings import_max_bytes (the whole file, its embedded images included) and
 # import_document_max_bytes (the file without the data of its images), the built-in values of the
@@ -112,14 +118,43 @@ def validator() -> jsonschema.Draft202012Validator:
 
 
 @cache
+def validator_v2() -> jsonschema.Draft202012Validator:
+    return jsonschema.Draft202012Validator(schema_v2())
+
+
+@cache
 def validator_v1() -> jsonschema.Draft202012Validator:
     return jsonschema.Draft202012Validator(schema_v1())
 
 
 def file_format(elements: list[dict]) -> str:
-    """The version an export is written in: v1 unless a label has a text color of its own."""
+    """The version a file of these elements is written in: v3 if they name their tabs (a board with
+    several tabs, see document), otherwise v1 unless a label has a text color of its own."""
+    if any("tab" in el for el in elements):
+        return FORMAT
     colored = any(isinstance(el.get("label"), dict) and "color" in el["label"] for el in elements)
-    return FORMAT if colored else FORMAT_V1
+    return FORMAT_V2 if colored else FORMAT_V1
+
+
+def document(name: str, board_tabs: list[tabs.Tab], elements: list[dict]) -> dict:
+    """The file of a board with these tabs and elements (clean_board: each element names its tab).
+    A board with one tab is written without tabs, as v1 or v2; one with several as v3 with the list
+    of its tabs."""
+    if len(board_tabs) == 1:
+        plain = [{k: v for k, v in el.items() if k != "tab"} for el in elements]
+        return {"format": file_format(plain), "name": name, "elements": plain}
+    return {
+        "format": FORMAT,
+        "name": name,
+        "tabs": [t.json() for t in board_tabs],
+        "elements": elements,
+    }
+
+
+def on_tab(elements: list[dict], tab_id: str) -> list[dict]:
+    """The elements of clean_board on the tab `tab_id`, without the field tab: the content of one
+    tab, as the file of a board with only this tab would hold it."""
+    return [{k: v for k, v in el.items() if k != "tab"} for el in elements if el["tab"] == tab_id]
 
 
 @cache
@@ -420,6 +455,21 @@ def raw_elements(doc: Doc) -> dict:
     return doc.get("elements", type=Map).to_py() if "elements" in doc else {}
 
 
+def clean_board(raw_tab_map: dict, raw_map: dict) -> tuple[list[tabs.Tab], list[dict], int]:
+    """The tabs of a board and its valid elements, each with the tab it is on in its field tab (an
+    element of a tab that does not exist is on the first tab, manypens.draw.tabs), from the raw
+    values of tabs.raw_tabs and raw_elements; and the number of elements left out."""
+    board_tabs = tabs.from_raw(raw_tab_map)
+    ids = {t.id for t in board_tabs}
+    first = board_tabs[0].id
+    placed = {
+        eid: {**raw, "tab": tabs.tab_of(raw, ids, first)} if isinstance(raw, dict) else raw
+        for eid, raw in raw_map.items()
+    }
+    elements, skipped = clean_raw(placed)
+    return board_tabs, elements, skipped
+
+
 def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
     """Like export_elements, from the raw values of raw_elements."""
     out = []
@@ -445,10 +495,10 @@ def clean_raw(raw_map: dict) -> tuple[list[dict], int]:
 
 
 def export_document(
-    request: Request, db: Db, board: Board, elements: list[dict]
+    request: Request, db: Db, board: Board, board_tabs: list[tabs.Tab], elements: list[dict]
 ) -> tuple[dict, int]:
-    """The file and the number of image elements left out because their image is missing or too
-    large."""
+    """The file (document) and the number of image elements left out because their image is missing
+    or too large."""
     wanted = {el["imageId"] for el in elements if el["type"] == "image"}
     embedded = {}
     if wanted:
@@ -475,7 +525,7 @@ def export_document(
     # Nobody can see an image element without an image in the board; without an embedded image the
     # file would be invalid
     kept = [el for el in elements if el["type"] != "image" or el["imageId"] in embedded]
-    doc = {"format": file_format(kept), "name": board.name, "elements": kept}
+    doc = document(board.name, board_tabs, kept)
     if embedded:
         doc["images"] = embedded
     return doc, len(elements) - len(kept)
@@ -507,15 +557,15 @@ async def export_board(
     async def build() -> JSONResponse:
         state = await request.app.state.hub.snapshot(board_id)
         try:
-            elements, skipped = await mcp_jobs.run(mcp_jobs.export_job, state)
+            board_tabs, elements, skipped = await mcp_jobs.run(mcp_jobs.export_job, state)
         except mcp_jobs.TimedOut:
             raise HTTPException(status_code=503, detail={"code": "export_timeout"}) from None
 
-        def document() -> JSONResponse:
-            doc, missing_images = export_document(request, db, board, elements)
+        def respond() -> JSONResponse:
+            doc, missing_images = export_document(request, db, board, board_tabs, elements)
             return JSONResponse(doc, headers={SKIPPED_HEADER: str(skipped + missing_images)})
 
-        return await run_in_threadpool(document)
+        return await run_in_threadpool(respond)
 
     return await _to_the_end(EXPORTS, build())
 
@@ -910,11 +960,10 @@ def check_document(doc) -> list[tuple[str, bytes]]:
         )
         if too_big:
             raise import_error(json_path(["images", key, "data"]), "image_too_large")
-    # A file of the first version is checked against its own schema: a label color there is an
-    # unknown field, as in the versions of ManyPens that wrote it
-    check = (
-        validator_v1() if isinstance(doc, dict) and doc.get("format") == FORMAT_V1 else validator()
-    )
+    # A file of an earlier version is checked against its own schema: a label color in v1, or tabs
+    # in v1 and v2, are unknown fields there, as in the versions of ManyPens that wrote them
+    version = doc.get("format") if isinstance(doc, dict) else None
+    check = {FORMAT_V1: validator_v1(), FORMAT_V2: validator_v2()}.get(version, validator())
     errors = sorted(check.iter_errors(doc), key=lambda e: list(map(str, e.absolute_path)))
     # An image key that is not an imageId: the message names the key (otherwise only "$.images")
     if errors and isinstance(embedded_raw, dict):
@@ -937,6 +986,17 @@ def check_document(doc) -> list[tuple[str, bytes]]:
         if el["id"] in seen:
             raise import_error(json_path(["elements", i, "id"]), "duplicate_id")
         seen.add(el["id"])
+    tab_ids = set()
+    for i, tab in enumerate(doc.get("tabs", ())):
+        if tab["id"] in tab_ids:
+            raise import_error(json_path(["tabs", i, "id"]), "duplicate_id")
+        # The schema counts characters; a name of white space alone is no name (manypens.draw.tabs)
+        if not tabs.valid_name(tab["name"]):
+            raise import_error(json_path(["tabs", i, "name"]), "invalid_value")
+        tab_ids.add(tab["id"])
+    for i, el in enumerate(doc["elements"]):
+        if "tab" in el and el["tab"] not in tab_ids:
+            raise import_error(json_path(["elements", i, "tab"]), "tab_missing")
     embedded = doc.get("images", {})
     for i, el in enumerate(doc["elements"]):
         if el["type"] == "image" and el["imageId"] not in embedded:
@@ -1047,6 +1107,15 @@ def write_elements(doc: Doc, elements: list[dict]) -> None:
         fields["id"] = el["id"]
         fields["style"] = Map({k: el["style"][k] for k in STYLE_KEYS})
         target[el["id"]] = Map(fields)
+
+
+def write_tabs(doc: Doc, board_tabs: list[tabs.Tab]) -> None:
+    """The tabs as entries of the root tabs, the way the editor stores them, in their order."""
+    if tabs.ROOT not in doc:
+        doc[tabs.ROOT] = Map()
+    target = doc.get(tabs.ROOT, type=Map)
+    for i, tab in enumerate(board_tabs):
+        target[tab.id] = Map({"name": tab.name, "order": i})
 
 
 PART_ELEMENTS = (
@@ -1176,14 +1245,20 @@ async def import_into(
     me: Account,
     commitment: Commitment,
     new: NewBoard | None = None,
+    tab_id: str | None = None,
 ) -> dict[str, str]:
     """The checked file (parse_and_check) into the board, or as the new board `new`, if `me` may
     still edit it (or create one in its workspace) (may_still_import: before the work, and again in
     the transaction that writes it, right before its commit). Its images, and the new board, are
     stored only then, with its elements (Hub.add): an import that ends before (its permission gone,
     an error, a stop of the server, its request given up, see Commitment) leaves neither a board nor
-    an image row; a file of its image saved by then is removed later (manypens.draw.unused)."""
+    an image row; a file of its image saved by then is removed later (manypens.draw.unused).
+
+    A file with one tab goes into the tab `tab_id` of the board (None: its first tab; 404
+    tab_not_found for a tab the board does not have); the tabs of a file with several are added
+    (placed_tabs), or become the tabs of a new or empty board."""
     elements = doc["elements"]
+    file_tabs = doc.get("tabs") or []
     target = {"workspace_id": new.board.workspace_id} if new is not None else {"board_id": board_id}
     if new is None:
         await _fits(request, board_id, len(elements))
@@ -1195,6 +1270,8 @@ async def import_into(
     encoded = await run_in_threadpool(encode)  # re-encoding, see images.py
     image_ids = {image.old_id: image.new_id for image in encoded}
 
+    fresh = [False]  # set by prepare: the board takes the tabs of the file as its own
+
     def too_many(count: int) -> None:
         if (
             count + len(elements) > limits().elements
@@ -1203,11 +1280,41 @@ async def import_into(
 
     def prepare(copy: Doc) -> tuple[dict[str, str], list[Callable[[Doc], None]]]:
         """In a copy of the board (thread pool): into an empty board with the z values of the file
-        (round trip), otherwise above everything present; the new elements in parts."""
+        (round trip), otherwise above everything present; the tabs of the file first (if it has
+        several), then the new elements in parts."""
         too_many(_count(copy))
+        # A new board, or one with nothing on it yet, takes the tabs of the file as its own
+        fresh[0] = new is not None or (_count(copy) == 0 and not tabs.raw_tabs(copy))
+        added, placed = placed_tabs(tabs.of(copy), file_tabs, tab_id, fresh[0])
         new_elements, ids = remap(elements, image_ids, _max_z(copy))
+        first = file_tabs[0]["id"] if file_tabs else None
+        on: dict[str, str] = {}
+        for el in new_elements:
+            target = placed[el.pop("tab", first)] if placed else None
+            on[el["id"]] = target
+            if target is not None and target != tabs.MAIN:
+                el["tab"] = target
+        # An arrow binds only to a shape on its own tab: a binding to another tab becomes null, like
+        # a binding to an element that is not in the file
+        for el in new_elements:
+            for end in ("startBinding", "endBinding"):
+                bound = el.get(end)
+                if isinstance(bound, dict) and on.get(bound.get("elementId")) != on[el["id"]]:
+                    el[end] = None
         commitment.ids = ids
-        return ids, [lambda d, part=part: write_elements(d, part) for part in parts(new_elements)]
+        writes = [lambda d, part=part: write_elements(d, part) for part in parts(new_elements)]
+        if added:
+            writes.insert(0, lambda d: add_tabs(d, added))
+        return ids, writes
+
+    def admit(shadow: Doc) -> None:
+        """The board as it is now, right before the parts are applied: still room for the elements
+        and the tabs of the file."""
+        too_many(_count(shadow))
+        # A new or empty board takes the tabs of the file in place of its own implicit first tab
+        present = 0 if fresh[0] else len(tabs.of(shadow))
+        if len(file_tabs) > 1 and present + len(file_tabs) > tabs.max_tabs():
+            raise import_error("$.tabs", "too_many_tabs", limit=tabs.max_tabs())
 
     def allowed(db: DbSession) -> None:
         may_still_import(request, me, db=db, **target)
@@ -1228,7 +1335,7 @@ async def import_into(
     ids = await request.app.state.hub.add(
         board_id,
         prepare,
-        lambda shadow: too_many(_count(shadow)),
+        admit,
         allowed,
         store,
         commitment.committed,
@@ -1237,14 +1344,60 @@ async def import_into(
     return ids
 
 
+def placed_tabs(
+    board_tabs: list[tabs.Tab], file_tabs: list[dict], tab_id: str | None, new_board: bool
+) -> tuple[list[tabs.Tab], dict]:
+    """Where the elements of a file go, among the tabs of the board: the tabs to add, and the tab of
+    the board for each tab of the file (by its ID in the file; None for a file without tabs).
+
+    A file with at most one tab: into the tab `tab_id` of the board (None: the first one), nothing
+    added. A file with several tabs into a new (or empty) board: its tabs with their names and
+    order, the first as the first tab of the board (MAIN), the others with new IDs. Into a board
+    with content: each tab of the file as a new tab after the tabs of the board."""
+    if len(file_tabs) <= 1:
+        try:
+            target = tabs.find(board_tabs, tab_id).id
+        except tabs.TabError:
+            raise error(404, "tab_not_found") from None
+        return [], {file_tabs[0]["id"] if file_tabs else None: target}
+    added = 0 if new_board else len(board_tabs)
+    if added + len(file_tabs) > tabs.max_tabs():
+        raise import_error("$.tabs", "too_many_tabs", limit=tabs.max_tabs())
+    new_tabs = []
+    for i, tab in enumerate(file_tabs):
+        tab_id_new = tabs.MAIN if new_board and i == 0 else str(uuid.uuid4())
+        new_tabs.append(tabs.Tab(tab_id_new, tabs.trimmed(tab["name"]), added + i))
+    placed = {tab["id"]: t.id for tab, t in zip(file_tabs, new_tabs, strict=True)}
+    if not new_board:
+        new_tabs = [*board_tabs, *new_tabs]
+    return new_tabs, placed
+
+
+def add_tabs(doc: Doc, all_tabs: list[tabs.Tab]) -> None:
+    """Write the tabs of placed_tabs: the tabs of the board stay as they are (the implicit first tab
+    gets its entry), the new ones go after them."""
+    if tabs.ROOT not in doc:
+        doc[tabs.ROOT] = Map()
+    target = doc.get(tabs.ROOT, type=Map)
+    last = max((t.order for t in tabs.from_raw(target.to_py()) if t.id in target), default=-1)
+    for tab in all_tabs:
+        if tab.id not in target:
+            last = math.floor(last) + 1
+            target[tab.id] = Map({"name": tab.name, "order": last})
+
+
 def imported(ids: dict[str, str]) -> dict:
     """The answer of an import: the number of elements and their new ids."""
     return {"imported": len(ids), "ids": ids}
 
 
 @router.post("/boards/{board_id}/import", dependencies=[Depends(require_csrf)])
-async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) -> JSONResponse:
-    """The elements of a file are added to the board (with new ids)."""
+async def import_board(
+    board_id: uuid.UUID, request: Request, db: Db, me: Me, tab: str | None = None
+) -> JSONResponse:
+    """The elements of a file are added to the board (with new ids): a file with one tab into the
+    tab `tab` (a query parameter; without it the first tab of the board), the tabs of a file with
+    several as new tabs after those of the board (import_into)."""
     commitment = Commitment(imported)
 
     def check() -> tuple[Limit, Limit]:
@@ -1253,7 +1406,9 @@ async def import_board(board_id: uuid.UUID, request: Request, db: Db, me: Me) ->
 
     async def work(body: bytearray) -> dict:
         doc, embedded = await parse_and_check(request, body, board_id)
-        return imported(await import_into(request, board_id, doc, embedded, me, commitment))
+        return imported(
+            await import_into(request, board_id, doc, embedded, me, commitment, tab_id=tab)
+        )
 
     return await _in_slot(request, await run_in_threadpool(check), work, commitment)
 

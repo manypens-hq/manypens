@@ -498,6 +498,44 @@ def test_a_reset_restores_the_demo_and_leaves_other_workspaces(demo_world: World
     assert w.ada.get("/api/admin/demo").json()["demo"]["lastResetAt"] is not None
 
 
+def tabbed(name: str) -> dict:
+    """A board file with two tabs, a rectangle on each (manypens-board/v3)."""
+    second = str(uuid.uuid4())
+    first_el, second_el = rectangle(0), rectangle(1)
+    return {
+        "format": boardio.FORMAT,
+        "name": name,
+        "tabs": [{"id": "main", "name": "Start"}, {"id": second, "name": "More"}],
+        "elements": [{**first_el, "tab": "main"}, {**second_el, "tab": second}],
+    }
+
+
+def test_a_reset_restores_the_tabs_of_a_board(demo_world: World) -> None:
+    w = demo_world
+    board = w.owen.post(f"/api/workspaces/{w.demo_ws}/boards", json={"name": "Pages"}).json()["id"]
+    r = w.owen.post(
+        f"/api/boards/{board}/import",
+        content=json.dumps(tabbed("Pages")),
+        headers={"Content-Type": "application/json"},
+    )
+    assert r.status_code == 200, r.text
+    w.save()
+    before = w.owen.get(f"/api/boards/{board}/export").json()
+    assert [t["name"] for t in before["tabs"]] == ["Start", "More"]
+    g = w.guest()
+    # The guest adds two more tabs with an import of a file with several
+    r = g.post(
+        f"/api/boards/{board}/import",
+        content=json.dumps(tabbed("Pages")),
+        headers={"Content-Type": "application/json"},
+    )
+    assert r.status_code == 200, r.text
+    assert len(w.owen.get(f"/api/boards/{board}/export").json()["tabs"]) == 4
+
+    assert w.ada.post("/api/admin/demo/reset").status_code == 200
+    assert w.owen.get(f"/api/boards/{board}/export").json() == before
+
+
 def test_a_reset_ends_the_open_board_connections(demo_world: World) -> None:
     w = demo_world
     g = w.guest()

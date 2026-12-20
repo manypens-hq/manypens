@@ -41,16 +41,25 @@ INTERFACE = Interface(
 BOARD_PAGE = "/b"
 
 
-def board_url(base_url: str, board_id: object) -> str:
+def board_url(base_url: str, board_id: object, tab_id: str | None = None) -> str:
     """The address of the page of a board in the browser: the base URL without a trailing slash,
-    the path of the whiteboard, and the page of the board."""
-    return f"{base_url.rstrip('/')}{INTERFACE.path}{BOARD_PAGE}/{board_id}"
+    the path of the whiteboard, and the page of the board; with `tab_id`, opened at that tab."""
+    url = f"{base_url.rstrip('/')}{INTERFACE.path}{BOARD_PAGE}/{board_id}"
+    return f"{url}?tab={tab_id}" if tab_id else url
 
 
-def read_link_url(base_url: str, token: str) -> str:
+def read_link_url(base_url: str, token: str, tab_id: str | None = None) -> str:
     """The address of a read link: the page for read links with the token in the fragment, which a
-    browser does not send to the server."""
-    return f"{base_url.rstrip('/')}{INTERFACE.path}/r#{token}"
+    browser does not send to the server; with `tab_id`, the tab the board opens at (the link still
+    shows the whole board)."""
+    return f"{base_url.rstrip('/')}{INTERFACE.path}/r#{read_link_fragment(token, tab_id)}"
+
+
+def read_link_fragment(token: str, tab_id: str | None = None) -> str:
+    """The fragment of the address of a read link: the token, and the tab to open at if given
+    (`<token>&tab=<tab id>`, as the page for read links reads it, readLinkFragment in
+    web/draw/readlinks.tsx)."""
+    return f"{token}&tab={tab_id}" if tab_id else token
 
 
 def start(app: FastAPI) -> Parts:
