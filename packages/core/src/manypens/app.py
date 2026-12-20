@@ -40,6 +40,8 @@ from .core import (
     quotas,
     ratelimit,
     registry,
+    search,
+    search_api,
     shutdown,
     workspaces,
 )
@@ -68,6 +70,9 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
         anyio.to_thread.current_default_thread_limiter().total_tokens = REQUEST_THREADS
         if announce_setup_key:
             auth.ensure_setup_key(engine)
+        # The search index rebuilds in the background what is not current (a new tool, a source of
+        # another version, the empty index after an upgrade)
+        app.state.search.start()
         # Ended sessions, reset links, and invitations are removed at the start and then regularly;
         # with another authentication than the password every reset link has ended
         # (manypens.core.cleanup)
@@ -90,6 +95,7 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
             app.state.connections.answered(),
             mail.wait_settled(shutdown.ANSWER_CANCELLED_S),
             asyncio.to_thread(app.state.events.close),
+            asyncio.to_thread(app.state.search.close),
         )
         engine.dispose()
 
@@ -147,10 +153,13 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     # The events of the platform and of the tools; the admin log keeps the admin events within the
     # request, every chosen receiver gets them from the delivery thread of the bus
     app.state.admin_log = adminlog.AdminLog(app.state.sessionmaker)
+    # The shared search gets every event within the request as well, and hands it on to a thread
+    # of its own (manypens.core.search)
+    app.state.search = search.SearchIndex(app.state.sessionmaker, search.sources_of(tools))
     app.state.events = events.Bus(
         (*events.CORE_EVENTS, *(event_type for tool in tools for event_type in tool.event_types)),
         chosen.sinks,
-        immediate=(app.state.admin_log,),
+        immediate=(app.state.admin_log, app.state.search),
     )
     # `manypens serve` names the latest time its process ends once it begins to stop
     app.state.on_stop_limit = [app.state.events.stop_limit]
@@ -163,6 +172,7 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     app.include_router(admin.router)
     app.include_router(passwords.router)
     app.include_router(workspaces.router)
+    app.include_router(search_api.router)
     # The pages of a workspace in the shell, before the routes of the tools: a tool may lead the
     # addresses below /w elsewhere (Draw leads its former addresses to /draw), but not these
     workspace_pages(app, settings.web_dist / "index.html")

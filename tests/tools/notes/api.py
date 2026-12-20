@@ -3,20 +3,24 @@ editors and owners add them; for anyone else the workspace does not exist."""
 
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from manypens.extensions import (
+    ACTOR_ACCOUNT,
     Account,
     Action,
     CurrentAccount,
     Db,
     Forbidden,
     NotFound,
+    actor,
     check_workspace,
+    emitter,
     error,
+    ref,
     require_csrf,
 )
 
@@ -66,12 +70,23 @@ def count_notes(workspace_id: uuid.UUID, db: Db, me: Me) -> dict[str, int]:
 @router.post(
     "/workspaces/{workspace_id}/notes", status_code=201, dependencies=[Depends(require_csrf)]
 )
-def add_note(workspace_id: uuid.UUID, body: NoteIn, db: Db, me: Me) -> dict[str, str]:
+def add_note(
+    workspace_id: uuid.UUID, body: NoteIn, request: Request, db: Db, me: Me
+) -> dict[str, str]:
     _check(db, me, workspace_id, Action.EDIT_CONTENT)
     note = Note(workspace_id=workspace_id, title=body.title, text=body.text)
     db.add(note)
     db.commit()
     db.refresh(note)
+    # After the commit: the search reads the note when it gets the event
+    from .tool import NOTE_ADDED
+
+    emitter(request.app, "notes").emit(
+        NOTE_ADDED,
+        actor=actor(ACTOR_ACCOUNT, me.id, me.name),
+        workspace_id=str(workspace_id),
+        note=ref(note.id, note.title),
+    )
     return note_json(note)
 
 

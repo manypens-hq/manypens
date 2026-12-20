@@ -30,6 +30,7 @@ export { Avatar, avatarLabel, initials } from "./avatar";
 export type { AvatarKind } from "./avatar";
 export { NIGHT_CANVAS, nightColor, useDark } from "./theme";
 export { useTitle } from "./title";
+export { useQueryParam } from "./location";
 export { KALAM_URL } from "./fonts";
 export { EmptyState, SketchTile } from "./sketch";
 export { POINTER_PATH } from "./scene";

@@ -136,9 +136,10 @@ def test_the_reserved_names_are_a_fixed_list():
 
 def test_no_table_of_the_platform_starts_like_a_table_of_a_tool():
     """A table of the platform has no underscore or starts with a reserved prefix, so that no tool
-    can have a table of the same name (admin_actions comes with the admin log)."""
+    can have a table of the same name (admin_actions comes with the admin log, the tables of the
+    search start with core_)."""
     prefixes = {t.split("_")[0] for t in registry.core_tables() if "_" in t}
-    assert prefixes == {"setup", "api", "password", "agent", "alembic", "admin"}
+    assert prefixes == {"setup", "api", "password", "agent", "alembic", "admin", "core"}
     assert prefixes <= registry.RESERVED_NAMES
 
 

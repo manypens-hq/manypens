@@ -238,6 +238,38 @@ meanwhile. A small server (2 cores, 4 GB) handles normal use; if you expect
 bursts of sign-ins or run in a container with a tight memory limit, plan for
 64 MiB per concurrent sign-in.
 
+## The search index
+
+The search of the web interface and the MCP tool `search` read an index in the database, which
+the server keeps up to date as boards, projects, missions, tasks, and questions change. It
+rebuilds the index by itself:
+
+- at every start, in the background, for every pen whose index is missing or was built by an
+  earlier version (the search finds less until it is done; the log says `Search index of draw
+  rebuilt: … entries`);
+- with `manypens migrate`, for the same pens, before the server starts;
+- for one workspace, after changes came faster than the index could take them, or when it failed
+  on one (the log says so).
+
+If hits are missing all the same (the server stopped while changes still waited for the index),
+rebuild it while the server runs or stops:
+
+```bash
+manypens search rebuild
+manypens search rebuild --workspace 4b0e…
+```
+
+The command takes the data directory (`--data-dir`) and the database like `manypens migrate`,
+rebuilds the index of every pen (in every workspace, or in the one named), says how many entries
+each has, and needs one connection to the database. A large installation takes a while: the command
+reads every board. What changes in the running server while the command runs may be indexed as the
+command read it: a board or a task changed meanwhile shows the earlier text until its next change,
+and one deleted meanwhile can stay among the hits; running the command again, or with the server
+stopped, brings the index up to date. A board whose content cannot be read is found by its name
+only, and the log names it. A board whose reading ends the worker process (it runs out of memory)
+stops the rebuild with an error; the rebuild at the next start stops there as well until the board
+is repaired or deleted.
+
 ## Known limits
 
 - **One board** holds at most 50,000 elements. A line or arrow has at most

@@ -1,6 +1,6 @@
 """The events of ManyPens Draw (manypens.core.events): a board was created, renamed, deleted, or
-moved into another folder, a folder of boards was created, renamed, or deleted, an image was
-uploaded."""
+moved into another folder, its content changed, a folder of boards was created, renamed, or
+deleted, an image was uploaded."""
 
 from manypens.core.events import EventType
 
@@ -26,6 +26,16 @@ BOARD_DELETED = EventType(
     ("actor", "workspace_id", "board"),
     "A board was deleted, with its content, images, and read links; board is {id, name} with the "
     "name it had.",
+)
+BOARD_CONTENT_CHANGED = EventType(
+    "draw.board.content_changed",
+    1,
+    ("workspace_id", "board"),
+    "The elements of a board changed (drawn, changed, or deleted in the editor, by an MCP tool, or "
+    "by an import into the board); board is {id, name}. Reported at most once per board within "
+    "5 seconds, 5 seconds after the first change it reports: one event may stand for many "
+    "changes, by several people and agents, so it names no actor. It holds no content of the "
+    "board.",
 )
 IMAGE_UPLOADED = EventType(
     "draw.image.uploaded",
@@ -68,6 +78,7 @@ EVENT_TYPES = (
     BOARD_RENAMED,
     BOARD_DELETED,
     BOARD_MOVED,
+    BOARD_CONTENT_CHANGED,
     FOLDER_CREATED,
     FOLDER_RENAMED,
     FOLDER_DELETED,

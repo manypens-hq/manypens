@@ -8,8 +8,8 @@
   database is touched.
 - The registry hands the events of the platform on to every tool and puts their answers together;
   two tools cannot have an MCP tool of the same name; the instructions of the whiteboard alone are
-  those of the agents of the platform followed by those of the whiteboard. The API routes of the
-  tools answer before those of the access keys.
+  those of the agents and of the search of the platform followed by those of the whiteboard. The
+  API routes of the tools answer before those of the access keys.
 - GET requests to the paths a tool exempts (the images of a board) do not count toward the rate
   limit of the API, other requests do.
 """
@@ -35,7 +35,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session as DbSession
 from tool_site import distribution
 
-from manypens.core import agent_tools, registry, security
+from manypens.core import agent_tools, registry, search_tools, security
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.core.models import Account
@@ -145,7 +145,9 @@ def test_the_instructions_of_the_whiteboard_alone_follow_those_of_the_agents(tmp
     monkeypatch.setattr(registry, "installed", lambda: (draw_tool.tool,))
     settings = Settings(database_url=f"sqlite:///{tmp_path / 'db.sqlite3'}", secret_key=SECRET_KEY)
     app = create_app(settings, announce_setup_key=False)
-    assert app.state.mcp.instructions == agent_tools.INSTRUCTIONS + "\n\n" + mcp_tools.INSTRUCTIONS
+    assert app.state.mcp.instructions == "\n\n".join(
+        (agent_tools.INSTRUCTIONS, search_tools.INSTRUCTIONS, mcp_tools.INSTRUCTIONS)
+    )
     assert app.state.registry.tools == (draw_tool.tool,)
     assert app.state.registry.parts[0].events is app.state.hub  # the hub of the board channel
 
@@ -430,7 +432,8 @@ def test_the_instructions_of_several_tools_follow_each_other():
     )
     server = running.mcp_server(SimpleNamespace(version="0.0.0", state=SimpleNamespace()))
     assert server.instructions == agent_tools.INSTRUCTIONS + "\n\nFirst.\n\nSecond."
-    # The agent tools of the core come with every server, the tools themselves brought none.
+    # The agent tools of the core come with every server, the tools themselves brought none (and
+    # none is searchable, so there is no search either).
     assert {t.name for t in asyncio.run(server.list_tools())} == {
         "agent_list",
         "agent_start",

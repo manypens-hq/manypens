@@ -574,3 +574,66 @@ class AdminAction(Base):
     target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     target_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class SearchDocument(Base):
+    """An entry of the shared search (manypens.core.search): something a tool holds in a workspace,
+    as its search source describes it. `app` is the tool and `key` its name for the entry there,
+    unique within the tool; `group` holds entries that go together (the elements of a board), so
+    that a source can replace them as a whole. `title_terms` and `text_terms` are the title and the
+    text folded for the full-text index (lower case, without accents, words of letters and digits
+    only), on SQLite in the FTS5 table `core_search_index`, on PostgreSQL in the GIN index
+    `ix_core_search_documents_terms`; both are made by the migration. The entries go with their
+    workspace."""
+
+    __tablename__ = "core_search_documents"
+    __table_args__ = (
+        UniqueConstraint("app", "key", name="core_search_documents_app_key_key"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(ROW_ID, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    app: Mapped[str] = mapped_column(String(40))
+    key: Mapped[str] = mapped_column(String(200))
+    group: Mapped[str] = mapped_column("grp", String(200), index=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(300))
+    text: Mapped[str] = mapped_column(Text)
+    context: Mapped[str] = mapped_column(String(300))
+    ref: Mapped[dict] = mapped_column(JSON, default=dict)
+    path: Mapped[str] = mapped_column(String(500))
+    title_terms: Mapped[str] = mapped_column(Text)
+    text_terms: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+
+
+class SearchScope(Base):
+    """A scope of an entry of the search: what a viewer must be allowed to see to find it, as its
+    source names it (`project:<id>`). An entry without scopes is found by everyone its source lets
+    see the whole workspace."""
+
+    __tablename__ = "core_search_scopes"
+
+    document_id: Mapped[int] = mapped_column(
+        ROW_ID, ForeignKey("core_search_documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    scope: Mapped[str] = mapped_column(String(200), primary_key=True, index=True)
+
+
+class SearchSourceState(Base):
+    """What the search index holds of a tool: the version of its search source the entries were
+    made with, and when the index of the tool was last rebuilt. A tool without a row, or with
+    another version, is rebuilt (manypens.core.search)."""
+
+    __tablename__ = "core_search_sources"
+
+    app: Mapped[str] = mapped_column(String(40), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer)
+    built_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
