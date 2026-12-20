@@ -297,6 +297,9 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 - The admin list of workspaces counts the items of every tool ("Draw 3 ·
   Projects 1") instead of boards alone; the old count fields stay. The texts
   Copy and Copied are shared by the shell and Draw.
+- The sidebar takes the form for the width of the window also when the
+  window is resized or turned while the page loads; before, it could keep the
+  form of the old width until the width changed again.
 
 ### Internal
 
