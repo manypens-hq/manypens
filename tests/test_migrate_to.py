@@ -450,7 +450,8 @@ def test_every_account_and_board_is_named_before_the_start_revisions_go(database
         (
             ["--to", "core_0009"],
             "No chain of migrations has the revision core_0009 (core: core_0001, "
-            "core_0002, core_0003, core_0004, core_0005; draw: draw_0001, draw_0002, draw_0003, draw_0004; "
+            "core_0002, core_0003, core_0004, core_0005; "
+            "draw: draw_0001, draw_0002, draw_0003, draw_0004; "
             "projects: "
             "projects_0001, projects_0002, projects_0003, projects_0004, projects_0005, "
             "projects_0006, projects_0007, projects_0008, projects_0009, projects_0010, "
