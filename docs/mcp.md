@@ -401,6 +401,8 @@ overview.
 | `draw_create_read_link` | editor | Creates a read link for a board, optionally with an expiry and a password; only where the workspace allows it. |
 | `draw_list_read_links` | editor | Lists the valid read links of a board; only where the workspace allows it. |
 | `draw_revoke_read_link` | editor | Revokes a read link of a board; only where the workspace allows it. |
+| `draw_list_suggestions` | viewer | Lists the suggestions of the key or of the agent it acts as: open ones by default, with the IDs of their elements and whether they are stale. |
+| `draw_withdraw_suggestion` | editor | Withdraws an open suggestion of the key or of the agent it acts as. |
 
 A call with a viewer key to a tool that needs the editor role fails with a
 clear tool error ("… has the viewer role and cannot make changes"); the
@@ -666,6 +668,75 @@ without tokens or passwords.
 
 Revokes the link at once and ends the views open through it. Returns `{id,
 closed}`, the number of connections that ended.
+
+### Suggestion mode
+
+With the suggestion mode on for a board, the changes an agent makes there
+over MCP are not applied: they wait as a suggestion until a person accepts or
+rejects it in the editor ([Suggestions in the editor](#suggestions-in-the-editor)).
+It is off until someone turns it on: owners switch it for every board of a
+workspace with the button **Suggestions** on the list of boards, and editors
+switch it for one board in its menu **Edit → Agent suggestions…**, which
+overrides the workspace in both directions (on, off, or as the workspace).
+People who edit in the browser are never affected. With the mode off,
+everything works as without it.
+
+The mode covers `draw_create_elements`, `draw_update_elements`,
+`draw_delete_elements`, and `draw_create_mermaid` into an existing board.
+Each of them takes an optional `note` (up to 200 characters), a short
+reason the editor shows with the suggestion. The call is checked as always:
+what would be refused is refused, with nothing stored. Then:
+
+- The answer has `applied`: true when the change was applied, false when it
+  was stored as a suggestion. `suggestion` is then `{id, status, counts}`
+  with the number of elements it would create, change, and delete (null if
+  the call would change nothing; then no suggestion is stored). The text
+  starts with "Suggestion <id> stored, not applied".
+- The IDs in the answer are the ones the elements will have once the
+  suggestion is accepted; later calls cannot refer to them before that.
+- Creating, copying, renaming, and moving boards, uploading images, and a
+  Mermaid diagram on a new board are not suggestions: they change no
+  existing content.
+
+A suggestion holds each element as it was and as it would be. Accepting
+applies it in one step, which the person who accepted can undo. A
+suggestion whose elements changed in the meantime is stale: it can only be
+rejected. Each suggestion, acceptance, rejection, and withdrawal is reported
+as an event (`draw.suggestion.*`), and the [action log](#the-action-log) has
+the call with "suggestion <id>" and the decision of the person
+(`suggestion_accepted`, `suggestion_rejected`).
+
+### `draw_list_suggestions`
+
+- `board_id` (optional): only the suggestions of this board
+- `status` (optional): `open` (default), `accepted`, `rejected`,
+  `withdrawn`, or `all`
+
+Lists the suggestions made by the key, or by the agent it acts as, newest
+first (up to 100): id, board, status, note, counts, the time it was made
+and decided, the IDs of its elements, and for an open one `stale`.
+
+### `draw_withdraw_suggestion`
+
+- `suggestion_id`
+
+Withdraws an open suggestion of the key or of the agent it acts as; it then
+no longer shows in the editor. Suggestions of others are not found.
+
+### Suggestions in the editor
+
+Members of the workspace see the open suggestions of a board in the editor:
+the button **Suggestions** next to the participants shows their number, and
+a notice names the agent when a new one arrives. The panel it opens (also
+from **Edit → Agent suggestions…**) lists each suggestion with its agent in
+the agent's color, its note, its time, and what it creates, changes, and
+deletes, and holds the switch of the board. Choosing a suggestion previews
+it: its new and changed elements as faint ghosts outlined in the agent's
+color, the elements it deletes outlined in red. Editors and owners accept or
+reject it; everyone in the board sees the result at once. **Undo** in the
+tab that accepted it takes it back, as long as nothing of that tab came
+after it and its elements are unchanged, and **Redo** applies it again. A
+stale suggestion says so and can only be rejected.
 
 ## Search
 

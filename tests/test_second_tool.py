@@ -75,6 +75,8 @@ BOARD_TOOLS = [
     "draw_create_read_link",
     "draw_list_read_links",
     "draw_revoke_read_link",
+    "draw_list_suggestions",
+    "draw_withdraw_suggestion",
 ]
 PROJECTS_TOOLS = [
     "projects_start",
@@ -230,7 +232,7 @@ def python(code: str, server: Server) -> subprocess.CompletedProcess[str]:
 def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     log = server.log.read_text()
     assert "manypens: The database was migrated from a new database to revision core_0006" in log
-    assert "manypens: The tables of the tool draw were created at revision draw_0005" in log
+    assert "manypens: The tables of the tool draw were created at revision draw_0006" in log
     assert "manypens: The tables of the tool notes were created at revision notes_0001" in log
     assert "manypens: The tables of the tool projects were created at revision projects_0016" in log
     assert (
@@ -240,7 +242,7 @@ def test_a_second_tool_docks_onto_the_platform_through_the_registry(server):
     )
     found = tables(server.database_url)
     assert found["alembic_version"] == ["core_0006"]
-    assert found["draw_alembic_version"] == ["draw_0005"]
+    assert found["draw_alembic_version"] == ["draw_0006"]
     assert found["notes_alembic_version"] == ["notes_0001"]
     assert found["projects_alembic_version"] == ["projects_0016"]
     assert {"notes_notes", "draw_boards", "projects_projects", "accounts"} <= set(found)

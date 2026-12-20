@@ -166,6 +166,22 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   of its own; a file with a label color is `manypens-board/v2` and needs
   ManyPens 0.4.0 or later to be imported. See
   [Board format](docs/data-format.md#versions).
+- **Suggestion mode for agents.** With it on, the changes agents make to a
+  board over MCP (`draw_create_elements`, `draw_update_elements`,
+  `draw_delete_elements`, `draw_create_mermaid`) wait as suggestions instead
+  of being applied. Owners switch it for a workspace (off by default), editors
+  for a single board, overriding the workspace; people in the browser are
+  never affected. The editor lists the open suggestions with their agent and
+  note, previews one as ghost elements, and accepts it in one step that undo
+  takes back, or rejects it; a suggestion whose elements changed since is
+  stale and can only be rejected. The answers say `applied` and name the
+  suggestion; the write tools take an optional `note`; the new MCP tools
+  `draw_list_suggestions` and `draw_withdraw_suggestion` list and withdraw an
+  agent's own suggestions. Suggesting, accepting, rejecting, and withdrawing
+  are events (`draw.suggestion.*`) and in the action log. The database
+  migration `draw_0006` adds the tables. See
+  [MCP](docs/mcp.md#suggestion-mode) and
+  [Security](docs/security.md#suggestions-of-agents).
 - **A demo workspace for visitors.** An administrator can mark one workspace
   as the demo (Administration → Demo workspace, off by default). Visitors then
   enter it without an account, from a button on the sign-in page or at

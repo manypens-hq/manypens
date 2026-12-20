@@ -52,6 +52,7 @@ here.
 
 import asyncio
 import contextlib
+import inspect
 import logging
 import time
 import uuid
@@ -105,6 +106,10 @@ EMPTY_UPDATE = b"\x00\x00"
 # A request for the state with an empty state vector: sync, step 1, a state vector without any
 # client. The answer is the whole board (Room.whole_state).
 WHOLE_STATE_REQUEST = bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP1, 1, 0])
+# A message of the server alone (type 100, beside those of y-websocket: sync 0, awareness 1, auth 2,
+# query awareness 3): the suggestions of the board changed (Hub.suggestions_changed). It carries
+# nothing else; the editor reads them over the API.
+SUGGESTIONS_CHANGED = b"\x64"
 ROOTS = frozenset({"elements"})  # the only root the editor creates (elementsMap in the web client)
 # The updates that follow the shared answer with the whole board (Room.whole_state) may take up to
 # this part of its size, and be at most this many messages; beyond that the answer is built anew. A
@@ -762,8 +767,9 @@ class Hub(foundation.Hub):
         """Run `fn(doc)` as one transaction on the board, store it, and distribute it to all
         participants. `fn` writes into the shadow copy; the check is the same as for a client
         (stage). If `fn` or the check raises, the board stays unchanged and the exception goes to
-        the caller. `storing()`, if given, is called right before the change is stored: from then on
-        an error may come after the change was saved."""
+        the caller. `storing()`, if given, is called right before the change is stored, while the
+        board is held (it may be a coroutine function, which is awaited): from then on an error may
+        come after the change was saved."""
         async with self._locked(board_id) as room:
             try:
                 if not room.loaded:
@@ -782,8 +788,8 @@ class Hub(foundation.Hub):
                     update_bytes = room.shadow.get_update(before)
                     changed = bool(update_bytes) and update_bytes != EMPTY_UPDATE
                     if changed:
-                        if storing is not None:
-                            storing()
+                        if storing is not None and inspect.isawaitable(marked := storing()):
+                            await marked
                         await run_in_threadpool(self._append, room, update_bytes, True)
                         self._content_changed(room.board_id)
                 except Exception:
@@ -798,6 +804,17 @@ class Hub(foundation.Hub):
                 return result
             finally:
                 await self._release(room)
+
+    def suggestions_changed(self, board_id: uuid.UUID) -> None:
+        """Tell the members in the board that its suggestions or their mode changed
+        (manypens.draw.suggestions): SUGGESTIONS_CHANGED, which the editor answers by reading them
+        again. Guests of read links do not get it; they see no suggestions."""
+        room = self.rooms.get(board_id)
+        if room is None:
+            return
+        for client in list(room.clients):
+            if getattr(client.state, "account_id", None) is not None:
+                _in_background(_send_all(client, [SUGGESTIONS_CHANGED]))
 
     async def add(self, board_id: uuid.UUID, prepare, admit, allowed=None, store=None, stored=None):
         """Like `_add`, but it cannot be cancelled."""
