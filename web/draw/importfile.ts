@@ -1,6 +1,6 @@
 // Sending a file to an import of the server (a board into a workspace, elements onto a board).
 import { ApiError, apiText } from "@manypens/shell";
-import type { ImportAnswer } from "./dropimport";
+import { isMermaidFile, type ImportAnswer } from "./dropimport";
 import { errorText, importFailureText } from "./i18n";
 
 /** Reads `file` and sends its text to the import at `path`: the answer of the server, or the message for the failed
@@ -31,11 +31,18 @@ export async function importFile<T>(path: string, file: Blob, use: (answer: T) =
 
 /** Imports `file` as a new board of the workspace, as the Import button and a drop of files on the boards page do,
  * into the folder `folderId` if given (the folder open on the page): the id of the new board, or the message for the
- * failure as importFile gives it. A failure because the workspace has as many boards as it may have
- * (too_many_boards) is marked to stop, so that no further file of a drop is sent. */
+ * failure as importFile gives it. A board file (JSON) brings its name; a Mermaid file (isMermaidFile) is drawn by the
+ * server as a diagram on a board named after the file. A failure because the workspace has as many boards as it may
+ * have (too_many_boards) is marked to stop, so that no further file of a drop is sent. */
 export async function importBoard(workspaceId: string, file: Blob, folderId: string | null = null): Promise<ImportAnswer> {
-  const into = folderId ? `?folder=${encodeURIComponent(folderId)}` : "";
-  const sent = await sendImport<unknown>(`/api/workspaces/${workspaceId}/boards/import${into}`, file);
+  const query: string[] = [];
+  if (folderId) query.push(`folder=${encodeURIComponent(folderId)}`);
+  const fileName = file instanceof File ? file.name : "";
+  const mermaid = fileName !== "" && isMermaidFile({ name: fileName });
+  if (mermaid) query.push(`name=${encodeURIComponent(diagramName(fileName))}`);
+  const kind = mermaid ? "mermaid" : "import";
+  const search = query.length ? `?${query.join("&")}` : "";
+  const sent = await sendImport<unknown>(`/api/workspaces/${workspaceId}/boards/${kind}${search}`, file);
   if ("failure" in sent) return { failure: sent.failure, stop: sent.code === "too_many_boards" };
   try {
     return { boardId: importedBoardId(sent.answer) };
@@ -63,4 +70,9 @@ export function importedElementIds(answer: unknown): string[] {
   const values = Object.values(ids);
   if (!values.every((id) => typeof id === "string" && id !== "")) throw new TypeError("The answer of the import names no elements.");
   return values as string[];
+}
+
+/** The name of a board drawn from a Mermaid file: the name of the file without its extension (.mmd, .mermaid). */
+export function diagramName(fileName: string): string {
+  return fileName.replace(/\.(mmd|mermaid)$/i, "").trim();
 }

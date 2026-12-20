@@ -1274,6 +1274,33 @@ async def import_new_board(
     422 name_invalid, and one longer than a board name may be (NAME_MAX, while the format allows
     longer names) with 422 import_invalid at $.name (too_long): it is not shortened behind the back
     of whoever imports it."""
+
+    async def read(body: bytearray) -> tuple[dict, list, str]:
+        doc, embedded = await parse_and_check(request, body, None)
+        cleaned = security.without_name_controls(doc["name"])
+        if (
+            doc["name"].strip() and not cleaned.strip()
+        ):  # nothing but controls of the text direction
+            cleaned = IMPORTED_NAME
+        if len(cleaned.strip()) > NAME_MAX:
+            raise import_error("$.name", "too_long", limit=NAME_MAX)
+        return doc, embedded, checked_name(cleaned)
+
+    return await _new_board_from(workspace_id, request, db, me, folder, read)
+
+
+async def _new_board_from(
+    workspace_id: uuid.UUID,
+    request: Request,
+    db: DbSession,
+    me: Account,
+    folder: uuid.UUID | None,
+    read: Callable[[bytearray], Awaitable[tuple[dict, list, str]]],
+) -> JSONResponse:
+    """A new board of the workspace from the body of the request, in the folder `folder` if given:
+    `read` turns the body into the checked document, its embedded images, and the name of the
+    board. Rights, the folder, the quota draw.boards, and the limits of an import as described at
+    import_new_board."""
     boards: list[Limit] = []
     board = Board(id=uuid.uuid4(), workspace_id=workspace_id, created_by=me.id, folder_id=folder)
     commitment = Commitment(lambda ids: {**board_json(board), **imported(ids)})
@@ -1290,15 +1317,8 @@ async def import_new_board(
         return import_limits(request, workspace_id, me)
 
     async def work(body: bytearray) -> dict:
-        doc, embedded = await parse_and_check(request, body, None)
-        cleaned = security.without_name_controls(doc["name"])
-        if (
-            doc["name"].strip() and not cleaned.strip()
-        ):  # nothing but controls of the text direction
-            cleaned = IMPORTED_NAME
-        if len(cleaned.strip()) > NAME_MAX:
-            raise import_error("$.name", "too_long", limit=NAME_MAX)
-        board.name = checked_name(cleaned)
+        doc, embedded, name = await read(body)
+        board.name = name
         board.created_at = board.updated_at = utcnow()
         await import_into(
             request, board.id, doc, embedded, me, commitment, NewBoard(board, boards[0])
@@ -1307,3 +1327,55 @@ async def import_new_board(
         return commitment.answer()
 
     return await _in_slot(request, await run_in_threadpool(check), work, commitment, status=201)
+
+
+# The name of a board drawn from a Mermaid file without a name of its own
+DIAGRAM_NAME = "Diagram"
+
+
+@router.post(
+    "/workspaces/{workspace_id}/boards/mermaid",
+    status_code=201,
+    dependencies=[Depends(require_csrf)],
+)
+async def import_mermaid_board(
+    workspace_id: uuid.UUID,
+    request: Request,
+    db: Db,
+    me: Me,
+    folder: uuid.UUID | None = None,
+    name: str | None = None,
+) -> JSONResponse:
+    """A Mermaid flowchart (the body, UTF-8 text) drawn as a new board named `name` (a query
+    parameter, the name of the file without its extension; DIAGRAM_NAME without one), laid out like
+    draw_create_mermaid does it (manypens.draw.diagram). Rights, the folder, the quota draw.boards,
+    and the limits of the body as for import_new_board. A text that is not a flowchart or cannot be
+    read: 422 mermaid_invalid with the line (0 for the whole text) and the reason."""
+
+    async def read(body: bytearray) -> tuple[dict, list, str]:
+        try:
+            text = bytes(body).decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise mermaid_error(0, "the file is not UTF-8 text") from None
+        body.clear()
+        try:
+            drawn = await mcp_jobs.run(mcp_jobs.mermaid_job, text)
+        except mcp_jobs.TimedOut:
+            raise mermaid_error(0, "laying out the diagram took too long") from None
+        if "error" in drawn:
+            raise mermaid_error(drawn["error"]["line"], drawn["error"]["reason"])
+        elements = drawn["elements"]
+        doc = {"format": file_format(elements), "name": DIAGRAM_NAME, "elements": elements}
+        await run_in_threadpool(check_document, doc)
+        given = security.without_name_controls(name or "").strip()
+        if len(given) > NAME_MAX:
+            given = given[:NAME_MAX].strip()
+        return doc, [], checked_name(given or DIAGRAM_NAME)
+
+    return await _new_board_from(workspace_id, request, db, me, folder, read)
+
+
+def mermaid_error(line: int, reason: str) -> HTTPException:
+    return HTTPException(
+        status_code=422, detail={"code": "mermaid_invalid", "line": line, "reason": reason}
+    )

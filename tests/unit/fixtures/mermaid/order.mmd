@@ -1,0 +1,17 @@
+---
+title: Order flow
+---
+flowchart TD
+  A[Order received] --> B{Paid?}
+  B -->|yes| C(Ship the order)
+  B -->|no| D[Send a reminder to the customer about the open invoice]
+  D --> E((Wait))
+  E --> B
+  C --> F([Done])
+  C --> C
+  A ---> F
+  subgraph wh [Warehouse]
+    C
+    G[Pick] --> H[Pack]
+  end
+  H --> F

@@ -69,6 +69,7 @@ LINKED_TOOLS = (
     "draw_read_board",
     "draw_create_elements",
     "draw_update_elements",
+    "draw_create_mermaid",
 )
 UNLINKED_TOOLS = ("draw_delete_elements", "draw_render_png")
 NO_LINK = "the server has no base_url set (MP_BASE_URL or base_url in manypens.toml gives links)"
@@ -141,6 +142,7 @@ class Site:
         ids = call("draw_create_elements", {"board_id": board, "elements": shapes})[1]["ids"]
         change = [{"id": ids[0], "label": "Begin"}]
         call("draw_update_elements", {"board_id": board, "elements": change})
+        call("draw_create_mermaid", {"board_id": board, "mermaid": "flowchart LR\nA --> B"})
         call("draw_rename_board", {"board_id": board, "name": "Roadmap"})
         call("draw_copy_board", {"board_id": board, "name": "Roadmap copy"})
         call("draw_move_board", {"board_id": board, "folder": "Plans"})
@@ -487,6 +489,7 @@ def test_the_descriptions_name_the_address_and_when_it_is_there() -> None:
         "draw_read_board": "summary, url}",
         "draw_create_elements": "hints, url}",
         "draw_update_elements": "(only if there are any), url}",
+        "draw_create_mermaid": "box, hints, url}",
     }
     assert set(shapes) == set(LINKED_TOOLS)
     for name, shape in shapes.items():

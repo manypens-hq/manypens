@@ -701,6 +701,14 @@ def preview_job(state: list[bytes], files: dict | None, width: int, height: int)
         return "empty", None
 
 
+def mermaid_job(source: str) -> dict:
+    """A Mermaid flowchart as checked elements (diagram.convert): parsing and the layout take time
+    that grows with the size of the diagram."""
+    from .diagram import convert
+
+    return convert(source)
+
+
 def copy_job(state: list[bytes], name: str, images: set[str]) -> dict:
     """A copy of the board for a new board (draw_copy_board): its valid elements with new ids
     (groups and bindings rewritten, z kept), written the way the editor stores them and checked like

@@ -267,6 +267,23 @@ image element names has to be in `images`.
 So an export followed by an import gives a board with the same content: the
 same elements with the same fields, apart from the ids.
 
+## Mermaid flowcharts
+
+The board list of the web interface also imports a Mermaid flowchart, a text
+file ending in `.mmd` or `.mermaid` (UTF-8), as a new board. Such a file is
+not a board file: ManyPens reads the flowchart, lays it out, and stores the
+result as ordinary elements in this format: shapes with labels, arrows bound
+at both ends, a dashed frame with a title for every subgraph. The board is
+named after the file without its ending; the Mermaid text is not kept.
+
+The request is `POST /api/workspaces/{id}/boards/mermaid` with the text as
+its body and the optional query parameters `name` and `folder`. A diagram
+that cannot be drawn is refused with status 422 and
+`{"code": "mermaid_invalid", "line": n, "reason": "…"}` (line 0: the whole
+text), and no board is created. Agents draw the same diagrams with the MCP
+tool `draw_create_mermaid`; [Supported Mermaid
+syntax](mcp.md#supported-mermaid-syntax) lists what is read.
+
 ## Limits
 
 | Limit | Value |
