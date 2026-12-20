@@ -558,6 +558,39 @@ def test_a_suggestion_whose_elements_changed_is_stale_and_can_only_be_rejected(s
     assert not [a for a in site.log() if a.action == "suggestion_accepted"]
 
 
+def test_a_suggestion_keeps_its_tab_and_is_stale_once_the_tab_is_gone(site: Site) -> None:
+    board = board_of(site)
+    key, _ = site.key("editor")
+    reader, _ = site.key("viewer", name="Reader")
+    tab = site.ok(key, "draw_create_tab", {"board_id": board, "name": "Details"})["tab"]["id"]
+    board_mode(site, board, True)
+    args = {"board_id": board, "tab_id": tab}
+    made = site.ok(key, "draw_create_elements", {**args, "elements": [BOX]})
+    later = site.ok(key, "draw_create_elements", {**args, "elements": [{**BOX, "x": 500}]})
+    assert made["applied"] is False
+    (created,) = made["ids"]
+    # Accepted, the element lands on the tab of the call, not on the first one
+    assert decide(site, board, made["suggestion"]["id"], "accept").status_code == 200
+    on_tab = site.ok(reader, "draw_read_board", args)["board"]["elements"]
+    assert [e["id"] for e in on_tab] == [created]
+    assert elements(site, board) == {}
+    # While the mode is on, a tab with elements is not deleted over MCP; an empty one is
+    refused = site.call(key, "draw_delete_tab", args)
+    assert refused["isError"] and "suggestion mode" in text_of(refused)
+    assert [e["id"] for e in site.ok(reader, "draw_read_board", args)["board"]["elements"]] == [created]
+    empty = site.ok(key, "draw_create_tab", {"board_id": board, "name": "Empty"})["tab"]["id"]
+    assert site.ok(key, "draw_delete_tab", {"board_id": board, "tab_id": empty})["elements"] == 0
+    # Once its tab is gone, the other suggestion is stale: it would put its element on the first tab
+    board_mode(site, board, False)
+    site.ok(key, "draw_delete_tab", args)
+    board_mode(site, board, True)
+    listed = site.ok(key, "draw_list_suggestions", {"board_id": board})["suggestions"]
+    assert {s["id"]: s["stale"] for s in listed} == {later["suggestion"]["id"]: True}
+    r = decide(site, board, later["suggestion"]["id"], "accept")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "stale"
+    assert elements(site, board) == {}
+
+
 def test_members_in_the_board_hear_of_suggestions_and_see_an_accepted_one_at_once(
     site: Site,
 ) -> None:

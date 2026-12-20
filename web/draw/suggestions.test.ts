@@ -7,10 +7,12 @@ import {
   canTakeBack,
   GHOST_OPACITY,
   GHOST_PREFIX,
+  lostTabIds,
   preview,
   sameValue,
   staleIds,
   storedState,
+  suggestionTab,
   takeBack,
   writeStored,
   type StoredElement,
@@ -121,5 +123,23 @@ describe("Suggestions", () => {
     expect(canTakeBack(doc, step)).toBe(true);
     doc.transact(() => elementsMap(doc).get("a")!.set("y", 80), "server");
     expect(canTakeBack(doc, step)).toBe(false);
+  });
+
+  it("is about the tab of its elements, and counts as stale once that tab is gone", () => {
+    const changes: SuggestionChange[] = [
+      { op: "create", id: "a", before: null, after: box("a", 0, { tab: "t2" }) },
+      { op: "delete", id: "b", before: box("b", 0), after: null },
+    ];
+    expect(suggestionTab(changes, new Set(["main", "t2"]), "main")).toBe("t2");
+    // An element without a tab is on the first tab, also when the first tab is not "main"
+    expect(suggestionTab([changes[1]], new Set(["t1"]), "t1")).toBe("t1");
+    expect(suggestionTab([], new Set(["main"]), "main")).toBeNull();
+    expect(lostTabIds(changes, new Set(["main", "t2"]))).toEqual([]);
+    // Only what the suggestion would create on a missing tab counts; an element it changes or deletes is compared as
+    // it was (an element shown on the first tab because its own tab is gone can still be changed)
+    expect(lostTabIds(changes, new Set(["main"]))).toEqual(["a"]);
+    const orphan = box("o", 0, { tab: "gone" });
+    expect(lostTabIds([{ op: "update", id: "o", before: orphan, after: { ...orphan, x: 50 } }], new Set(["main"]))).toEqual([]);
+    expect(lostTabIds([{ op: "create", id: "c", before: null, after: box("c", 0) }], new Set(["t1"]))).toEqual(["c"]);
   });
 });

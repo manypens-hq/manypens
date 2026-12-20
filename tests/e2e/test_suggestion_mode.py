@@ -1,7 +1,10 @@
 """The suggestion mode in the editor: an editor switches it on for the board; a change of an agent then waits as a
 suggestion, which the people in the board hear of, preview as ghosts, and accept. The second participant sees the
 accepted change at once; undo takes it back in the tab that accepted it and redo applies it again. A suggestion whose
-element changed since is stale and can only be rejected."""
+element changed since is stale and can only be rejected. A suggestion on another page opens that page for its preview
+and is applied there."""
+
+import re
 
 import numpy as np
 import pytest
@@ -141,3 +144,30 @@ def test_owners_switch_the_mode_for_the_workspace(browser: Browser, fresh_instan
     ben.goto(f"{setup.url}/draw/w/{setup.workspace_id}")
     expect(ben.get_by_test_id("read-link-settings-open")).to_have_count(0)
     expect(ben.get_by_test_id("suggestion-settings-open")).to_have_count(0)
+
+
+def test_a_suggestion_on_another_page_is_previewed_and_accepted_there(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    agent = Agent(setup.url, key_for(setup))
+    tab = ok(agent.call("draw_create_tab", {"board_id": setup.board_id, "name": "Details"}))["tab"]["id"]
+    anna = open_board(browser, setup, "Anna")
+    edit_menu(anna, "suggestions")
+    choose(anna.get_by_test_id("suggestion-mode"), "on")
+    expect_value(anna.get_by_test_id("suggestion-mode"), "on")
+    made = ok(agent.call("draw_create_elements", {"board_id": setup.board_id, "tab_id": tab, "elements": [BOX]}))
+    (new_id,) = made["ids"]
+    expect(anna.get_by_test_id("suggestions-count")).to_have_text("1")
+    assert anna.evaluate("window.__manypensTab()") == "main"
+    # The preview opens the page of the suggestion and draws the ghost there
+    without = ghost_pixels(anna)
+    item = anna.locator(f'[data-testid="suggestion"][data-id="{made["suggestion"]["id"]}"]')
+    item.get_by_test_id("suggestion-preview").click()
+    eventually(lambda: anna.evaluate("window.__manypensTab()"), lambda shown: shown == tab, timeout=5.0)
+    expect(anna).to_have_url(re.compile(rf"\?tab={tab}$"))
+    eventually(lambda: ghost_pixels(anna), lambda n: n > without + 200, timeout=5.0)
+    # Accepted, the element is on that page and not on the first
+    item.get_by_test_id("suggestion-accept").click()
+    wait_local(anna, lambda els: new_id in els)
+    anna.get_by_test_id("tab-main").click()
+    eventually(lambda: anna.evaluate("window.__manypensTab()"), lambda shown: shown == "main", timeout=5.0)
+    wait_local(anna, lambda els: new_id not in els)

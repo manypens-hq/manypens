@@ -363,7 +363,7 @@ def test_the_connections_the_guide_counts_are_those_of_the_pool() -> None:
 
 def test_every_mcp_tool_and_prompt_is_documented_and_every_documented_one_exists() -> None:
     tools, prompts = registered()
-    assert len(tools) == 18
+    assert len(tools) == 22
     assert prompts == {guide.NAME}
     assert guide.TOOL in tools
     assert mcp_problems(read("mcp.md"), all_pages(), tools, prompts) == []
@@ -482,7 +482,7 @@ def test_the_check_of_the_roles_finds_a_wrong_role() -> None:
 EXAMPLE = re.compile(r"<!-- example: (\S+) -->\n```json\n(.*?)\n```", re.S)
 
 
-def schema(version: str = "v2") -> dict:
+def schema(version: str = "v3") -> dict:
     return json.loads(
         (ROOT / "schema" / f"manypens-board-{version}.json").read_text(encoding="utf-8")
     )
@@ -532,14 +532,16 @@ def test_the_page_names_the_types_and_the_limits_of_the_schema() -> None:
     row = re.search(r"^\| `type` \| (.*) \|$", page, re.M)
     assert row
     assert re.findall(r"`([a-z]+)`", row.group(1)) == defs["base"]["properties"]["type"]["enum"]
-    assert s["properties"]["format"]["const"] == "manypens-board/v2"
-    assert "# The board format `manypens-board/v2`" in page
+    assert s["properties"]["format"]["const"] == "manypens-board/v3"
+    assert "# The board format `manypens-board/v3`" in page
 
     def number(value: int) -> str:
         return f"{value:,}"
 
     for value in (
         s["properties"]["elements"]["maxItems"],
+        s["properties"]["tabs"]["maxItems"],
+        defs["tab"]["properties"]["name"]["maxLength"],
         s["properties"]["name"]["maxLength"],
         defs["line"]["properties"]["points"]["maxItems"],
         defs["freehand"]["properties"]["points"]["maxItems"],

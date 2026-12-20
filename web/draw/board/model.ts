@@ -1,7 +1,8 @@
-// Element model of the board format (manypens-board/v2) and its storage in the Yjs document:
+// Element model of the board format (manypens-board/v3) and its storage in the Yjs document:
 // elements: Y.Map id → Y.Map; style is a Y.Map of its own, points, groupIds, and label are JSON values.
+// tabs: Y.Map tab id → Y.Map {name, order}, the pages of the board (see "Tabs" below).
 import * as Y from "yjs";
-import { LIMITS, violations, violationText } from "./limits";
+import { charCount, LIMITS, violations, violationText } from "./limits";
 
 export type ElementType = "rectangle" | "ellipse" | "diamond" | "line" | "arrow" | "freehand" | "text" | "image";
 export type FillPattern = "solid" | "hachure" | "cross-hatch" | "dots";
@@ -42,6 +43,8 @@ export type BoardElement = {
   startBinding?: Binding;
   endBinding?: Binding;
   imageId?: string;
+  /** The tab the element is on; without it the first tab of a board without tabs of its own (MAIN_TAB). */
+  tab?: string;
 };
 
 export const SHAPES: ElementType[] = ["rectangle", "ellipse", "diamond"];
@@ -223,4 +226,131 @@ export function normalizePoints(abs: number[][]): { x: number; y: number; width:
 
 export function round2(v: number): number {
   return Math.round(v * 100) / 100;
+}
+
+// --- Tabs ----------------------------------------------------------------------------------------------------------
+// A board has one or more tabs (pages), like the sheets of a spreadsheet. They are stored in the root map "tabs" of the
+// document (tab id → Y.Map {name, order}), the tab of an element in its field "tab" (as on the server,
+// manypens.draw.tabs). A board without entries in "tabs" has one tab, MAIN_TAB, whose elements carry no "tab"; its
+// entry is written only when a second tab is created. An element without "tab" is on MAIN_TAB, one whose tab does
+// not exist (deleted while another participant still drew on it) on the first tab.
+
+export const MAIN_TAB = "main";
+const TAB_ID = /^(main|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** A tab; name null: the only tab of a board without tabs of its own, named in the language of the interface. */
+export type Tab = { id: string; name: string | null; order: number };
+
+export function tabsMap(doc: Y.Doc): Y.Map<Y.Map<unknown>> {
+  return doc.getMap("tabs") as Y.Map<Y.Map<unknown>>;
+}
+
+// White space at the ends of a name, as the server trims it (manypens.draw.tabs.trimmed): also the
+// separators U+001C–U+001F and U+0085, which trim() keeps
+const NAME_ENDS = /^[\s\x1c-\x1f\x85]+|[\s\x1c-\x1f\x85]+$/g;
+
+/** A tab name without white space at its ends. */
+export function cleanTabName(name: string): string {
+  return name.replace(NAME_ENDS, "");
+}
+
+export function validTabName(name: string): boolean {
+  return cleanTabName(name).length > 0 && charCount(name) <= LIMITS.tabName;
+}
+
+/** The tabs of the board in their order (by order, then by id). */
+export function readTabs(doc: Y.Doc): Tab[] {
+  const out: Tab[] = [];
+  tabsMap(doc).forEach((m, id) => {
+    if (!(m instanceof Y.Map) || !TAB_ID.test(id)) return;
+    const name = m.get("name");
+    const order = m.get("order");
+    if (typeof name !== "string" || !validTabName(name) || typeof order !== "number" || !Number.isFinite(order)) return;
+    out.push({ id, name, order });
+  });
+  out.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return out.length ? out : [{ id: MAIN_TAB, name: null, order: 0 }];
+}
+
+/** The tab an element is on, among the tabs `ids` whose first is `first`. */
+export function tabOf(el: { tab?: unknown }, ids: Set<string>, first: string): string {
+  const named = typeof el.tab === "string" ? el.tab : MAIN_TAB;
+  return ids.has(named) ? named : first;
+}
+
+/** The element placed on the tab `tabId`: on MAIN_TAB without the field, as every element of a board without tabs. */
+export function placedOn<T extends { tab?: string }>(el: T, tabId: string): T {
+  const out = { ...el };
+  if (tabId === MAIN_TAB) delete out.tab;
+  else out.tab = tabId;
+  return out;
+}
+
+/** Thrown for a change of tabs the board cannot take; `reason` is the key of the message. */
+export class TabLimit extends Error {
+  constructor(readonly reason: "tabs.tooMany" | "tabs.last") {
+    super(reason);
+  }
+}
+
+/** Write the orders of the tabs in this order (0, 1, 2, …), and the entry of the implicit first tab with the name
+ * `firstName`; only entries whose values change are written. Has to run in a transaction. */
+function writeOrder(doc: Y.Doc, tabs: Tab[], firstName: string): void {
+  const map = tabsMap(doc);
+  tabs.forEach((tab, i) => {
+    const m = map.get(tab.id);
+    if (m instanceof Y.Map) {
+      if (m.get("order") !== i) m.set("order", i);
+    } else {
+      const entry = new Y.Map<unknown>();
+      entry.set("name", tab.name ?? firstName);
+      entry.set("order", i);
+      map.set(tab.id, entry);
+    }
+  });
+}
+
+/** A new empty tab after the tab `afterId` (default: the last one); returns its id. Has to run in a transaction. */
+export function addTab(doc: Y.Doc, name: string, firstName: string, afterId?: string): string {
+  const tabs = readTabs(doc);
+  if (tabs.length >= LIMITS.tabs) throw new TabLimit("tabs.tooMany");
+  const id = newId();
+  const at = afterId === undefined ? tabs.length : tabs.findIndex((tab) => tab.id === afterId) + 1 || tabs.length;
+  writeOrder(doc, [...tabs.slice(0, at), { id, name: cleanTabName(name), order: at }, ...tabs.slice(at)], firstName);
+  return id;
+}
+
+export function renameTab(doc: Y.Doc, id: string, name: string, firstName: string): void {
+  const m = tabsMap(doc).get(id);
+  if (m instanceof Y.Map) m.set("name", cleanTabName(name));
+  else if (id === MAIN_TAB) writeOrder(doc, [{ id, name: cleanTabName(name), order: 0 }], firstName);
+}
+
+/** Move the tab `id` to the position `to` (0 = first). Has to run in a transaction. */
+export function moveTab(doc: Y.Doc, id: string, to: number, firstName: string): void {
+  const tabs = readTabs(doc);
+  const from = tabs.findIndex((tab) => tab.id === id);
+  if (from < 0) return;
+  const [moved] = tabs.splice(from, 1);
+  tabs.splice(Math.max(0, Math.min(to, tabs.length)), 0, moved);
+  writeOrder(doc, tabs, firstName);
+}
+
+/** The ids of the elements on the tab `id`. */
+export function elementIdsOn(doc: Y.Doc, id: string): string[] {
+  const tabs = readTabs(doc);
+  const ids = new Set(tabs.map((tab) => tab.id));
+  const out: string[] = [];
+  elementsMap(doc).forEach((m, eid) => {
+    if (m instanceof Y.Map && tabOf({ tab: m.get("tab") }, ids, tabs[0].id) === id) out.push(eid);
+  });
+  return out;
+}
+
+/** Delete the tab `id` and every element on it; the last tab cannot be deleted. Has to run in a transaction. */
+export function deleteTab(doc: Y.Doc, id: string): void {
+  const tabs = readTabs(doc);
+  if (tabs.length <= 1) throw new TabLimit("tabs.last");
+  for (const eid of elementIdsOn(doc, id)) elementsMap(doc).delete(eid);
+  tabsMap(doc).delete(id);
 }

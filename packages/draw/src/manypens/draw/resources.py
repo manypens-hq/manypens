@@ -18,8 +18,9 @@ from manypens.core.resources import find_resource
 # manypens-core (an editable install of a checkout puts each package into a directory of its own).
 PACKAGE = Path(__file__).resolve().parent.parent
 
-# The current version of the board format, and the first one, which import still reads
-SCHEMA_FILE = "manypens-board-v2.json"
+# The current version of the board format, and the earlier ones, which import still reads
+SCHEMA_FILE = "manypens-board-v3.json"
+SCHEMA_V2_FILE = "manypens-board-v2.json"
 SCHEMA_V1_FILE = "manypens-board-v1.json"
 FONT_FILE = "Kalam-Regular.ttf"
 

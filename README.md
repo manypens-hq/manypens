@@ -59,7 +59,8 @@ it behind a reverse proxy with HTTPS: see
 
 - **Drawing:** rectangles, ellipses, diamonds, lines, arrows that stay bound
   to shapes, freehand strokes, text, labels, and images (PNG, JPEG, WebP), in
-  a hand-drawn style; grouping, ordering, alignment, undo and redo, keyboard
+  a hand-drawn style; several pages per board, like the sheets of a
+  spreadsheet; grouping, ordering, alignment, undo and redo, keyboard
   shortcuts, light and dark appearance. Works with a mouse, a finger, or a
   pen, on a desktop, a tablet, or a phone; on a touch screen a board opens
   with the hand, so a finger moves the view.
@@ -75,7 +76,7 @@ it behind a reverse proxy with HTTPS: see
   invitation; read links to show a board to people without an account,
   optionally with an expiry and a password.
 - **Export and import:** PNG and SVG for pictures, and the open JSON format
-  `manypens-board/v2` for the whole board.
+  `manypens-board/v3` for the whole board.
 - **Self-hosted:** one package to install, one command to start, SQLite by
   default, PostgreSQL with the extra `manypens[postgres]`. The interface
   comes in English and German.

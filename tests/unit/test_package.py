@@ -514,7 +514,7 @@ def hooks_in(files: dict[str, bytes]) -> dict[str, list[str]]:
 
 
 def test_no_package_carries_the_interfaces_for_the_tests(packages):
-    assert TEST_HOOKS == ["__manypensElements", "__manypensMeasure", "__manypensProbe"]
+    assert TEST_HOOKS == ["__manypensElements", "__manypensMeasure", "__manypensProbe", "__manypensTab"]
     parts = ("manypens/static/", "manypens/draw/static/", "manypens/projects/static/")
     for name in PARTS:
         for wheel in ("wheel", "wheel_from_sdist"):

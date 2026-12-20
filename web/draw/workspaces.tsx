@@ -1,7 +1,7 @@
 // Workspaces, members, and boards. What the interface offers follows the role; the actual check is done by
 // the server.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Editor } from "./board/Editor";
+import { Editor, type ShownTab } from "./board/Editor";
 import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, Select, SketchTile, useQueryParam, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ReadLinkSettingsDialog, ShareDialog } from "./readlinks";
@@ -749,6 +749,17 @@ function MoveDialog(props: {
 
 type BoardDetail = BoardItem & { workspaceName: string; role: Role };
 
+/** The tab shown in the address of the board (?tab=<id>; none for the first tab), without a new entry in the history. */
+function showTabInAddress(tabId: string | null): void {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("tab") === tabId) return;
+  if (tabId) url.searchParams.set("tab", tabId);
+  else url.searchParams.delete("tab");
+  // Another tab than the one of the address: a reload shows it, not the element of a search hit on another tab
+  url.searchParams.delete("element");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 export function BoardPage(props: {
   id: string;
   nav: Nav;
@@ -759,6 +770,9 @@ export function BoardPage(props: {
   const [board, setBoard] = useState<BoardDetail | null>(null);
   // The element the address asks for (?element=<id>, a hit of the search)
   const focus = useQueryParam("element");
+  // The tab the address asks for (?tab=<id>); the address follows the tab shown, and a read link may open at it
+  const tabParam = useQueryParam("tab");
+  const [shownTab, setShownTab] = useState<ShownTab | null>(null);
   const [missing, setMissing] = useState(false);
   // Why the board could not be loaded (no connection, a limit): not a missing right (refused)
   const [failure, setFailure] = useState("");
@@ -791,7 +805,14 @@ export function BoardPage(props: {
   const backTo = `/w/${board.workspaceId}`;
   return (
     <section className="board-page" data-testid="board">
-      {sharing && <ShareDialog boardId={board.id} readLinkPage={props.nav.href("/r")} onClose={() => setSharing(false)} />}
+      {sharing && (
+        <ShareDialog
+          boardId={board.id}
+          readLinkPage={props.nav.href("/r")}
+          tab={shownTab && shownTab.count > 1 ? { id: shownTab.id, name: shownTab.name } : null}
+          onClose={() => setSharing(false)}
+        />
+      )}
       <Editor
         boardId={board.id}
         boardName={board.name}
@@ -810,6 +831,11 @@ export function BoardPage(props: {
         suggestions={board.role !== "guest"}
         openSidebar={props.openSidebar}
         focus={{ element: focus.value, at: focus.at }}
+        tab={{ id: tabParam.value, at: tabParam.at }}
+        onTabChange={(shown) => {
+          setShownTab(shown);
+          showTabInAddress(shown.first ? null : shown.id);
+        }}
         side={(short) =>
           board.role === "owner" ? (
             <button type="button" className={short ? "board-share short" : "board-share"} onClick={() => setSharing(true)}

@@ -86,6 +86,8 @@ export function SearchDialog(props: { workspace: string; language: string; nav: 
   const { workspace, language } = props;
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
+  // The query the answer shown (or the error) belongs to
+  const [answered, setAnswered] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [active, setActive] = useState(0);
@@ -99,6 +101,7 @@ export function SearchDialog(props: { workspace: string; language: string; nav: 
     if (!asked) {
       waiting.current = false;
       setAnswer(null);
+      setAnswered("");
       setError("");
       setBusy(false);
       return;
@@ -114,12 +117,14 @@ export function SearchDialog(props: { workspace: string; language: string; nav: 
           waiting.current = false;
           if (first) return open(first);
           setAnswer(found);
+          setAnswered(asked);
           setError("");
           setActive(0);
         })
         .catch((err: unknown) => {
           if (!current) return;
           waiting.current = false;
+          setAnswered(asked);
           setError(errorMessage(err));
         })
         .finally(() => current && setBusy(false));
@@ -142,8 +147,10 @@ export function SearchDialog(props: { workspace: string; language: string; nav: 
     list.current?.querySelector(`[id="${CSS.escape(optionId(active))}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    // The hits shown belong to an earlier query until the answer comes: Enter waits for it
-    if (e.key === "Enter" && busy) {
+    // The hits shown belong to an earlier query until the answer comes: Enter waits for it. Right
+    // after typing, busy may not be set yet, so an answer to another query counts as well; an empty
+    // field waits for nothing
+    if (e.key === "Enter" && asked !== "" && (busy || answered !== asked)) {
       waiting.current = true;
       e.preventDefault();
       return;

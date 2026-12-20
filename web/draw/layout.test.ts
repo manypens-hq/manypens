@@ -14,10 +14,19 @@ describe("Position of a bar", () => {
     expect(dockOrigin(DEFAULT_LAYOUT.viewbar, BAR, AREA)).toEqual({ left: 16, top: 704 - 92 - 16 });
     expect(dockOrigin(DEFAULT_LAYOUT.toolbar, NOMINAL.toolbar, AREA)).toEqual({ left: (1280 - 388) / 2, top: 16 });
     expect(dockOrigin(DEFAULT_LAYOUT.participants, NOMINAL.participants, AREA)).toEqual({ left: 1280 - NOMINAL.participants.width - 16, top: 16 });
+    expect(dockOrigin(DEFAULT_LAYOUT.tabbar, NOMINAL.tabbar, AREA)).toEqual({ left: (1280 - NOMINAL.tabbar.width) / 2, top: 704 - NOMINAL.tabbar.height - 16 });
+  });
+
+  it("keeps the tabs clear of the tools at the bottom", () => {
+    const bottom = PRESETS.find((p) => p.id === "toolsBottom")!.layout;
+    const boxes = panelBoxes(bottom, NOMINAL, AREA);
+    const tools = boxes.find((b) => b.id === "toolbar")!;
+    const tabs = boxes.find((b) => b.id === "tabbar")!;
+    expect(tabs.x).toBeGreaterThanOrEqual(tools.x + tools.width);
   });
 
   it("leaves the top left corner to the head of the board, which cannot be moved", () => {
-    expect(PANELS).toEqual(["toolbar", "viewbar", "participants"]);
+    expect(PANELS).toEqual(["toolbar", "viewbar", "participants", "tabbar"]);
     expect(HEAD).toMatchObject({ left: 16, top: 16, height: 44 });
     expect(BELOW_HEAD).toBe(16 + 44 + 8);
   });

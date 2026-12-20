@@ -43,14 +43,28 @@ export function expiryTime(choice: ExpiryChoice, day: string, now: Date = new Da
   return end.toISOString();
 }
 
-/** The address of a read link: the page of Draw for read links, with the token in the fragment. */
-export function readLinkUrl(page: string, token: string): string {
-  return `${window.location.origin}${page}#${token}`;
+/** The address of a read link: the page of Draw for read links, with the token in the fragment, and the tab it opens
+ * at after it (`&tab=<id>`); the link shows the whole board either way. */
+export function readLinkUrl(page: string, token: string, tabId: string | null = null): string {
+  return `${window.location.origin}${page}#${token}${tabId ? `&tab=${encodeURIComponent(tabId)}` : ""}`;
+}
+
+/** The token and the tab of the fragment of a read link (readLinkUrl). */
+export function readLinkFragment(hash: string): { token: string; tab: string | null } {
+  const [token, ...rest] = hash.replace(/^#/, "").split("&");
+  const tab = rest.find((part) => part.startsWith("tab="));
+  return { token, tab: tab ? decodeURIComponent(tab.slice(4)) || null : null };
 }
 
 /** Board settings "Read links" (owners only). A dialog of the shell: the focus moves into it and stays there,
  * Escape and a click next to it close it, and the focus goes back to the button that opened it. */
-export function ShareDialog(props: { boardId: string; readLinkPage: string; onClose: () => void }) {
+export function ShareDialog(props: {
+  boardId: string;
+  readLinkPage: string;
+  /** The tab shown in the board, if it has several: a new link may open at it. */
+  tab?: { id: string; name: string } | null;
+  onClose: () => void;
+}) {
   const [links, setLinks] = useState<ReadLink[] | null>(null);
   const [fresh, setFresh] = useState<{ id: string; url: string; password: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -59,6 +73,7 @@ export function ShareDialog(props: { boardId: string; readLinkPage: string; onCl
   const [day, setDay] = useState("");
   const [withPassword, setWithPassword] = useState(false);
   const [password, setPassword] = useState("");
+  const [atTab, setAtTab] = useState(false);
   const [creating, setCreating] = useState(false);
   const formId = useId();
   const load = () =>
@@ -84,7 +99,8 @@ export function ShareDialog(props: { boardId: string; readLinkPage: string; onCl
     setCreating(true);
     try {
       const link = await api<ReadLink & { token: string }>("POST", `/api/boards/${props.boardId}/read-links`, body);
-      setFresh({ id: link.id, url: readLinkUrl(props.readLinkPage, link.token), password: Boolean(link.password) });
+      const tabId = atTab && props.tab ? props.tab.id : null;
+      setFresh({ id: link.id, url: readLinkUrl(props.readLinkPage, link.token, tabId), password: Boolean(link.password) });
       setPassword("");
       await load();
     } catch (err) {
@@ -159,6 +175,12 @@ export function ShareDialog(props: { boardId: string; readLinkPage: string; onCl
           <input type="checkbox" checked={withPassword} data-testid="share-with-password" onChange={(e) => setWithPassword(e.target.checked)} />
           {t("share.withPassword")}
         </label>
+        {props.tab && (
+          <label className="check-row">
+            <input type="checkbox" checked={atTab} data-testid="share-at-tab" onChange={(e) => setAtTab(e.target.checked)} />
+            {t("share.atTab", { name: props.tab.name })}
+          </label>
+        )}
         {withPassword && (
           <Field id={`${formId}-password`} label={t("share.password")} type="password" autoComplete="new-password" hint={t("share.passwordHint")} value={password} onChange={setPassword} />
         )}
@@ -261,7 +283,7 @@ function PasswordForm(props: { token: string; onOpened: (b: Opened, password: st
 
 /** View through a read link: without an account, read-only, live. A link with a password asks for it first. */
 export function ReadLinkPage() {
-  const token = window.location.hash.slice(1);
+  const { token, tab } = readLinkFragment(window.location.hash);
   const [board, setBoard] = useState<Opened | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "invalid" | "revoked" | "password">("loading");
   // The password the link was opened with, sent again when the page opens the link once more
@@ -339,7 +361,7 @@ export function ReadLinkPage() {
   // The head names the board and that it is a read link; no workspace and no way into it (a guest may have no account)
   return (
     <section className="board-page" data-testid="board">
-      <Editor key={opened} boardId={board.boardId} boardName={board.name} canEdit={false} me={board.guestId ? { id: board.guestId, name: t("presence.guestSelf") } : null} onAccessLost={accessLost} roleText={t("readlink.role")} />
+      <Editor key={opened} boardId={board.boardId} boardName={board.name} canEdit={false} me={board.guestId ? { id: board.guestId, name: t("presence.guestSelf") } : null} onAccessLost={accessLost} roleText={t("readlink.role")} tab={{ id: tab, at: 0 }} />
     </section>
   );
 }

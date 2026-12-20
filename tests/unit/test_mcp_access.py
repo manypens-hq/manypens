@@ -27,7 +27,7 @@ TOOLS = {"draw_get_guide", "draw_list_boards", "draw_read_board", "draw_create_e
          "draw_move_board", "draw_upload_image", "draw_create_read_link", "draw_list_read_links",
          "draw_revoke_read_link", "draw_create_mermaid", "draw_list_suggestions",
          "draw_withdraw_suggestion", "agent_list", "agent_start", "agent_create",
-         "agent_update", "search"}
+         "agent_update", "search", "draw_list_tabs", "draw_create_tab", "draw_rename_tab", "draw_delete_tab"}
 # Projects, the other tool of the repository, adds its own MCP tools for every key of the workspace
 PROJECTS_TOOLS = {
     "projects_ack", "projects_answer", "projects_ask", "projects_assign", "projects_context",

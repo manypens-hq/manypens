@@ -16,6 +16,8 @@ type TestWindow = {
   __manypensProbe?: (arrival: Arrival) => void;
   /** Read only, for the multi-user tests: the elements this tab is showing right now (not those of the server). */
   __manypensElements?: () => BoardElement[];
+  /** Read only: the id of the tab (page) of the board shown. */
+  __manypensTab?: () => string;
   /** For the frame counter: the view, the size of the area, setting the view, and the number of drawn frames. */
   __manypensMeasure?: { view: () => View; size: () => { width: number; height: number }; setView: (v: View) => void; draws: () => number };
 };
@@ -35,7 +37,8 @@ export function probeChanges(events: Y.YEvent<Y.AbstractType<unknown>>[] | undef
 }
 
 /** Puts the state of the open board on window: its elements and the measuring interface of the frame counter. */
-export function exposeBoard(board: { elements: () => BoardElement[]; measure: NonNullable<TestWindow["__manypensMeasure"]> }): void {
+export function exposeBoard(board: { elements: () => BoardElement[]; tab: () => string; measure: NonNullable<TestWindow["__manypensMeasure"]> }): void {
   testWindow().__manypensElements = board.elements;
+  testWindow().__manypensTab = board.tab;
   testWindow().__manypensMeasure = board.measure;
 }

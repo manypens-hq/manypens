@@ -18,6 +18,9 @@ every update of the realtime channel.
 - Delete: bound arrows lose the binding.
 - Every element has to be valid afterward (schema, limits), and images have to be in the board;
   otherwise the whole call is rejected and nothing is written.
+- Tabs (manypens.draw.tabs): new elements go on one tab, the first one unless the call names
+  another; arrows bind only to shapes on their own tab. Update and delete find an element by its ID
+  on any tab; a call that names a tab changes only elements on it.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from pycrdt import Doc, Map
 
 from manypens.core.values import kind_of
 
+from . import tabs
 from .boardio import (
     DEFAULT_STYLE,
     STYLE_KEYS,
@@ -165,15 +169,36 @@ def _elements(doc: Doc) -> Map | None:
 
 
 def current(doc: Doc) -> dict[str, dict]:
-    """All elements of the document (as the editor reads them: style cleaned up), by ID."""
+    """All elements of the document (as the editor reads them: style cleaned up), by ID; each with
+    the tab it is on in its field tab (manypens.draw.tabs.tab_of)."""
     target = _elements(doc)
     if target is None:
         return {}
+    board_tabs = tabs.of(doc)
+    ids = {t.id for t in board_tabs}
     out = {}
     for element_id, raw in target.to_py().items():
         if isinstance(raw, dict) and isinstance(raw.get("type"), str):
-            out[element_id] = clean_element(raw, element_id)
+            el = clean_element(raw, element_id)
+            el["tab"] = tabs.tab_of(raw, ids, board_tabs[0].id)
+            out[element_id] = el
     return out
+
+
+def chosen_tab(doc: Doc, tab_id: str | None) -> tabs.Tab:
+    """The tab a call names (`tab_id`), or the first tab of the board for None."""
+    try:
+        return tabs.find(tabs.of(doc), tab_id)
+    except tabs.TabError:
+        raise EditError(
+            "$.tab_id", "no tab with this ID in the board (draw_list_tabs lists the tabs)"
+        ) from None
+
+
+def _on_tab(el: dict, tab: tabs.Tab | None, path: str) -> None:
+    """Refuse an element that is not on the tab a call names (None: any tab)."""
+    if tab is not None and el["tab"] != tab.id:
+        raise EditError(path, "the element is on another tab than tab_id")
 
 
 def next_z(els: dict[str, dict]) -> float:
@@ -568,6 +593,11 @@ def _snap_bound(el: dict, els: dict[str, dict], path: str, ends=("start", "end")
         for end in ends
         if el.get(f"{end}Binding")
     }
+    for end, shape in bound.items():
+        if shape.get("tab") != el.get("tab"):
+            raise EditError(
+                f"{path}.{end}Binding.elementId", "the element is on another tab than the arrow"
+            )
     if not bound:
         return el
     if el.get("points") and len(el["points"]) >= 2:
@@ -653,9 +683,10 @@ def _complete(
     return el
 
 
-def create(doc: Doc, specs: list, images: set[str]) -> Result:
+def create(doc: Doc, specs: list, images: set[str], tab_id: str | None = None) -> Result:
     if not isinstance(specs, list) or not specs:
         raise EditError("$.elements", "give at least one element")
+    tab = chosen_tab(doc, tab_id)
     els = current(doc)
     if len(els) + len(specs) > limits().elements:
         raise EditError("$.elements", f"at most {limits().elements} elements per board")
@@ -675,6 +706,7 @@ def create(doc: Doc, specs: list, images: set[str]) -> Result:
     new_els: list[dict] = []
     for i, spec in enumerate(specs):
         el = _complete(spec, els, refs, z + i, images, f"$.elements[{i}]")
+        el["tab"] = tab.id
         new_els.append(el)
         els[el["id"]] = el
     result = Result(refs={k: v for k, v in refs.items() if k != v})
@@ -700,9 +732,10 @@ def create(doc: Doc, specs: list, images: set[str]) -> Result:
 UPDATE_FIELDS = CREATE_FIELDS - {"type"}
 
 
-def update(doc: Doc, patches: list, images: set[str]) -> Result:
+def update(doc: Doc, patches: list, images: set[str], tab_id: str | None = None) -> Result:
     if not isinstance(patches, list) or not patches:
         raise EditError("$.elements", "give at least one element")
+    tab = chosen_tab(doc, tab_id) if tab_id is not None else None
     els = current(doc)
     seen: set[str] = set()
     changed_geometry: set[str] = set()
@@ -722,6 +755,7 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
             raise EditError(f"{path}.id", "unknown element (no element with this id in the board)")
         if eid in seen:
             raise EditError(f"{path}.id", "duplicate element")
+        _on_tab(els[eid], tab, f"{path}.id")
         seen.add(eid)
         unknown = set(patch) - UPDATE_FIELDS - {"type"}
         if unknown:
@@ -890,15 +924,17 @@ def update(doc: Doc, patches: list, images: set[str]) -> Result:
 # --- Delete ---------------------------------------------------------------------------------------
 
 
-def delete(doc: Doc, ids: list) -> Result:
+def delete(doc: Doc, ids: list, tab_id: str | None = None) -> Result:
     if not isinstance(ids, list) or not ids:
         raise EditError("$.ids", "give at least one ID")
+    tab = chosen_tab(doc, tab_id) if tab_id is not None else None
     els = current(doc)
     for i, eid in enumerate(ids):
         if not isinstance(eid, str):
             raise EditError(f"$.ids[{i}]", f"must be a string (got {kind_of(eid)})")
         if eid not in els:
             raise EditError(f"$.ids[{i}]", "unknown element (no element with this id in the board)")
+        _on_tab(els[eid], tab, f"$.ids[{i}]")
     gone = set(ids)
     result = Result(ids=list(dict.fromkeys(ids)), focus=center(els[ids[-1]]))
     _delete(_ensure(doc), els, gone)
@@ -931,7 +967,13 @@ def _ensure(doc: Doc) -> Map:
 
 
 def _write(target: Map, el: dict) -> None:
-    fields = {k: v for k, v in el.items() if k not in ("id", "style")}
+    # An element on the first tab of a board without tabs of its own carries no tab, like every
+    # element of such a board (manypens.draw.tabs)
+    fields = {
+        k: v
+        for k, v in el.items()
+        if k not in ("id", "style") and not (k == "tab" and v == tabs.MAIN)
+    }
     fields["id"] = el["id"]
     fields["style"] = Map({k: el["style"][k] for k in STYLE_KEYS})
     target[el["id"]] = Map(fields)

@@ -60,7 +60,7 @@ location = "packages/draw"
 readme = "packages/draw/README.md"
 part = "draw"
 built = { "draw/static" = "draw.js" }
-copies = { "draw/schema/manypens-board-v1.json" = "schema/manypens-board-v1.json", "draw/schema/manypens-board-v2.json" = "schema/manypens-board-v2.json", "draw/fonts" = "assets/fonts" }
+copies = { "draw/schema/manypens-board-v1.json" = "schema/manypens-board-v1.json", "draw/schema/manypens-board-v2.json" = "schema/manypens-board-v2.json", "draw/schema/manypens-board-v3.json" = "schema/manypens-board-v3.json", "draw/fonts" = "assets/fonts" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/manypens"]

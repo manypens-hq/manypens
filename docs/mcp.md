@@ -387,11 +387,15 @@ overview.
 |---|---|---|
 | `draw_get_guide` | viewer | Returns the drawing guide: how to lay out a clear diagram. |
 | `draw_list_boards` | viewer | Lists the boards of the workspace, or those of one folder: id, name, time of the last change, folder. |
-| `draw_read_board` | viewer | Returns a short description of a board and the whole board in the board format (`manypens-board/v1` or `v2`). |
-| `draw_render_png` | viewer | Renders a board, an area, or certain elements as a PNG image. |
+| `draw_read_board` | viewer | Returns a short description of a tab of a board and the whole tab in the board format (`manypens-board/v1` or `v2`). |
+| `draw_list_tabs` | viewer | Lists the tabs (pages) of a board in their order. |
+| `draw_render_png` | viewer | Renders a tab, an area, or certain elements as a PNG image. |
 | `draw_create_elements` | editor | Creates elements on a board. |
 | `draw_update_elements` | editor | Changes existing elements. |
 | `draw_delete_elements` | editor | Deletes elements. |
+| `draw_create_tab` | editor | Creates an empty tab after the last tab of a board. |
+| `draw_rename_tab` | editor | Renames a tab. |
+| `draw_delete_tab` | editor | Deletes a tab and the elements on it. |
 | `draw_create_mermaid` | editor | Draws a Mermaid flowchart as a diagram of ordinary elements, laid out by ManyPens, on a new or an existing board. |
 | `draw_create_board` | editor | Creates an empty board. |
 | `draw_rename_board` | editor | Renames a board. |
@@ -416,6 +420,16 @@ Coordinates are in board units: one unit is one pixel at 100 % zoom, x grows
 to the right, y grows downward. Elements use the fields of the
 [board format](data-format.md).
 
+A board has one or more tabs (pages), like the sheets of a spreadsheet; each
+element is on one of them, and every tab has coordinates of its own. The tools
+that read or change elements take an optional `tab_id` (an id from
+`draw_list_tabs`: `main` for the first tab of a board that never had several,
+otherwise a UUID). Without `tab_id` they work on the first tab, so a client
+that knows nothing of tabs works as before on a board with one.
+`draw_update_elements` and `draw_delete_elements` find an element by its id on
+every tab; with `tab_id` only on that one. A tab id the board does not have is
+refused with an error that names `draw_list_tabs`.
+
 ### `draw_get_guide`
 
 No arguments. Returns the drawing guide as text and changes nothing. An agent
@@ -439,13 +453,19 @@ not found, and the error names the folders it has.
 ### `draw_read_board`
 
 - `board_id`
+- `tab_id` (optional): the tab to read, by default the first
 
-Returns a description in words (how many elements of which type, the texts
+Returns one line with the tabs of the board (their names and ids, the tab read
+named), a description in words (how many elements of which type, the texts
 of shapes, text elements, and arrows, which shapes the arrows connect;
 shortened for large boards), then the complete board as JSON in the
 [board format](data-format.md): `manypens-board/v1`, or `manypens-board/v2`
-once a label has a text color of its own. Structured content: `{board, images, summary, url}`; `url` is the
-[link to the board](#links-to-boards) and not part of the board format.
+once a label has a text color of its own; only the elements of the tab read,
+without the field `tab`. Structured content: `{board, tab, tabs, images,
+summary, url}`; `tab` is `{id, name}` of the tab read, `tabs` lists every tab
+of the board in its order, and `url` is the
+[link to the board](#links-to-boards) (at the tab, if `tab_id` was given) and
+not part of the board format.
 
 Images are not included as data. `images` names, for each image, its type,
 its size, and the image elements that show it; to see one, render those
@@ -454,21 +474,25 @@ elements with `draw_render_png`.
 ### `draw_render_png`
 
 - `board_id`
+- `tab_id` (optional): the tab to render, by default the first
 - `area` (optional): `{x, y, width, height}` in board units
 - `element_ids` (optional): render the region of these elements; not together
   with `area`
 - `scale` (optional): pixels per board unit, 0.1 to 4, default 1
 
-Without `area` and `element_ids` it renders the whole board. Returns the
+Without `area` and `element_ids` it renders the whole tab; `element_ids`
+name elements of that tab. Returns the
 image and one line of text with its size, the region, the scale used, and the
 number of elements drawn. An image is at most 8192 pixels on a side and 32
 million pixels in all; a larger request is scaled down, and the text says so.
-The whole of an empty board cannot be rendered.
+The whole of an empty tab cannot be rendered.
 
 ### `draw_create_elements`
 
 - `board_id`
 - `elements`: a list of elements, at least one
+- `tab_id` (optional): the tab to draw on, by default the first; an arrow
+  binds only to shapes on the same tab
 
 Each element needs its `type` and what the type needs: `x`, `y`, `width`,
 `height` for `rectangle`, `ellipse`, `diamond`, and `image` (an image also
@@ -506,6 +530,7 @@ of elements as JSON; send more in several calls. The answer ends with the
 
 - `board_id`
 - `elements`: per element its `id` and the fields to change
+- `tab_id` (optional): only elements of this tab; an element stays on its tab
 
 Fields that are not given keep their value; `style` is changed field by
 field; the `type` cannot be changed. A `label` is replaced as a whole: give
@@ -519,6 +544,7 @@ the [link to the board](#links-to-boards) (`url`).
 
 - `board_id`
 - `ids`: the ids of the elements to delete, at least one
+- `tab_id` (optional): only elements of this tab
 
 Arrows bound to a deleted element stay and lose that binding. If one id does
 not exist, nothing is deleted.
@@ -530,8 +556,10 @@ not exist, nothing is deleted.
 - `name`: draw on a new board with this name, or
 - `board_id`: draw into this existing board
 - `x`, `y` (optional, only with `board_id`): the top left corner of the
-  diagram; without them it goes 120 units below what is on the board, at its
+  diagram; without them it goes 120 units below what is on the tab, at its
   left edge
+- `tab_id` (optional, only with `board_id`): the tab to draw on, by default
+  the first
 
 An agent writes the diagram as Mermaid and ManyPens draws it: it lays the
 nodes out in ranks along the direction, orders them so that few edges cross,
@@ -560,6 +588,46 @@ The boards page of the web interface imports a Mermaid file (`.mmd`,
 `.mermaid`) the same way, as a new board named after the file
 ([Data format](data-format.md#mermaid-flowcharts)).
 
+### `draw_list_tabs`
+
+- `board_id`
+
+Returns the tabs of the board in their order, as text and as structured
+content `{tabs: [{id, name}]}`. Every board has at least one tab; a board
+that never had several has one, `main` ("Page 1" until it is renamed; when the
+editor adds a second tab, it names `main` in the language of the editor).
+
+### `draw_create_tab`
+
+- `board_id`
+- `name`: 1 to 100 characters after leading and trailing spaces are removed;
+  names need not be unique
+
+Creates an empty tab after the last one, as one change that everyone viewing
+the board sees at once. A board has at most 50 tabs. Returns `{tab: {id,
+name}, url}`; `url` is the [link to the board](#links-to-boards) at the new
+tab.
+
+### `draw_rename_tab`
+
+- `board_id`
+- `tab_id`
+- `name`
+
+Returns `{tab: {id, name}}`.
+
+### `draw_delete_tab`
+
+- `board_id`
+- `tab_id`
+
+Deletes the tab and every element on it. Over MCP this cannot be undone; in
+the editor, the person who deleted a tab can undo that. The last tab of a
+board cannot be deleted. Where the [suggestion mode](#suggestion-mode) is on for
+the board, only an empty tab is deleted: its elements would go without a
+person deciding. Returns `{tab: {id, name}, elements}`, the number of
+elements deleted. Tabs are moved and duplicated in the editor.
+
 ### `draw_create_board`
 
 - `name`: 1 to 100 characters, one line
@@ -581,12 +649,12 @@ had that name, and `url` is the [link to the board](#links-to-boards).
 - `board_id`: the board to copy
 - `name`: the name of the new board
 
-Copies every element (with new ids; groups and arrow bindings kept) and the
-images they show into a new board of the same workspace and folder. The copy is
-independent of the original. A copy counts like an import of the board as a
-file: a board too large to import cannot be copied
-([Configuration](configuration.md#imports)). Returns `{id, name, source,
-elements, images, skipped, url}`: `id`, `name`, and `url` (the
+Copies every element (with new ids; groups and arrow bindings kept), the tabs
+with their names and order, and the images they show into a new board of the
+same workspace and folder. The copy is independent of the original. A copy
+counts like an import of the board as a file: a board too large to import
+cannot be copied ([Configuration](configuration.md#imports)). Returns `{id,
+name, source, elements, images, skipped, url}`: `id`, `name`, and `url` (the
 [link](#links-to-boards)) are those of the copy.
 
 ### `draw_move_board`
@@ -643,10 +711,13 @@ link; the token and the password are not.
   it is revoked
 - `password` (optional): `true` for a link that needs a password, which the
   server generates (16 characters)
+- `tab_id` (optional): the tab the link opens at; the link always shows the
+  whole board, with all its tabs
 
 Returns `{id, prefix, createdAt, createdBy, overMcp, expiresAt, password,
 token, link, passwordText}`. `link` is the complete address,
-`https://board.example.org/draw/r#<token>`, or null without a
+`https://board.example.org/draw/r#<token>` (with `&tab=<tab id>` after the
+token when `tab_id` is given), or null without a
 [`base_url`](configuration.md#server); `passwordText` is there only with a
 password. The link and the password are only in this answer: the server
 stores the SHA-256 of the token and the Argon2id hash of the password. The
@@ -696,12 +767,15 @@ what would be refused is refused, with nothing stored. Then:
   suggestion is accepted; later calls cannot refer to them before that.
 - Creating, copying, renaming, and moving boards, uploading images, and a
   Mermaid diagram on a new board are not suggestions: they change no
-  existing content.
+  existing content. Neither are creating and renaming tabs; deleting a tab
+  with elements on it is refused while the mode is on.
 
 A suggestion holds each element as it was and as it would be. Accepting
 applies it in one step, which the person who accepted can undo. A
-suggestion whose elements changed in the meantime is stale: it can only be
-rejected. Each suggestion, acceptance, rejection, and withdrawal is reported
+suggestion whose elements changed in the meantime, or whose tab was deleted,
+is stale: it can only be rejected. The elements of a suggestion carry their tab
+like every element, so a suggestion made with `tab_id` is shown and applied on
+that tab. Each suggestion, acceptance, rejection, and withdrawal is reported
 as an event (`draw.suggestion.*`), and the [action log](#the-action-log) has
 the call with "suggestion <id>" and the decision of the person
 (`suggestion_accepted`, `suggestion_rejected`).
@@ -730,8 +804,8 @@ the button **Suggestions** next to the participants shows their number, and
 a notice names the agent when a new one arrives. The panel it opens (also
 from **Edit → Agent suggestions…**) lists each suggestion with its agent in
 the agent's color, its note, its time, and what it creates, changes, and
-deletes, and holds the switch of the board. Choosing a suggestion previews
-it: its new and changed elements as faint ghosts outlined in the agent's
+deletes, and holds the switch of the board. Choosing a suggestion opens its
+page and previews it there: its new and changed elements as faint ghosts outlined in the agent's
 color, the elements it deletes outlined in red. Editors and owners accept or
 reject it; everyone in the board sees the result at once. **Undo** in the
 tab that accepted it takes it back, as long as nothing of that tab came
@@ -814,15 +888,17 @@ for its arguments.
 
 `draw_create_board`, `draw_copy_board`, `draw_rename_board`,
 `draw_move_board`, `draw_list_boards`, `draw_read_board`,
-`draw_create_elements`, `draw_update_elements`, and `draw_create_mermaid`
-answer with the address of
-the board in the browser: `url` in the structured content (per board for
-`draw_list_boards`), and a sentence in the text. It is the base URL with the
-page of the board, `https://board.example.org/draw/b/<id>`.
-`draw_delete_elements` and `draw_render_png` give no link. The instructions of
-the server and the drawing guide tell an agent to give the person the link
-once at the end of a change (a board created, copied, or renamed, elements
-drawn or changed), and when the person asks where a board is.
+`draw_create_elements`, `draw_update_elements`, `draw_create_mermaid`, and
+`draw_create_tab` answer with the address of the board in the browser: `url`
+in the structured content (per board for `draw_list_boards`), and a sentence
+in the text. It is the base URL with the page of the board,
+`https://board.example.org/draw/b/<id>`; a link to one tab adds
+`?tab=<tab id>` (`draw_read_board` with `tab_id`, `draw_create_tab`, and the
+tools that change elements when given a `tab_id`). `draw_delete_elements` and
+`draw_render_png` give no link. The instructions of the server and the drawing
+guide tell an agent to give the person the link once at the end of a change (a
+board created, copied, or renamed, elements drawn or changed), and when the
+person asks where a board is.
 
 The link exists only if the server has a [`base_url`](configuration.md#server)
 set (`MP_BASE_URL`, or `base_url` in `manypens.toml`). Without it `url` is

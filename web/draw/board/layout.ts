@@ -1,4 +1,4 @@
-// Arrangement of the bars above the canvas: tools, view, and participant list can be moved by their handle. The head
+// Arrangement of the bars above the canvas: tools, view, participant list, and the tabs can be moved by their handle. The head
 // of the board (its name and the menus) stays at the top left; a bar never takes that corner (HEAD).
 // For each bar it is remembered what it is attached to (left or right edge, top or bottom, or the center) and how
 // far away from it the bar is. That way it stays in its place when the window gets larger or smaller, and never
@@ -12,7 +12,7 @@ export type Anchor = "start" | "center" | "end";
 export type Dock = { h: Anchor; x: number; v: Anchor; y: number };
 export type Size = { width: number; height: number };
 
-export const PANELS = ["toolbar", "viewbar", "participants"] as const;
+export const PANELS = ["toolbar", "viewbar", "participants", "tabbar"] as const;
 export type PanelId = (typeof PANELS)[number];
 export type Layout = Record<PanelId, Dock>;
 export type SavedLayout = { name: string; layout: Layout };
@@ -20,11 +20,13 @@ export type SavedLayout = { name: string; layout: Layout };
 /** The distance of the islands from the edge of the area in their usual place. */
 export const EDGE = 16;
 
-/** Without a choice: tools top center, view bottom left, participants top right (the head is top left). */
+/** Without a choice: tools top center, view bottom left, participants top right (the head is top left), tabs bottom
+ * center. */
 export const DEFAULT_LAYOUT: Layout = {
   toolbar: { h: "center", x: 0, v: "start", y: EDGE },
   viewbar: { h: "start", x: EDGE, v: "end", y: EDGE },
   participants: { h: "end", x: EDGE, v: "start", y: EDGE },
+  tabbar: { h: "center", x: 0, v: "end", y: EDGE },
 };
 
 /** The head of the board: fixed at the top left, with its approximate size as long as it is not measured. A bar
@@ -36,7 +38,8 @@ export const BELOW_HEAD = HEAD.top + HEAD.height + 8;
 /** Built-in arrangements; the names are in the dictionary under layout.preset.<id>. */
 export const PRESETS: { id: "standard" | "toolsBottom" | "toolsLeft" | "toolsRight"; layout: Layout }[] = [
   { id: "standard", layout: DEFAULT_LAYOUT },
-  { id: "toolsBottom", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "center", x: 0, v: "end", y: EDGE } } },
+  // Tools at the bottom center; the tabs make room for them at the bottom right
+  { id: "toolsBottom", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "center", x: 0, v: "end", y: EDGE }, tabbar: { h: "end", x: EDGE, v: "end", y: EDGE } } },
   // Tools upright on the left; the view moves out of the way to the bottom right
   { id: "toolsLeft", layout: { ...DEFAULT_LAYOUT, toolbar: { h: "start", x: EDGE, v: "center", y: 0 }, viewbar: { h: "end", x: EDGE, v: "end", y: EDGE } } },
   // Tools upright on the right; the participant list moves to the center, where the tools are otherwise
@@ -58,6 +61,7 @@ export const NOMINAL: Record<PanelId, Size> = {
   toolbar: { width: 388, height: 44 },
   viewbar: { width: 116, height: 92 },
   participants: { width: 96, height: 44 },
+  tabbar: { width: 160, height: 44 },
 };
 const NOMINAL_AREA: Size = { width: 1280, height: 704 };
 
@@ -237,6 +241,7 @@ const DRAWN: Record<PanelId, Size> = {
   toolbar: { width: 360, height: 84 },
   viewbar: { width: 140, height: 120 },
   participants: { width: 150, height: 84 },
+  tabbar: { width: 240, height: 60 },
 };
 const DRAWN_INSET = 64;
 export const SCHEMATIC_AREA = NOMINAL_AREA;

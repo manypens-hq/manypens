@@ -1,0 +1,199 @@
+"""Tabs of a board in the editor: the bar at the bottom shows the pages of the board. An editor adds, renames,
+reorders, duplicates, and deletes pages, and switches between them; deleting asks first and can be undone. Two people
+on different pages of the same board see each other's changes on the page they belong to. The address names the page
+shown, and a link to a page opens the board there."""
+
+import pytest
+from editor_helpers import create_board, drag, eventually, local, open_board, to_screen, tool, wait_synced
+from playwright.sync_api import Page, expect
+from pycrdt import Map
+
+from board_tools import channel
+
+pytestmark = pytest.mark.e2e
+
+
+def stored_tabs(setup) -> list[tuple[str, str]]:
+    """The tabs of the board as the server stores them: (id, name) in their order."""
+    c = setup.client()
+    try:
+        with channel(c, setup.board_id) as (_, doc):
+            raw = doc.get("tabs", type=Map).to_py() if "tabs" in doc.keys() else {}
+    finally:
+        c.close()
+    return [(tab_id, value["name"]) for tab_id, value in sorted(raw.items(), key=lambda kv: (kv[1]["order"], kv[0]))]
+
+
+def shown_tab(page: Page) -> str:
+    return page.evaluate("window.__manypensTab()")
+
+
+def tab_names(page: Page) -> list[str]:
+    return page.get_by_test_id("tab-bar").locator("[role=tab]").evaluate_all("els => els.map(e => e.dataset.tabName)")
+
+
+def draw_rect(page: Page, bid: str, x: float, y: float) -> None:
+    page.keyboard.press("Escape")
+    tool(page, "rectangle")
+    drag(page, to_screen(page, bid, x, y), to_screen(page, bid, x + 80, y + 50), steps=3)
+
+
+def test_a_board_with_one_page_shows_a_calm_bar(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    page = open_board(browser, setup)
+    bar = page.get_by_test_id("tab-bar")
+    expect(bar).to_be_visible()
+    expect(bar).to_contain_class("single")
+    assert tab_names(page) == ["Page 1"]
+    assert shown_tab(page) == "main"
+    assert stored_tabs(setup) == []  # nothing is written while the board has one page
+    page.context.close()
+
+
+def test_pages_are_added_renamed_reordered_duplicated_deleted_and_switched(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    bid = setup.board_id
+    page = open_board(browser, setup)
+    draw_rect(page, bid, 100, 100)
+    eventually(lambda: local(page), lambda els: len(els) == 1)
+
+    # Add: a new empty page after the one shown, and it is shown
+    page.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(page), lambda names: names == ["Page 1", "Page 2"])
+    second = shown_tab(page)
+    assert second != "main"
+    assert local(page) == {}
+    expect(page.get_by_test_id("tab-bar")).not_to_contain_class("single")
+    draw_rect(page, bid, 200, 200)
+    eventually(lambda: local(page), lambda els: len(els) == 1)
+    eventually(lambda: page.url, lambda url: url.endswith(f"?tab={second}"))
+
+    # Rename by a double click
+    page.get_by_test_id(f"tab-{second}").dblclick()
+    name_input = page.get_by_test_id("tab-name-input")
+    name_input.fill("Details")
+    name_input.press("Enter")
+    eventually(lambda: stored_tabs(setup), lambda t: t == [("main", "Page 1"), (second, "Details")])
+
+    # Reorder with the menu of the page shown: Details moves to the front
+    page.get_by_test_id("tab-menu").click()
+    page.get_by_role("menuitem", name="Move left").click()
+    eventually(lambda: stored_tabs(setup), lambda t: [x[0] for x in t] == [second, "main"])
+    assert tab_names(page) == ["Details", "Page 1"]
+
+    # Duplicate: a copy of the page with its element, after it, and shown
+    page.get_by_test_id("tab-menu").click()
+    page.get_by_role("menuitem", name="Duplicate").click()
+    eventually(lambda: tab_names(page), lambda names: names == ["Details", "Details (copy)", "Page 1"])
+    copy = shown_tab(page)
+    assert copy not in (second, "main")
+    assert len(local(page)) == 1
+    eventually(lambda: setup.elements(), lambda els: len(els) == 3)
+
+    # Switch: each page shows its own elements
+    page.get_by_test_id("tab-main").click()
+    assert shown_tab(page) == "main"
+    assert [e["x"] for e in local(page).values()] == [100]
+    eventually(lambda: page.url, lambda url: url.endswith(f"/draw/b/{bid}?tab=main"))  # main is second now
+
+    # Delete asks first, takes the elements of the page along, and Ctrl+Z brings both back
+    page.get_by_test_id(f"tab-{second}").click()
+    eventually(lambda: page.url, lambda url: url.endswith(f"/draw/b/{bid}"))  # the first page needs no ?tab
+    page.get_by_test_id(f"tab-{copy}").click()
+    page.get_by_test_id("tab-menu").click()
+    page.get_by_role("menuitem", name="Delete").click()
+    dialog = page.get_by_test_id("tab-delete-dialog")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Delete").click()
+    eventually(lambda: tab_names(page), lambda names: names == ["Details", "Page 1"])
+    assert shown_tab(page) == second  # the first page is shown after the page shown is gone
+    eventually(lambda: setup.elements(), lambda els: len(els) == 2)
+    page.get_by_test_id("board-canvas").focus()
+    page.keyboard.press("Control+z")
+    eventually(lambda: tab_names(page), lambda names: names == ["Details", "Details (copy)", "Page 1"])
+    eventually(lambda: setup.elements(), lambda els: len(els) == 3)
+    page.context.close()
+
+
+def test_the_last_page_cannot_be_deleted_and_a_link_opens_a_page(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    page = open_board(browser, setup)
+    page.get_by_test_id("tab-menu").click()
+    expect(page.get_by_role("menuitem", name="Delete")).to_be_disabled()
+    page.keyboard.press("Escape")
+    page.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(page), lambda names: len(names) == 2)
+    second = shown_tab(page)
+    other = page.context.new_page()
+    other.goto(f"{setup.url}/draw/b/{setup.board_id}?tab={second}")
+    wait_synced(other)
+    eventually(lambda: shown_tab(other), lambda t: t == second)
+    page.context.close()
+
+
+def test_two_people_on_different_pages_see_each_others_changes(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    bid = setup.board_id
+    anna = open_board(browser, setup, "Anna")
+    anna.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(anna), lambda names: len(names) == 2)
+    second = shown_tab(anna)
+    ben = open_board(browser, setup, "Ben")
+    eventually(lambda: tab_names(ben), lambda names: names == ["Page 1", "Page 2"])
+    assert shown_tab(ben) == "main"
+
+    # Anna draws on the second page, Ben on the first: each sees only the page shown
+    draw_rect(anna, bid, 100, 100)
+    draw_rect(ben, bid, 300, 300)
+    eventually(lambda: local(anna), lambda els: [e["x"] for e in els.values()] == [100])
+    eventually(lambda: local(ben), lambda els: [e["x"] for e in els.values()] == [300])
+    stored = eventually(lambda: setup.elements(), lambda els: len(els) == 2)
+    assert sorted(e.get("tab", "main") for e in stored.values()) == sorted(["main", second])
+
+    # Ben switches to Anna's page and sees her rectangle; Anna renames her page, Ben sees the name
+    ben.get_by_test_id(f"tab-{second}").click()
+    eventually(lambda: local(ben), lambda els: [e["x"] for e in els.values()] == [100])
+    anna.get_by_test_id(f"tab-{second}").dblclick()
+    anna.get_by_test_id("tab-name-input").fill("Anna's page")
+    anna.get_by_test_id("tab-name-input").press("Enter")
+    eventually(lambda: tab_names(ben), lambda names: names == ["Page 1", "Anna's page"])
+
+    # Anna deletes the page Ben is on: Ben is on the first page then
+    anna.get_by_test_id("tab-menu").click()
+    anna.get_by_role("menuitem", name="Delete").click()
+    anna.get_by_test_id("tab-delete-dialog").get_by_role("button", name="Delete").click()
+    eventually(lambda: shown_tab(ben), lambda t: t == "main")
+    eventually(lambda: local(ben), lambda els: [e["x"] for e in els.values()] == [300])
+    anna.context.close()
+    ben.context.close()
+
+
+def test_a_read_link_opens_at_the_page_shown(browser, fresh_instance):
+    """An owner on the second page creates a read link that opens there; the guest still has every page."""
+    setup = create_board(fresh_instance)
+    anna = open_board(browser, setup)
+    expect(anna.get_by_test_id("board-share")).to_be_visible()
+    anna.get_by_test_id("board-share").click()
+    expect(anna.get_by_test_id("share-at-tab")).to_have_count(0)  # one page: nothing to choose
+    anna.keyboard.press("Escape")
+    anna.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(anna), lambda names: len(names) == 2)
+    second = shown_tab(anna)
+
+    anna.get_by_test_id("board-share").click()
+    dialog = anna.get_by_test_id("share-dialog")
+    dialog.get_by_test_id("share-at-tab").check()
+    dialog.get_by_test_id("share-create").click()
+    url = dialog.get_by_test_id("share-url").input_value()
+    assert url.startswith(f"{setup.url}/draw/r#") and url.endswith(f"&tab={second}")
+
+    guest = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1).new_page()
+    guest.goto(url)
+    wait_synced(guest)
+    eventually(lambda: shown_tab(guest), lambda t: t == second)
+    assert tab_names(guest) == ["Page 1", "Page 2"]
+    expect(guest.get_by_test_id("tab-add")).to_have_count(0)  # a guest only reads
+    guest.get_by_test_id("tab-main").click()
+    assert shown_tab(guest) == "main"
+    guest.context.close()
+    anna.context.close()

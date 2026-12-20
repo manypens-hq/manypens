@@ -2,7 +2,7 @@
 // made over MCP while the mode was on, stored instead of applied. Here what the editor computes from them: whether a
 // suggestion is stale, the ghost elements of its preview, and the step that takes an accepted one back.
 import * as Y from "yjs";
-import { cleanStyle, elementsMap, type BoardElement } from "./model";
+import { cleanStyle, elementsMap, MAIN_TAB, tabOf, type BoardElement } from "./model";
 
 /** An element as the board stores it (the server keeps the states of a suggestion in this form). */
 export type StoredElement = Record<string, unknown>;
@@ -61,6 +61,22 @@ export function storedState(doc: Y.Doc, id: string): StoredElement | null {
 /** The IDs of the elements that no longer look as `before` says (the suggestion is stale if there is one). */
 export function staleIds(doc: Y.Doc, changes: SuggestionChange[]): string[] {
   return changes.filter((c) => !sameValue(storedState(doc, c.id), c.before)).map((c) => c.id);
+}
+
+/** The elements the suggestion would create on a tab the board no longer has (`tabIds`: its tabs now): the tab was
+ * deleted since, and accepting would put them on the first tab, so the suggestion counts as stale. An element it
+ * changes went with its tab, which staleIds already finds. */
+export function lostTabIds(changes: SuggestionChange[], tabIds: Set<string>): string[] {
+  return changes
+    .filter((c) => c.op === "create" && c.after !== null && !tabIds.has(typeof c.after.tab === "string" ? c.after.tab : MAIN_TAB))
+    .map((c) => c.id);
+}
+
+/** The tab a suggestion is about: that of its first element (as it would be, or as it was for one it deletes). */
+export function suggestionTab(changes: SuggestionChange[], tabIds: Set<string>, first: string): string | null {
+  const c = changes[0];
+  const state = c ? (c.after ?? c.before) : null;
+  return state ? tabOf(state as { tab?: unknown }, tabIds, first) : null;
 }
 
 /** A stored state as an element of the editor (like readElement); null for one that cannot be drawn. */

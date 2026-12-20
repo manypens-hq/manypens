@@ -13,7 +13,8 @@ affected, and with the mode off every change applies directly, as without it.
   direction; None follows the workspace (`mode_on`).
 - Accept: the server applies the suggestion in one change of the board (`Hub.change`, checked like
   every update, seen at once by everyone in the board). A suggestion is stale when an element it
-  changes no longer looks as it did when it was made (`stale_ids`); a stale one is refused and can
+  changes no longer looks as it did when it was made, or would land on a tab the board no longer has
+  (`stale_ids`); a stale one is refused and can
   only be rejected. The editor of the person who accepted keeps a step in its undo history that
   writes the earlier states back.
 - Reject drops it, withdraw (the agent) as well; neither changes the board.
@@ -43,6 +44,7 @@ from manypens.core.auth import Db, error, require_account, require_csrf
 from manypens.core.models import ACTOR_ACCOUNT, Account, AgentAction, ApiKey, utcnow
 from manypens.core.permissions import Action, Forbidden, NotFound, check_workspace
 
+from . import tabs
 from .boards import board_for
 from .events import SUGGESTION_ACCEPTED, SUGGESTION_REJECTED
 from .models import Board, BoardSettings, Suggestion, WorkspaceSettings
@@ -134,10 +136,28 @@ def compute(state: list[bytes], fn) -> tuple[Any, list[dict]]:
 # --- Applying (in a change of the board) ----------------------------------------------------------
 
 
-def stale_ids(states: dict[str, Any], changes: list[dict]) -> list[str]:
+def stale_ids(
+    states: dict[str, Any], changes: list[dict], tab_ids: set[str] | None = None
+) -> list[str]:
     """The elements of the suggestion that look different in the board now than when it was made
-    (`states`: every element of the board as stored)."""
-    return [c["id"] for c in changes if states.get(c["id"]) != c["before"]]
+    (`states`: every element of the board as stored), and, with `tab_ids` (the tabs of the board
+    now), those it would create on a tab that was deleted since: they would land on the first tab.
+    An element it changes went with its tab, which the comparison with `before` already finds."""
+    out = [c["id"] for c in changes if states.get(c["id"]) != c["before"]]
+    if tab_ids is not None:
+        out += [
+            c["id"]
+            for c in changes
+            if c["op"] == "create"
+            and c["id"] not in out
+            and c["after"].get("tab", tabs.MAIN) not in tab_ids
+        ]
+    return out
+
+
+def tab_ids(doc: Doc) -> set[str]:
+    """The IDs of the tabs of the board now (with the implicit first tab of a board without any)."""
+    return {tab.id for tab in tabs.of(doc)}
 
 
 def _style_map(style: dict) -> Map:
@@ -172,7 +192,7 @@ def _write(target: Map, eid: str, before: dict | None, after: dict) -> None:
 def apply(doc: Doc, changes: list[dict]) -> list[str]:
     """Apply the changes of a suggestion to the document (in its transaction); raises Stale, before
     anything is written, if an element no longer looks as it did. Result: the IDs it changed."""
-    if stale := stale_ids(states(doc), changes):
+    if stale := stale_ids(states(doc), changes, tab_ids(doc)):
         raise Stale(stale)
     if "elements" not in doc:
         doc["elements"] = Map()

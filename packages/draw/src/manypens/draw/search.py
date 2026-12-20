@@ -1,7 +1,8 @@
 """ManyPens Draw in the shared search of the platform (manypens.core.search): the boards of a
 workspace by their names, and the texts on them, the labels of shapes and arrows and the text
-elements, one document per element with its position. A hit names the folder its board is in in
-its context; the names of folders are not searched themselves.
+elements, one document per element with its position, on every tab of the board. A hit names the
+folder its board is in in its context, and, on a board with several tabs, the tab of the element;
+the names of folders and tabs are not searched themselves.
 
 The documents of a board form one group (the ID of the board): every event about a board
 (draw.board.created, renamed, moved, content_changed, deleted) replaces the group with the board as
@@ -9,8 +10,9 @@ it is now in the database, or drops it. A folder that gets another name or is de
 groups of the boards that were in it. Every member of the workspace sees every board, and so does
 every access key of it: the documents have no scopes.
 
-A hit opens the board in the web interface at the element (`/draw/b/<id>?element=<element id>`);
-over MCP its ref names the board, the element, and its position, as draw_read_board shows them.
+A hit opens the board in the web interface at the element (`/draw/b/<id>?element=<element id>`),
+on its tab; over MCP its ref names the board, the element, and its position, as draw_read_board
+shows them, and on a board with several tabs the tab ({id, name}, the tab_id of the board tools).
 """
 
 from __future__ import annotations
@@ -101,7 +103,8 @@ def board_documents(
     db: DbSession, board: Board, *, unreadable_by_name: bool = False
 ) -> Iterator[Document]:
     """The documents of a board: the board by its name, and each element with a text. The board
-    names the folder it is in as its context, an element the folder and the board. A board whose
+    names the folder it is in as its context, an element the folder, the board, and on a board with
+    several tabs its tab. A board whose
     texts cannot be read raises, unless `unreadable_by_name`: then it gives its name only."""
     board_id = str(board.id)
     folder = None if board.folder_id is None else db.get(Folder, board.folder_id)
@@ -141,19 +144,24 @@ def board_documents(
             continue
         if not text.strip():
             continue
+        context = board.name if folder is None else f"{folder.name} / {board.name}"
+        ref = {
+            "board": board_ref,
+            "element": {"id": el["id"], "type": el["type"]},
+            "x": _number(el.get("x")),
+            "y": _number(el.get("y")),
+        }
+        if "tab" in el:  # only on a board with several tabs (mcp_jobs.texts_job)
+            context += f" / {el['tab']['name']}"
+            ref["tab"] = el["tab"]
         yield Document(
             key=f"{board_id}/{el['id']}",
             kind=kind,
             title=_title(text),
             text=text,
-            context=board.name if folder is None else f"{folder.name} / {board.name}",
+            context=context,
             group=board_id,
-            ref={
-                "board": board_ref,
-                "element": {"id": el["id"], "type": el["type"]},
-                "x": _number(el.get("x")),
-                "y": _number(el.get("y")),
-            },
+            ref=ref,
             path=f"{BOARD_PATH}/{board_id}?element={el['id']}",
         )
 
