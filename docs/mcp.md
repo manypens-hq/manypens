@@ -812,17 +812,17 @@ for its arguments.
 
 `draw_create_board`, `draw_copy_board`, `draw_rename_board`,
 `draw_move_board`, `draw_list_boards`, `draw_read_board`,
-`draw_create_elements`, `draw_update_elements`, and `draw_create_mermaid`
-answer with the address of
-the board in the browser: `url` in the structured content (per board for
-`draw_list_boards`), and a sentence in the text. It is the base URL with the
-page of the board, `https://board.example.org/draw/b/<id>`; a link to one
-tab adds `?tab=<tab id>` (`draw_read_board` with `tab_id`, `draw_create_tab`,
-and the tools that change elements when given a `tab_id`).
-`draw_delete_elements` and `draw_render_png` give no link. The instructions of
-the server and the drawing guide tell an agent to give the person the link
-once at the end of a change (a board created, copied, or renamed, elements
-drawn or changed), and when the person asks where a board is.
+`draw_create_elements`, `draw_update_elements`, `draw_create_mermaid`, and
+`draw_create_tab` answer with the address of the board in the browser: `url`
+in the structured content (per board for `draw_list_boards`), and a sentence
+in the text. It is the base URL with the page of the board,
+`https://board.example.org/draw/b/<id>`; a link to one tab adds
+`?tab=<tab id>` (`draw_read_board` with `tab_id`, `draw_create_tab`, and the
+tools that change elements when given a `tab_id`). `draw_delete_elements` and
+`draw_render_png` give no link. The instructions of the server and the drawing
+guide tell an agent to give the person the link once at the end of a change (a
+board created, copied, or renamed, elements drawn or changed), and when the
+person asks where a board is.
 
 The link exists only if the server has a [`base_url`](configuration.md#server)
 set (`MP_BASE_URL`, or `base_url` in `manypens.toml`). Without it `url` is

@@ -70,6 +70,7 @@ LINKED_TOOLS = (
     "draw_create_elements",
     "draw_update_elements",
     "draw_create_mermaid",
+    "draw_create_tab",
 )
 UNLINKED_TOOLS = ("draw_delete_elements", "draw_render_png")
 NO_LINK = "the server has no base_url set (MP_BASE_URL or base_url in manypens.toml gives links)"
@@ -150,6 +151,7 @@ class Site:
         call("draw_read_board", {"board_id": board})
         call("draw_render_png", {"board_id": board})
         call("draw_delete_elements", {"board_id": board, "ids": [ids[1]]})
+        call("draw_create_tab", {"board_id": board, "name": "Details"})
         return answers
 
 
@@ -261,9 +263,15 @@ def check_links(answers: dict[str, tuple[str, dict]], base: str) -> None:
     assert "base_url" not in text
     text, data = answers["draw_read_board"]
     assert data["url"] == link
-    assert set(data) == {"board", "images", "summary", "url"}
+    assert set(data) == {"board", "images", "summary", "tab", "tabs", "url"}
     assert set(data["board"]) == {"format", "name", "elements"}  # the board format has no url
-    assert f"\n\nThe board in the browser: {link}\n\nBoard as manypens-board/v1:\n" in text
+    one_tab = 'The board has one tab: "Page 1" (id main).'
+    where = f"The board in the browser: {link}"
+    assert f"\n\n{one_tab}\n{where}\n\nBoard as manypens-board/v1:\n" in text
+    text, data = answers["draw_create_tab"]
+    tab = data["tab"]["id"]
+    assert data == {"tab": {"id": tab, "name": "Details"}, "url": f"{link}?tab={tab}"}
+    assert text.endswith(f"The tab in the browser: {link}?tab={tab}"), text
     for tool, answer in answers.items():
         assert "base_url" not in answer[0], tool
 
@@ -324,8 +332,14 @@ def check_no_links(answers: dict[str, tuple[str, dict]]) -> None:
         "list of boards of the workspace."
     ), text
     text, data = answers["draw_read_board"]
-    assert set(data) == {"board", "images", "summary"}
-    assert f"\n\nThere is no link to the board: {NO_LINK}." in text
+    assert set(data) == {"board", "images", "summary", "tab", "tabs"}
+    assert f'one tab: "Page 1" (id main).\nThere is no link to the board: {NO_LINK}.' in text
+    text, data = answers["draw_create_tab"]
+    assert set(data) == {"tab"}
+    assert text.endswith(
+        f'There is no link to the board: {NO_LINK}. People find it by its name "Roadmap" in the '
+        "list of boards of the workspace."
+    ), text
 
 
 # --- With a base URL ---------------------------------------------------------------------------
@@ -490,6 +504,7 @@ def test_the_descriptions_name_the_address_and_when_it_is_there() -> None:
         "draw_create_elements": "hints, url}",
         "draw_update_elements": "(only if there are any), url}",
         "draw_create_mermaid": "box, hints, url}",
+        "draw_create_tab": "{tab: {id, name}, url}",
     }
     assert set(shapes) == set(LINKED_TOOLS)
     for name, shape in shapes.items():

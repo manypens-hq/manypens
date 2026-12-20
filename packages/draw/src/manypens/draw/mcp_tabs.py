@@ -74,17 +74,21 @@ async def list_tabs(tools: "BoardTools", ctx: Context, board_id: str) -> CallToo
 
 
 async def create(tools: "BoardTools", ctx: Context, board_id: str, name: str) -> CallToolResult:
+    from .mcp_tools import NO_LINK  # mcp_tools imports this module
+
     async def work(key, board):
         tab = await tools.hub.change(
             board[0], _tab_change(lambda doc: tabs.create(doc, name)), tools.storing
         )
         tools.presence(key, board, None)
         url = tools.link(board[0], tab.id)
-        text = f'Tab "{tab.name}" (id {tab.id}) created after the last tab of "{board[1]}".'
+        text = f'Tab "{tab.name}" (id {tab.id}) created after the last tab of "{board[1]}". '
         data = {"tab": tab.json()}
         if url:
             data["url"] = url
-            text += f" Address of the tab: {url}"
+            text += f"The tab in the browser: {url}"
+        else:
+            text += NO_LINK.format(what="the board", name=board[1])
         return tool_result(text, data), [tab.id]
 
     return await tools.run(ctx, CREATE, Action.EDIT_CONTENT, board_id, work)
@@ -121,6 +125,8 @@ async def delete(tools: "BoardTools", ctx: Context, board_id: str, tab_id: str) 
 
 def add_tools(server, tools: "BoardTools", board_id_type) -> None:
     """The tab tools on `server`, with the board_id argument of the other board tools."""
+    from .mcp_tools import TELL_LINK, URL_FIELD  # mcp_tools imports this module
+
     tab_id_type = Annotated[
         str,
         Field(description="ID of the tab (main or a UUID, as draw_list_tabs returns it)."),
@@ -150,9 +156,11 @@ def add_tools(server, tools: "BoardTools", board_id_type) -> None:
         name=CREATE,
         description="Create an empty tab after the last tab of a board, as one change that "
         "everyone viewing the board sees at once. Returns as text and as structured content "
-        "{tab: {id, name}, url}; url opens the board at the new tab, there only if the server has "
-        f"a base_url set. A board has at most {tabs.max_tabs()} tabs. Needs an access key with "
-        "the editor role.",
+        "{tab: {id, name}, url}; url opens the board at the new tab. "
+        + URL_FIELD
+        + f" A board has at most {tabs.max_tabs()} tabs. "
+        + TELL_LINK
+        + " Needs an access key with the editor role.",
         annotations=ToolAnnotations(
             read_only_hint=False, destructive_hint=False, idempotent_hint=False
         ),

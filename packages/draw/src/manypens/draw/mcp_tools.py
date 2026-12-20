@@ -82,8 +82,8 @@ ManyPens lays out (draw_create_mermaid). Boards cannot be deleted here.
 When you have created, copied, or renamed a board, or drawn or changed elements, give the person the
 link to the board once at the end of the change, not after every call: url from the last answer that
 has one (draw_create_board, draw_copy_board, draw_rename_board, draw_move_board, draw_list_boards,
-draw_read_board, draw_create_elements, draw_update_elements, draw_create_mermaid; draw_render_png
-and draw_delete_elements return none).
+draw_read_board, draw_create_elements, draw_update_elements, draw_create_mermaid, draw_create_tab;
+draw_render_png and draw_delete_elements return none).
 When the person asks where a board is, take its url from draw_list_boards. Only if none of these
 answers had a url, the server has no base_url set: then give the name of the board.
 A board's url is for members of the workspace. A read link, for people without an account, comes
