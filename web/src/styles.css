@@ -256,6 +256,15 @@ main { flex: 1; display: flex; justify-content: center; align-items: flex-start;
 :root[data-theme="dark"] .side-entry[aria-current="page"] { background: var(--chip); }
 .side-entry[aria-current="page"] .icon { opacity: 0.95; }
 .side-entry:focus-visible { outline-offset: -2px; }
+/* The search: an entry of its own above the navigation, a button that looks like the links, with its shortcut */
+button.side-entry { width: 100%; border: 0; background: transparent; box-shadow: none; text-align: left; font: inherit;
+  font-size: 14px; color: var(--text); cursor: pointer; }
+button.side-entry:hover:not(:disabled) { background: var(--island-hover); border: 0; }
+.side-search { flex: none; margin: -6px 0 -10px; }
+.side-keys { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 11.5px;
+  color: var(--text-3); background: transparent; }
+.sidebar.rail .side-keys { display: none; }
+@media (pointer: coarse) { .side-keys { display: none; } }
 /* What waits for the person: a plain number after a small coral dot, never a filled badge */
 .side-count { flex: none; display: inline-flex; align-items: center; gap: 6px; padding-right: 4px; font-size: 13px; font-weight: 500;
   font-variant-numeric: tabular-nums; }
@@ -650,6 +659,34 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; font-family: var
 /* The step of a confirmation that cannot be undone: filled red */
 button.destructive { background: var(--danger); border-color: var(--danger); color: var(--on-danger); box-shadow: none; }
 button.destructive:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); filter: brightness(0.92); }
+
+/* The search of the workspace (search.tsx): the field, then the hits grouped by pen; below 720 px it fills the screen */
+.modal.search-dialog { width: 600px; align-self: flex-start; margin-top: 10vh; max-height: calc(100% - 20vh); }
+.search-dialog .modal-body { flex: 1 1 auto; gap: 8px; }
+.search-field { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); }
+.search-field:focus-within { border-color: var(--accent); }
+.search-field .icon { flex: none; opacity: 0.6; }
+.search-field input { flex: 1; min-width: 0; height: 40px; border: 0; padding: 0; background: transparent; box-shadow: none;
+  font-size: 15px; outline: none; }
+.search-field input::-webkit-search-cancel-button { display: none; }
+.search-state { margin: 0; min-height: 1.4em; font-size: 13px; color: var(--text-3); }
+.search-results { display: flex; flex-direction: column; gap: 14px; }
+.search-results:empty { display: none; }
+.search-group { display: flex; flex-direction: column; gap: 2px; }
+.search-group-title { padding: 0 8px 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.search-hit { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 8px; border-radius: 9px; cursor: pointer; }
+.search-hit[aria-selected="true"] { background: var(--island-hover); box-shadow: 0 0 0 1px var(--line); }
+.search-hit-kind { grid-row: span 3; align-self: start; padding: 1px 6px; border-radius: 6px; background: var(--surface-3);
+  font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+.search-hit-title { min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.search-hit-context { min-width: 0; font-size: 12.5px; color: var(--text-3); overflow-wrap: anywhere; }
+.search-hit-excerpt { min-width: 0; font-size: 13px; color: var(--text-2); line-height: 1.4; overflow-wrap: anywhere; }
+@media (max-width: 719px) {
+  .modal-backdrop:has(.search-dialog) { padding: 0; }
+  .modal.search-dialog { width: 100%; height: 100%; max-height: none; margin: 0; border-radius: 0; }
+}
+@media (pointer: coarse) { .search-hit { min-height: 44px; } .search-field input { min-height: 44px; } }
 
 /* The menu of a "···" button */
 .action-menu { position: relative; display: inline-flex; }

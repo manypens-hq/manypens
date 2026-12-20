@@ -61,8 +61,8 @@ its part of the answers of the platform (`Content`), MCP instructions, and `mcp(
 its MCP tools with `server.tool(...)` (and MCP prompts with `server.prompt(...)`, if it has any)
 and returns the frame of its MCP tools. Optional: `models` (its tables on
 `Base`), `migrations` (a directory with its own chain of Alembic revisions), `interface` (its web
-interface), `exempt` (paths whose GET requests do not count toward the rate limit), and
-`event_types` (its events).
+interface), `exempt` (paths whose GET requests do not count toward the rate limit),
+`event_types` (its events), and `search` (its search source, described under Search below).
 
 Each revision of `migrations` has an `upgrade()` and a `downgrade()`. So that `manypens migrate
 --to` can take the chain back ([Operations](operations.md)), a
@@ -209,6 +209,13 @@ the page keeps the sidebar on its left in the form every page has: from 1280 px 
 page (it is `null` everywhere else). The shell has no top bar any more: `head` in the layout is still accepted and `context.head` is still there, but it is
 always `null`, so a tool that put its controls into that slot shows them on its own page instead.
 
+The shell routes by the path of the address alone. A page that takes a value from the query of
+the address reads it with `useQueryParam(name)` of `@manypens/shell`: it returns `{value, at}`,
+the value (null without it) and the number of navigations since the page opened, and follows every
+navigation of the shell (also one to the same path with another query) and the way back and
+forward of the browser. ManyPens Draw opens a board at an element this way
+(`/draw/b/<id>?element=<id>`, a hit of the search).
+
 ## Providers
 
 **Authentication** (`AuthProvider`): `name` and `routers()`. Its routes are added after those of
@@ -290,6 +297,63 @@ class Webhooks(EventSink):
         queue.put(event.as_json())  # {"id", "name", "version", "at", "data"}
 ```
 
+## Search
+
+The platform has one search for every tool: people search the current workspace in the web
+interface (the entry Search in the sidebar, Ctrl+K or ⌘K, and `/` where nothing is typed; GET
+`/api/workspaces/<id>/search?q=…&app=…&kind=…&limit=…`), agents with the MCP tool `search`
+([MCP](mcp.md)). The index lives in the database of the platform (the tables `core_search_documents`,
+`core_search_scopes`, and `core_search_sources`; full text with FTS5 on SQLite and a GIN index over a
+`tsvector` on PostgreSQL); a tool feeds it through a search source and its own events, and needs
+no change of the platform for it.
+
+A tool becomes searchable with `Tool.search`, an instance of `SearchSource`
+(`manypens.extensions`):
+
+- `version`: a whole number. When a source changes what it puts into its documents, it raises the
+  number; the platform then rebuilds the index of the tool at the next start and at `manypens
+  migrate`.
+- `kinds`: the kinds of its documents with their titles per language, English at least
+  (`{"note": {"en": "Note"}}`), in the order the web interface shows them; a language without a
+  title shows the English one.
+- `documents(db, workspace_id)`: every document of the tool in a workspace, for a rebuild.
+- `changed(db, event)`: what changes in the index after an event of the tool, read from the
+  database as it is now: `Changes(workspace_id, documents=[…], removed=[keys], groups=[groups])`
+  drops every document of the groups given (a board with its elements, a project with its missions
+  and tasks) and the documents with the keys in `removed`, then stores the documents given, each
+  in place of the one with its key. None if nothing changes.
+- `visible(db, viewer)`: the scopes of documents the `Viewer` may find, or None for every document
+  of the tool in the workspace (the default). A `Viewer` has `workspace_id`, `role`, and either
+  `account_id` (a member in the web interface) or `key_id` and `agent_id` (an access key, with the
+  agent it acts as, or None).
+
+A `Document` has a `key` unique in the tool, a `kind`, a `title`, the `text` to search (optional), a
+`context` shown under the title, not searched (such as the folder and the board of an element), a
+`group`, the `scopes` it is in (`("project:<id>",)`; none: every viewer of the workspace finds it),
+a `ref` for agents (JSON: the IDs an MCP tool of the tool takes), and the `path` of its page in the
+web interface (with the path of the tool, such as `/draw/b/<id>?element=<id>`). Titles and texts are
+searched without case and accents; every word of a query must begin a word of the title or the text.
+
+Events carry no text, so the index reads what changed from the database in `changed`. The index
+gets every event of the tool in a thread of its own, apart from the requests; an event that does
+not fit into its queue, or whose `changed` fails, leaves the workspace to be rebuilt once the
+queue is empty, and is logged. `manypens search rebuild [--workspace ID]` rebuilds everything at
+any time ([Operations](operations.md)).
+
+The two tools of the suite are the examples. ManyPens Draw (`manypens.draw.search`) indexes the
+names of the boards, the labels of shapes and arrows, and the text elements, one document per
+element, grouped by board, without scopes: every member and every key of the workspace finds every
+board. It reports `draw.board.content_changed` when the elements of a board change, at most once per
+board within 5 seconds and outside the request that changed them, and reads the board again on that
+event and on `draw.board.created`, `renamed`, `moved`, and `deleted`; a hit names the folder of its
+board, so a folder that gets another name or is deleted has the boards that were in it read again
+(`draw.folder.renamed`, `draw.folder.deleted`). In a rebuild, a board whose texts cannot be read is
+found by its name only. ManyPens Projects (`manypens.projects.search`) indexes projects, missions,
+tasks, and questions with their answers, grouped by project, each in the scopes of its project, its
+mission, and its task: members find everything, an agent with a manager access its whole project, an
+agent with a worker access the contexts released to it, and a key that acts as no agent nothing of
+Projects.
+
 ## Events
 
 Every event has a fixed name that starts with the name of its tool (`core.` for the platform), a
@@ -325,11 +389,15 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
 | `draw.board.created` | 1 | actor, workspace_id, board; optional: copied_from |
 | `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
 | `draw.board.deleted` | 1 | actor, workspace_id, board |
+| `draw.board.content_changed` | 1 | workspace_id, board |
 | `draw.board.moved` | 1 | actor, workspace_id, board, folder, folder_before |
 | `draw.folder.created` | 1 | actor, workspace_id, folder |
 | `draw.folder.renamed` | 1 | actor, workspace_id, folder, name_before |
 | `draw.folder.deleted` | 1 | actor, workspace_id, folder, boards |
 | `draw.image.uploaded` | 1 | actor, workspace_id, board_id, image |
+| `projects.project.created` | 1 | actor, workspace_id, project |
+| `projects.project.updated` | 1 | actor, workspace_id, project, changed |
+| `projects.project.deleted` | 1 | actor, workspace_id, project |
 | `projects.report.created` | 1 | actor, workspace_id, project, context, run_id, report_id, kind |
 | `projects.question.asked` | 1 | actor, workspace_id, project, context, run_id, question, options |
 | `projects.question.answered` | 1 | actor, workspace_id, project, context, question |
@@ -357,7 +425,9 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
   only for a copy it has `copied_from`, the ID of the board it was copied from (other boards do not
   have the field, it is not null); `draw.board.renamed` names the board with its new name and
   `name_before`, and is reported only when the name changed; `draw.board.deleted` names the board
-  with the name it had.
+  with the name it had. `draw.board.content_changed` says that the elements of a board changed (in
+  the editor, over MCP, or by an import into it); it is reported at most once per board within 5
+  seconds, after the first change, for every change in that time, so it names no actor.
 - `folder`: a folder of boards, `{id, name}`. `draw.board.moved` is reported when a board goes into
   another folder; `folder` is the folder it is in now and `folder_before` the one it was in, each
   null for no folder. `draw.folder.renamed` is reported only when the name changed.
@@ -370,7 +440,10 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
 - Projects: `project`, `context`, `question`, and `message` are `{id, name}` (a context is a
   mission or a task, named by its readable ID and its title); `kind` of a report is `start`, `progress`,
   `blocker`, `resume`, or `done`; `options` is the number of answers a question suggests;
-  `change` names what the main session changed in the plan, and `tasks` how many tasks moved.
+  `change` names what the main session or a person changed in the plan, and `tasks` how many
+  tasks moved; `changed` of `projects.project.updated` names what changed (`name`,
+  `description`), and the project has its new name; `projects.project.deleted` names the project
+  with the name it had.
   No event holds the text of a report, a question, an answer, or a message.
 
 The admin log keeps `core.account.reset_link_created`, `core.account.disabled`,

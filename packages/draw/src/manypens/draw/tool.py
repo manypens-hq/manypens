@@ -1,8 +1,8 @@
 """ManyPens Draw as a tool of the platform (manypens.core.registry).
 
 The entry point `tool.draw` of the group manypens.extensions (pyproject.toml) names `tool`. Loading
-it imports only the models (its tables); the rest of the whiteboard is imported when an application
-starts.
+it imports only the models (its tables) and its search source; the rest of the whiteboard is
+imported when an application starts or the search index reads a board.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from manypens.core.registry import Interface, Parts, Tool
 
 from . import models
 from .events import EVENT_TYPES
+from .search import DrawSearch
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -61,6 +62,7 @@ def start(app: FastAPI) -> Parts:
     from . import (
         boardio,
         boards,
+        contentevents,
         copying,
         folders,
         images,
@@ -76,6 +78,9 @@ def start(app: FastAPI) -> Parts:
     hub = realtime.Hub(app.state.sessionmaker)
     hub.agent_idle_s = app.state.settings.agent_idle_seconds
     app.state.hub = hub
+    # The event draw.board.content_changed, at most once per board within a few seconds
+    app.state.draw_changes = contentevents.ContentChanges(app)
+    hub.on_content_changed = app.state.draw_changes.changed
     return Parts(
         routers=(
             boards.router,
@@ -94,6 +99,8 @@ def start(app: FastAPI) -> Parts:
             APIRouter(lifespan=unused.running),
             # The queue of the board previews; their drawing runs in the workers above
             APIRouter(lifespan=previews.running),
+            # The changes of boards not reported yet are reported when the application stops
+            APIRouter(lifespan=contentevents.running),
         ),
         channels=(realtime.router,),
         events=hub,
@@ -115,4 +122,5 @@ tool = Tool(
     interface=INTERFACE,
     exempt=(IMAGES,),
     event_types=EVENT_TYPES,
+    search=DrawSearch(),
 )

@@ -49,7 +49,13 @@ from .bodies import (
     TASK_BODY_BYTES,
     json_body,
 )
-from .events import TASK_MOVED
+from .events import (
+    PLAN_CHANGED,
+    PROJECT_CREATED,
+    PROJECT_DELETED,
+    PROJECT_UPDATED,
+    TASK_MOVED,
+)
 from .models import (
     BRANCH_MAX,
     DONE,
@@ -213,6 +219,45 @@ def refuse_closed(mission: Mission | None) -> None:
 
 def _time(value: datetime | None) -> str | None:
     return None if value is None else value.isoformat()
+
+
+def _person(me: Account) -> dict[str, Any]:
+    return actor(ACTOR_ACCOUNT, me.id, me.name)
+
+
+def _project_event(
+    request: Request, event_type: Any, me: Account, project: Project, **more: Any
+) -> None:
+    """An event about a project that a person created, changed, or deleted (from the thread
+    pool, after the commit)."""
+    request.app.state.events.emitter("projects").emit(
+        event_type,
+        actor=_person(me),
+        workspace_id=str(project.workspace_id),
+        project=ref(project.id, project.name),
+        **more,
+    )
+
+
+def _plan_event(
+    request: Request,
+    me: Account,
+    project: Project,
+    change: str,
+    item: Mission | Task,
+    moved: int = 0,
+) -> None:
+    """The event projects.plan.changed for a change of the plan a person made in the dashboard
+    (from the thread pool, after the commit), as the main session reports its own."""
+    request.app.state.events.emitter("projects").emit(
+        PLAN_CHANGED,
+        actor=_person(me),
+        workspace_id=str(item.workspace_id),
+        project=ref(project.id, project.name),
+        change=change,
+        context=ref(item.id, f"{Context(item).ref} {item.title}"),
+        tasks=moved,
+    )
 
 
 def project_json(
@@ -520,7 +565,7 @@ def _waiting_for(db: DbSession, role: Role, workspace_id: uuid.UUID) -> dict[uui
 
 @router.post("/workspaces/{workspace_id}", status_code=201, dependencies=CSRF)
 def create_project(
-    workspace_id: uuid.UUID, body: NewProjectBody, db: Db, me: CurrentAccount
+    workspace_id: uuid.UUID, body: NewProjectBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     check_member(db, me, workspace_id, Action.EDIT_CONTENT)
     project = Project(
@@ -532,6 +577,7 @@ def create_project(
     db.add(project)
     db.commit()
     db.refresh(project)
+    _project_event(request, PROJECT_CREATED, me, project)
     return project_json(project)
 
 
@@ -565,7 +611,7 @@ def get_project(project_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
 
 @router.patch("/{project_id:uuid}", dependencies=CSRF)
 def change_project(
-    project_id: uuid.UUID, body: ProjectEditBody, db: Db, me: CurrentAccount
+    project_id: uuid.UUID, body: ProjectEditBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
     name = None if body.name is None else texts.line(body.name, PROJECT_NAME_MAX)
@@ -573,16 +619,23 @@ def change_project(
         None if body.description is None else texts.block(body.description, PROJECT_DESCRIPTION_MAX)
     )
     project = locked_project(db, project)
-    if name is not None:
+    changed = []
+    if name is not None and name != project.name:
         project.name = name
-    if description is not None:
+        changed.append("name")
+    if description is not None and description != project.description:
         project.description = description
+        changed.append("description")
     db.commit()
+    if changed:
+        _project_event(request, PROJECT_UPDATED, me, project, changed=changed)
     return project_json(project, _task_counts(db, Task.project_id, [project.id]))
 
 
 @router.delete("/{project_id:uuid}", dependencies=CSRF)
-def delete_project(project_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, bool]:
+def delete_project(
+    project_id: uuid.UUID, request: Request, db: Db, me: CurrentAccount
+) -> dict[str, bool]:
     """Delete a project with its missions, tasks, and accesses (owners only). Their numbers stay
     taken. The history of the tasks that moved to another project stays: the runs of the accesses
     of the project end and stay with what they reported, asked, and picked up about those tasks,
@@ -591,11 +644,13 @@ def delete_project(project_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[st
     project, _ = find_project(db, me, project_id, Action.DELETE_CONTENT)
     project = locked_project(db, project)
     workspace_id = project.workspace_id
+    gone = Project(id=project.id, workspace_id=workspace_id, name=project.name)
     access.end_runs_of_project(db, project.id, utcnow())
     db.delete(project)
     db.flush()
     access.drop_empty_runs(db, workspace_id)
     db.commit()
+    _project_event(request, PROJECT_DELETED, me, gone)
     return {"ok": True}
 
 
@@ -644,7 +699,7 @@ def list_tasks(
 
 @router.post("/{project_id:uuid}/tasks", status_code=201, dependencies=CSRF)
 def create_task(
-    project_id: uuid.UUID, body: NewTaskBody, db: Db, me: CurrentAccount
+    project_id: uuid.UUID, body: NewTaskBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
     title = texts.line(body.title, TITLE_MAX)
@@ -668,6 +723,7 @@ def create_task(
     db.add(task)
     db.commit()
     db.refresh(task)
+    _plan_event(request, me, project, "task_created", task)
     return task_json(task, mission)
 
 
@@ -768,6 +824,12 @@ def change_task(
     ):
         task.updated_at = now
     db.commit()
+    if linked or (task.mission_id, task.title, task.description, task.worker_notes) != before[:4]:
+        _plan_event(request, me, project, "task_changed", task)
+    if task.state != before[4]:
+        _plan_event(
+            request, me, project, "task_closed" if task.state == DONE else "task_reopened", task
+        )
     if linked:
         # A new branch or pull request is an entry of the inbox of the project.
         bell_of(request.app).ring(task.project_id)
@@ -778,7 +840,7 @@ def change_task(
 
 @router.post("/{project_id:uuid}/assignment", dependencies=CSRF)
 def assign_tasks(
-    project_id: uuid.UUID, body: AssignmentBody, db: Db, me: CurrentAccount
+    project_id: uuid.UUID, body: AssignmentBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     """Move tasks of the project into a mission of the project, or out of their mission (null).
     All of them or none: a task of another project is not found (404)."""
@@ -791,15 +853,27 @@ def assign_tasks(
     moved = {task.mission_id for task in tasks if task.mission_id != target}
     if moved:
         refuse_closed(mission)
+    # How many tasks leave each mission
+    left: dict[uuid.UUID, int] = {}
+    count = 0
     for task in tasks:
         if task.mission_id != target:
+            if task.mission_id is not None:
+                left[task.mission_id] = left.get(task.mission_id, 0) + 1
             task.mission_id = target
             task.updated_at = now
+            count += 1
     # The missions the tasks left, and the one they joined (an empty mission that gets done tasks
     # only), may be done now: that ends their releases.
     if moved:
         access.end_done_missions(db, [*moved, target], now)
     db.commit()
+    if mission is not None and count:
+        _plan_event(request, me, project, "task_assigned", mission, count)
+    elif mission is None:
+        for mission_id, number in left.items():
+            if (former := db.get(Mission, mission_id)) is not None:
+                _plan_event(request, me, project, "task_removed", former, number)
     return {"tasks": _tasks_json(db, tasks)}
 
 
@@ -858,7 +932,7 @@ def _tasks_of_project(db: DbSession, project: Project, ids: Sequence[uuid.UUID])
 
 @router.post("/{project_id:uuid}/missions", status_code=201, dependencies=CSRF)
 def create_mission(
-    project_id: uuid.UUID, body: NewMissionBody, db: Db, me: CurrentAccount
+    project_id: uuid.UUID, body: NewMissionBody, request: Request, db: Db, me: CurrentAccount
 ) -> dict[str, Any]:
     """A new mission of the project, with the tasks of `taskIds` moved into it."""
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
@@ -886,6 +960,7 @@ def create_mission(
     access.end_done_missions(db, left, now)
     db.commit()
     db.refresh(mission)
+    _plan_event(request, me, project, "mission_created", mission, len(tasks))
     return mission_json(mission, _task_counts(db, Task.mission_id, [mission.id]))
 
 
@@ -949,6 +1024,7 @@ def change_mission(
     if found is None:
         raise error(404, "not_found")
     mission = found
+    before = (mission.title, mission.goal, mission.worker_notes, mission.state)
     if title is not None:
         mission.title = title
     if goal is not None:
@@ -966,6 +1042,11 @@ def change_mission(
             access.end_closed_mission(db, mission, now)
     linked = links.apply(db, mission, me, utcnow())
     db.commit()
+    if linked or (mission.title, mission.goal, mission.worker_notes) != before[:3]:
+        _plan_event(request, me, project, "mission_changed", mission)
+    if mission.state != before[3]:
+        change = "mission_closed" if mission.state == DONE else "mission_reopened"
+        _plan_event(request, me, project, change, mission)
     if linked:
         bell_of(request.app).ring(mission.project_id)
     state_by = db.get(Account, mission.state_by) if mission.state_by else None

@@ -14,6 +14,7 @@ from manypens.extensions import Interface, Parts, Tool
 
 from . import models
 from .events import EVENT_TYPES
+from .search import ProjectsSearch
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -73,4 +74,5 @@ tool = Tool(
     migrations="migrations",
     interface=INTERFACE,
     event_types=EVENT_TYPES,
+    search=ProjectsSearch(),
 )

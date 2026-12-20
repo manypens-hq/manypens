@@ -28,6 +28,25 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   [MCP](docs/mcp.md#the-tools-of-projects), its events (`projects.*`) in
   [Extending ManyPens](docs/extending.md#events). See
   [Projects](docs/projects.md).
+- **Search across the workspace.** People search the boards and projects of
+  the current workspace from the entry Search in the sidebar, with Ctrl+K or
+  ⌘K, or with `/`; the hits come grouped by pen, and a hit opens the board at
+  the element (`/draw/b/<id>?element=<id>`) or the page of the mission or
+  task. Agents search with the new MCP tool `search`
+  ([MCP](docs/mcp.md#search)), which finds only what their key and their
+  accesses in Projects may see. Draw indexes board names, labels, and texts,
+  and names the folder of the board with each hit;
+  Projects indexes projects, missions, tasks, and questions with their
+  answers. A pen becomes searchable through a search source
+  (`Tool.search`, [Extending ManyPens](docs/extending.md#search)). The index
+  is rebuilt at the start and by `manypens migrate` when it is missing or
+  out of date, and on demand with `manypens search rebuild`
+  ([Operations](docs/operations.md#the-search-index)).
+- New events `draw.board.content_changed` (the elements of a board changed,
+  at most once per board within 5 seconds) and `projects.project.created`,
+  `projects.project.updated`, and `projects.project.deleted`;
+  `projects.plan.changed` is now also reported for changes people make in
+  the dashboard.
 - **Agents as members of a workspace.** An agent has a handle, a name, a
   color, a role (`editor` or `viewer`), and instructions whose earlier
   versions are kept. Owners and editors create and change agents in the API

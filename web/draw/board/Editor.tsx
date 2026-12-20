@@ -95,6 +95,8 @@ const HANDLE = 8;
 const ROTATE_OFFSET = 24; // screen pixels above the top edge
 const DEFAULT_SIZE = { width: 120, height: 80 };
 const MAX_IMAGE_SIDE = 600;
+// Room around an element opened from the search, on the screen (px)
+const FOCUS_PAD = 160;
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp";
 
 type Editing = { id: string | null; kind: "text" | "label"; x: number; y: number; value: string };
@@ -230,6 +232,9 @@ export function Editor(props: {
   side?: (short: boolean) => ReactNode;
   /** Opens the sidebar of the shell as a drawer: a button at the start of the head (narrow windows). */
   openSidebar?: (() => void) | null;
+  /** An element to select and center once the board is there (a hit of the search opens the board at it), with the
+   * number of the navigation that asked for it: the same element asked for again is centered again. */
+  focus?: { element: string | null; at: number };
 }) {
   const { boardId, boardName, canEdit } = props;
   const accessLostRef = useRef(props.onAccessLost);
@@ -406,7 +411,7 @@ export function Editor(props: {
   // Other participants with name and pointer; the own pointer goes out through awarenessRef
   const [peers, setPeers] = useState<Peer[]>([]);
   const awarenessRef = useRef<WebsocketProvider["awareness"] | null>(null);
-  const [, setVersion] = useState(0);
+  const [version, setVersion] = useState(0);
   // The tool the board rests on: on a device whose primary pointer is a finger, a drag on the canvas should move the
   // view, not the element under the finger, so an editor starts with the hand there; with a mouse it starts with
   // selection. Viewers keep selection, which already moves the view for them.
@@ -1915,6 +1920,23 @@ export function Editor(props: {
     return insets;
   };
   const fitContent = () => setView(fitView(unionBox(elsRef.current), size.width, size.height, 40, freeInsets()));
+
+  // The element of the address (props.focus): selected and in the middle of the view, at most at 100 %, once the board
+  // is synchronized and holds it; for viewers too, whose selection only shows it. A missing element (deleted since) is
+  // left alone.
+  const focusedRef = useRef<string | null>(null);
+  const focusElement = props.focus?.element ?? null;
+  const focusAt = props.focus?.at ?? 0;
+  useEffect(() => {
+    if (!focusElement || !synced) return;
+    const asked = `${focusAt}:${focusElement}`;
+    if (focusedRef.current === asked) return;
+    const el = elsRef.current.find((e) => e.id === focusElement);
+    if (!el) return;
+    focusedRef.current = asked;
+    setSelected([el.id]);
+    setView(fitView(elementBox(el), size.width, size.height, FOCUS_PAD, freeInsets()));
+  }, [focusElement, focusAt, synced, version, size]);
 
   // --- Rendering --------------------------------------------------------------------------------------------
 

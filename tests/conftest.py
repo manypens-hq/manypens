@@ -233,6 +233,7 @@ SERIAL_MODULES = {
     "test_mcp_read_queue.py",     # read jobs of 0.3 to 0.6 s wait in turn; a refusal comes at once
     "test_serve_forwarded_headers.py",  # starts `manypens serve` twice and waits up to 30 s for it
     "test_second_tool.py",        # starts `manypens serve` with a second tool and waits up to 30 s for it
+    "test_search_index.py",       # two changes of a board within 3 s make one event; runs `manypens search`
     "test_core_without_draw.py",  # builds and installs a wheel, starts `manypens serve`, waits up to 30 s
     "test_stand_in_providers.py",  # starts its own instance with the stand-in providers, waits up to 30 s
     "test_board_quota.py",        # a second creation waits for the lock (> 1.5 s held), twelve at once
@@ -334,6 +335,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_package_dependencies.py",
         "test_ended_session.py",
         "test_events.py",
+        "test_search_index.py",
         "test_workspace_rename.py",
         "test_agents.py",
         "test_install_instructions.py",
@@ -498,6 +500,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "test_worker_shutdown.py",
         "test_ws_fragments.py",
         "projects/test_access.py",
+        "projects/test_search.py",
         "projects/test_closing.py",
         "projects/test_earlier_installation.py",
         "projects/test_pickup.py",
@@ -675,6 +678,7 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_layout.py",
         "e2e/test_oauth_consent_page.py",
         "e2e/test_sidebar.py",
+        "e2e/test_search_field.py",
     }),
 )
 
@@ -972,6 +976,11 @@ def clean_db(test_db_url: str) -> str:
             conn.execute("PRAGMA foreign_keys = OFF")  # every table is emptied, the order does not matter
             tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
                                                  "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%alembic_version'")]
+            # A full-text table (FTS5, the search) and the tables it keeps for itself are emptied by the triggers of
+            # the table whose content it indexes, not directly: that would break its format.
+            virtual = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
+                                                  "AND sql LIKE 'CREATE VIRTUAL TABLE%'")]
+            tables = [t for t in tables if not any(t == v or t.startswith(f"{v}_") for v in virtual)]
             conn.execute("BEGIN IMMEDIATE")
             for table in tables:
                 conn.execute(f'DELETE FROM "{table}"')

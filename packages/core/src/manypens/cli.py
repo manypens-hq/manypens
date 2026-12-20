@@ -1,5 +1,5 @@
 """The command `manypens`: set up a data directory (init), migrate its database (migrate), start the
-server (serve).
+server (serve), rebuild the search index (search rebuild).
 
 Settings come from the options, the environment (MP_*), manypens.toml in the data directory, and the
 defaults, in this order (manypens.core.config).
@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from . import __version__
 from .core import images, private, registry, wsframes
@@ -254,6 +254,8 @@ def cmd_init(args: argparse.Namespace) -> int:
     if note := database_url_note(path):
         print(f"NOTE: {note}", file=sys.stderr)
     migrate_database(settings, print)
+    # The search index as well, so that a following `manypens migrate` finds nothing to do
+    rebuild_search(settings, print, only_outdated=True)
     serve = "manypens serve" + (
         f" --data-dir {shlex.quote(str(data_dir))}" if args.data_dir else ""
     )
@@ -354,6 +356,69 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     if args.to is not None:
         return migrate_to(settings, args)
     migrate_database(settings, print)
+    rebuild_search(settings, print, only_outdated=True)
+    return 0
+
+
+def rebuild_search(
+    settings: Settings,
+    say,
+    *,
+    only_outdated: bool = False,
+    workspace: str | None = None,
+) -> dict[str, int]:
+    """Rebuild the shared search index (manypens.core.search) of the tools with a search source:
+    of every tool, or only of those whose index was built with another version of their source
+    (or not at all); in one workspace (its ID) or in every workspace. Says what it rebuilt."""
+    import uuid
+
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import NullPool
+
+    from .core import search
+    from .core.db import make_engine
+    from .core.models import Workspace
+
+    sources = search.sources_of(registry.installed())
+    engine = make_engine(settings.database_url, poolclass=NullPool)
+    try:
+        with sessionmaker(engine)() as db:
+            workspace_id = None
+            if workspace is not None:
+                try:
+                    workspace_id = uuid.UUID(workspace)
+                except ValueError:
+                    raise ConfigError(f"{workspace} is not the ID of a workspace") from None
+                if db.get(Workspace, workspace_id) is None:
+                    raise ConfigError(f"There is no workspace {workspace}")
+            return search.rebuild_all(
+                db, sources, only_outdated=only_outdated, workspace_id=workspace_id, say=say
+            )
+    except (IntegrityError, OperationalError) as exc:
+        if isinstance(exc, IntegrityError) or _conflict(exc):
+            # The running server changed the same entries meanwhile
+            raise ConfigError(
+                "The search index changed while it was rebuilt (by the running server): run the "
+                "command again"
+            ) from None
+        raise ConfigError(unreachable(settings, exc)) from None
+    finally:
+        engine.dispose()
+
+
+def _conflict(exc: OperationalError) -> bool:
+    """Whether the database refused a statement because another connection held what it needed
+    (a deadlock on PostgreSQL, a lock that did not end in time on SQLite), not because it could not
+    be reached."""
+    sqlstate = getattr(exc.orig, "sqlstate", None)
+    return sqlstate in ("40P01", "40001", "55P03") or "database is locked" in str(exc.orig)
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    settings = load_settings(data_dir=data_dir_option(args.data_dir))
+    rebuilt = rebuild_search(settings, print, workspace=args.workspace)
+    if not rebuilt:
+        print("No tool can be searched: nothing to rebuild")
     return 0
 
 
@@ -884,6 +949,24 @@ def parser() -> argparse.ArgumentParser:
         help="go back even if that deletes data that the earlier revision cannot keep",
     )
     migrate.set_defaults(func=cmd_migrate)
+
+    search = commands.add_parser(
+        "search",
+        help="rebuild the search index",
+        description="Rebuilds the search index of the workspaces from what the tools hold "
+        "(`manypens search rebuild`), for example after the server lost changes. The server keeps "
+        "the index current by itself; a running server may stay up meanwhile.",
+    )
+    search_commands = search.add_subparsers(dest="action", required=True)
+    rebuild = search_commands.add_parser(
+        "rebuild",
+        parents=[data_dir],
+        help="rebuild the search index of every workspace, or of one",
+        description="Rebuilds the search index of every tool that can be searched, in every "
+        "workspace or in the one given.",
+    )
+    rebuild.add_argument("--workspace", metavar="ID", help="only this workspace (its ID)")
+    rebuild.set_defaults(func=cmd_search)
     return p
 
 

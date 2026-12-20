@@ -1,4 +1,4 @@
-"""Computing work of the MCP tools in separate processes.
+"""Computing work of the MCP tools (and of the search of the boards) in separate processes.
 
 Checking elements (the schema for every element), the short description, and above all the PNG
 (Rough.js in pure Python, resvg) take seconds for large boards. In the process of the application
@@ -79,6 +79,15 @@ class Busy(Exception):
 
 class TimedOut(Exception):
     """A job ran longer than JOB_TIMEOUT_S; it was stopped together with its worker process."""
+
+
+class WorkersEnded(Exception):
+    """The workers of the application have ended (`wait`)."""
+
+
+class UnreadableBoard(Exception):
+    """The stored state of a board could not be put together or checked (texts_job): the board
+    itself is at fault, not the workers."""
 
 
 def _watch_parent(parent: int) -> None:
@@ -373,11 +382,29 @@ def _stop(pool: ProcessPoolExecutor, *, wait: bool = False) -> None:
 # Board previews (manypens.draw.previews) have a worker process of their own with a shorter time
 # limit, so that they never take the workers or the PNG slots of agents.
 PREVIEW_TIME_LIMIT_S = 30.0
+# The search index (manypens.draw.search) reads the texts of a board in a worker process of its own,
+# so that it never takes the workers of agents.
 _workers = {
     "read": _Workers("read", READ_WORKERS),
     "render": _Workers("render", 1),
     "preview": _Workers("preview", 1, "PREVIEW_TIME_LIMIT_S"),
+    "search": _Workers("search", 1),
 }
+
+
+# The applications of this process whose workers run (`running`), and whether one has ended. The
+# search index of the platform closes after the workers (FastAPI ends the lifespans of the routers
+# of a tool before that of the application) and still reads the boards changed last then: in its
+# own thread (`wait`), instead of starting new workers in a process that is ending. A process
+# without an application (the command line) uses the workers.
+_apps = {"running": 0, "ended": False}
+_apps_lock = threading.Lock()
+
+
+def _ended() -> bool:
+    """Whether the workers of the applications of this process have ended, and none runs."""
+    with _apps_lock:
+        return _apps["ended"] and _apps["running"] == 0
 
 
 @asynccontextmanager
@@ -385,9 +412,14 @@ async def running(_app):
     """The lifespan of the worker processes in an application: they start with the first job and end
     with the application. Ended there and not only at the exit of the process: a server stopped with
     SIGTERM (uvicorn ends with that signal again after its shutdown) runs no atexit function."""
+    with _apps_lock:
+        _apps["running"] += 1
     try:
         yield
     finally:
+        with _apps_lock:
+            _apps["running"] -= 1
+            _apps["ended"] = True
         for workers in _workers.values():
             await asyncio.to_thread(workers.shutdown, True)
 
@@ -584,6 +616,44 @@ def read_job(state: list[bytes], name: str) -> tuple[list[dict], str, str]:
         {"format": file_format(elements), "name": name, "elements": elements}, ensure_ascii=False
     )
     return elements, summary.describe(name, elements), board
+
+
+def wait(fn, *args, kind: str, after_end: bool = True):
+    """Run fn(*args) in the worker process `kind` and wait for its result, from a thread that is
+    not the event loop (the thread of the search index). Once the workers of the application have
+    ended, and for a job their end cancelled or stopped, fn runs in the calling thread (the event
+    loop serves nobody any more then), or, without `after_end`, WorkersEnded."""
+
+    def ended():
+        if not after_end:
+            raise WorkersEnded(kind)
+        return fn(*args)
+
+    if _ended():
+        return ended()
+    try:
+        return _workers[kind].submit(fn, args).result()
+    except (CancelledError, BrokenProcessPool):
+        if not _ended():
+            raise
+        return ended()
+
+
+def texts_job(state: list[bytes]) -> list[dict]:
+    """The valid elements of the board that can carry a text (text elements, shapes and arrows),
+    with only what the search keeps of them. UnreadableBoard if the state cannot be read."""
+    from .boardio import clean_raw
+
+    try:
+        elements, _ = clean_raw(_raw(state))
+    except Exception as exc:
+        raise UnreadableBoard(f"{type(exc).__name__}: {exc}") from None
+    keep = ("id", "type", "x", "y", "text", "label")
+    return [
+        {k: el[k] for k in keep if k in el}
+        for el in elements
+        if el.get("type") in ("text", "rectangle", "ellipse", "diamond", "arrow")
+    ]
 
 
 def export_job(state: list[bytes]) -> tuple[list[dict], int]:

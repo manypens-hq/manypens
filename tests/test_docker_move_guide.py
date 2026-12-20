@@ -150,6 +150,8 @@ def test_the_messages_the_guide_quotes_are_those_of_manypens_init(
     for name in [n for n in os.environ if n.startswith("MP_")]:
         monkeypatch.delenv(name)
     monkeypatch.setattr(cli, "migrate_database", lambda settings, say: None)
+    # Without the migration there are no tables for the search index to fill
+    monkeypatch.setattr(cli, "rebuild_search", lambda settings, say, **options: {})
     monkeypatch.setattr(cli, "setup_done", lambda settings: True)
     assert cli.main(["init", "--data-dir", "data"]) == 0
     said = capsys.readouterr().out.splitlines()

@@ -13,6 +13,7 @@ import {
   SetupClosedPage,
   SetupPage,
 } from "./pages";
+import { LOCATION_EVENT } from "./location";
 import { ConnectedApps, ConsentPage, consentHandle, forgetConsentReturn, rememberConsent, takeConsentReturn } from "./oauth";
 import { AuthScene } from "./scene";
 import {
@@ -26,6 +27,7 @@ import {
   type WorkspaceEntry,
   type WorkspaceView,
 } from "./nav";
+import { SearchDialog, useSearchKeys } from "./search";
 import { Sidebar, useSidebarForm } from "./sidebar";
 import { TOOL_INTERFACE } from "./shared-modules";
 import {
@@ -44,6 +46,9 @@ import { WorkspacePage, workspacePageAt } from "./workspace";
 
 const AUTH_PAGES = ["login", "provider", "register", "forgot", "reset", "setup", "setup-closed"];
 
+/** The path of the page, and the way to another page. An address may carry a query (a hit of the search opens a board
+ * at an element: /draw/b/<id>?element=<id>): the path of the page is the part before it, and a page reads its query
+ * from the address, again after the event LOCATION_EVENT, which every navigation sends (also to the same path). */
 function usePath(): [string, (p: string, replace?: boolean) => void] {
   const [path, setPath] = useState(window.location.pathname);
   useEffect(() => {
@@ -52,11 +57,14 @@ function usePath(): [string, (p: string, replace?: boolean) => void] {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const nav = useCallback((p: string, replace = false) => {
-    if (p !== window.location.pathname) {
-      if (replace) window.history.replaceState(null, "", p);
-      else window.history.pushState(null, "", p);
+    const target = new URL(p, window.location.origin);
+    const address = target.pathname + target.search + target.hash;
+    if (address !== window.location.pathname + window.location.search + window.location.hash) {
+      if (replace) window.history.replaceState(null, "", address);
+      else window.history.pushState(null, "", address);
     }
-    setPath(p);
+    setPath(target.pathname);
+    window.dispatchEvent(new Event(LOCATION_EVENT));
   }, []);
   return [path, nav];
 }
@@ -313,6 +321,8 @@ export function App() {
   const form = useSidebarForm();
   const [rail, setRail] = useState(storedRail);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // The search of the workspace is open (search.tsx)
+  const [searching, setSearching] = useState(false);
   const [path, nav] = usePath();
   // Notice on the login page after a new password was set; it lasts only as long as the page is open.
   const [notice, setNotice] = useState<TextKey | null>(null);
@@ -651,6 +661,10 @@ export function App() {
   const auth = !!page && AUTH_PAGES.includes(page) && !session?.account;
   // The sidebar: on every page of an account, except one that fills the window without it (a read link)
   const sidebar = !!session?.account && !!route && (!layout.full || besideRail);
+  // Ctrl+K, ⌘K, and "/" open the search on every page with the sidebar, once a workspace is chosen
+  useSearchKeys(sidebar && !!workspace, () => setSearching(true));
+  // A change of the workspace or of the account closes it
+  useEffect(() => setSearching(false), [workspace, accountId]);
 
   return (
     <div className={sidebar ? `app with-sidebar${rail ? " rail" : ""}` : "app"} data-sidebar-form={sidebar ? form : undefined}>
@@ -695,10 +709,14 @@ export function App() {
           onRail={chooseRail}
           open={sidebarOpen}
           onOpen={setSidebarOpen}
+          onSearch={workspace ? () => setSearching(true) : null}
           onLogout={() => void logout()}
           logoutError={logoutError}
           onLogoutErrorClose={() => setLogoutError("")}
         />
+      )}
+      {searching && sidebar && workspace && (
+        <SearchDialog workspace={workspace} language={lang} nav={nav} onClose={() => setSearching(false)} />
       )}
       <main key={lang} id="main" className={layout.full ? "full" : auth ? "auth" : undefined}
         inert={sidebar && sidebarOpen && form !== "wide" ? true : undefined}>

@@ -57,6 +57,7 @@ if TYPE_CHECKING:
 
     from .mcp_server import Tools
     from .permissions import Role
+    from .search import SearchSource
 
 GROUP = "manypens.extensions"
 KIND = "tool"
@@ -306,7 +307,9 @@ class Tool:
       rate limit of the API (for example images that a page loads one by one);
     - `event_types`: the events it reports (manypens.core.events.EventType), each named with its
       name in front (`draw.board.created`); it reports them with the emitter of the events of the
-      application for its name (`app.state.events.emitter(name)`)."""
+      application for its name (`app.state.events.emitter(name)`);
+    - `search`: how its content is searched (manypens.core.search.SearchSource): the platform keeps
+      its documents in the shared search index, current from its events."""
 
     name: str
     tool_interface: int
@@ -317,6 +320,7 @@ class Tool:
     interface: Interface | None = None
     exempt: tuple[str, ...] = ()
     event_types: tuple[EventType, ...] = ()
+    search: SearchSource | None = None
 
 
 def _describe(entry: metadata.EntryPoint) -> str:
@@ -361,7 +365,43 @@ def _checked(entry: metadata.EntryPoint, found: object, name: str) -> Tool:
         except (re.error, TypeError) as exc:
             raise ExtensionError(f"{where}: {pattern!r} is no regular expression ({exc})") from None
     _check_events(where, name, found.event_types)
+    if found.search is not None:
+        _check_search(where, found.search)
     return found
+
+
+def _check_search(where: str, source: object) -> None:
+    """The search source of a tool: a SearchSource with a version and its kinds, each with an
+    English title."""
+    from .search import KIND, KIND_MAX, SearchSource
+
+    if not isinstance(source, SearchSource):
+        raise ExtensionError(
+            f"{where}: its search is a {type(source).__name__}, not a "
+            f"{SearchSource.__module__}.{SearchSource.__qualname__}"
+        )
+    if type(source.version) is not int or source.version < 1:
+        raise ExtensionError(
+            f"{where}: the version of its search source is not a whole number from 1 on: "
+            f"{source.version!r}"
+        )
+    kinds = source.kinds
+    if not isinstance(kinds, Mapping) or not kinds:
+        raise ExtensionError(f"{where}: its search source names no kinds of documents")
+    for kind, titles in kinds.items():
+        if not isinstance(kind, str) or not KIND.fullmatch(kind) or len(kind) > KIND_MAX:
+            raise ExtensionError(
+                f"{where}: {kind!r} cannot be a kind of documents of its search source (lower "
+                f"case letters, digits, and underscores, at most {KIND_MAX})"
+            )
+        if (
+            not isinstance(titles, Mapping)
+            or not isinstance(titles.get("en"), str)
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in titles.items())
+        ):
+            raise ExtensionError(
+                f"{where}: the kind {kind} of its search source has no title in English"
+            )
 
 
 def _check_events(where: str, name: str, event_types: object) -> None:
@@ -554,16 +594,18 @@ class _Registrar:
     prefix never begins another. An MCP tool with an argument `agent_token` is refused: the platform
     reserves it (AGENT_ARGUMENT)."""
 
-    def __init__(self, server: MCPServer, owner: str) -> None:
+    def __init__(self, server: MCPServer, owner: str, whole: bool = False) -> None:
         self.server = server
         self.owner = owner
+        # The platform may name an MCP tool by the name alone (`search`)
+        self.whole = whole
         self.names: set[str] = set()  # of its MCP tools
         self.prompts: set[str] = set()
 
     def _check(self, kind: str, name: Any, taken: set[str]) -> None:
         if (
             not isinstance(name, str)
-            or not name.startswith(f"{self.owner}_")
+            or not (name.startswith(f"{self.owner}_") or (self.whole and name == self.owner))
             or not MCP_NAME.fullmatch(name)
             or len(name) > MCP_NAME_MAX
         ):
@@ -778,18 +820,31 @@ class Registry:
     # --- MCP ---------------------------------------------------------------------------------
 
     def mcp_server(self, app: FastAPI) -> MCPServer:
-        """The MCP server with the MCP tools of the platform (the agents, manypens.core.agent_tools)
-        and of every tool: their instructions one after another, the platform first, and a frame
-        per tool that checks its calls and names their targets in the action log."""
-        from . import agent_tools, mcp_server
+        """The MCP server with the MCP tools of the platform (the agents, manypens.core.agent_tools;
+        the search, manypens.core.search_tools, once a tool is searchable) and of every tool: their
+        instructions one after another, the platform first, and a frame per tool that checks its
+        calls and names their targets in the action log."""
+        from . import agent_tools, mcp_server, search, search_tools
 
-        texts = [agent_tools.INSTRUCTIONS, *(p.instructions for p in self.parts if p.instructions)]
+        # The search comes with the first tool that is searchable: without one it would find nothing
+        sources = search.sources_of(self.tools)
+        texts = [
+            agent_tools.INSTRUCTIONS,
+            *([search_tools.INSTRUCTIONS] if sources else []),
+            *(p.instructions for p in self.parts if p.instructions),
+        ]
         frames: list[tuple[Tools, frozenset[str] | None]] = []
         server = mcp_server.new_server(app, frames, "\n\n".join(texts))
         # The MCP tools of the platform take the prefix agent_ (a reserved name, which no tool has);
         # their entries in the action log name the platform (core).
         registrar = _Registrar(server, agent_tools.PREFIX)
         frames.append((agent_tools.register(app, registrar), frozenset(registrar.names)))
+        if sources:
+            # The search of the platform: an MCP tool named `search` alone, which no MCP tool of a
+            # tool can take (theirs are `<tool>_...`)
+            registrar = _Registrar(server, search_tools.NAME, whole=True)
+            frame = search_tools.register(app, registrar, sources)
+            frames.append((frame, frozenset(registrar.names)))
         started: list[tuple[str, Any, frozenset[str]]] = []
         for tool, parts in zip(self.tools, self.parts, strict=True):
             if parts.mcp is None:

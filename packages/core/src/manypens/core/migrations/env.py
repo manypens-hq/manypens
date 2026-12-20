@@ -25,12 +25,18 @@ from manypens.core.db import Base, make_engine
 chain = migrate.chain_of(context.config)  # loads the tools, and with them their models
 tables = migrate.tables_of(chain)
 target_metadata = Base.metadata
+# Indexes that only the migrations make, on PostgreSQL (manypens.core.search)
+UNMODELED_INDEXES = frozenset({"ix_core_search_documents_terms"})
 
 
 def include_object(
     item: SchemaItem, name: str | None, type_: str, reflected: bool, compare_to: SchemaItem | None
 ) -> bool:
-    """Only the tables of this chain (with what belongs to them) take part in autogenerate."""
+    """Only the tables of this chain (with what belongs to them) take part in autogenerate. The
+    full-text index of the search depends on the database and is made by its migration alone
+    (core_0005): it is not part of the models."""
+    if type_ == "index" and name in UNMODELED_INDEXES:
+        return False
     return type_ != "table" or name in tables
 
 

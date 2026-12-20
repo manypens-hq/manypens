@@ -13,6 +13,10 @@ The providers of an application are chosen in the configuration and come from en
 their kind: `auth.<name>` (`AuthProvider`, signs people in with `sign_in`), `images.<name>`
 (`ImageStore`), `quota.<name>` (`QuotaPolicy`), `events.<name>` (`EventSink`).
 
+A tool becomes searchable in the shared search of a workspace with a `SearchSource` (`Tool.search`):
+it describes its content as `Document`s, answers its own events with the `Changes` of the index,
+and says which scopes a `Viewer` may find.
+
 For the routes of a tool: the session of the database (`Db`), the signed-in account
 (`require_account`, `CurrentAccount`), the check of the CSRF token (`require_csrf`), errors with a
 code (`error`), a larger limit for the body of a route that reads it itself (`allow_body`), and the
@@ -58,6 +62,7 @@ from .core.registry import (
     Parts,
     Tool,
 )
+from .core.search import Changes, Document, SearchSource, Viewer
 from .core.signin import AuthProvider, sign_in
 
 if TYPE_CHECKING:
@@ -116,11 +121,13 @@ __all__ = [
     "Agent",
     "AuthProvider",
     "Base",
+    "Changes",
     "Content",
     "CurrentAccount",
     "CurrentSession",
     "Db",
     "Denied",
+    "Document",
     "Emitter",
     "Event",
     "EventSink",
@@ -136,9 +143,11 @@ __all__ = [
     "Quota",
     "QuotaPolicy",
     "Role",
+    "SearchSource",
     "Tool",
     "Tools",
     "UTCDateTime",
+    "Viewer",
     "Workspace",
     "actor",
     "allow_body",

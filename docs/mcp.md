@@ -667,6 +667,40 @@ without tokens or passwords.
 Revokes the link at once and ends the views open through it. Returns `{id,
 closed}`, the number of connections that ended.
 
+## Search
+
+The tool `search` belongs to the platform and searches every tool that is searchable, in the
+workspace of the key: in ManyPens Draw the names of boards, the labels of shapes and arrows, and
+the text elements; in ManyPens Projects the projects, missions, tasks, and the questions of runs
+with their answers. Every key of the workspace may call it (the viewer role is enough); the
+instructions the server sends to every client tell agents to use it to find where something is
+before they read or change it.
+
+| Argument | What it is |
+|---|---|
+| `query` | 1 to 200 characters. Every word has to begin a word of the title or the text of a hit; case and accents do not matter, and a readable ID such as `T-42` is one word. |
+| `app` | Optional: only the hits of one tool (`draw`, `projects`, …). |
+| `kind` | Optional: only one kind of hits (Draw: `board`, `label`, `text`; Projects: `project`, `mission`, `task`, `question`). |
+| `limit` | Optional: the most hits, 1 to 50, 20 by default. |
+
+The answer lists the hits, the best first, grouped by tool, as text and as structured content
+`{query, hits: [{app, kind, title, excerpt, context, ref, url}]}`. `excerpt` is up to 200
+characters of the text around the first word that matched, `context` where the hit is (the folder
+and the board of an element, the folder of a board, the project of a task). `ref` holds the IDs the
+tools of the hit take: for Draw `board {id, name, folder}` (`folder` is `{id, name}`, or null for a
+board in no folder), and for a label or a text `element {id, type}`, `x`, and `y`; for Projects
+`project {id, name}`, `context` (`M-7`, `T-42`) for a mission, a task, or a question, `mission`
+for a task in a mission, and `question` (`Q-3`). `url` opens the hit in the browser (a board at
+the element, the page of a mission or a task) and is there only when the server has a `base_url`
+set, as with the [links to boards](#links-to-boards).
+
+A key finds only what it may see: every board of its workspace; in Projects nothing without an
+agent, and as an agent only what its accesses reach: the whole project with a manager access, the
+contexts released to it with a worker access (a mission with its tasks, a task, and the questions
+about them). Nothing of another workspace is ever found. A query without a word (only signs) and
+an unknown tool are refused as `invalid`. Every call is in the action log with the tool `core` and
+no target.
+
 ## The tools of Projects
 
 ManyPens Projects adds its own tools, each starting with `projects_`. They work
