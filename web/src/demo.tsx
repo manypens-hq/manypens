@@ -97,7 +97,8 @@ export function DemoAdmin(props: { onChanged: () => void }) {
         setWorkspaces(r.workspaces);
         setChosen((c) => c || r.workspaces[0]?.id || "");
       })
-      .catch((e: unknown) => setError(errorMessage(e)));
+      // The list of all workspaces above shows this error already; here the choice just stays empty
+      .catch(() => setWorkspaces([]));
   }, []);
 
   async function act(run: () => Promise<unknown>, message: string) {
