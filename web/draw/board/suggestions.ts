@@ -130,9 +130,10 @@ export function writeStored(doc: Y.Doc, id: string, state: StoredElement | null)
   }
 }
 
-/** An accepted suggestion that this tab can take back: its changes, and the length of the undo history of the tab when
- * it was accepted (the step comes next in the history while nothing newer of the tab is above it). */
-export type AcceptedStep = { id: string; changes: SuggestionChange[]; mark: number };
+/** An accepted suggestion that this tab can take back: its changes, the length of the undo history of the tab when
+ * it was accepted (the step comes next in the history while nothing newer of the tab is above it), and whether the
+ * change of the server has reached the tab (the answer to accepting can come first). */
+export type AcceptedStep = { id: string; changes: SuggestionChange[]; mark: number; arrived?: boolean };
 
 /** Whether the elements still look as the suggestion made them: only then can taking it back restore them exactly. */
 export function canTakeBack(doc: Y.Doc, step: AcceptedStep): boolean {

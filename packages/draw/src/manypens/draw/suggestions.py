@@ -454,7 +454,8 @@ async def _decide(
 
         async def storing() -> None:
             # Decided right before the change is stored, while the board is held, so that the
-            # suggestion is applied at most once.
+            # suggestion is applied at most once. If storing then fails (a server error), the
+            # suggestion stays accepted without being applied: deliberately, rather than twice.
             decided.append(await run_in_threadpool(decide, ACCEPTED))
 
         try:

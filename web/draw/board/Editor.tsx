@@ -1178,7 +1178,7 @@ export function Editor(props: {
     const step = !redo ? acceptedStep() : null;
     if (step) {
       // The accepted change has not reached this tab yet (the answer came first): nothing to take back so far
-      if (staleIds(doc, step.changes).length === 0) return;
+      if (!step.arrived && staleIds(doc, step.changes).length === 0) return;
       acceptedRef.current.pop();
       if (!canTakeBack(doc, step)) {
         setMessage(t("suggestions.undoChanged"));
@@ -1257,6 +1257,10 @@ export function Editor(props: {
     [suggestionList, doc, version, synced],
   );
   const isStale = (x: Suggestion) => staleSet.has(x.id);
+  // An accepted suggestion has arrived once the board looks as it made it (version: the board changed)
+  useEffect(() => {
+    for (const step of acceptedRef.current) if (!step.arrived && canTakeBack(doc, step)) step.arrived = true;
+  }, [doc, version]);
   // The accepted suggestion that undo takes back next: only while nothing of this tab came after it
   function acceptedStep(): AcceptedStep | null {
     const steps = acceptedRef.current;
@@ -1274,7 +1278,9 @@ export function Editor(props: {
     try {
       await api("POST", `/api/boards/${boardId}/suggestions/${x.id}/${decision}`);
       if (decision === "accept") {
-        acceptedRef.current = [...acceptedRef.current, { id: x.id, changes: x.changes, mark: undoManager.undoStack.length }];
+        const step: AcceptedStep = { id: x.id, changes: x.changes, mark: undoManager.undoStack.length };
+        step.arrived = canTakeBack(doc, step);
+        acceptedRef.current = [...acceptedRef.current, step];
         setHistory((n) => n + 1);
         setSuggestionNotice(t("suggestions.accepted"));
       }
