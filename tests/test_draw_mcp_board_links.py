@@ -497,8 +497,8 @@ def test_the_descriptions_name_the_address_and_when_it_is_there() -> None:
     assert "signed-in members of the workspace" in mcp_tools.URL_FIELD
     assert "not a read link for people without an account" in mcp_tools.URL_FIELD
     assert (
-        "No tool shows or creates read links; people create them in the web interface."
-        in mcp_tools.URL_FIELD
+        "Read links come from draw_create_read_link, where the workspace allows agents to manage "
+        "them." in mcp_tools.URL_FIELD
     )
     changing = set(LINKED_TOOLS) - {"draw_list_boards", "draw_read_board"}
     for name in changing:
