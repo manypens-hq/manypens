@@ -320,7 +320,9 @@ def read_workspace_mode(workspace_id: uuid.UUID, db: Db, me: Me) -> dict:
 
 
 @router.put("/workspaces/{workspace_id}/suggestion-settings", dependencies=[Depends(require_csrf)])
-def set_workspace_mode(workspace_id: uuid.UUID, body: WorkspaceModeIn, db: Db, me: Me) -> dict:
+def set_workspace_mode(
+    request: Request, workspace_id: uuid.UUID, body: WorkspaceModeIn, db: Db, me: Me
+) -> dict:
     """Owners switch the suggestion mode of the workspace. Switching it off keeps the open
     suggestions; people still accept or reject them."""
     _member(db, me, workspace_id, Action.MANAGE)
@@ -330,13 +332,17 @@ def set_workspace_mode(workspace_id: uuid.UUID, body: WorkspaceModeIn, db: Db, m
         db.add(WorkspaceSettings(workspace_id=workspace_id, **values))
         try:
             db.commit()
-            return {"enabled": body.enabled}
         except IntegrityError:  # another owner stored the first row at the same moment
             db.rollback()
             found = db.get(WorkspaceSettings, workspace_id)
-    for name, value in values.items():
-        setattr(found, name, value)
-    db.commit()
+    if found is not None:
+        for name, value in values.items():
+            setattr(found, name, value)
+        db.commit()
+    # The editors open on boards of the workspace show the mode: they read it again
+    boards = db.scalars(select(Board.id).where(Board.workspace_id == workspace_id)).all()
+    hub = request.app.state.hub
+    from_thread.run_sync(lambda: [hub.suggestions_changed(b) for b in boards])
     return {"enabled": body.enabled}
 
 
@@ -392,6 +398,12 @@ def set_board_mode(
     return _board_mode(db, board)
 
 
+def _status(app, suggestion_id: uuid.UUID) -> str | None:
+    with app.state.sessionmaker() as db:
+        row = db.get(Suggestion, suggestion_id)
+        return None if row is None else row.status
+
+
 def _conflict(code: str, **more: Any) -> HTTPException:
     return HTTPException(status_code=409, detail={"code": code, **more})
 
@@ -441,13 +453,17 @@ async def _decide(
     if accept:
 
         async def storing() -> None:
-            # Decided right before the change is stored, while the board is held: a second accept
-            # waits for the board and then finds the suggestion no longer open.
+            # Decided right before the change is stored, while the board is held, so that the
+            # suggestion is applied at most once.
             decided.append(await run_in_threadpool(decide, ACCEPTED))
 
         try:
             await app.state.hub.change(board_id, lambda doc: apply(doc, changes), storing)
         except Stale as exc:
+            # A second accept of the same suggestion waits for the board and then finds its
+            # elements changed by the first one: it is no longer open rather than stale
+            if await run_in_threadpool(_status, app, suggestion_id) != OPEN:
+                raise _conflict("not_open") from None
             raise _conflict("stale", ids=exc.ids) from None
         if not decided:  # nothing to write: the board already looks like the suggestion
             decided.append(await run_in_threadpool(decide, ACCEPTED))

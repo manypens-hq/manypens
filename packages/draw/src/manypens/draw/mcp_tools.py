@@ -296,13 +296,14 @@ class BoardTools(Tools):
         with self.sessionmaker() as db:
             return suggestions.mode_on(db, key["workspace_id"], board_id)
 
-    async def _change(self, key: dict, board, tool: str, note: str | None, fn):
+    async def _change(self, key: dict, board, tool: str, note: str | None, fn, direct=False):
         """Make the change `fn(doc)` of elements on the board, or, where the suggestion mode is on
         for it, store it as a suggestion instead (manypens.draw.suggestions): checked the same way
         on a copy of the board, which stays as it is. Result: the result of `fn` and the
         suggestion (a dict: id, status, counts), None for a change that was made, or {} for one
-        that would change nothing (nothing is stored then)."""
-        if not await run_in_threadpool(self._mode_on, key, board[0]):
+        that would change nothing (nothing is stored then). `direct`: always made (a board the
+        call created itself has no content to protect)."""
+        if direct or not await run_in_threadpool(self._mode_on, key, board[0]):
             return await self.hub.change(board[0], fn, self.storing), None
         state = await self.hub.snapshot(board[0])
         result, changes = await run_in_threadpool(suggestions.compute, state, fn)
@@ -1012,7 +1013,12 @@ class BoardTools(Tools):
 
             res: agent_edits.Result
             res, suggested = await self._change(
-                key, board, "draw_create_mermaid", note, lambda doc: draw(doc, board[2])
+                key,
+                board,
+                "draw_create_mermaid",
+                note,
+                lambda doc: draw(doc, board[2]),
+                direct=created_board is not None,
             )
             self.presence(key, board, res.focus)
             at = place[-1]

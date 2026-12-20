@@ -1177,6 +1177,8 @@ export function Editor(props: {
     if (!canEdit || gestureRef.current || linePtsRef.current) return;
     const step = !redo ? acceptedStep() : null;
     if (step) {
+      // The accepted change has not reached this tab yet (the answer came first): nothing to take back so far
+      if (staleIds(doc, step.changes).length === 0) return;
       acceptedRef.current.pop();
       if (!canTakeBack(doc, step)) {
         setMessage(t("suggestions.undoChanged"));

@@ -5,8 +5,9 @@ The schema matches the models WorkspaceSettings, BoardSettings, and Suggestion i
 manypens.draw.models. Existing workspaces keep the mode off. The settings of a board and its
 suggestions go with the board (ON DELETE CASCADE).
 
-Going back drops the suggestions, open ones included, and the switches of the mode; changes of
-agents are then applied directly again.
+Going back drops the suggestions and the switches of the mode; changes of agents are then applied
+directly again. The question before it names the open suggestions only: decided ones are already
+on the board or were turned down, and their records are history.
 
 Revision ID: draw_0006
 Revises: draw_0005

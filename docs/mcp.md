@@ -401,7 +401,7 @@ overview.
 | `draw_create_read_link` | editor | Creates a read link for a board, optionally with an expiry and a password; only where the workspace allows it. |
 | `draw_list_read_links` | editor | Lists the valid read links of a board; only where the workspace allows it. |
 | `draw_revoke_read_link` | editor | Revokes a read link of a board; only where the workspace allows it. |
-| `draw_list_suggestions` | viewer | Lists the suggestions of the key or of the agent it acts as: open ones by default, with their changes and whether they are stale. |
+| `draw_list_suggestions` | viewer | Lists the suggestions of the key or of the agent it acts as: open ones by default, with the IDs of their elements and whether they are stale. |
 | `draw_withdraw_suggestion` | editor | Withdraws an open suggestion of the key or of the agent it acts as. |
 
 A call with a viewer key to a tool that needs the editor role fails with a

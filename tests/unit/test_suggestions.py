@@ -23,10 +23,18 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
-from pycrdt import Doc, Map, YMessageType, YSyncMessageType, create_sync_message, handle_sync_message
+from pycrdt import (
+    Doc,
+    Map,
+    YMessageType,
+    YSyncMessageType,
+    create_sync_message,
+    handle_sync_message,
+)
 from sqlalchemy.orm import Session as DbSession
 
 from manypens.core import security
@@ -51,14 +59,26 @@ def site(clean_db: str, tmp_path) -> Iterator[Site]:
         db.flush()
         workspace_id = workspace.id
         for name, (email, role) in PEOPLE.items():
-            account = Account(email=email, name=name, password_hash=security.hash_password(PASSWORD))
+            account = Account(
+                email=email, name=name, password_hash=security.hash_password(PASSWORD)
+            )
             db.add(account)
             db.flush()
             db.add(Membership(workspace_id=workspace_id, account_id=account.id, role=role))
-        db.add(Account(email="nina@example.test", name="Nina", password_hash=security.hash_password(PASSWORD)))
+        db.add(
+            Account(
+                email="nina@example.test",
+                name="Nina",
+                password_hash=security.hash_password(PASSWORD),
+            )
+        )
     engine.dispose()
     settings = Settings(
-        database_url=clean_db, secret_key="s" * 40, base_url="http://testserver", smtp_host="", data_dir=tmp_path
+        database_url=clean_db,
+        secret_key="s" * 40,
+        base_url="http://testserver",
+        smtp_host="",
+        data_dir=tmp_path,
     )
     app = create_app(settings, announce_setup_key=False)
     collected = Collected()
@@ -78,8 +98,11 @@ def outsider(site: Site) -> TestClient:
     c = TestClient(site.app)
     c.portal = site.client.portal
     csrf = c.get("/api/session").json()["csrfToken"]
-    r = c.post("/api/auth/login", json={"email": "nina@example.test", "password": PASSWORD},
-               headers={"X-CSRF-Token": csrf})
+    r = c.post(
+        "/api/auth/login",
+        json={"email": "nina@example.test", "password": PASSWORD},
+        headers={"X-CSRF-Token": csrf},
+    )
     assert r.status_code == 200, r.text
     c.headers["X-CSRF-Token"] = c.get("/api/session").json()["csrfToken"]
     return c
@@ -92,7 +115,9 @@ def board_of(site: Site, name: str = "Plan") -> str:
 
 
 def workspace_mode(site: Site, on: bool, by: str = "Olga"):
-    return person(site, by).put(f"/api/workspaces/{site.workspace}/suggestion-settings", json={"enabled": on})
+    return person(site, by).put(
+        f"/api/workspaces/{site.workspace}/suggestion-settings", json={"enabled": on}
+    )
 
 
 def board_mode(site: Site, board: str, on: bool | None, by: str = "Erik"):
@@ -137,10 +162,15 @@ def test_with_the_mode_off_agents_change_the_board_directly(site: Site) -> None:
     made = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [BOX]})
     assert made["applied"] is True and "suggestion" not in made
     assert set(elements(site, board)) == set(made["ids"])
-    changed = site.ok(key, "draw_update_elements", {"board_id": board, "elements": [{"id": made["ids"][0], "x": 300}]})
+    changed = site.ok(
+        key,
+        "draw_update_elements",
+        {"board_id": board, "elements": [{"id": made["ids"][0], "x": 300}]},
+    )
     assert changed["applied"] is True and elements(site, board)[made["ids"][0]]["x"] == 300
     assert open_suggestions(site, board) == {
-        "mode": {"board": None, "workspace": False, "enabled": False}, "suggestions": []
+        "mode": {"board": None, "workspace": False, "enabled": False},
+        "suggestions": [],
     }
     with site.db() as db:
         assert db.query(Suggestion).count() == 0
@@ -148,29 +178,46 @@ def test_with_the_mode_off_agents_change_the_board_directly(site: Site) -> None:
 
 def test_owners_switch_the_workspace_and_editors_the_board(site: Site) -> None:
     board = board_of(site)
-    assert person(site, "Vera").get(f"/api/workspaces/{site.workspace}/suggestion-settings").json() == {
-        "enabled": False
-    }
+    assert person(site, "Vera").get(
+        f"/api/workspaces/{site.workspace}/suggestion-settings"
+    ).json() == {"enabled": False}
     assert workspace_mode(site, True, by="Erik").status_code == 403
     assert workspace_mode(site, True, by="Vera").status_code == 403
     assert workspace_mode(site, True).json() == {"enabled": True}
-    assert open_suggestions(site, board)["mode"] == {"board": None, "workspace": True, "enabled": True}
+    assert open_suggestions(site, board)["mode"] == {
+        "board": None,
+        "workspace": True,
+        "enabled": True,
+    }
     assert board_mode(site, board, False, by="Vera").status_code == 403
-    assert board_mode(site, board, False).json() == {"board": False, "workspace": True, "enabled": False}
-    assert board_mode(site, board, None, by="Olga").json() == {"board": None, "workspace": True, "enabled": True}
+    assert board_mode(site, board, False).json() == {
+        "board": False,
+        "workspace": True,
+        "enabled": False,
+    }
+    assert board_mode(site, board, None, by="Olga").json() == {
+        "board": None,
+        "workspace": True,
+        "enabled": True,
+    }
     # Strangers see neither the setting nor the board
     nina = outsider(site)
     assert nina.get(f"/api/workspaces/{site.workspace}/suggestion-settings").status_code == 404
-    assert nina.put(f"/api/boards/{board}/suggestion-mode", json={"enabled": True}).status_code == 404
+    assert (
+        nina.put(f"/api/boards/{board}/suggestion-mode", json={"enabled": True}).status_code == 404
+    )
     assert nina.get(f"/api/boards/{board}/suggestions").status_code == 404
 
 
-@pytest.mark.parametrize(("workspace", "board_switch", "suggested"), [
-    (False, None, False),
-    (True, None, True),
-    (True, False, False),   # the board overrides the workspace: off
-    (False, True, True),    # and on
-])
+@pytest.mark.parametrize(
+    ("workspace", "board_switch", "suggested"),
+    [
+        (False, None, False),
+        (True, None, True),
+        (True, False, False),  # the board overrides the workspace: off
+        (False, True, True),  # and on
+    ],
+)
 def test_the_switch_of_the_board_overrides_the_workspace(
     site: Site, workspace: bool, board_switch: bool | None, suggested: bool
 ) -> None:
@@ -195,15 +242,25 @@ def test_a_change_becomes_a_suggestion_and_the_answer_says_so(site: Site) -> Non
     board = board_of(site)
     workspace_mode(site, True)
     key, token = agent_key(site)
-    result = site.call(key, "draw_create_elements", {
-        "board_id": board, "agent_token": token, "note": "  Add the   start box ",
-        "elements": [{**BOX, "id": "start"}],
-    })
+    result = site.call(
+        key,
+        "draw_create_elements",
+        {
+            "board_id": board,
+            "agent_token": token,
+            "note": "  Add the   start box ",
+            "elements": [{**BOX, "id": "start"}],
+        },
+    )
     assert not result.get("isError"), text_of(result)
     made = result["structuredContent"]
     suggestion = made["suggestion"]
     assert made["applied"] is False
-    assert suggestion["status"] == "open" and suggestion["counts"] == {"create": 1, "update": 0, "delete": 0}
+    assert suggestion["status"] == "open" and suggestion["counts"] == {
+        "create": 1,
+        "update": 0,
+        "delete": 0,
+    }
     text = text_of(result)
     assert text.startswith(f"Suggestion {suggestion['id']} stored, not applied")
     assert "later calls cannot refer to them" in text and "draw_withdraw_suggestion" in text
@@ -213,7 +270,11 @@ def test_a_change_becomes_a_suggestion_and_the_answer_says_so(site: Site) -> Non
     assert elements(site, board) == {}
     listed = open_suggestions(site, board)
     (item,) = listed["suggestions"]
-    assert item["id"] == suggestion["id"] and item["author"] == "Tom" and item["note"] == "Add the start box"
+    assert (
+        item["id"] == suggestion["id"]
+        and item["author"] == "Tom"
+        and item["note"] == "Add the start box"
+    )
     assert item["agent"]["name"] == "Tom" and item["agent"]["color"] == "#2f9e44"
     assert item["tool"] == "draw_create_elements"
     (change,) = item["changes"]
@@ -221,10 +282,15 @@ def test_a_change_becomes_a_suggestion_and_the_answer_says_so(site: Site) -> Non
     assert change["after"]["type"] == "rectangle" and change["after"]["label"]["text"] == "Start"
     # In the action log with the suggestion; reported as an event
     (entry,) = [a for a in site.log() if a.action == "draw_create_elements"]
-    assert (entry.result, entry.message, entry.agent_name) == ("ok", f"suggestion {suggestion['id']}", "Tom")
+    assert (entry.result, entry.message, entry.agent_name) == (
+        "ok",
+        f"suggestion {suggestion['id']}",
+        "Tom",
+    )
     (created,) = events_named(site, "draw.suggestion.created")
     assert created["suggestion"] == {
-        "id": suggestion["id"], "author": {"id": created["suggestion"]["author"]["id"], "name": "Tom"},
+        "id": suggestion["id"],
+        "author": {"id": created["suggestion"]["author"]["id"], "name": "Tom"},
         "counts": {"create": 1, "update": 0, "delete": 0},
     }
     assert created["board"] == {"id": board, "name": "Plan"}
@@ -233,27 +299,63 @@ def test_a_change_becomes_a_suggestion_and_the_answer_says_so(site: Site) -> Non
 def test_update_delete_and_mermaid_become_suggestions_too(site: Site) -> None:
     board = board_of(site)
     key, _ = site.key("editor")
-    made = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [
-        {**BOX, "id": "a"}, {**BOX, "id": "b", "x": 500},
-        {"type": "arrow", "startBinding": {"elementId": "a"}, "endBinding": {"elementId": "b"}},
-    ]})
+    made = site.ok(
+        key,
+        "draw_create_elements",
+        {
+            "board_id": board,
+            "elements": [
+                {**BOX, "id": "a"},
+                {**BOX, "id": "b", "x": 500},
+                {
+                    "type": "arrow",
+                    "startBinding": {"elementId": "a"},
+                    "endBinding": {"elementId": "b"},
+                },
+            ],
+        },
+    )
     a, b, arrow = made["ids"]
     before = elements(site, board)
     workspace_mode(site, True)
-    moved = site.ok(key, "draw_update_elements", {"board_id": board, "elements": [{"id": a, "y": 300}]})
+    moved = site.ok(
+        key, "draw_update_elements", {"board_id": board, "elements": [{"id": a, "y": 300}]}
+    )
     assert moved["applied"] is False
     # Moving a shape moves its bound arrow along: both are in the suggestion
     assert moved["suggestion"]["counts"] == {"create": 0, "update": 2, "delete": 0}
     gone = site.ok(key, "draw_delete_elements", {"board_id": board, "ids": [b]})
-    assert gone["applied"] is False and gone["suggestion"]["counts"] == {"create": 0, "update": 1, "delete": 1}
-    drawn = site.ok(key, "draw_create_mermaid", {"board_id": board, "mermaid": "flowchart LR\n  X --> Y"})
+    assert gone["applied"] is False and gone["suggestion"]["counts"] == {
+        "create": 0,
+        "update": 1,
+        "delete": 1,
+    }
+    drawn = site.ok(
+        key, "draw_create_mermaid", {"board_id": board, "mermaid": "flowchart LR\n  X --> Y"}
+    )
     assert drawn["applied"] is False and drawn["suggestion"]["counts"]["create"] == 3
     assert drawn["suggestion"]["id"] in text_of(site.call(key, "draw_list_suggestions", {}))
     assert elements(site, board) == before
     listed = open_suggestions(site, board)["suggestions"]
-    assert [s["tool"] for s in listed] == ["draw_update_elements", "draw_delete_elements", "draw_create_mermaid"]
+    assert [s["tool"] for s in listed] == [
+        "draw_update_elements",
+        "draw_delete_elements",
+        "draw_create_mermaid",
+    ]
     by_id = {c["id"]: c for c in listed[0]["changes"]}
-    assert set(by_id) == {a, arrow} and by_id[a]["after"]["y"] == 300 and by_id[a]["before"]["y"] == 100
+    assert (
+        set(by_id) == {a, arrow}
+        and by_id[a]["after"]["y"] == 300
+        and by_id[a]["before"]["y"] == 100
+    )
+    # A diagram on a new board is drawn at once: the board had no content to protect
+    fresh = site.ok(
+        key, "draw_create_mermaid", {"name": "Fresh", "mermaid": "flowchart LR\n  X --> Y"}
+    )
+    assert fresh["applied"] is True and "suggestion" not in fresh
+    assert fresh["board"]["created"] is True
+    assert set(elements(site, fresh["board"]["id"])) == set(fresh["ids"])
+    assert len(open_suggestions(site, board)["suggestions"]) == 3
 
 
 def test_a_change_that_changes_nothing_stores_no_suggestion(site: Site) -> None:
@@ -261,8 +363,13 @@ def test_a_change_that_changes_nothing_stores_no_suggestion(site: Site) -> None:
     key, _ = site.key("editor")
     (box,) = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [BOX]})["ids"]
     workspace_mode(site, True)
-    same = site.call(key, "draw_update_elements", {"board_id": board, "elements": [{"id": box, "x": 100}]})
-    assert same["structuredContent"]["applied"] is False and same["structuredContent"]["suggestion"] is None
+    same = site.call(
+        key, "draw_update_elements", {"board_id": board, "elements": [{"id": box, "x": 100}]}
+    )
+    assert (
+        same["structuredContent"]["applied"] is False
+        and same["structuredContent"]["suggestion"] is None
+    )
     assert "would change nothing" in text_of(same)
     assert open_suggestions(site, board)["suggestions"] == []
 
@@ -271,13 +378,21 @@ def test_invalid_changes_are_refused_as_without_the_mode(site: Site) -> None:
     board = board_of(site)
     workspace_mode(site, True)
     key, _ = site.key("editor")
-    refusal = site.refused(key, "draw_create_elements", {"board_id": board, "elements": [{"type": "rectangle"}]})
+    refusal = site.refused(
+        key, "draw_create_elements", {"board_id": board, "elements": [{"type": "rectangle"}]}
+    )
     assert "nothing changed" in refusal.lower()
-    assert "unknown element" in site.refused(key, "draw_delete_elements", {"board_id": board, "ids": ["nope"]})
-    long_note = site.call(key, "draw_create_elements", {"board_id": board, "elements": [BOX], "note": "x" * 201})
+    assert "unknown element" in site.refused(
+        key, "draw_delete_elements", {"board_id": board, "ids": ["nope"]}
+    )
+    long_note = site.call(
+        key, "draw_create_elements", {"board_id": board, "elements": [BOX], "note": "x" * 201}
+    )
     assert long_note.get("isError")
     viewer, _ = site.key("viewer")
-    assert "viewer role" in site.refused(viewer, "draw_create_elements", {"board_id": board, "elements": [BOX]})
+    assert "viewer role" in site.refused(
+        viewer, "draw_create_elements", {"board_id": board, "elements": [BOX]}
+    )
     assert open_suggestions(site, board)["suggestions"] == []
 
 
@@ -290,30 +405,52 @@ def test_agents_list_and_withdraw_only_their_own_suggestions(site: Site) -> None
     workspace_mode(site, True)
     key, tom = agent_key(site, "tom")
     other_key, _ = site.key("editor", name="Plain key")
-    first = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [BOX], "agent_token": tom})
-    second = site.ok(key, "draw_create_elements", {"board_id": other_board, "elements": [BOX], "agent_token": tom})
+    first = site.ok(
+        key, "draw_create_elements", {"board_id": board, "elements": [BOX], "agent_token": tom}
+    )
+    second = site.ok(
+        key,
+        "draw_create_elements",
+        {"board_id": other_board, "elements": [BOX], "agent_token": tom},
+    )
     theirs = site.ok(other_key, "draw_create_elements", {"board_id": board, "elements": [BOX]})
     mine = site.ok(key, "draw_list_suggestions", {"agent_token": tom})["suggestions"]
     assert [s["id"] for s in mine] == [second["suggestion"]["id"], first["suggestion"]["id"]]
     assert mine[1]["board"] == {"id": board, "name": "Plan"} and mine[1]["stale"] is False
     assert mine[1]["ids"] == first["ids"]
-    on_board = site.ok(key, "draw_list_suggestions", {"agent_token": tom, "board_id": board})["suggestions"]
+    on_board = site.ok(key, "draw_list_suggestions", {"agent_token": tom, "board_id": board})[
+        "suggestions"
+    ]
     assert [s["id"] for s in on_board] == [first["suggestion"]["id"]]
     assert [s["id"] for s in site.ok(other_key, "draw_list_suggestions")["suggestions"]] == [
         theirs["suggestion"]["id"]
     ]
     # Not someone else's
-    refusal = site.refused(other_key, "draw_withdraw_suggestion", {"suggestion_id": first["suggestion"]["id"]})
+    refusal = site.refused(
+        other_key, "draw_withdraw_suggestion", {"suggestion_id": first["suggestion"]["id"]}
+    )
     assert "not found" in refusal
-    withdrawn = site.ok(key, "draw_withdraw_suggestion",
-                        {"suggestion_id": first["suggestion"]["id"], "agent_token": tom})
+    withdrawn = site.ok(
+        key,
+        "draw_withdraw_suggestion",
+        {"suggestion_id": first["suggestion"]["id"], "agent_token": tom},
+    )
     assert withdrawn["suggestion"]["status"] == "withdrawn"
     assert "only an open suggestion" in site.refused(
-        key, "draw_withdraw_suggestion", {"suggestion_id": first["suggestion"]["id"], "agent_token": tom}
+        key,
+        "draw_withdraw_suggestion",
+        {"suggestion_id": first["suggestion"]["id"], "agent_token": tom},
     )
-    assert [s["id"] for s in open_suggestions(site, board)["suggestions"]] == [theirs["suggestion"]["id"]]
-    assert decide(site, board, first["suggestion"]["id"], "accept").json()["detail"]["code"] == "not_open"
-    everything = site.ok(key, "draw_list_suggestions", {"agent_token": tom, "status": "all"})["suggestions"]
+    assert [s["id"] for s in open_suggestions(site, board)["suggestions"]] == [
+        theirs["suggestion"]["id"]
+    ]
+    assert (
+        decide(site, board, first["suggestion"]["id"], "accept").json()["detail"]["code"]
+        == "not_open"
+    )
+    everything = site.ok(key, "draw_list_suggestions", {"agent_token": tom, "status": "all"})[
+        "suggestions"
+    ]
     assert {s["status"] for s in everything} == {"open", "withdrawn"}
     assert [e["suggestion"]["id"] for e in events_named(site, "draw.suggestion.withdrawn")] == [
         first["suggestion"]["id"]
@@ -328,7 +465,9 @@ def test_an_editor_accepts_a_suggestion_and_it_is_applied(site: Site) -> None:
     board = board_of(site)
     workspace_mode(site, True)
     key, tom = agent_key(site)
-    made = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [BOX], "agent_token": tom})
+    made = site.ok(
+        key, "draw_create_elements", {"board_id": board, "elements": [BOX], "agent_token": tom}
+    )
     suggestion = made["suggestion"]["id"]
     assert decide(site, board, suggestion, "accept", by="Vera").status_code == 403
     assert decide(site, board, str(uuid.uuid4()), "accept").status_code == 404
@@ -343,12 +482,21 @@ def test_an_editor_accepts_a_suggestion_and_it_is_applied(site: Site) -> None:
     for verb in ("accept", "reject"):
         assert decide(site, board, suggestion, verb).json()["detail"]["code"] == "not_open"
     (entry,) = [a for a in site.log() if a.action == "suggestion_accepted"]
-    assert (entry.actor_kind, entry.account_name, entry.agent_name, entry.tool) == ("account", "Erik", "Tom", "draw")
+    assert (entry.actor_kind, entry.account_name, entry.agent_name, entry.tool) == (
+        "account",
+        "Erik",
+        "Tom",
+        "draw",
+    )
     assert (entry.target_name, entry.item_ids, entry.message) == ("Plan", made["ids"], suggestion)
     (accepted,) = events_named(site, "draw.suggestion.accepted")
     assert accepted["actor"]["name"] == "Erik" and accepted["suggestion"]["id"] == suggestion
-    assert site.ok(key, "draw_list_suggestions", {"agent_token": tom, "status": "accepted"})["suggestions"][0][
-        "id"] == suggestion
+    assert (
+        site.ok(key, "draw_list_suggestions", {"agent_token": tom, "status": "accepted"})[
+            "suggestions"
+        ][0]["id"]
+        == suggestion
+    )
 
 
 def test_rejecting_leaves_the_board_as_it_is(site: Site) -> None:
@@ -363,8 +511,13 @@ def test_rejecting_leaves_the_board_as_it_is(site: Site) -> None:
     assert r.status_code == 200 and r.json()["suggestion"]["status"] == "rejected"
     assert elements(site, board) == before
     (entry,) = [a for a in site.log() if a.action == "suggestion_rejected"]
-    assert entry.account_name == "Olga" and entry.agent_name is None and entry.key_name == "Connection"
-    assert events_named(site, "draw.suggestion.rejected")[0]["suggestion"]["id"] == made["suggestion"]["id"]
+    assert (
+        entry.account_name == "Olga" and entry.agent_name is None and entry.key_name == "Connection"
+    )
+    assert (
+        events_named(site, "draw.suggestion.rejected")[0]["suggestion"]["id"]
+        == made["suggestion"]["id"]
+    )
 
 
 def test_a_suggestion_whose_elements_changed_is_stale_and_can_only_be_rejected(site: Site) -> None:
@@ -372,15 +525,21 @@ def test_a_suggestion_whose_elements_changed_is_stale_and_can_only_be_rejected(s
     key, _ = site.key("editor")
     (box,) = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [BOX]})["ids"]
     board_mode(site, board, True)
-    made = site.ok(key, "draw_update_elements", {"board_id": board, "elements": [{"id": box, "x": 400}]})
-    stale_too = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [{**BOX, "id": "new"}]})
+    made = site.ok(
+        key, "draw_update_elements", {"board_id": board, "elements": [{"id": box, "x": 400}]}
+    )
+    stale_too = site.ok(
+        key, "draw_create_elements", {"board_id": board, "elements": [{**BOX, "id": "new"}]}
+    )
     # Someone changes the box meanwhile (here an agent while the board is switched off)
     board_mode(site, board, False)
     site.ok(key, "draw_update_elements", {"board_id": board, "elements": [{"id": box, "y": 250}]})
     board_mode(site, board, True)
     listed = site.ok(key, "draw_list_suggestions", {"board_id": board})["suggestions"]
-    assert {s["id"]: s["stale"] for s in listed} == {made["suggestion"]["id"]: True,
-                                                      stale_too["suggestion"]["id"]: False}
+    assert {s["id"]: s["stale"] for s in listed} == {
+        made["suggestion"]["id"]: True,
+        stale_too["suggestion"]["id"]: False,
+    }
     r = decide(site, board, made["suggestion"]["id"], "accept")
     assert r.status_code == 409 and r.json()["detail"] == {"code": "stale", "ids": [box]}
     assert elements(site, board)[box]["x"] == 100 and elements(site, board)[box]["y"] == 250
@@ -389,13 +548,19 @@ def test_a_suggestion_whose_elements_changed_is_stale_and_can_only_be_rejected(s
     # An element created meanwhile under the ID of a new one makes it stale as well
     (new_id,) = stale_too["ids"]
     board_mode(site, board, False)
-    site.ok(key, "draw_create_elements", {"board_id": board, "elements": [{**BOX, "id": new_id, "x": 900}]})
+    site.ok(
+        key,
+        "draw_create_elements",
+        {"board_id": board, "elements": [{**BOX, "id": new_id, "x": 900}]},
+    )
     r = decide(site, board, stale_too["suggestion"]["id"], "accept")
     assert r.status_code == 409 and r.json()["detail"]["ids"] == [new_id]
     assert not [a for a in site.log() if a.action == "suggestion_accepted"]
 
 
-def test_members_in_the_board_hear_of_suggestions_and_see_an_accepted_one_at_once(site: Site) -> None:
+def test_members_in_the_board_hear_of_suggestions_and_see_an_accepted_one_at_once(
+    site: Site,
+) -> None:
     board = board_of(site)
     board_mode(site, board, True)
     key, _ = site.key("editor")
@@ -413,6 +578,9 @@ def test_members_in_the_board_hear_of_suggestions_and_see_an_accepted_one_at_onc
         assert next_message(conn) == SUGGESTIONS_CHANGED
         # Switching the mode of the board is heard as well
         assert board_mode(site, board, None).status_code == 200
+        assert next_message(conn) == SUGGESTIONS_CHANGED
+        # and so is switching the mode of the workspace
+        assert workspace_mode(site, True).status_code == 200
         assert next_message(conn) == SUGGESTIONS_CHANGED
 
 
@@ -447,9 +615,16 @@ def test_accepting_writes_the_elements_as_the_editor_stores_them(site: Site) -> 
     key, _ = site.key("editor")
     (box,) = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [BOX]})["ids"]
     board_mode(site, board, True)
-    moved = site.ok(key, "draw_update_elements", {"board_id": board, "elements": [
-        {"id": box, "x": 140, "style": {"strokeColor": "#e03131"}},
-    ]})
+    moved = site.ok(
+        key,
+        "draw_update_elements",
+        {
+            "board_id": board,
+            "elements": [
+                {"id": box, "x": 140, "style": {"strokeColor": "#e03131"}},
+            ],
+        },
+    )
     added = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [BOX]})
     erik = person(site, "Erik")
     with erik.websocket_connect(f"/ws/boards/{board}", headers=ORIGIN) as conn:
@@ -469,3 +644,26 @@ def test_accepting_writes_the_elements_as_the_editor_stores_them(site: Site) -> 
         new = doc.get("elements", type=Map)[added["ids"][0]]
         assert isinstance(new, Map) and isinstance(new["style"], Map)
     assert elements(site, board)[box]["style"]["strokeColor"] == "#e03131"
+
+
+def test_of_two_accepts_at_the_same_time_one_applies_and_the_other_is_told_it_is_decided(
+    site: Site,
+) -> None:
+    board = board_of(site)
+    workspace_mode(site, True)
+    key, _ = site.key("editor")
+    made = site.ok(key, "draw_create_elements", {"board_id": board, "elements": [BOX]})
+    suggestion = made["suggestion"]["id"]
+    clients = [person(site, "Erik"), person(site, "Olga")]
+    with ThreadPoolExecutor(2) as pool:
+        answers = list(
+            pool.map(
+                lambda c: c.post(f"/api/boards/{board}/suggestions/{suggestion}/accept"), clients
+            )
+        )
+    codes = sorted(a.status_code for a in answers)
+    assert codes == [200, 409], [a.text for a in answers]
+    (refused,) = [a for a in answers if a.status_code == 409]
+    assert refused.json()["detail"]["code"] == "not_open"
+    assert set(elements(site, board)) == set(made["ids"])
+    assert len([a for a in site.log() if a.action == "suggestion_accepted"]) == 1
