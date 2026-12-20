@@ -45,6 +45,17 @@ def open_page(browser: Browser, live: LiveClient, scene: Scene, role: str, path:
     return page
 
 
+def to_phone(page: Page) -> None:
+    """Make the window as narrow as a phone and wait until the shell has its phone form.
+
+    The styles of the page follow the new width at once, but the shell chooses the form of its
+    sidebar in a script, after the browser reports the change of the width: until then the
+    sidebar of a wide window still takes its room beside the page. Measuring before that sees
+    neither layout."""
+    page.set_viewport_size({"width": 390, "height": 900})
+    expect(page.locator(".app")).to_have_attribute("data-sidebar-form", "small")
+
+
 def view_names(page: Page) -> list[str]:
     links = page.get_by_test_id("project-views").get_by_role("link")
     expect(links.first).to_be_visible()
@@ -389,7 +400,7 @@ def test_a_finger_reaches_every_control_on_a_phone(
     browser: Browser, live: LiveClient, scene: Scene, role: str
 ) -> None:
     page = open_page(browser, live, scene, role, f"/projects/w/{scene.workspace.id}")
-    page.set_viewport_size({"width": 390, "height": 900})
+    to_phone(page)
     expect(page.get_by_test_id("project-row")).to_have_count(2)
     assert small_targets(page) == []
     for view, shown in (("", "inbox"), ("/board", "board"), ("/backlog", "backlog")):
@@ -449,7 +460,7 @@ def test_the_backlog_keeps_its_table_on_a_phone(
     browser: Browser, live: LiveClient, scene: Scene
 ) -> None:
     page = open_page(browser, live, scene, "editor", f"/projects/p/{scene.project}/backlog")
-    page.set_viewport_size({"width": 390, "height": 900})
+    to_phone(page)
     table = page.get_by_test_id("backlog-table")
     expect(table.locator("thead")).to_be_visible()
     expect(table.locator("th")).to_have_count(8)
@@ -467,7 +478,7 @@ def test_a_long_name_wraps_on_a_phone(browser: Browser, live: LiveClient, scene:
     assert len(name) <= 100
     assert scene.owner.patch(f"/api/projects/{scene.project}", {"name": name}).status_code == 200
     page = open_page(browser, live, scene, "viewer", f"/projects/p/{scene.project}")
-    page.set_viewport_size({"width": 390, "height": 900})
+    to_phone(page)
     for view in ("", "/board", "/backlog"):
         page.goto(f"/projects/p/{scene.project}{view}")
         expect(page.locator("h1")).to_have_text(name)
@@ -531,7 +542,7 @@ def test_the_backlog_shows_the_source_of_a_task_on_a_phone(
     expect(row.get_by_test_id("task-source")).to_be_hidden()
     # A phone: the column would lie beyond the edge of the screen; the source stands below the
     # title, in sight
-    page.set_viewport_size({"width": 390, "height": 900})
+    to_phone(page)
     expect(row.locator("td.projects-source")).to_be_hidden()
     below = row.get_by_test_id("task-source")
     expect(below).to_have_text("ISSUE-4")
