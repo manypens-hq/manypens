@@ -13,6 +13,17 @@ export function isJsonFile(file: { name: string; type: string }): boolean {
   return /\.json$/i.test(file.name) || file.type === "application/json";
 }
 
+/** Whether a file may be a Mermaid diagram: by its extension .mmd or .mermaid (in any case). The server reads it as a
+ * flowchart and draws it as a new board. */
+export function isMermaidFile(file: { name: string }): boolean {
+  return /\.(mmd|mermaid)$/i.test(file.name);
+}
+
+/** Whether a file is imported as a board at all: a board file (JSON) or a Mermaid diagram. */
+export function isBoardFile(file: { name: string; type: string }): boolean {
+  return isJsonFile(file) || isMermaidFile(file);
+}
+
 /** The answer of the import of one file: the id of the new board, or the message for the failure and whether the
  * failure ends the imports of the files after it (the workspace has as many boards as it may have). */
 export type ImportAnswer = { boardId: string } | { failure: string; stop: boolean };
@@ -21,20 +32,20 @@ export type ImportAnswer = { boardId: string } | { failure: string; stop: boolea
 export type FileResult =
   | { name: string; kind: "imported" }
   | { name: string; kind: "failed"; reason: string }
-  // Not sent: not a JSON file, or after an import that ended the imports
+  // Not sent: not a JSON or Mermaid file, or after an import that ended the imports
   | { name: string; kind: "refused" | "stopped" };
 
-/** How a drop is handled: nothing to send (no JSON file among them), one JSON file alone (imported like a file chosen
- * with the button, the new board opens), or several files, imported one after another on the page. */
+/** How a drop is handled: nothing to send (no JSON or Mermaid file among them), one such file alone (imported like a
+ * file chosen with the button, the new board opens), or several files, imported one after another on the page. */
 export function dropPlan(files: readonly File[]): "none" | "single" | "several" {
-  const json = files.filter(isJsonFile);
-  if (json.length === 0) return "none";
-  return json.length === 1 && files.length === 1 ? "single" : "several";
+  const boards = files.filter(isBoardFile);
+  if (boards.length === 0) return "none";
+  return boards.length === 1 && files.length === 1 ? "single" : "several";
 }
 
-/** Imports the JSON files among `files` one after another with `send` and returns the result of every file in the
- * order of the drop. Files that are not JSON are refused without a request; after an answer with `stop` the remaining
- * JSON files are not sent. `progress` hears how many files have been sent so far. */
+/** Imports the JSON and Mermaid files among `files` one after another with `send` and returns the result of every file
+ * in the order of the drop. Other files are refused without a request; after an answer with `stop` the remaining
+ * files are not sent. `progress` hears how many files have been sent so far. */
 export async function importFiles(
   files: readonly File[],
   send: (file: File) => Promise<ImportAnswer>,
@@ -44,7 +55,7 @@ export async function importFiles(
   let stopped = false;
   let sent = 0;
   for (const file of files) {
-    if (!isJsonFile(file)) {
+    if (!isBoardFile(file)) {
       results.push({ name: file.name, kind: "refused" });
       continue;
     }

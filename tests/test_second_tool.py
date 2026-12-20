@@ -65,6 +65,7 @@ BOARD_TOOLS = [
     "draw_create_elements",
     "draw_update_elements",
     "draw_delete_elements",
+    "draw_create_mermaid",
     "draw_render_png",
     "draw_create_board",
     "draw_rename_board",

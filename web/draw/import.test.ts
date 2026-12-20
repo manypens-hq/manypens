@@ -3,7 +3,7 @@ import { apiText } from "@manypens/shell";
 import { fileName } from "./boardexport";
 import { dictionaries as shellDictionaries, setLanguage } from "../src/i18n";
 import { dictionaries, errorText, importErrorText, importFailureText } from "./i18n";
-import { importBoard, importedBoardId, importedElementIds, importFile, sendImport } from "./importfile";
+import { diagramName, importBoard, importedBoardId, importedElementIds, importFile, sendImport } from "./importfile";
 
 describe("Message for a rejected import", () => {
   it("names the location and the kind of error in the chosen language", () => {
@@ -289,6 +289,33 @@ describe("Importing a file as a new board", () => {
     expect(fetch.mock.calls[0][0]).toBe("/api/workspaces/w/boards/import?folder=f%201");
     await importBoard("w", file('{"elements":[]}'), null);
     expect(fetch.mock.calls[1][0]).toBe("/api/workspaces/w/boards/import");
+  });
+
+  it("sends a Mermaid file to the diagram import, named after the file", async () => {
+    const fetch = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ id: "b3", name: "Order flow" }));
+    vi.stubGlobal("fetch", fetch);
+    const source = "flowchart TD\n  A --> B";
+    const mermaid = new File([source], "Order flow.mmd", { type: "" });
+    expect(await importBoard("w", mermaid, "f 1")).toEqual({ boardId: "b3" });
+    expect(fetch.mock.calls[0][0]).toBe("/api/workspaces/w/boards/mermaid?folder=f%201&name=Order%20flow");
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: "POST", body: source });
+    await importBoard("w", new File([source], "plan.MERMAID"));
+    expect(fetch.mock.calls[1][0]).toBe("/api/workspaces/w/boards/mermaid?name=plan");
+  });
+
+  it("names a diagram after its file without the extension", () => {
+    expect(diagramName("Order flow.mmd")).toBe("Order flow");
+    expect(diagramName("a.b.mermaid")).toBe("a.b");
+    expect(diagramName(".mmd")).toBe("");
+  });
+
+  it("gives the line and the reason of a Mermaid file that cannot be drawn", async () => {
+    const detail = { code: "mermaid_invalid", line: 3, reason: "expected a node id" };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail }, { status: 422 })));
+    const answer = await importBoard("w", new File(["flowchart TD"], "bad.mmd"));
+    expect(answer).toEqual({ failure: "The Mermaid diagram was not imported. Line 3: expected a node id", stop: false });
+    expect(importErrorText({ code: "mermaid_invalid", line: 0, reason: "the diagram has no nodes" }))
+      .toBe("The Mermaid diagram was not imported: the diagram has no nodes");
   });
 
   it("gives the message of a failed import, and stops further files only when the workspace is full", async () => {

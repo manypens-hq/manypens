@@ -9,6 +9,8 @@ JSON object in GUIDE uses the field names of the format at their place (colors i
 its example is one draw_create_elements call as it stands (both tested).
 """
 
+from . import mermaid
+
 NAME = "draw_guide"  # the prompt
 TOOL = "draw_get_guide"  # the tool
 
@@ -27,7 +29,8 @@ TOOL_DESCRIPTION = (
     "read it, also one with the viewer role."
 )
 
-GUIDE = """How to draw a clear diagram on a ManyPens board
+GUIDE = (
+    """How to draw a clear diagram on a ManyPens board
 
 1. Look first. Read the board (draw_read_board) or render it (draw_render_png) and put new \
 content into free space, not on top of what is there.
@@ -72,14 +75,31 @@ with draw_update_elements and render again.
 9. Name the link. When you have created, copied, or renamed a board, or drawn or changed \
 elements, give the person the link to the board: url from the last answer that has one \
 (draw_create_board, draw_copy_board, draw_rename_board, draw_move_board, draw_list_boards, \
-draw_read_board, draw_create_elements, draw_update_elements; draw_render_png and \
-draw_delete_elements return none); no further call is needed. Give it once, at the end of a \
-change, not after every call. \
+draw_read_board, draw_create_elements, draw_update_elements, draw_create_mermaid; \
+draw_render_png and draw_delete_elements return none); no further call is needed. Give it \
+once, at the end of a change, not after every call. \
 When the person asks where a board is, take its url from draw_list_boards. Only if none of \
 these answers had a url, the server has no base_url set: then give the name of the board. \
 That url opens the board for members of the workspace only. For people without an account, \
 create a read link with draw_create_read_link: only where an owner allowed agents to manage \
 read links in the settings of the workspace, and with the editor role.
+10. Diagrams from Mermaid. For a flowchart, a process, or any graph of steps and arrows, write \
+it as a Mermaid flowchart and draw it with draw_create_mermaid: ManyPens lays it out by these \
+rules (grid, gaps, sizes for the labels) and draws ordinary shapes and bound arrows, so you \
+compute no positions. It reads the """
+    + mermaid.SYNTAX
+    + """: flowchart or graph with the \
+direction TD, TB, BT, LR, or RL; other diagram types are refused. A text in square brackets or \
+parentheses becomes a rectangle, a decision in curly braces a diamond, a text in double \
+parentheses an ellipse; other node shapes are drawn as rectangles. Edges become arrows with \
+their labels, subgraphs dashed frames with their titles; style, classDef, and click are not \
+applied. Use draw_create_elements for anything else, such as notes, free layouts, and images. A \
+short example of the text, drawn from left to right:
+flowchart LR
+  A[Order received] --> B[Check payment]
+  B -->|paid| C[Ship]
+  B -->|open| D[Send a reminder]
+Then render it with draw_render_png and fix what you want different with draw_update_elements.
 
 Example, the elements of one draw_create_elements call: a filled step, a decision, and a bound \
 arrow with a label between them.
@@ -88,6 +108,7 @@ arrow with a label between them.
 {"id": "b", "type": "diamond", "x": 300, "y": -20, "width": 120, "height": 120, "label": \
 "Paid?"}, {"type": "arrow", "startBinding": {"elementId": "a", "anchor": [1, 0.5]}, \
 "endBinding": {"elementId": "b", "anchor": [0, 0.5]}, "label": "check"}]}"""
+)
 
 SHORT = (
     f"Drawing guide in short ({TOOL} gives the whole guide with an example; read it before you "
@@ -96,7 +117,8 @@ SHORT = (
     "as a separate text element; connect shapes with arrows bound at both ends (startBinding and "
     "endBinding), with points only where an arrow bends around a corner; few colors: dark "
     "strokes, two or three light solid fills (style.strokeColor, style.fill); afterward render "
-    "the result with draw_render_png and fix what overlaps or is cut off."
+    "the result with draw_render_png and fix what overlaps or is cut off. For a flowchart or "
+    "another graph of steps, write Mermaid and call draw_create_mermaid, which lays it out."
 )
 
 
