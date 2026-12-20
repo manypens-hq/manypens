@@ -1240,7 +1240,7 @@ export function Editor(props: {
   ];
 
   // --- Undo and redo per user -------------------------------------------------------------------------------
-  // Records only changes of this tab (origin); changes of others stay untouched. Every gesture is one
+  // Records only changes of this browser tab (origin); changes of others stay untouched. Every gesture is one
   // transaction and therefore exactly one step.
   const undoManager = useMemo(
     () => new Y.UndoManager([elementsMap(doc), tabsMap(doc)], { trackedOrigins: new Set([origin]), captureTimeout: 0 }),
@@ -1264,14 +1264,14 @@ export function Editor(props: {
     if (!canEdit || gestureRef.current || linePtsRef.current) return;
     const step = !redo ? acceptedStep() : null;
     if (step) {
-      // The accepted change has not reached this tab yet (the answer came first): nothing to take back so far
+      // The accepted change has not reached this browser tab yet (the answer came first): nothing to take back so far
       if (!step.arrived && staleIds(doc, step.changes).length === 0) return;
       acceptedRef.current.pop();
       if (!canTakeBack(doc, step)) {
         setMessage(t("suggestions.undoChanged"));
         return;
       }
-      // Taking back an accepted suggestion is a change of this tab: it becomes the step that redo applies again
+      // Taking back an accepted suggestion is a change of this browser tab: it becomes the step that redo applies again
       transact(() => takeBack(doc, step));
       const item = undoManager.undoStack.pop();
       if (item) undoManager.redoStack.push(item);
@@ -1289,8 +1289,8 @@ export function Editor(props: {
 
   // --- Suggestions of agents --------------------------------------------------------------------------------
   // With the suggestion mode on, the changes of agents wait as suggestions (the server keeps them). The editor lists
-  // the open ones, shows one as ghosts, and accepts or rejects it; the server applies an accepted one, and this tab can
-  // take it back with undo while nothing of its own came after it.
+  // the open ones, shows one as ghosts, and accepts or rejects it; the server applies an accepted one, and this browser
+  // tab can take it back with undo while nothing of its own came after it.
   const [suggestionList, setSuggestionList] = useState<Suggestion[]>([]);
   const [suggestionMode, setSuggestionMode] = useState<SuggestionMode | null>(null);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
@@ -1356,12 +1356,12 @@ export function Editor(props: {
   useEffect(() => {
     for (const step of acceptedRef.current) if (!step.arrived && canTakeBack(doc, step)) step.arrived = true;
   }, [doc, version]);
-  // The accepted suggestion that undo takes back next: only while nothing of this tab came after it
+  // The accepted suggestion that undo takes back next: only while nothing of this browser tab came after it
   function acceptedStep(): AcceptedStep | null {
     const steps = acceptedRef.current;
     const top = steps[steps.length - 1];
     if (top && top.mark !== undoManager.undoStack.length) {
-      // something of this tab came after it: it can no longer be taken back with undo
+      // something of this browser tab came after it: it can no longer be taken back with undo
       if (undoManager.undoStack.length > top.mark) acceptedRef.current = [];
       return null;
     }

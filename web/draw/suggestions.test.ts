@@ -135,8 +135,11 @@ describe("Suggestions", () => {
     expect(suggestionTab([changes[1]], new Set(["t1"]), "t1")).toBe("t1");
     expect(suggestionTab([], new Set(["main"]), "main")).toBeNull();
     expect(lostTabIds(changes, new Set(["main", "t2"]))).toEqual([]);
-    // A deleted element goes wherever it is; only what the suggestion would put on a missing tab counts
+    // Only what the suggestion would create on a missing tab counts; an element it changes or deletes is compared as
+    // it was (an element shown on the first tab because its own tab is gone can still be changed)
     expect(lostTabIds(changes, new Set(["main"]))).toEqual(["a"]);
+    const orphan = box("o", 0, { tab: "gone" });
+    expect(lostTabIds([{ op: "update", id: "o", before: orphan, after: { ...orphan, x: 50 } }], new Set(["main"]))).toEqual([]);
     expect(lostTabIds([{ op: "create", id: "c", before: null, after: box("c", 0) }], new Set(["t1"]))).toEqual(["c"]);
   });
 });

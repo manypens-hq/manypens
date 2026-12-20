@@ -63,11 +63,12 @@ export function staleIds(doc: Y.Doc, changes: SuggestionChange[]): string[] {
   return changes.filter((c) => !sameValue(storedState(doc, c.id), c.before)).map((c) => c.id);
 }
 
-/** The elements the suggestion would put on a tab the board no longer has (`tabIds`: its tabs now): the tab was
- * deleted since, and accepting would put them on the first tab, so the suggestion counts as stale. */
+/** The elements the suggestion would create on a tab the board no longer has (`tabIds`: its tabs now): the tab was
+ * deleted since, and accepting would put them on the first tab, so the suggestion counts as stale. An element it
+ * changes went with its tab, which staleIds already finds. */
 export function lostTabIds(changes: SuggestionChange[], tabIds: Set<string>): string[] {
   return changes
-    .filter((c) => c.after !== null && !tabIds.has(typeof c.after.tab === "string" ? c.after.tab : MAIN_TAB))
+    .filter((c) => c.op === "create" && c.after !== null && !tabIds.has(typeof c.after.tab === "string" ? c.after.tab : MAIN_TAB))
     .map((c) => c.id);
 }
 

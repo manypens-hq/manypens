@@ -141,13 +141,14 @@ def stale_ids(
 ) -> list[str]:
     """The elements of the suggestion that look different in the board now than when it was made
     (`states`: every element of the board as stored), and, with `tab_ids` (the tabs of the board
-    now), those it would put on a tab that was deleted since: they would land on the first tab."""
+    now), those it would create on a tab that was deleted since: they would land on the first tab.
+    An element it changes went with its tab, which the comparison with `before` already finds."""
     out = [c["id"] for c in changes if states.get(c["id"]) != c["before"]]
     if tab_ids is not None:
         out += [
             c["id"]
             for c in changes
-            if c["after"] is not None
+            if c["op"] == "create"
             and c["id"] not in out
             and c["after"].get("tab", tabs.MAIN) not in tab_ids
         ]
