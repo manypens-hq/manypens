@@ -685,6 +685,7 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "e2e/test_oauth_consent_page.py",
         "e2e/test_sidebar.py",
         "e2e/test_search_field.py",
+        "projects/test_readme_image_browser.py",
     }),
 )
 

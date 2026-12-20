@@ -15,7 +15,7 @@ build-backend = "hatchling.build"
 [project]
 name = "manypens-core"
 version = "0.4.0"
-description = "The platform of ManyPens, a self-hosted collaborative whiteboard for people and agents."
+description = "The core of ManyPens, a self-hosted platform on which people and agents work together: workspaces, agents, search, and the MCP server."
 # The description is README.md with its relative links made absolute (hatch_build.py).
 dynamic = ["readme"]
 license = "AGPL-3.0-or-later"

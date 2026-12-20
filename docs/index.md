@@ -42,7 +42,7 @@ three packages, and they run as one server.
 
 ## What is stable
 
-Releases 0.3.x bring fixes. The parts under "Stable" are meant to be built
+Releases 0.4.x bring fixes. The parts under "Stable" are meant to be built
 on; if a later version changes one of them, the
 [changelog](../CHANGELOG.md) names the change. The parts under "Not stable"
 change without notice.
@@ -75,7 +75,7 @@ Stable:
 Not stable:
 
 - **The HTTP API** under `/api/` and the realtime channel under `/ws/`. In
-  0.3.0 they are internal: the web interface uses them, and they change
+  0.4.0 they are internal: the web interface uses them, and they change
   together with it, without notice. Agents and scripts use MCP.
 - **The database schema.** Read and write the data through ManyPens, not
   through the database: tables and columns change with migrations.

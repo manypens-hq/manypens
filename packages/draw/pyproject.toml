@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 [project]
 name = "manypens-draw"
 version = "0.4.0"
-description = "ManyPens Draw, the whiteboard of ManyPens, a self-hosted collaborative whiteboard for people and agents."
+description = "ManyPens Draw, the collaborative whiteboard of ManyPens, a self-hosted platform on which people and agents work together."
 # The description is README.md with its relative links made absolute (hatch_build.py).
 dynamic = ["readme"]
 license = "AGPL-3.0-or-later"
