@@ -363,7 +363,7 @@ def test_the_connections_the_guide_counts_are_those_of_the_pool() -> None:
 
 def test_every_mcp_tool_and_prompt_is_documented_and_every_documented_one_exists() -> None:
     tools, prompts = registered()
-    assert len(tools) == 13
+    assert len(tools) == 16
     assert prompts == {guide.NAME}
     assert guide.TOOL in tools
     assert mcp_problems(read("mcp.md"), all_pages(), tools, prompts) == []

@@ -72,7 +72,8 @@ it behind a reverse proxy with HTTPS: see
   report and ask over MCP, people answer in the dashboard, and a main session
   plans and answers with a key of its own. See [Projects](docs/projects.md).
 - **Workspaces and roles:** owners, editors, and viewers; accounts by
-  invitation; read links to show a board to people without an account.
+  invitation; read links to show a board to people without an account,
+  optionally with an expiry and a password.
 - **Export and import:** PNG and SVG for pictures, and the open JSON format
   `manypens-board/v2` for the whole board.
 - **Self-hosted:** one package to install, one command to start, SQLite by

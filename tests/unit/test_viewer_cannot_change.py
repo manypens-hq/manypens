@@ -95,6 +95,7 @@ def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna
         ("PATCH", f"/api/folders/{folder_id}", "json", {"name": "Renamed"}),
         ("PUT", f"/api/boards/{board}/folder", "json", {"folderId": None}),
         ("DELETE", f"/api/folders/{folder_id}", None, None),
+        ("PUT", f"/api/workspaces/{ws}/read-link-settings", "json", {"agents": True}),
     ]
 
 
@@ -167,6 +168,7 @@ def snapshot(anna, ws: str, board: str, image_id: str) -> dict:
             "elements": read_elements(anna, board),
             "image": anna.get(f"/api/boards/{board}/images/{image_id}").status_code,
             "read_links": anna.get(f"/api/boards/{board}/read-links").json(),
+            "read_link_settings": anna.get(f"/api/workspaces/{ws}/read-link-settings").json(),
             "keys": anna.get(f"/api/workspaces/{ws}/keys").json(),
             "workspaces": anna.get("/api/workspaces").json()}
 

@@ -398,6 +398,9 @@ overview.
 | `draw_copy_board` | editor | Copies a board into a new one. |
 | `draw_move_board` | editor | Moves a board into a folder, and creates the folder if it is missing. |
 | `draw_upload_image` | editor | Uploads an image to a board, to be shown by image elements. |
+| `draw_create_read_link` | editor | Creates a read link for a board, optionally with an expiry and a password; only where the workspace allows it. |
+| `draw_list_read_links` | editor | Lists the valid read links of a board; only where the workspace allows it. |
+| `draw_revoke_read_link` | editor | Revokes a read link of a board; only where the workspace allows it. |
 
 A call with a viewer key to a tool that needs the editor role fails with a
 clear tool error ("… has the viewer role and cannot make changes"); the
@@ -613,6 +616,57 @@ stored again without its metadata. Returns `{imageId, mimeType, width,
 height, size}`; show the image with an element
 `{"type": "image", "imageId": …, "x": …, "y": …, "width": …, "height": …}`.
 
+### Read links
+
+An agent manages the [read links](security.md#read-links) of a board only
+where an owner allowed it: in Draw, the button **Read links** on the list of
+boards of a workspace (for owners) has the switch **Agents may manage read
+links**. It is off in every workspace until an owner turns it on. With the
+switch on, the three tools need the editor role, the lower of the roles of the
+key and of the agent it acts as, so viewers never use them. In the web
+interface only owners create read links; the switch is their consent that
+agents with the editor role create, list, and revoke read links for every
+board of the workspace. With the switch off, every call fails with a tool
+error that says so, and nothing changes. Turning the switch off keeps the
+links agents created. Owners see every link in the board, with the agent (or
+the key) that created it, and revoke it there.
+
+Each call is recorded in the [action log](#the-action-log) with the id of the
+link; the token and the password are not.
+
+### `draw_create_read_link`
+
+- `board_id`
+- `expires_in_days` (optional): 1 to 365; without it the link is valid until
+  it is revoked
+- `password` (optional): `true` for a link that needs a password, which the
+  server generates (16 characters)
+
+Returns `{id, prefix, createdAt, createdBy, overMcp, expiresAt, password,
+token, link, passwordText}`. `link` is the complete address,
+`https://board.example.org/draw/r#<token>`, or null without a
+[`base_url`](configuration.md#server); `passwordText` is there only with a
+password. The link and the password are only in this answer: the server
+stores the SHA-256 of the token and the Argon2id hash of the password. The
+agent gives both to the person who asked for them. `createdBy` is the name of
+the agent (or of the key), which the list of links in the web interface shows.
+
+### `draw_list_read_links`
+
+- `board_id`
+
+Returns `{links: [{id, prefix, createdAt, createdBy, overMcp, expiresAt,
+password}]}`: the links that are neither revoked nor expired, oldest first,
+without tokens or passwords.
+
+### `draw_revoke_read_link`
+
+- `board_id`
+- `link_id`: the id from `draw_list_read_links`
+
+Revokes the link at once and ends the views open through it. Returns `{id,
+closed}`, the number of connections that ended.
+
 ## The tools of Projects
 
 ManyPens Projects adds its own tools, each starting with `projects_`. They work
@@ -677,8 +731,8 @@ forwarded headers of a request.
 
 The link opens the board for the members of the workspace after they sign in.
 It is not a read link: read links, which show a board without an account,
-are created and shown only in the web interface; no tool shows or creates
-one.
+come from `draw_create_read_link`, only where the workspace allows agents to
+manage them ([Read links](#read-links)).
 
 ## Supported Mermaid syntax
 

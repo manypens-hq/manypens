@@ -1,7 +1,7 @@
 """The board tools of the MCP server (manypens.core.mcp_server): draw_list_boards, draw_read_board,
 draw_create_elements, draw_update_elements, draw_delete_elements, draw_render_png, and for boards
 and images draw_create_board, draw_rename_board, draw_copy_board, draw_move_board,
-draw_upload_image; and the drawing
+draw_upload_image; the read link tools of manypens.draw.mcp_readlinks; and the drawing
 guide (manypens.draw.guide) as the tool draw_get_guide and as the prompt draw_guide. Like every MCP
 tool of a tool of the platform, their names start with the name of the tool (draw_). Writing
 elements goes through `Hub.change` (one transaction, checked like every update of the realtime
@@ -50,6 +50,7 @@ from . import (
     guide,
     images,
     mcp_jobs,
+    mcp_readlinks,
     mermaid,
     yupdate,
 )
@@ -83,6 +84,9 @@ draw_read_board, draw_create_elements, draw_update_elements, draw_create_mermaid
 and draw_delete_elements return none).
 When the person asks where a board is, take its url from draw_list_boards. Only if none of these
 answers had a url, the server has no base_url set: then give the name of the board.
+A board's url is for members of the workspace. A read link, for people without an account, comes
+from draw_create_read_link, only where an owner allowed agents to manage read links in the settings
+of the workspace, and with the editor role.
 
 """
     + guide.SHORT
@@ -1089,8 +1093,8 @@ def _describe(d: dict, ref: str | None) -> str:
 URL_FIELD = (
     "url is the address of the board in the browser, there only if the server has a base_url set "
     "(MP_BASE_URL). It opens the board for signed-in members of the workspace; it is not a read "
-    "link for people without an account. No tool shows or creates read links; people create them "
-    "in the web interface."
+    "link for people without an account. Read links come from draw_create_read_link, where the "
+    "workspace allows agents to manage them."
 )
 TELL_LINK = (
     "Tell the person the link (or the name of the board if there is no url) once at the end of a "
@@ -1575,3 +1579,5 @@ def add_tools(server, tools: BoardTools) -> None:
         ] = None,
     ) -> CallToolResult:
         return await tools.upload_image(ctx, board_id, data, mime_type)
+
+    mcp_readlinks.add_tools(server, tools, BoardId)
