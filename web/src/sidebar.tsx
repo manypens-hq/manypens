@@ -9,7 +9,7 @@
 // A page that fills the window (a board, Layout.rail) lies beside it in the same forms; below 720 px that page has no
 // top bar but a button of its own for the drawer (ToolContext.openSidebar).
 // In the rail the names are tooltips (tooltip.ts) and the initials open a small menu with the sign-out.
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import type { Account } from "./api";
 import { initials } from "./avatar";
 import { t, tCount, type TextKey } from "./i18n";
@@ -46,17 +46,19 @@ function currentForm(): SidebarForm {
   return window.matchMedia(WIDE).matches ? "wide" : window.matchMedia(MEDIUM).matches ? "medium" : "small";
 }
 
-/** The form of the sidebar, following changes of the width of the window. */
+function watchForm(onChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const queries = [window.matchMedia(WIDE), window.matchMedia(MEDIUM)];
+  queries.forEach((q) => q.addEventListener("change", onChange));
+  return () => queries.forEach((q) => q.removeEventListener("change", onChange));
+}
+
+/** The form of the sidebar, following changes of the width of the window. As an external store, React reads the form
+ * again once it listens, so a change of the width between the first render and then is not lost (the sidebar would
+ * keep the form of the old width), and it renders a change before the next paint, together with the styles that
+ * follow the same width. */
 export function useSidebarForm(): SidebarForm {
-  const [form, setForm] = useState<SidebarForm>(currentForm);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const queries = [window.matchMedia(WIDE), window.matchMedia(MEDIUM)];
-    const update = () => setForm(currentForm());
-    queries.forEach((q) => q.addEventListener("change", update));
-    return () => queries.forEach((q) => q.removeEventListener("change", update));
-  }, []);
-  return form;
+  return useSyncExternalStore(watchForm, currentForm, () => "wide");
 }
 
 const VIEW_TEXT: Record<WorkspaceView, TextKey> = { members: "nav.members", keys: "nav.keys", log: "nav.log" };
