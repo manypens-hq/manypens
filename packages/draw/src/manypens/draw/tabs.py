@@ -144,7 +144,7 @@ def split(raw_elements: dict, tabs: list[Tab]) -> dict[str, dict]:
 
 class TabError(ValueError):
     """A change of tabs that is not possible; `code` names the reason (not_found, invalid_name,
-    too_many_tabs, last_tab)."""
+    too_many_tabs, last_tab, and suggestion_mode from manypens.draw.mcp_tabs)."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)

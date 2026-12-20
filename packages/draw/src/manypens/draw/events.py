@@ -1,6 +1,7 @@
 """The events of ManyPens Draw (manypens.core.events): a board was created, renamed, deleted, or
 moved into another folder, its content changed, a folder of boards was created, renamed, or
-deleted, an image was uploaded."""
+deleted, an image was uploaded, a suggestion of an agent was made, accepted, rejected, or
+withdrawn."""
 
 from manypens.core.events import EventType
 
@@ -73,6 +74,37 @@ FOLDER_DELETED = EventType(
     "of boards that were in it. Its boards stay, in no folder.",
 )
 
+_SUGGESTION = (
+    "board is {id, name}; suggestion is {id, author, counts}: author the agent that made it (or "
+    "the access key that acted without one) as {id, name}, counts how many elements it creates, "
+    "changes, and deletes as {create, update, delete}. It holds no content of the board."
+)
+SUGGESTION_CREATED = EventType(
+    "draw.suggestion.created",
+    1,
+    ("actor", "workspace_id", "board", "suggestion"),
+    "An agent suggested a change of the elements of a board (suggestion mode) instead of making "
+    "it; the actor is its access key. " + _SUGGESTION,
+)
+SUGGESTION_ACCEPTED = EventType(
+    "draw.suggestion.accepted",
+    1,
+    ("actor", "workspace_id", "board", "suggestion"),
+    "A person accepted a suggestion and with that applied it to the board. " + _SUGGESTION,
+)
+SUGGESTION_REJECTED = EventType(
+    "draw.suggestion.rejected",
+    1,
+    ("actor", "workspace_id", "board", "suggestion"),
+    "A person rejected a suggestion; the board stays as it is. " + _SUGGESTION,
+)
+SUGGESTION_WITHDRAWN = EventType(
+    "draw.suggestion.withdrawn",
+    1,
+    ("actor", "workspace_id", "board", "suggestion"),
+    "The agent that made a suggestion withdrew it; the actor is its access key. " + _SUGGESTION,
+)
+
 EVENT_TYPES = (
     BOARD_CREATED,
     BOARD_RENAMED,
@@ -83,4 +115,8 @@ EVENT_TYPES = (
     FOLDER_RENAMED,
     FOLDER_DELETED,
     IMAGE_UPLOADED,
+    SUGGESTION_CREATED,
+    SUGGESTION_ACCEPTED,
+    SUGGESTION_REJECTED,
+    SUGGESTION_WITHDRAWN,
 )

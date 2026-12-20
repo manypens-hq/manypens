@@ -82,6 +82,7 @@ def start(app: FastAPI) -> Parts:
         previews,
         readlinks,
         realtime,
+        suggestions,
         unused,
     )
 
@@ -99,6 +100,7 @@ def start(app: FastAPI) -> Parts:
             images.router,
             boardio.router,
             readlinks.router,
+            suggestions.router,
             previews.router,
             pages.former_addresses(INTERFACE.path),
             # No routes, only the lifespan of the worker processes of the MCP tools: FastAPI

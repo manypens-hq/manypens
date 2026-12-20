@@ -279,7 +279,8 @@ def check_links(answers: dict[str, tuple[str, dict]], base: str) -> None:
 def check_unlinked(answers: dict[str, tuple[str, dict]]) -> None:
     """Deleting elements and rendering name no address and say nothing about one."""
     text, data = answers["draw_delete_elements"]
-    assert set(data) == {"ids"}
+    assert set(data) == {"ids", "applied"}
+    assert data["applied"] is True
     assert text.startswith("1 element deleted: "), text
     assert "\n" not in text
     text, data = answers["draw_render_png"]

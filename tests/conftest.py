@@ -511,6 +511,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_docs_example_board.py",
         "unit/test_mcp_read_links.py",
         "unit/test_package.py",
+        "unit/test_suggestions.py",
         "unit/test_rate_limits.py",
         "unit/test_realtime_clients.py",
         "unit/test_upload_followups.py",
@@ -664,6 +665,7 @@ BROWSER_GROUPS: tuple[frozenset[str], ...] = (
         "projects/test_thread_browser.py",
     }),
     frozenset({  # 5: mostly the browser tests of Projects
+        "e2e/test_suggestion_mode.py",
         "e2e/test_return_after_the_session_ended.py",
         "e2e/test_touch_input.py",
         "projects/test_access_cards_browser.py",

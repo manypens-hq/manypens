@@ -178,6 +178,23 @@ whatever the account (30 per minute each by default;
   owners decide which agents may manage agents and which keys act as which
   agents.
 
+### Suggestions of agents
+
+- With the suggestion mode on, a change of an agent over MCP is stored as a
+  suggestion instead of being applied; it is checked as a direct change
+  would be (role, limits, the format), and nothing of it reaches the board
+  until a person accepts it.
+- Only owners switch the mode for a workspace, and only editors and owners
+  for a board, accept, and reject. Viewers see the suggestions of the boards
+  they can read; guests of read links do not.
+- An agent lists and withdraws only its own suggestions (those of the key
+  when it acts as no agent).
+- Accepting checks that every element still looks as the suggestion found
+  it, while the board is held: a suggestion made stale by a later change is
+  never applied over it.
+- Turning the mode off keeps the open suggestions; a downgrade below
+  `draw_0006` names how many it would delete.
+
 ### Apps connected with OAuth
 
 MCP clients that only speak OAuth connect through a consent page instead of

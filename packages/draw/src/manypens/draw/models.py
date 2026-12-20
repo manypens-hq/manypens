@@ -1,11 +1,12 @@
 """Data model of the whiteboard: boards and their content, folders of boards, images, read links,
-previews, the settings of the whiteboard per workspace, and the saved state of the demo workspace.
+previews, the settings of the whiteboard per workspace and per board, the suggestions of agents, and
+the saved state of the demo workspace.
 Like every table of a tool, its tables start with the name of the tool (draw_)."""
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, ForeignKey, Integer, LargeBinary, String, false, func
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, LargeBinary, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from manypens.core.db import Base
@@ -154,8 +155,10 @@ class BoardPreview(Base):
 
 class WorkspaceSettings(Base):
     """The settings of the whiteboard for a workspace, set by its owners. `agents_read_links`:
-    agents may create, list, and revoke read links over MCP (off by default). A workspace without a
-    row has the defaults."""
+    agents may create, list, and revoke read links over MCP (off by default). `agents_suggest`:
+    changes of agents to the elements of a board become suggestions that people accept or reject
+    (manypens.draw.suggestions; off by default, a board may override it, BoardSettings). A workspace
+    without a row has the defaults."""
 
     __tablename__ = "draw_workspace_settings"
 
@@ -163,11 +166,71 @@ class WorkspaceSettings(Base):
         ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
     )
     agents_read_links: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    agents_suggest: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+
+
+class BoardSettings(Base):
+    """The settings of a board, set by its editors. `suggestions`: True or False overrides the
+    suggestion mode of the workspace (WorkspaceSettings.agents_suggest) for this board, None follows
+    it. A board without a row follows the workspace. The row goes with its board."""
+
+    __tablename__ = "draw_board_settings"
+
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("draw_boards.id", ondelete="CASCADE"), primary_key=True
+    )
+    suggestions: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+
+
+class Suggestion(Base):
+    """A change of an agent to the elements of a board that waits for a person
+    (manypens.draw.suggestions): made over MCP while the suggestion mode is on, instead of being
+    applied. `changes` is a list of {op, id, before, after}: per element its state before the change
+    and after it, each as stored in the board (null: the element does not exist then); `op` is
+    create, update, or delete. `status` is open until a person accepts or rejects it or the agent
+    withdraws it.
+
+    Who made it: the access key and the agent it acted as, with their names at that time. No
+    foreign key to either, so that the suggestion outlives them (as the action log does). The row
+    goes with its board."""
+
+    __tablename__ = "draw_suggestions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("draw_boards.id", ondelete="CASCADE"), index=True
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    key_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
+    key_name: Mapped[str] = mapped_column(String(100))
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    agent_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    agent_color: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # The MCP tool that made it and the short note of the agent
+    tool: Mapped[str] = mapped_column(String(40))
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    changes: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
 
 

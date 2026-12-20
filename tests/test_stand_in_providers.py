@@ -205,6 +205,30 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     assert throttled.is_error
     assert throttled.content[0].text == "This plan allows three tool calls a minute."
 
+    # The suggestion mode: changes of agents wait as suggestions, which are withdrawn, accepted,
+    # or rejected. Each helper has a key of its own, as the plan allows three calls a minute a key.
+    r = admin.put(f"/api/workspaces/{ws}/suggestion-settings", json={"enabled": True})
+    assert r.status_code == 200, r.text
+    helpers = []
+    for name in ("Helper", "Second helper"):
+        made_key = admin.post(
+            f"/api/workspaces/{ws}/keys", json={"name": name, "role": "editor", "expiresInDays": 1}
+        ).json()["key"]
+        helpers.append(Agent(url, made_key))
+    box = {"type": "rectangle", "x": 200, "y": 0, "width": 100, "height": 60}
+    suggested = []
+    for helper in (helpers[0], helpers[0], helpers[1]):
+        answer = helper.call("draw_create_elements", {"board_id": board, "elements": [box]})
+        assert not answer.is_error, answer.content
+        assert answer.structured_content["applied"] is False
+        suggested.append(answer.structured_content["suggestion"]["id"])
+    withdrawn = helpers[0].call("draw_withdraw_suggestion", {"suggestion_id": suggested[1]})
+    assert not withdrawn.is_error, withdrawn.content
+    accepted = admin.post(f"/api/boards/{board}/suggestions/{suggested[0]}/accept")
+    assert accepted.status_code == 200, accepted.text
+    rejected = admin.post(f"/api/boards/{board}/suggestions/{suggested[2]}/reject")
+    assert rejected.status_code == 200, rejected.text
+
     # An agent of the workspace: created, renamed, new instructions, disabled
     made = admin.post(
         f"/api/workspaces/{ws}/agents",
@@ -354,13 +378,18 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     assert data("core.agent.disabled") == [
         {"actor": admin_actor, "workspace": team, "agent": author}
     ]
-    key_id = admin.get(f"/api/workspaces/{ws}/keys").json()["keys"][0]["id"]
+    keys = {k["name"]: k["id"] for k in admin.get(f"/api/workspaces/{ws}/keys").json()["keys"]}
+    key_id = keys["Agent"]
     calls = data("core.mcp.called")
     assert [(c["action"], c["result"]) for c in calls] == [
         ("draw_create_elements", "ok"),
         ("draw_read_board", "ok"),
         ("draw_render_png", "ok"),
         ("draw_list_boards", "rate_limited"),
+        ("draw_create_elements", "ok"),
+        ("draw_create_elements", "ok"),
+        ("draw_create_elements", "ok"),
+        ("draw_withdraw_suggestion", "ok"),
     ]
     assert calls[3]["target"] is None
     for call in calls[:3]:
@@ -368,6 +397,25 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
         assert call["workspace_id"] == ws
         assert call["tool"] == "draw"
         assert call["target"] == {"id": board, "name": "Plan"}
+    helper = {"kind": "key", "id": keys["Helper"], "name": "Helper"}
+    second = {"kind": "key", "id": keys["Second helper"], "name": "Second helper"}
+    assert [c["actor"] for c in calls[4:]] == [helper, helper, second, helper]
+    plan = {"id": board, "name": "Plan"}
+    one_new = {"create": 1, "update": 0, "delete": 0}
+
+    def reported(actor: dict, number: int, author: dict) -> dict:
+        author_ref = {"id": author["id"], "name": author["name"]}
+        suggestion = {"id": suggested[number], "author": author_ref, "counts": one_new}
+        return {"actor": actor, "workspace_id": ws, "board": plan, "suggestion": suggestion}
+
+    assert data("draw.suggestion.created") == [
+        reported(helper, 0, helper),
+        reported(helper, 1, helper),
+        reported(second, 2, second),
+    ]
+    assert data("draw.suggestion.withdrawn") == [reported(helper, 1, helper)]
+    assert data("draw.suggestion.accepted") == [reported(admin_actor, 0, helper)]
+    assert data("draw.suggestion.rejected") == [reported(admin_actor, 2, second)]
     assert data("core.account.reset_link_created") == []
     assert data("core.account.disabled") == [
         {"actor": admin_actor, "account": ben_ref, "revoked_keys": 0}

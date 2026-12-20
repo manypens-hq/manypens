@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Annotated
 from mcp.server.mcpserver import Context
 from mcp_types import CallToolResult, ToolAnnotations
 from pydantic import Field
+from starlette.concurrency import run_in_threadpool
 
 from manypens.core.mcp_server import tool_result
 from manypens.core.permissions import Action
@@ -35,6 +36,9 @@ MESSAGES = {
     "invalid_name": f"a tab name has 1 to {tabs.name_max()} characters, not only spaces",
     "too_many_tabs": f"a board has at most {tabs.max_tabs()} tabs",
     "last_tab": "the last tab of a board cannot be deleted",
+    "suggestion_mode": "the suggestion mode is on for this board: a tab with elements on it is not "
+    "deleted; suggest deleting its elements with draw_delete_elements, and a person deletes the "
+    "tab in the editor",
 }
 PLACES = {"not_found": "$.tab_id", "invalid_name": "$.name"}
 
@@ -110,9 +114,17 @@ async def rename(
 
 async def delete(tools: "BoardTools", ctx: Context, board_id: str, tab_id: str) -> CallToolResult:
     async def work(key, board):
-        tab, gone = await tools.hub.change(
-            board[0], _tab_change(lambda doc: tabs.delete(doc, tab_id)), tools.storing
-        )
+        # Deleting a tab deletes its elements: where changes of agents wait as suggestions
+        # (manypens.draw.suggestions), only an empty tab is deleted directly
+        guarded = await run_in_threadpool(tools._mode_on, key, board[0])
+
+        def delete_tab(doc):
+            tab, gone = tabs.delete(doc, tab_id)
+            if guarded and gone:
+                raise tabs.TabError("suggestion_mode", MESSAGES["suggestion_mode"])
+            return tab, gone
+
+        tab, gone = await tools.hub.change(board[0], _tab_change(delete_tab), tools.storing)
         tools.presence(key, board, None)
         text = (
             f'Tab "{tab.name}" (id {tab.id}) of "{board[1]}" deleted, with '
@@ -186,7 +198,8 @@ def add_tools(server, tools: "BoardTools", board_id_type) -> None:
     @server.tool(
         name=DELETE,
         description="Delete a tab of a board and every element on it; this cannot be undone over "
-        "MCP. The last tab of a board cannot be deleted. Returns as text and as structured content "
+        "MCP. The last tab of a board cannot be deleted, and where the suggestion mode is on for "
+        "the board only an empty tab. Returns as text and as structured content "
         "{tab: {id, name}, elements} (the number of elements deleted). Needs an access key with "
         "the editor role.",
         annotations=ToolAnnotations(

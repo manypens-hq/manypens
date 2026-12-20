@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
-import { api, sessionEnded, uploadFile, Icon, type IconName, nightColor, NIGHT_CANVAS, useDark, KALAM_URL } from "@manypens/shell";
+import { api, ApiError, sessionEnded, uploadFile, Icon, type IconName, nightColor, NIGHT_CANVAS, useDark, KALAM_URL } from "@manypens/shell";
 import { errorMessage, locale, t, type TextKey } from "../i18n";
 import { importedElementIds, importFile } from "../importfile";
 import { exportBoardJson, fileName, saveFile } from "../boardexport";
@@ -68,6 +68,19 @@ import { matchShortcut, type ShortcutAction } from "./shortcuts";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { Participants, peersFrom, Pointers, type Peer } from "./Presence";
 import { exposeBoard, probeChanges } from "./testHooks";
+import { SuggestionButton, SuggestionPanel, suggestionColor } from "./SuggestionPanel";
+import {
+  canTakeBack,
+  lostTabIds,
+  preview,
+  staleIds,
+  suggestionTab,
+  SUGGESTIONS_CHANGED,
+  takeBack,
+  type AcceptedStep,
+  type Suggestion,
+  type SuggestionMode,
+} from "./suggestions";
 import { dragDistance, fingerMayDraw, handleReach, pinchView, pointerKind, type PointerKind, type Point } from "./gestures";
 import {
   fitView,
@@ -263,6 +276,8 @@ export function Editor(props: {
   /** Told which tab is shown, whenever that or the tabs change: its id and name, whether it is the first tab, and the
    * number of tabs (the address names a tab other than the first; a read link may open at it). */
   onTabChange?: (tab: ShownTab) => void;
+  /** The suggestions of agents (the suggestion mode): shown for members of the workspace, not through a read link. */
+  suggestions?: boolean;
 }) {
   const { boardId, boardName, canEdit } = props;
   const accessLostRef = useRef(props.onAccessLost);
@@ -731,7 +746,38 @@ export function Editor(props: {
       return out;
     });
     if (draftRef.current) els = [...els, draftRef.current];
+    // The preview of a suggestion: its new and changed elements as ghosts above the board, those of the tab shown
+    const shown = previewRef.current;
+    let ghosts: BoardElement[] = [];
+    if (shown) {
+      const all = tabsRef.current;
+      const ids = new Set(all.map((x) => x.id));
+      ghosts = shown.ghosts.filter((g) => tabOf(g, ids, all[0].id) === tabRef.current);
+      els = [...els, ...ghosts];
+    }
     renderer.draw(ctx, els, v, width, height, dpr, "#ffffff", night, gridColor);
+    if (shown) {
+      // Ghosts outlined dashed in the color of the agent, the elements the suggestion deletes in red
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      const outline = (el: BoardElement, color: string) => {
+        const pts = Object.values(corners(el)).map(([cx, cy]) => toScreen(v, cx, cy));
+        const [nw, ne, sw, se] = pts;
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(nw[0], nw[1]);
+        ctx.lineTo(ne[0], ne[1]);
+        ctx.lineTo(se[0], se[1]);
+        ctx.lineTo(sw[0], sw[1]);
+        ctx.closePath();
+        ctx.stroke();
+      };
+      for (const g of ghosts) outline(g, shown.color);
+      for (const el of els) if (shown.deleted.includes(el.id)) outline(el, "#e03131");
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+    }
     // Frame and handles of the selection: lighter on a dark canvas, handles in the color of the canvas
     // Frame in the blue of the brand, handles with round corners: the same selection as in the drawing next to the
     // sign-in
@@ -924,6 +970,10 @@ export function Editor(props: {
       }
       setClosed(true);
     });
+    // The server says that the suggestions of the board changed (a new one, accepted, rejected, withdrawn, the mode)
+    provider.messageHandlers[SUGGESTIONS_CHANGED] = () => {
+      suggestionsLoadRef.current();
+    };
     const awareness = provider.awareness;
     awarenessRef.current = awareness;
     awareness.setLocalState({ pointer: null });
@@ -1212,6 +1262,23 @@ export function Editor(props: {
   }, [undoManager]);
   const undoRedo = (redo: boolean) => {
     if (!canEdit || gestureRef.current || linePtsRef.current) return;
+    const step = !redo ? acceptedStep() : null;
+    if (step) {
+      // The accepted change has not reached this tab yet (the answer came first): nothing to take back so far
+      if (!step.arrived && staleIds(doc, step.changes).length === 0) return;
+      acceptedRef.current.pop();
+      if (!canTakeBack(doc, step)) {
+        setMessage(t("suggestions.undoChanged"));
+        return;
+      }
+      // Taking back an accepted suggestion is a change of this tab: it becomes the step that redo applies again
+      transact(() => takeBack(doc, step));
+      const item = undoManager.undoStack.pop();
+      if (item) undoManager.redoStack.push(item);
+      setHistory((n) => n + 1);
+      setSelected((sel) => sel.filter((id) => elementsMap(doc).has(id)));
+      return;
+    }
     if (redo) undoManager.redo();
     else undoManager.undo();
     // only what still exists stays selected
@@ -1219,6 +1286,117 @@ export function Editor(props: {
   };
   const undoRef = useRef(undoRedo);
   undoRef.current = undoRedo;
+
+  // --- Suggestions of agents --------------------------------------------------------------------------------
+  // With the suggestion mode on, the changes of agents wait as suggestions (the server keeps them). The editor lists
+  // the open ones, shows one as ghosts, and accepts or rejects it; the server applies an accepted one, and this tab can
+  // take it back with undo while nothing of its own came after it.
+  const [suggestionList, setSuggestionList] = useState<Suggestion[]>([]);
+  const [suggestionMode, setSuggestionMode] = useState<SuggestionMode | null>(null);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [suggestionBusy, setSuggestionBusy] = useState(false);
+  const [suggestionNotice, setSuggestionNotice] = useState("");
+  const previewRef = useRef<{ ghosts: BoardElement[]; deleted: string[]; color: string } | null>(null);
+  const acceptedRef = useRef<AcceptedStep[]>([]);
+  // The IDs seen so far: a suggestion not among them is new (null: nothing loaded yet, so nothing is new)
+  const seenRef = useRef<Set<string> | null>(null);
+  const suggestionsLoadRef = useRef<() => void>(() => {});
+  const loadSuggestions = useCallback(async () => {
+    if (!props.suggestions) return;
+    try {
+      const got = await api<{ mode: SuggestionMode; suggestions: Suggestion[] }>("GET", `/api/boards/${boardId}/suggestions`);
+      const seen = seenRef.current;
+      const fresh = seen ? got.suggestions.filter((x) => !seen.has(x.id)) : [];
+      seenRef.current = new Set([...(seen ?? []), ...got.suggestions.map((x) => x.id)]);
+      if (fresh.length) setSuggestionNotice(t("suggestions.new", { name: fresh[fresh.length - 1].author }));
+      setSuggestionList(got.suggestions);
+      setSuggestionMode(got.mode);
+      setPreviewId((id) => (id && got.suggestions.some((x) => x.id === id) ? id : null));
+    } catch {
+      /* the list stays as it was; the next change of the suggestions loads it again */
+    }
+  }, [boardId, props.suggestions]);
+  suggestionsLoadRef.current = () => void loadSuggestions();
+  useEffect(() => {
+    seenRef.current = null;
+    acceptedRef.current = [];
+    void loadSuggestions();
+  }, [loadSuggestions]);
+  useEffect(() => {
+    if (!suggestionNotice) return;
+    const timer = window.setTimeout(() => setSuggestionNotice(""), 8000);
+    return () => window.clearTimeout(timer);
+  }, [suggestionNotice]);
+  // The preview follows the chosen suggestion; the board may change meanwhile (version), the ghosts stay
+  useEffect(() => {
+    const s = suggestionList.find((x) => x.id === previewId);
+    previewRef.current = s
+      ? { ...preview(s.changes, elsRef.current.reduce((z, el) => Math.max(z, el.z), 0)), color: suggestionColor(s) }
+      : null;
+    scheduleRef.current();
+  }, [previewId, suggestionList]);
+  // A suggestion is stale once its elements no longer look as it found them (version: the board changed), or once
+  // the tab it puts them on was deleted
+  const staleSet = useMemo(
+    () => {
+      const ids = new Set(tabs.map((x) => x.id));
+      return new Set(
+        suggestionList
+          .filter((x) => staleIds(doc, x.changes).length > 0 || lostTabIds(x.changes, ids).length > 0)
+          .map((x) => x.id),
+      );
+    },
+    // version: recomputed with every change of the board
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [suggestionList, doc, version, synced, tabs],
+  );
+  const isStale = (x: Suggestion) => staleSet.has(x.id);
+  // An accepted suggestion has arrived once the board looks as it made it (version: the board changed)
+  useEffect(() => {
+    for (const step of acceptedRef.current) if (!step.arrived && canTakeBack(doc, step)) step.arrived = true;
+  }, [doc, version]);
+  // The accepted suggestion that undo takes back next: only while nothing of this tab came after it
+  function acceptedStep(): AcceptedStep | null {
+    const steps = acceptedRef.current;
+    const top = steps[steps.length - 1];
+    if (top && top.mark !== undoManager.undoStack.length) {
+      // something of this tab came after it: it can no longer be taken back with undo
+      if (undoManager.undoStack.length > top.mark) acceptedRef.current = [];
+      return null;
+    }
+    return top ?? null;
+  }
+  const decideSuggestion = async (x: Suggestion, decision: "accept" | "reject") => {
+    setSuggestionBusy(true);
+    setMessage("");
+    try {
+      await api("POST", `/api/boards/${boardId}/suggestions/${x.id}/${decision}`);
+      if (decision === "accept") {
+        const step: AcceptedStep = { id: x.id, changes: x.changes, mark: undoManager.undoStack.length };
+        step.arrived = canTakeBack(doc, step);
+        acceptedRef.current = [...acceptedRef.current, step];
+        setHistory((n) => n + 1);
+        setSuggestionNotice(t("suggestions.accepted"));
+      }
+      if (previewId === x.id) setPreviewId(null);
+    } catch (err) {
+      setMessage(err instanceof ApiError && err.code === "stale" ? t("suggestions.stale") : errorMessage(err));
+    } finally {
+      setSuggestionBusy(false);
+      await loadSuggestions();
+    }
+  };
+  const setSuggestionSwitch = async (on: boolean | null) => {
+    setSuggestionBusy(true);
+    try {
+      setSuggestionMode(await api<SuggestionMode>("PUT", `/api/boards/${boardId}/suggestion-mode`, { enabled: on }));
+    } catch (err) {
+      setMessage(errorMessage(err));
+    } finally {
+      setSuggestionBusy(false);
+    }
+  };
 
   // --- Copy and paste ---------------------------------------------------------------------------------------
   // Shortcuts through the copy/cut/paste events of the browser (system clipboard); the menu uses the store of this
@@ -2375,7 +2553,7 @@ export function Editor(props: {
     : id === "importJson" ? jsonRef.current?.click()
     : exportImage(id.endsWith("Svg") ? "svg" : "png", id.startsWith("exportSelection"), id === "exportPngTransparent");
   const editItems: MenuItem[] = [
-    { id: "undo", label: "edit.undo", hint: `${MOD}+Z`, disabled: !undoManager.canUndo() },
+    { id: "undo", label: "edit.undo", hint: `${MOD}+Z`, disabled: !undoManager.canUndo() && !acceptedStep() },
     { id: "redo", label: "edit.redo", hint: `${MOD}+Y`, disabled: !undoManager.canRedo() },
     "separator",
     { id: "cut", label: "edit.cut", hint: `${MOD}+X`, disabled: !selected.length },
@@ -2384,11 +2562,13 @@ export function Editor(props: {
     { id: "duplicate", label: "edit.duplicate", hint: `${MOD}+D`, disabled: !selected.length },
     "separator",
     { id: "selectAll", label: "edit.selectAll", hint: `${MOD}+A`, disabled: !elsRef.current.length },
+    ...(props.suggestions ? ["separator", { id: "suggestions", label: "suggestions.menu" }] as const : []),
   ];
   const editAction = (id: string) =>
     id === "undo" || id === "redo" ? undoRedo(id === "redo")
     : id === "duplicate" ? duplicateSelected()
     : id === "selectAll" ? setSelected(elsRef.current.map((el) => el.id))
+    : id === "suggestions" ? setSuggestionsOpen(true)
     : clipboardAction(id);
   const helpItems: MenuItem[] = [{ id: "shortcuts", label: "help.shortcuts", hint: "?" }];
 
@@ -2624,8 +2804,44 @@ export function Editor(props: {
           }
         >
           {!compact && <LayoutMenu layout={layout} saved={savedLayouts} onApply={applyLayout} onSave={saveLayout} onDelete={deleteLayout} />}
+          {props.suggestions && (suggestionList.length > 0 || suggestionsOpen) && (
+            <SuggestionButton count={suggestionList.length} open={suggestionsOpen} short={shortTop >= 2}
+              onToggle={() => setSuggestionsOpen((o) => !o)} />
+          )}
           {props.side?.(shortTop >= 2)}
         </Participants>
+        {props.suggestions && suggestionsOpen && (
+          <SuggestionPanel
+            suggestions={suggestionList}
+            mode={suggestionMode}
+            canEdit={canEdit}
+            previewId={previewId}
+            stale={isStale}
+            busy={suggestionBusy}
+            onPreview={(id) => {
+              setPreviewId(id);
+              // The preview opens the tab the suggestion is about
+              const chosen = id ? suggestionList.find((x) => x.id === id) : undefined;
+              const on = chosen ? suggestionTab(chosen.changes, new Set(tabs.map((x) => x.id)), tabs[0].id) : null;
+              if (on) showTab(on);
+            }}
+            onAccept={(x) => void decideSuggestion(x, "accept")}
+            onReject={(x) => void decideSuggestion(x, "reject")}
+            onMode={(on) => void setSuggestionSwitch(on)}
+            onClose={() => {
+              setSuggestionsOpen(false);
+              setPreviewId(null);
+            }}
+          />
+        )}
+        {suggestionNotice && (
+          <p className="editor-message notice" role="status" data-testid="suggestion-notice">
+            {suggestionNotice}
+            <button type="button" className="secondary" onClick={() => setSuggestionNotice("")} aria-label={t("editor.dismiss")}>
+              ×
+            </button>
+          </p>
+        )}
         {offline && !closed && (
           <p className="editor-offline" role="status" data-testid="offline-hint">
             {t("editor.offline")}

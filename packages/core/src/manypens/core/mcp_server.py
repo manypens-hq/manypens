@@ -333,6 +333,13 @@ class Tools:
         if (mark := _storing.get()) is not None:
             mark["storing"] = True
 
+    @staticmethod
+    def remark(message: str) -> None:
+        """A tool calls this to give the entry of a successful call in the action log a message
+        (what became of the call, when that is not obvious from its result)."""
+        if (mark := _storing.get()) is not None:
+            mark["message"] = message
+
     # --- Frame of every call ----------------------------------------------------------------------
 
     async def run(
@@ -351,7 +358,7 @@ class Tools:
             return _error("Access key invalid, expired, or revoked")
         target = None
         ids: list[str] = []
-        storing = {"storing": False}
+        storing: dict = {"storing": False, "message": None}
         token = _storing.set(storing)
         try:
             key = await run_in_threadpool(self._as_agent, key, tool)
@@ -402,7 +409,9 @@ class Tools:
             return _error("Internal error, nothing changed")
         finally:
             _storing.reset(token)
-        await run_in_threadpool(self._log, key, tool, target, target_ref, ids, "ok", None)
+        await run_in_threadpool(
+            self._log, key, tool, target, target_ref, ids, "ok", storing["message"]
+        )
         return result
 
 

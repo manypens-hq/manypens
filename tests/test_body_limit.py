@@ -286,6 +286,8 @@ def largest_bodies(ids: dict[str, str]) -> dict[tuple[str, str], dict]:
             "password": password,
         },
         ("PUT", f"/api/workspaces/{ws}/read-link-settings"): {"agents": True},
+        ("PUT", f"/api/workspaces/{ws}/suggestion-settings"): {"enabled": True},
+        ("PUT", f"/api/boards/{board}/suggestion-mode"): {"enabled": None},
         ("POST", "/api/read-links/open"): {"token": token, "password": password},
         ("POST", f"/api/oauth/requests/{handle}/approve"): {"workspaceId": ws, "role": short},
         # ManyPens Projects (the lengths of the fields in manypens.projects.models)

@@ -98,11 +98,19 @@ def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna
         ("PUT", f"/api/boards/{board}/folder", "json", {"folderId": None}),
         ("DELETE", f"/api/folders/{folder_id}", None, None),
         ("PUT", f"/api/workspaces/{ws}/read-link-settings", "json", {"agents": True}),
+        ("PUT", f"/api/workspaces/{ws}/suggestion-settings", "json", {"enabled": True}),
+        ("PUT", f"/api/boards/{board}/suggestion-mode", "json", {"enabled": True}),
+        # no suggestion has this ID: the permission is checked before the suggestion is looked up
+        ("POST", f"/api/boards/{board}/suggestions/{UNKNOWN_SUGGESTION}/accept", None, None),
+        ("POST", f"/api/boards/{board}/suggestions/{UNKNOWN_SUGGESTION}/reject", None, None),
         ("PUT", "/api/admin/demo", "json", {"workspaceId": ws, "resetMinutes": 60}),
         ("POST", "/api/admin/demo/seed", None, None),
         ("POST", "/api/admin/demo/reset", None, None),
         ("DELETE", "/api/admin/demo", None, None),
     ]
+
+
+UNKNOWN_SUGGESTION = "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f"
 
 
 def send(client, csrf: str, method: str, path: str, kind, body):
@@ -121,7 +129,8 @@ def template(path: str) -> str:
     parts = path.split("/")
     for i, p in enumerate(parts):
         if len(p) in (36, 64) and parts[i - 1] in ("workspaces", "boards", "members", "accounts", "images",
-                                                            "read-links", "keys", "agents", "folders"):
+                                                            "read-links", "keys", "agents", "folders",
+                                                            "suggestions"):
             parts[i] = "{id}"
     return "/".join(parts)
 
@@ -175,6 +184,8 @@ def snapshot(anna, ws: str, board: str, image_id: str) -> dict:
             "image": anna.get(f"/api/boards/{board}/images/{image_id}").status_code,
             "read_links": anna.get(f"/api/boards/{board}/read-links").json(),
             "read_link_settings": anna.get(f"/api/workspaces/{ws}/read-link-settings").json(),
+            "suggestion_settings": anna.get(f"/api/workspaces/{ws}/suggestion-settings").json(),
+            "suggestions": anna.get(f"/api/boards/{board}/suggestions").json(),
             "keys": anna.get(f"/api/workspaces/{ws}/keys").json(),
             "workspaces": anna.get("/api/workspaces").json()}
 
