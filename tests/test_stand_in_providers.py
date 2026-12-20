@@ -243,6 +243,12 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     # The board is deleted and Ben leaves the workspace
     assert admin.delete(f"/api/boards/{board}").status_code == 200
     assert admin.delete(f"/api/workspaces/{ws}/members/{ben_account}").status_code == 200
+    # The workspace becomes the demo for a while: its state is saved, put back, and the demo ends
+    demo = {"workspaceId": ws, "resetMinutes": 60}
+    assert admin.put("/api/admin/demo", json=demo).status_code == 200
+    assert admin.post("/api/admin/demo/seed").status_code == 200
+    assert admin.post("/api/admin/demo/reset").status_code == 200
+    assert admin.delete("/api/admin/demo").status_code == 200
 
     # Quota of the platform: after two invalid access keys from this address the next request
     # without a valid key waits, with the message of the policy.
@@ -388,6 +394,8 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     assert platform == [
         ("core.login_failures", None, None),
         ("core.api_requests", None, None),
+        ("core.guest_api_requests", None, None),
+        ("core.guest_entries", None, None),
         ("core.mcp_calls", None, None),
         ("core.invalid_keys", None, None),
         ("core.reset_requests", None, None),
@@ -414,6 +422,9 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
     # The admin log is there with any receivers.
     actions = [a["action"] for a in admin.get("/api/admin/actions").json()["actions"]]
     assert actions == [
+        "core.demo.ended",
+        "core.demo.seed_saved",
+        "core.demo.set",
         "core.member.removed",
         "core.account.enabled",
         "core.account.disabled",

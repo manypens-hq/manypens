@@ -1,6 +1,6 @@
 """Data model of the whiteboard: boards and their content, folders of boards, images, read links,
-previews, and the settings of the whiteboard per workspace. Like every table of a tool, its tables
-start with the name of the tool (draw_)."""
+previews, the settings of the whiteboard per workspace, and the saved state of the demo workspace.
+Like every table of a tool, its tables start with the name of the tool (draw_)."""
 
 import uuid
 from datetime import datetime
@@ -168,4 +168,47 @@ class WorkspaceSettings(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+
+
+class DemoFolder(Base):
+    """A folder of the saved state of the demo workspace (manypens.draw.demo), with the ID of the
+    folder it was saved from: a reset puts the folder back under that ID."""
+
+    __tablename__ = "draw_demo_folders"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+
+
+class DemoBoard(Base):
+    """A board of the saved state of the demo workspace (manypens.draw.demo): its ID (a reset puts
+    the board back under it, so that its address stays valid), name, folder (a DemoFolder), and
+    content as one Yjs update."""
+
+    __tablename__ = "draw_demo_boards"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class DemoImage(Base):
+    """An image a board of the saved state shows: the removal of unused images keeps it
+    (manypens.draw.unused), so that a reset can show it again."""
+
+    __tablename__ = "draw_demo_images"
+
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("draw_demo_boards.id", ondelete="CASCADE"), primary_key=True
+    )
+    image_id: Mapped[str] = mapped_column(
+        ForeignKey("draw_images.id", ondelete="CASCADE"), primary_key=True, index=True
     )

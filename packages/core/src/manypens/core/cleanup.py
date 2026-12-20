@@ -1,6 +1,7 @@
 """Removal of data that has ended: sessions after their end, links of password resets once they
 are used or expired, invitations some time after they were used or expired, sessions as agents
-once they ended or were idle too long (manypens.core.agents), and what OAuth no longer needs.
+once they ended or were idle too long (manypens.core.agents), the guest accounts of the demo
+workspace without a session (manypens.core.demo), and what OAuth no longer needs.
 
 With another authentication than the password (the setting auth, manypens.core.auth) every reset
 link counts as ended: none can be used then (the endpoints of the reset answer 409), and a link
@@ -44,6 +45,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 
+from . import demo
 from .agents import IDLE as AGENT_IDLE
 from .models import (
     AgentSession,
@@ -142,13 +144,17 @@ def remove_ended(
             removed[table] += len(batch)
             if len(batch) < BATCH:
                 break
+    # After the sessions: a guest account goes with its last session
+    with sessionmaker() as db, db.begin():
+        removed["guests"] = demo.remove_ended_guests(db)
     if any(removed.values()):
         log.info(
-            "Removed ended data: %s, %s, %s, %s",
+            "Removed ended data: %s, %s, %s, %s, %s",
             _count(removed["sessions"], "session", "sessions"),
             _count(removed["password_resets"], "password reset link", "password reset links"),
             _count(removed["invitations"], "invitation", "invitations"),
             _count(removed["agent_sessions"], "session as an agent", "sessions as agents"),
+            _count(removed["guests"], "guest account", "guest accounts"),
         )
     return removed
 

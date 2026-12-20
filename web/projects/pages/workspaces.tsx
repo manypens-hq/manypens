@@ -11,7 +11,7 @@ import { text } from "../texts";
 import { canEdit, type ListedProject, type Project, type WorkspaceProjects } from "../types";
 import { Link, PageState, useLoaded, type App } from "../ui";
 
-type WorkspaceItem = { id: string; name: string; role: "owner" | "editor" | "viewer" };
+type WorkspaceItem = { id: string; name: string; role: "owner" | "editor" | "viewer" | "guest" };
 
 export function HomePage(props: { app: App; workspace: string | null }) {
   const { app, workspace } = props;

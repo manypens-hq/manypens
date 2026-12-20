@@ -19,7 +19,7 @@ from starlette.requests import HTTPConnection
 
 from . import security
 from .mail import smtp_configured
-from .models import Account, Session, SetupState, utcnow
+from .models import Account, DemoWorkspace, Membership, Session, SetupState, utcnow
 from .texts import DEFAULT_LANGUAGE, Language
 
 log = logging.getLogger("manypens")
@@ -193,6 +193,15 @@ def require_password_sign_in(request: Request) -> None:
         raise error(409, "password_sign_in_disabled")
 
 
+def require_person(account: Annotated[Account, Depends(require_account)]) -> Account:
+    """The signed-in account, if it is a person: a guest of the demo workspace
+    (manypens.core.demo) gets 403 guest_not_allowed, for what is not part of the demo (a workspace
+    of its own, the settings of an account, connecting an OAuth client)."""
+    if account.guest:
+        raise error(403, "guest_not_allowed")
+    return account
+
+
 def require_admin(account: Annotated[Account, Depends(require_account)]) -> Account:
     if not account.is_admin:
         raise error(403, "forbidden")
@@ -204,9 +213,17 @@ def session_lifetime(conn: HTTPConnection) -> timedelta:
     return timedelta(days=conn.app.state.settings.session_lifetime_days)
 
 
-def start_session(request: Request, response: Response, db: DbSession, account: Account) -> Session:
+def start_session(
+    request: Request,
+    response: Response,
+    db: DbSession,
+    account: Account,
+    lifetime: timedelta | None = None,
+) -> Session:
+    """A new session of the account with its cookie; `lifetime` instead of the setting
+    session_lifetime_days (a guest, manypens.core.demo)."""
     token = security.new_token()
-    lifetime = session_lifetime(request)
+    lifetime = lifetime or session_lifetime(request)
     sess = Session(
         token_hash=security.sha256_hex(token),
         account_id=account.id,
@@ -267,16 +284,19 @@ def account_json(account: Account) -> dict:
         "name": account.name,
         "language": account.language,
         "isAdmin": account.is_admin,
+        "isGuest": account.guest,
     }
 
 
 @router.get("/session")
 def get_session(request: Request, response: Response, db: Db, sess: CurrentSession) -> dict:
     """State for the web client: whether setup is required, the signed-in account, the CSRF token,
-    and the name of the authentication of the application (`signIn`, the setting auth: "password"
-    for the built-in one; with another one the sign-in page shows a message instead of the password
-    form). An account deleted or disabled after its session was looked up counts as signed out."""
+    the name of the authentication of the application (`signIn`, the setting auth: "password" for
+    the built-in one; with another one the sign-in page shows a message instead of the password
+    form), and whether visitors can enter a demo workspace (`demo`, manypens.core.demo). An account
+    deleted or disabled after its session was looked up counts as signed out."""
     sign_in = sign_in_name(request)
+    demo = db.get(DemoWorkspace, 1) is not None
     account = db.get(Account, sess.account_id) if sess is not None else None
     if sess is not None and account is not None and not account.disabled:
         return {
@@ -284,6 +304,7 @@ def get_session(request: Request, response: Response, db: Db, sess: CurrentSessi
             "account": account_json(account),
             "csrfToken": sess.csrf_token,
             "signIn": sign_in,
+            "demo": demo,
         }
     csrf = request.cookies.get(csrf_cookie_name(request)) or security.new_token()
     set_cookie(request, response, csrf_cookie_name(request), csrf, None)
@@ -292,6 +313,7 @@ def get_session(request: Request, response: Response, db: Db, sess: CurrentSessi
         "account": None,
         "csrfToken": csrf,
         "signIn": sign_in,
+        "demo": demo,
     }
 
 
@@ -405,7 +427,15 @@ def setup(body: SetupIn, request: Request, response: Response, db: Db) -> dict:
 @account_router.post("/auth/logout", dependencies=[Depends(require_csrf)])
 def logout(request: Request, response: Response, db: Db, sess: CurrentSession) -> dict:
     if sess is not None:
+        account = db.get(Account, sess.account_id)
         db.delete(sess)
+        if account is not None and account.guest:
+            # A guest who leaves does not come back to this account: it goes with its session
+            # (its other sessions, in other browsers, keep it until they end)
+            db.flush()
+            if not db.scalar(select(Session.token_hash).where(Session.account_id == account.id)):
+                db.execute(delete(Membership).where(Membership.account_id == account.id))
+                db.delete(account)
         db.commit()
     # The API limit no longer counts requests with this cookie for the account
     # (manypens.core.ratelimit)
@@ -420,7 +450,7 @@ class AccountPatch(BaseModel):
 
 @account_router.patch("/account", dependencies=[Depends(require_csrf)])
 def update_account(
-    body: AccountPatch, db: Db, account: Annotated[Account, Depends(require_account)]
+    body: AccountPatch, db: Db, account: Annotated[Account, Depends(require_person)]
 ) -> dict:
     """Change the settings of the signed-in account: the language of the web client and of the
     mails."""

@@ -7,6 +7,7 @@ import { useTitle } from "./title";
 import { setThemeChoice, THEME_CHOICES, useDark, useThemeChoice } from "./theme";
 import { SketchTile } from "./sketch";
 import { AdminLog } from "./adminlog";
+import { DemoAdmin } from "./demo";
 import { Avatar } from "./avatar";
 import { ConfirmDialog } from "./dialog";
 import { FormDialog } from "./formdialog";
@@ -239,10 +240,18 @@ export function SetupClosedPage(props: { nav: Nav }) {
   );
 }
 
-export function LoginPage(props: { onDone: (s: SessionState) => void; nav: Nav; notice?: TextKey | null; keysHint?: boolean; appsHint?: number }) {
+/** The sign-in page; with `demo` (a demo workspace is set up) also the way into it as a guest, below the form. */
+export function LoginPage(props: {
+  onDone: (s: SessionState) => void;
+  nav: Nav;
+  notice?: TextKey | null;
+  keysHint?: boolean;
+  appsHint?: number;
+  demo?: boolean;
+}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  return (
+  const form = (
     <Form
       logo
       title={t("login.title")}
@@ -276,6 +285,17 @@ export function LoginPage(props: { onDone: (s: SessionState) => void; nav: Nav; 
       <Field id="email" label={t("field.email")} type="email" value={email} onChange={setEmail} autoComplete="username" autoFocus />
       <Field id="password" label={t("field.password")} type="password" value={password} onChange={setPassword} autoComplete="current-password" />
     </Form>
+  );
+  if (!props.demo) return form;
+  return (
+    <>
+      {form}
+      <p className="demo-try">
+        <button type="button" className="secondary" data-testid="demo-try" onClick={() => props.nav("/demo")}>
+          {t("demo.try")}
+        </button>
+      </p>
+    </>
   );
 }
 
@@ -894,6 +914,7 @@ export function AdminPage(props: { passwordSignIn: boolean }) {
     <section className="page admin-page" data-testid="admin-area">
       <PageHead title={t("admin.title")} lead={t("admin.lead")} />
       <AllWorkspaces />
+      <DemoAdmin onChanged={() => setLogVersion((v) => v + 1)} />
       <Accounts
         me={admin?.id ?? ""}
         mailConfigured={mailConfigured}

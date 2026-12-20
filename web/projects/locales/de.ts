@@ -37,6 +37,7 @@ export const de: Texts = {
   "workspaces.role.owner": "Besitzer",
   "workspaces.role.editor": "Bearbeiter",
   "workspaces.role.viewer": "Betrachter",
+  "workspaces.role.guest": "Gast",
   "workspaces.noAccess": "Diesen Arbeitsbereich gibt es nicht, oder du hast keinen Zugriff darauf.",
 
   "missions.title": "Missionen",

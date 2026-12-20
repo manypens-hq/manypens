@@ -84,6 +84,7 @@ from manypens.core.realtime import (
     CLOSE_LINK_REVOKED,
     CLOSE_NOT_FOUND,
     CLOSE_REJECTED,
+    CLOSE_RESET,
     CLOSE_ROLE_CHANGED,
     CLOSE_SESSION_ENDED,
     HEARTBEAT,
@@ -370,6 +371,8 @@ class Hub(foundation.Hub):
         # revoked read links: likewise for a connection between the check and joining
         self.revoked_links = foundation.RecentEnds()
         self.guest_allowances = GuestAllowances()
+        # The workspaces whose content is being put back to a saved state (`holding`)
+        self.held: set[uuid.UUID] = set()
         # Told of every stored change of the elements of a board, in the event loop (the event
         # draw.board.content_changed, manypens.draw.contentevents); it must not wait or raise
         self.on_content_changed = None
@@ -501,6 +504,62 @@ class Hub(foundation.Hub):
                     presence.agent_client_id(key_id), agent.identity, agent.pointer, agent
                 )
         return room
+
+    # --- The demo workspace (manypens.draw.demo) --------------------------------------------------
+
+    def _board_ids(self, workspace_id: uuid.UUID) -> set[uuid.UUID]:
+        with self.sessionmaker() as db:
+            return set(db.scalars(select(Board.id).where(Board.workspace_id == workspace_id)))
+
+    def is_held(self, workspace_id: uuid.UUID | None) -> bool:
+        return workspace_id is not None and workspace_id in self.held
+
+    async def _drop(self, room: Room) -> None:
+        """With the lock of the room held: its connections end with CLOSE_RESET (the editors load
+        the board again), and the room goes without writing anything: its document holds the
+        content from before the reset, which a compaction would store again."""
+        for client in list(room.clients):
+            client.state.can_edit = False  # an update that already waits is rejected
+        room.since_compaction = 0
+        room.loaded = False
+        if room.idle:
+            room.idle.cancel()
+        if self.rooms.get(room.board_id) is room:
+            del self.rooms[room.board_id]
+        for client in list(room.clients):
+            with contextlib.suppress(Exception):
+                await client.close(code=CLOSE_RESET)
+
+    @contextlib.asynccontextmanager
+    async def holding(self, workspace_id: uuid.UUID):
+        """Hold the boards of the workspace while its content is replaced in the database: the rooms
+        of its boards are locked, so no update is stored meanwhile, and no connection joins one
+        (board_channel closes it with CLOSE_TRY_AGAIN, the editor connects again by itself). At the
+        end every room of a board of the workspace, before or after, is dropped (`_drop`), and the
+        next connection loads the board from the database."""
+        self.held.add(workspace_id)
+        try:
+            before = await run_in_threadpool(self._board_ids, workspace_id)
+            async with contextlib.AsyncExitStack() as stack:
+                locked: list[Room] = []
+                # In a fixed order, so that two holds never wait for each other
+                for board_id in sorted(before):
+                    if board_id in self.rooms:
+                        locked.append(await stack.enter_async_context(self._locked(board_id)))
+                try:
+                    yield
+                finally:
+                    for room in locked:
+                        await self._drop(room)
+            after = await run_in_threadpool(self._board_ids, workspace_id)
+            # Rooms opened meanwhile without a connection (an agent reading a board)
+            for board_id in sorted(before | after):
+                room = self.rooms.get(board_id)
+                if room is not None:
+                    async with room.lock:
+                        await self._drop(room)
+        finally:
+            self.held.discard(workspace_id)
 
     async def disconnect_read_link(self, link_id: uuid.UUID) -> int:
         """Close all connections through a revoked read link with CLOSE_LINK_REVOKED."""
@@ -1063,6 +1122,11 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
     ws.state.can_edit = permissions.allowed(role, Action.EDIT_CONTENT)
     hub: Hub = ws.app.state.hub
     await ws.accept()
+    if hub.is_held(getattr(ws.state, "workspace_id", None)):
+        # The content of the workspace is being put back to a saved state (Hub.holding): the editor
+        # connects again by itself and then gets the board as it is afterward
+        await ws.close(code=CLOSE_TRY_AGAIN)
+        return
     room = await hub.join(board_id, ws)
     answers: SyncAnswers | None = None
     heartbeat: asyncio.Task | None = None

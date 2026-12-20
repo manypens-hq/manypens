@@ -1,6 +1,7 @@
 // The answers of the REST API of the tool (manypens.projects.api).
 
-export type Role = "owner" | "editor" | "viewer";
+// A guest of the demo workspace reads only (the server answers it as a viewer).
+export type Role = "owner" | "editor" | "viewer" | "guest";
 export type State = "open" | "done";
 
 export type MissionLink = { id: string; ref: string; title: string };

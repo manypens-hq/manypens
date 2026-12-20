@@ -172,6 +172,7 @@ export const en = {
   "presence.guestSelf": "Guest",
   "presence.agent": "{name} (agent)",
   "presence.agentVia": "{name} (agent via {via})",
+  "editor.demoReset": "The demo was reset to its starting state: the board shows that state again.",
   "editor.rejected": "The server rejected a change because it does not fit the board format. The board was reloaded without the change.",
   "editor.readOnly": "View only",
   "editor.menu": "Menu",

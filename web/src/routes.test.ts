@@ -39,6 +39,20 @@ describe("resolveRoute", () => {
   it("opens the administration area for signed-in accounts", () => {
     expect(resolveRoute(s(false, admin), "/admin", TOOLS).page).toBe("admin");
   });
+  it("opens the entry of the demo only while a demo is set up, and only without an account", () => {
+    const demo = { ...s(false), demo: true };
+    expect(resolveRoute(demo, "/demo", TOOLS)).toEqual({ page: "demo" });
+    expect(resolveRoute(s(false), "/demo", TOOLS)).toEqual({ page: "login", redirect: "/login" });
+    expect(resolveRoute({ ...s(false, admin), demo: true }, "/demo", TOOLS)).toEqual({ page: "home", redirect: "/" });
+  });
+  it("keeps a guest of the demo out of the pages of an account", () => {
+    const account = { ...admin, isAdmin: false, isGuest: true };
+    const guest = { ...s(false, account), demo: true };
+    for (const path of ["/admin", "/settings", "/w/abc/members", "/w/abc/keys", "/demo"]) {
+      expect(resolveRoute(guest, path, TOOLS)).toEqual({ page: "home", redirect: "/" });
+    }
+    expect(resolveRoute(guest, "/draw", TOOLS)).toEqual({ page: "tool", tool: DRAW, path: "/" });
+  });
   it("treats a trailing slash like the address without it", () => {
     expect(resolveRoute(s(false, admin), "/admin/", TOOLS)).toEqual({ page: "admin", redirect: "/admin" });
     expect(resolveRoute(s(false, { ...admin, isAdmin: false }), "/admin//", TOOLS)).toEqual({ page: "admin", redirect: "/admin" });

@@ -282,6 +282,9 @@ button.side-entry:hover:not(:disabled) { background: var(--island-hover); border
 @media (pointer: coarse) { .side-error-close { width: 44px; height: 44px; margin: -12px -12px -12px 0; } }
 .side-account .action-menu-button { width: auto; height: auto; padding: 0; border-radius: 50%; }
 .side-account .action-menu-list { top: auto; bottom: calc(100% + 6px); }
+/* The note of a guest of the demo workspace, above the account */
+.side-demo { margin: 0 6px 14px; padding: 8px 10px; border-radius: 8px; background: var(--surface-3); color: var(--text-2);
+  font-size: 12.5px; line-height: 1.4; }
 
 /* The rail: icons only, the names as tooltips */
 .sidebar.rail .side-top { flex-direction: column; gap: 14px; padding: 0; }
@@ -386,6 +389,16 @@ button.ghost.danger:hover:not(:disabled), button.ghost.danger:focus-visible { ba
 .hint { color: var(--text-3); font-size: 13px; }
 .muted { color: var(--text-3); }
 .form-after { margin: 16px 0 0; font-size: 14px; }
+/* The way into the demo workspace below the sign-in form */
+.demo-try { margin: 16px 0 0; text-align: center; }
+.demo-try button { width: 100%; }
+/* The section of the demo workspace in the administration area */
+.demo-admin { display: grid; gap: 14px; justify-items: start; }
+.demo-admin-fields { display: grid; grid-template-columns: max-content minmax(200px, 320px); gap: 10px 14px; align-items: center; }
+.demo-admin-state { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
+.demo-admin-state dt { color: var(--text-2); }
+.demo-admin-state dd { margin: 0; }
+.demo-admin-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .card > button[type="submit"] { margin-top: 4px; }
 form.card > button[type="submit"] { min-width: 120px; }
 

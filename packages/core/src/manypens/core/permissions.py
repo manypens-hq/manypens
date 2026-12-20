@@ -18,9 +18,16 @@ class Role(StrEnum):
     VIEWER = "viewer"
     EDITOR = "editor"
     OWNER = "owner"
+    # A guest of the demo workspace (manypens.core.demo): sees and edits the content, nothing else.
+    # Only the guest accounts have it, and only there; no person gives it.
+    GUEST = "guest"
 
 
-RANK = {Role.VIEWER: 1, Role.EDITOR: 2, Role.OWNER: 3}
+# For the comparisons of roles (the lower of two roles): a guest ranks with a viewer, since it may
+# do nothing beyond what a viewer may except editing the content (GUEST_ACTIONS).
+RANK = {Role.VIEWER: 1, Role.GUEST: 1, Role.EDITOR: 2, Role.OWNER: 3}
+# The roles a person gives to a member, an access key, or an agent: every role but guest.
+MEMBER_ROLES = (Role.OWNER, Role.EDITOR, Role.VIEWER)
 
 
 class Action(StrEnum):
@@ -39,6 +46,9 @@ REQUIRED = {
     Action.MANAGE: Role.OWNER,
     Action.MANAGE_AGENTS: Role.EDITOR,
 }
+# What a guest may do: view the content and edit it (draw, create and rename), not delete or share
+# it, manage the workspace, or create agents.
+GUEST_ACTIONS = frozenset({Action.VIEW, Action.EDIT_CONTENT})
 
 
 class NotFound(Exception):
@@ -64,6 +74,8 @@ def role_in(
 
 
 def allowed(role: Role | None, action: Action) -> bool:
+    if role == Role.GUEST:
+        return action in GUEST_ACTIONS
     return role is not None and RANK[role] >= RANK[REQUIRED[action]]
 
 

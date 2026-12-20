@@ -28,9 +28,9 @@ from projects.test_links import patch_mission, patch_task
 from projects.test_reports import answer, asked, reported
 from projects.test_work_items import create_mission, create_project, create_task
 
-HEAD = "projects_0015"
+HEAD = "projects_0016"
 CHAIN = "projects"
-REVISIONS = [f"projects_{n:04d}" for n in range(1, 16)]
+REVISIONS = [f"projects_{n:04d}" for n in range(1, 17)]
 
 
 @contextmanager
@@ -80,8 +80,8 @@ def test_the_command_goes_back_one_step_and_to_base_and_up_again(settings: Setti
     tables = projects_tables(settings)
     back = manypens(settings, "migrate", "--chain", CHAIN, "--to", "projects_0013", "--yes")
     assert back.returncode == 0, back.stderr
-    assert "went back from revision projects_0015 to revision projects_0013" in back.stdout
-    assert tables - projects_tables(settings) == {"projects_workspace_settings"}
+    assert "went back from revision projects_0016 to revision projects_0013" in back.stdout
+    assert tables - projects_tables(settings) == {"projects_workspace_settings", "projects_demo"}
 
     down = manypens(settings, "migrate", "--chain", CHAIN, "--to", "base", "--yes")
     assert down.returncode == 0, down.stderr

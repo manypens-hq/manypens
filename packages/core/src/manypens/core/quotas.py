@@ -13,6 +13,10 @@ The quotas of the platform, asked once when the application starts (without work
 - `core.login_failures`: failed sign-ins per account and address within the window
   (login_max_failures),
 - `core.api_requests`: API requests per account within the window (api_rate_limit),
+- `core.guest_api_requests`: API requests per guest of the demo workspace within the same window
+  (guest_api_rate_limit),
+- `core.guest_entries`: new guests of the demo workspace per client address within the window
+  (guest_entry_limit),
 - `core.mcp_calls`: MCP calls per access key within the window (mcp_rate_limit),
 - `core.invalid_keys`: requests with an invalid access key per address within the window
   (invalid_key_max); a request with a valid key is not held back by it,

@@ -112,6 +112,7 @@ describe("The pages of a workspace", () => {
   it("are members for everyone, access keys and the log for owners only", () => {
     expect(workspaceViews("owner")).toEqual(["members", "keys", "log"]);
     expect(workspaceViews("editor")).toEqual(["members"]);
+    expect(workspaceViews("guest")).toEqual([]);
     expect(workspaceViews("viewer")).toEqual(["members"]);
     expect(workspaceViews(null)).toEqual([]);
   });

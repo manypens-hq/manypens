@@ -56,7 +56,7 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 
 from . import apikeys, bodylimit, ratelimit, security
-from .auth import CurrentSession, Db, error, require_account, require_csrf, secure_cookies
+from .auth import CurrentSession, Db, error, require_csrf, require_person, secure_cookies
 from .config import LOOPBACK_HOSTS, Settings, redirect_uri_problem
 from .models import (
     ACTOR_ACCOUNT,
@@ -79,7 +79,8 @@ log = logging.getLogger("manypens.oauth")
 
 router = APIRouter(include_in_schema=False)
 api_router = APIRouter(prefix="/api")
-Me = Annotated[Account, Depends(require_account)]
+# A person: a guest of the demo workspace (manypens.core.demo) connects no OAuth client
+Me = Annotated[Account, Depends(require_person)]
 
 # Each plain text: a prefix that tells what it is, then random characters (manypens.core.security).
 CLIENT_PREFIX = "mpc_"  # client ID, 128 bits

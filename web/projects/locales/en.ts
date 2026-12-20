@@ -36,6 +36,7 @@ export const en = {
   "workspaces.role.owner": "Owner",
   "workspaces.role.editor": "Editor",
   "workspaces.role.viewer": "Viewer",
+  "workspaces.role.guest": "Guest",
   "workspaces.noAccess": "This workspace does not exist, or you have no access to it.",
 
   "missions.title": "Missions",

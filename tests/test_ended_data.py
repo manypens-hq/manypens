@@ -161,7 +161,8 @@ def test_the_log_counts_in_words_that_fit(db, caplog):
     with caplog.at_level("INFO", logger="manypens"):
         cleanup.remove_ended(db)
     assert caplog.messages[-1] == (
-        "Removed ended data: 2 sessions, 1 password reset link, 0 invitations, 0 sessions as agents"
+        "Removed ended data: 2 sessions, 1 password reset link, 0 invitations, "
+        "0 sessions as agents, 0 guest accounts"
     )
 
 
@@ -175,6 +176,7 @@ def test_ended_rows_are_removed_and_the_others_stay(db):
         "password_resets": 2,
         "invitations": 3,
         "agent_sessions": 0,
+        "guests": 0,
     }
     assert left(db) == REMAINING
     assert cleanup.remove_ended(db) == {
@@ -182,6 +184,7 @@ def test_ended_rows_are_removed_and_the_others_stay(db):
         "password_resets": 0,
         "invitations": 0,
         "agent_sessions": 0,
+        "guests": 0,
     }
 
 
@@ -360,6 +363,7 @@ def test_without_the_password_sign_in_every_reset_link_has_ended(db):
         "password_resets": 3,
         "invitations": 3,
         "agent_sessions": 0,
+        "guests": 0,
     }
     assert left(db) == {**REMAINING, "resets": set()}
 

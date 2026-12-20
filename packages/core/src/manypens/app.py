@@ -27,6 +27,7 @@ from .core import (
     auth,
     bodylimit,
     cleanup,
+    demo,
     events,
     headers,
     interfaces,
@@ -80,7 +81,8 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
             app.state.sessionmaker, password_sign_in=settings.auth == auth.BUILT_IN_SIGN_IN
         )
         # The pending work of password reset requests is done before the application stops
-        async with mcp_server.running(app), ended, passwords.running():
+        # The demo workspace is put back to its saved state at its interval (manypens.core.demo)
+        async with mcp_server.running(app), ended, demo.running(app), passwords.running():
             yield
         # The time of the stop is over: a mail still on its way (an invitation whose request was
         # cancelled, a stopped reset) is stopped, so that a mail server that does not answer does
@@ -170,6 +172,7 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
     app.state.registry = running = registry.Registry.start(app, tools)
     app.include_router(invitations.router)
     app.include_router(admin.router)
+    demo.install(app)
     app.include_router(passwords.router)
     app.include_router(workspaces.router)
     app.include_router(search_api.router)

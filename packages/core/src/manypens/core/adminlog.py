@@ -3,7 +3,8 @@ removal of a member included), and every change of an agent.
 
 It is the built-in receiver of the events of the platform (manypens.core.events) and keeps those of
 `ADMIN_EVENTS` in the table admin_actions: the time, who acted, the event as the code of the action,
-and the account it was about, both with their names at that time. The other fields of the event go
+and the account (or agent, or for the demo the workspace) it was about, both with their names at
+that time. The other fields of the event go
 into `details`. Administrators read it in the administration area (GET /api/admin/actions,
 manypens.core.admin). It is deliberately small: no export, no rules for keeping or deleting entries.
 
@@ -34,7 +35,8 @@ log = logging.getLogger("manypens.adminlog")
 RETRY_S = 0.2
 NAMES = frozenset(event_type.name for event_type in ADMIN_EVENTS)
 # The fields of an admin event that have columns of their own; every other field goes into
-# `details`. The target is the account of the event, or its agent.
+# `details`. The target is the account of the event, or its agent, or else its workspace (the
+# events of the demo), which `details` keeps as well.
 COLUMNS = ("actor", "account", "agent")
 
 
@@ -86,7 +88,8 @@ class AdminLog(EventSink):
 
     def _write(self, event: Event) -> None:
         data = event.data
-        acting, account = data["actor"], data.get("account") or data["agent"]
+        acting = data["actor"]
+        account = data.get("account") or data.get("agent") or data["workspace"]
         with self.sessions() as db, db.begin():
             db.add(
                 AdminAction(

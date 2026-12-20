@@ -1,10 +1,12 @@
 // Access to the REST API: JSON, session cookie, CSRF token in the header of every changing request.
 
-export type Account = { id: string; email: string; name: string; language: string; isAdmin: boolean };
+/** An account; `isGuest` marks a guest of the demo workspace, a visitor without an account of their own. */
+export type Account = { id: string; email: string; name: string; language: string; isAdmin: boolean; isGuest?: boolean };
 /** The state of the session (GET /api/session). `signIn` is the name of the authentication of the application (the
  * setting auth of the server): "password" for the built-in one, another name for one of a package (for example single
- * sign-on), which has routes of its own instead of the password login. Only GET /api/session has it. */
-export type SessionState = { setupRequired: boolean; account: Account | null; csrfToken: string; signIn?: string };
+ * sign-on), which has routes of its own instead of the password login. Only GET /api/session has it, and `demo` as
+ * well: whether a demo workspace is set up, which visitors enter at /demo. */
+export type SessionState = { setupRequired: boolean; account: Account | null; csrfToken: string; signIn?: string; demo?: boolean };
 /** The name of the built-in authentication, with email address and password. */
 export const PASSWORD_SIGN_IN = "password";
 

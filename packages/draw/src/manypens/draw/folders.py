@@ -357,6 +357,9 @@ def delete_folder(folder_id: uuid.UUID, request: Request, db: Db, me: Me) -> dic
     """Delete the folder; its boards stay, in no folder. The answer names how many boards were in
     it."""
     folder_for(db, me, folder_id, Action.EDIT_CONTENT)
+    if me.guest:
+        # A guest of the demo workspace may create and rename folders but deletes nothing
+        raise error(403, "forbidden")
     # The boards of the folder first, then the folder: the order in which a move takes them (the
     # board, then the folder it goes into), so that the two never wait for each other in a circle
     db.execute(select(Board.id).where(Board.folder_id == folder_id).with_for_update())
