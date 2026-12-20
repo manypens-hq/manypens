@@ -45,7 +45,8 @@ over MCP; its pointer and its name show where it worked last.*
 - **Suggestion mode**: changes of agents wait as suggestions until a person
   accepts or rejects them.
 - Export as PNG and SVG, and of the whole board as JSON in the open
-  [board format](docs/data-format.md), which imports into any installation.
+  [board format](docs/data-format.md), which imports into another
+  installation.
 
 **ManyPens Projects** tracks the work of people and coding agents:
 
@@ -55,7 +56,7 @@ over MCP; its pointer and its name show where it worked last.*
 - People answer in the dashboard; a main session with a manager access plans,
   answers, and closes.
 
-![The board view of a project in ManyPens Projects: the tasks of a mission in the columns not started, in progress, waits for an answer, and reported done, each card with its status and branch](docs/images/manypens-projects-board.png)
+![The board view of a project in ManyPens Projects: the tasks of a project in the columns not started, in progress, waits for an answer, and reported done, each card with its status and some with their branch](docs/images/manypens-projects-board.png)
 
 *The board view of a project. The status of each task comes from what the
 agent working on it reported and asked.*

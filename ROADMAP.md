@@ -30,7 +30,7 @@ Next:
 - Context for agents via MCP: agents fetch details, docs and decisions on
   demand ("what was decided about X, where is the doc, which board belongs to
   it") instead of loading everything into the prompt. Built on the search of
-  ManyPens Core, which already covers every pen that is searchable.
+  ManyPens Core, which already covers Draw and Projects.
 
 ## Later, possibly: ManyPens Docs
 

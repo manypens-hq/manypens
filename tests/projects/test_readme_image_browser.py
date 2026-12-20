@@ -1,6 +1,6 @@
 """The picture of ManyPens Projects in the README (docs/images/manypens-projects-board.png), made by
-this module: the board view of a project whose coding agent "Builder" works in a mission, with one
-task in each column (not started, in progress, waits for an answer, reported done), taken as a PNG
+this module: the board view of a project whose coding agent "Builder" works in a mission, with tasks
+in each column (not started, in progress, waits for an answer, reported done), taken as a PNG
 in the light theme at twice the pixels of the screen.
 
 The test makes the picture and checks that it has the size of the one in the repository. With

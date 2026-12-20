@@ -26,8 +26,8 @@ three packages, and they run as one server.
 
 - [MCP](mcp.md): connecting an agent with an access key or an app with
   OAuth, every tool, limits, errors.
-- [Board format](data-format.md): `manypens-board/v2` (and its first version
-  `v1`), the format of exported and imported boards.
+- [Board format](data-format.md): `manypens-board/v3` (and its earlier
+  versions `v2` and `v1`), the format of exported and imported boards.
 - [Projects](projects.md): projects, missions, and tasks; the accesses and
   runs of agents, reports, questions, answers, and the main session.
 
