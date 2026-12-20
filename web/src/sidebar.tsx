@@ -33,7 +33,12 @@ export type SidebarForm = "wide" | "medium" | "small";
 
 const WIDE = "(min-width: 1280px)";
 // The shortcut of the search as the keyboard of the system names it (search.tsx, useSearchKeys)
-const SEARCH_KEYS = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K";
+const ON_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** The shortcut of the search as the keyboard names it: ⌘K on a Mac, otherwise Ctrl+K (Strg+K in German). */
+function searchKeys(): string {
+  return ON_MAC ? "⌘K" : t("nav.searchKeys");
+}
 const MEDIUM = "(min-width: 720px)";
 
 function currentForm(): SidebarForm {
@@ -297,7 +302,8 @@ export function Sidebar(props: SidebarProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [overlay]);
   const foldLabel = t(rail ? "nav.expand" : "nav.collapse");
-  const searchTip = t("nav.searchTip", { keys: SEARCH_KEYS });
+  const keys = searchKeys();
+  const searchTip = t("nav.searchTip", { keys });
   const fold = form === "wide" ? (
     <button type="button" className="side-fold ghost" aria-label={foldLabel} aria-expanded={!rail} data-tip={foldLabel}
       data-testid="sidebar-fold" ref={foldButton} onClick={() => props.onRail(!props.rail)}>
@@ -353,7 +359,7 @@ export function Sidebar(props: SidebarProps) {
           }}>
           <Icon name="search" size={16} />
           <span className="side-label">{t("nav.search")}</span>
-          <kbd className="side-keys" aria-hidden="true">{SEARCH_KEYS}</kbd>
+          <kbd className="side-keys" aria-hidden="true">{keys}</kbd>
         </button>
       )}
       <nav className="side-nav" aria-label={t("nav.label")}>

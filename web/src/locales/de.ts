@@ -97,6 +97,7 @@ export const de: Record<TextKey, string> = {
   "nav.home": "{name}, zur Startseite",
   "nav.search": "Suchen",
   "nav.searchTip": "Suchen ({keys})",
+  "nav.searchKeys": "Strg+K",
   "search.title": "Suchen",
   "search.label": "In diesem Workspace suchen",
   "search.placeholder": "Diesen Workspace durchsuchen …",

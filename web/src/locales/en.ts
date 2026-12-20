@@ -95,6 +95,7 @@ export const en = {
   "nav.home": "{name}, to the start page",
   "nav.search": "Search",
   "nav.searchTip": "Search ({keys})",
+  "nav.searchKeys": "Ctrl+K",
   "search.title": "Search",
   "search.label": "Search this workspace",
   "search.placeholder": "Search this workspace …",
