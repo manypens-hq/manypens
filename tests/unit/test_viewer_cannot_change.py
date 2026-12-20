@@ -36,6 +36,8 @@ NOT_ABOUT_BOARDS = {
     ("POST", "/api/auth/password-reset/check"): "checking a reset link, changes nothing",
     ("POST", "/api/auth/password-reset"): "setting the own password again with a link",
     ("POST", "/api/read-links/open"): "opening a read link: changes nothing, only sets the cookie of the guest",
+    ("POST", "/api/demo/enter"): "entering the demo workspace as a guest: 409 for a signed-in person, 404 without a "
+                                 "demo (tests/test_demo_workspace.py)",
     ("POST", "/oauth/register"): "registering an OAuth client: no session, no workspace "
                                  "(tests/test_oauth_registration.py)",
     ("POST", "/oauth/token"): "the token endpoint of OAuth: no session, the client and its code or refresh token "
@@ -95,6 +97,10 @@ def changing_requests(ws: str, board: str, other_board: str, image_id: str, anna
         ("PUT", f"/api/boards/{board}/folder", "json", {"folderId": None}),
         ("DELETE", f"/api/folders/{folder_id}", None, None),
         ("PUT", f"/api/workspaces/{ws}/read-link-settings", "json", {"agents": True}),
+        ("PUT", "/api/admin/demo", "json", {"workspaceId": ws, "resetMinutes": 60}),
+        ("POST", "/api/admin/demo/seed", None, None),
+        ("POST", "/api/admin/demo/reset", None, None),
+        ("DELETE", "/api/admin/demo", None, None),
     ]
 
 

@@ -98,7 +98,10 @@ def list_accounts(db: Db, admin: Admin) -> dict:
             select(Membership.account_id, func.count()).group_by(Membership.account_id)
         ).all()
     )
-    rows = db.scalars(select(Account).order_by(Account.name, Account.email)).all()
+    # The guests of the demo workspace (manypens.core.demo) are not accounts of people: not listed
+    rows = db.scalars(
+        select(Account).where(Account.guest.is_(False)).order_by(Account.name, Account.email)
+    ).all()
     active = apikeys.active_counts(db)
     return {
         "accounts": [
@@ -130,7 +133,7 @@ async def set_disabled(
 
     def store() -> tuple[Account, list[str], list[str], bool]:
         account = db.get(Account, account_id)
-        if account is None:
+        if account is None or account.guest:
             raise error(404, "not_found")
         if account.id == admin.id and body.disabled:
             raise error(422, "cannot_disable_self")
@@ -224,7 +227,7 @@ def create_reset_link(account_id: uuid.UUID, request: Request, db: Db, admin: Ad
     if smtp_configured(request.app.state.settings):
         raise error(409, "mail_configured")
     account = db.get(Account, account_id)
-    if account is None:
+    if account is None or account.guest:
         raise error(404, "not_found")
     if account.disabled:
         raise error(409, "account_disabled")

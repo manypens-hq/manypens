@@ -16,12 +16,14 @@ from sqlalchemy.orm import aliased
 from starlette.concurrency import run_in_threadpool
 
 from . import apikeys, events, security
-from .auth import Db, error, require_account, require_csrf
+from .auth import Db, error, require_account, require_csrf, require_person
 from .models import ACTOR_ACCOUNT, Account, Membership, Workspace
-from .permissions import Action, Forbidden, NotFound, Role, check_workspace
+from .permissions import MEMBER_ROLES, Action, Forbidden, NotFound, Role, check_workspace
 
 router = APIRouter(prefix="/api")
 Me = Annotated[Account, Depends(require_account)]
+# A person, not a guest of the demo workspace (manypens.core.demo)
+Person = Annotated[Account, Depends(require_person)]
 NAME_MAX = 100
 
 
@@ -56,10 +58,12 @@ def members_of(
     db: Db, workspace_ids: Sequence[uuid.UUID] | None = None
 ) -> dict[uuid.UUID, list[dict]]:
     """The members of the given workspaces (None: of all), each with the valid keys and connections
-    they created there: two queries however many workspaces and members there are."""
+    they created there: two queries however many workspaces and members there are. The guests of
+    the demo workspace (manypens.core.demo) are no members to list."""
     q = (
         select(Membership.workspace_id, Account, Membership.role)
         .join(Membership, Membership.account_id == Account.id)
+        .where(Account.guest.is_(False))
         .order_by(Account.name, Account.email)
     )
     if workspace_ids is not None:
@@ -104,7 +108,7 @@ def list_workspaces(db: Db, me: Me) -> dict:
 
 
 @router.post("/workspaces", status_code=201, dependencies=[Depends(require_csrf)])
-def create_workspace(body: NameIn, db: Db, me: Me) -> dict:
+def create_workspace(body: NameIn, db: Db, me: Person) -> dict:
     ws = Workspace(name=checked_name(body.name))
     db.add(ws)
     db.flush()
@@ -147,7 +151,8 @@ def get_workspace(workspace_id: uuid.UUID, request: Request, db: Db, me: Me) -> 
         "id": str(ws.id),
         "name": ws.name,
         "role": role,
-        "members": members_json(db, workspace_id),
+        # A guest sees no members: the list holds the addresses of the people of the workspace
+        "members": [] if role == Role.GUEST else members_json(db, workspace_id),
         **content,
     }
 
@@ -162,6 +167,14 @@ class MemberIn(BaseModel):
 
 class RoleIn(BaseModel):
     role: Role
+
+
+def member_role(role: Role) -> Role:
+    """A role a person gives: every role but guest, which only the guest accounts of the demo
+    workspace have (422 role_invalid)."""
+    if role not in MEMBER_ROLES:
+        raise error(422, "role_invalid")
+    return role
 
 
 def _lock_owners(db: Db, workspace_id: uuid.UUID) -> int:
@@ -184,7 +197,9 @@ def addable_account(db: Db, me: Account, email: str) -> Account | None:
     an administrator, who sees every account in the admin area, any enabled account. One query
     whatever the outcome, so that neither the answer nor its time tells an account that does not
     exist from one that is disabled or shares no workspace with `me`."""
-    query = select(Account).where(Account.email == email, Account.disabled.is_(False))
+    query = select(Account).where(
+        Account.email == email, Account.disabled.is_(False), Account.guest.is_(False)
+    )
     if not me.is_admin:
         theirs, mine = aliased(Membership), aliased(Membership)
         query = query.where(
@@ -208,6 +223,7 @@ def add_member(workspace_id: uuid.UUID, body: MemberIn, request: Request, db: Db
     account can have one. An account that is a member already gets 409 already_member, also when a
     request at the same time added it between the check and the commit."""
     workspace_role(db, me, workspace_id, Action.MANAGE)
+    member_role(body.role)
     email = body.email.strip().lower()
     if security.has_control_characters(email):
         raise error(422, "email_invalid")
@@ -239,8 +255,10 @@ def add_member(workspace_id: uuid.UUID, body: MemberIn, request: Request, db: Db
 
 
 def _membership(db: Db, workspace_id: uuid.UUID, account_id: uuid.UUID) -> Membership:
+    """The membership of the account, locked; a guest of the demo workspace is no member a person
+    changes (404, as it is in no list)."""
     m = db.get(Membership, (workspace_id, account_id), with_for_update=True)
-    if m is None:
+    if m is None or m.role == Role.GUEST:
         raise error(404, "not_found")
     return m
 
@@ -254,6 +272,8 @@ async def change_role(
     # The database work runs in the thread pool: it waits for the lock of the memberships (on SQLite
     # the write lock of the database), and in the event loop that would stop every realtime channel
     # meanwhile. The realtime channels of the tools are told from the event loop after the commit.
+    member_role(body.role)
+
     def store() -> tuple[str, list[str]]:
         workspace_role(db, me, workspace_id, Action.MANAGE)
         owners = _lock_owners(db, workspace_id)

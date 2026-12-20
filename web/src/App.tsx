@@ -24,6 +24,7 @@ import {
   storedRail,
   storeRail,
   switchTarget,
+  toolWorkspacePath,
   type WorkspaceEntry,
   type WorkspaceView,
 } from "./nav";
@@ -43,8 +44,9 @@ import {
   type ToolModule,
 } from "./tools";
 import { WorkspacePage, workspacePageAt } from "./workspace";
+import { DEMO_PATH, DemoEntryPage } from "./demo";
 
-const AUTH_PAGES = ["login", "provider", "register", "forgot", "reset", "setup", "setup-closed"];
+const AUTH_PAGES = ["login", "provider", "register", "forgot", "reset", "setup", "setup-closed", "demo"];
 
 /** The path of the page, and the way to another page. An address may carry a query (a hit of the search opens a board
  * at an element: /draw/b/<id>?element=<id>): the path of the page is the part before it, and a page reads its query
@@ -115,6 +117,12 @@ export function resolveRoute(session: SessionState, path: string, tools: ToolMan
   // The reset link from the mail also works while somebody is signed in in this browser.
   if (path === "/reset") return { page: password ? "reset" : "provider" };
   const at = toolAt(tools, path);
+  // The entry of visitors into the demo workspace: only while one is set up, and only without an account (a guest who
+  // is in already goes to the start page)
+  if (path === DEMO_PATH) {
+    if (session.account) return { page: "home", redirect: "/" };
+    if (session.demo) return { page: "demo" };
+  }
   if (!session.account) {
     // Pages of a tool that are open without an account (a read link)
     if (at && at.tool.public.includes(at.sub)) return { page: "tool", tool: at.tool, path: at.sub };
@@ -122,6 +130,10 @@ export function resolveRoute(session: SessionState, path: string, tools: ToolMan
     if (path === "/register") return { page: "register" };
     if (path === "/forgot") return { page: password ? "forgot" : "provider" };
     return { page: password ? "login" : "provider", redirect: path === "/login" ? undefined : "/login" };
+  }
+  // A guest of the demo has no account pages: no settings, no administration, no workspace pages, no consent
+  if (session.account.isGuest && (path === "/admin" || path === "/settings" || workspacePageAt(path) || consentHandle(path) !== null)) {
+    return { page: "home", redirect: "/" };
   }
   if (path === "/admin") return { page: "admin" };
   if (path === "/settings") return { page: "settings" };
@@ -571,7 +583,20 @@ export function App() {
         content = <RegisterPage key={hash} password={passwordSignIn(session)} onDone={(s) => { signedIn(s); nav("/"); }} />;
         break;
       case "login":
-        content = <LoginPage nav={nav} notice={notice} keysHint={keysHint} appsHint={appsHint} onDone={afterSignIn} />;
+        content = <LoginPage nav={nav} notice={notice} keysHint={keysHint} appsHint={appsHint} onDone={afterSignIn} demo={session.demo} />;
+        break;
+      case "demo":
+        // A guest session for the visitor, then the first tool in the demo workspace
+        content = (
+          <DemoEntryPage
+            nav={nav}
+            onDone={(s, id) => {
+              setSession(s);
+              setWorkspace(id);
+              nav(tools?.length ? toolWorkspacePath(tools[0], id) : "/", true);
+            }}
+          />
+        );
         break;
       case "provider":
         // Another authentication than the password: no form, its message (resolveRoute)

@@ -62,7 +62,8 @@ its MCP tools with `server.tool(...)` (and MCP prompts with `server.prompt(...)`
 and returns the frame of its MCP tools. Optional: `models` (its tables on
 `Base`), `migrations` (a directory with its own chain of Alembic revisions), `interface` (its web
 interface), `exempt` (paths whose GET requests do not count toward the rate limit),
-`event_types` (its events), and `search` (its search source, described under Search below).
+`event_types` (its events), `search` (its search source, described under Search below), and
+`demo` (its part of the demo workspace, described under Demo workspace below).
 
 Each revision of `migrations` has an `upgrade()` and a `downgrade()`. So that `manypens migrate
 --to` can take the chain back ([Operations](operations.md)), a
@@ -259,7 +260,8 @@ message, the refusal carries it as `message` next to its code, and the web inter
 place of its own text, untranslated and in full: for a limit of requests it replaces the text with
 the waiting time too, so a message there should say how long to wait (the waiting time stays in the
 header `Retry-After`). The platform asks for its limits
-once at the start: `core.login_failures`, `core.api_requests`, `core.mcp_calls`,
+once at the start: `core.login_failures`, `core.api_requests`, `core.guest_api_requests`,
+`core.guest_entries`, `core.mcp_calls`,
 `core.invalid_keys`, `core.reset_requests`, `core.oauth_registrations`,
 `core.oauth_token_requests` (the rate limits of the configuration; the limit of sign-ins
 and reset requests per client address, `signin_ip_rate_limit`, is the setting alone). Draw asks per
@@ -354,6 +356,27 @@ mission, and its task: members find everything, an agent with a manager access i
 agent with a worker access the contexts released to it, and a key that acts as no agent nothing of
 Projects.
 
+## Demo workspace
+
+An administrator can mark one workspace as the demo ([Operations](operations.md)):
+visitors enter it as guests, and it goes back to a saved state at an interval. Each tool keeps and
+restores its own content through `Parts.demo`, an object with four methods:
+
+- `save(db, workspace_id)`: keep the current content of the workspace as the state to go back to,
+  replacing the one kept before, in the given session (the platform commits).
+- `restore(db, workspace_id)`: put the kept state back, in the given session; content added since
+  goes, content changed since gets its saved form again. A tool that kept nothing (installed after
+  the state was saved) puts back an empty state: the workspace has none of its content afterward.
+- `forget(db, workspace_id)`: delete the kept state (the demo ended or moved to another workspace).
+- `holding(workspace_id)`: an async context manager the platform enters around `restore`, so the
+  tool can hold its realtime rooms of the workspace while their content is put back and then let
+  their clients load it afresh (ManyPens Draw closes them with the code 4412).
+
+A tool without `demo` is left as it is by every reset; the server log and the administration area
+name such tools. Guests of the demo have the role `guest` in that workspace only: `Action.VIEW`
+and `Action.EDIT_CONTENT` are allowed to it, everything else is refused (`permissions.allowed`).
+A tool that wants guests to only read checks `Role.GUEST` itself, as Projects does.
+
 ## Events
 
 Every event has a fixed name that starts with the name of its tool (`core.` for the platform), a
@@ -386,6 +409,10 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
 | `core.agent.updated` | 1 | actor, workspace, agent, changed |
 | `core.agent.disabled` | 1 | actor, workspace, agent |
 | `core.agent.instructions_changed` | 1 | actor, workspace, agent, version |
+| `core.demo.set` | 1 | actor, workspace, reset_minutes, new |
+| `core.demo.ended` | 1 | actor, workspace, removed_guests |
+| `core.demo.seed_saved` | 1 | actor, workspace, tools |
+| `core.demo.reset` | 1 | actor, workspace, tools |
 | `draw.board.created` | 1 | actor, workspace_id, board; optional: copied_from |
 | `draw.board.renamed` | 1 | actor, workspace_id, board, name_before |
 | `draw.board.deleted` | 1 | actor, workspace_id, board |
@@ -410,6 +437,9 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
   `core.account.signed_in` is reported for a sign-in through the authentication only, not for the
   setup of the first account or a registration with an invitation, which start a session as well.
 - `role`, `role_before`: `owner`, `editor`, or `viewer`.
+- `reset_minutes` of `core.demo.set`: the interval of the reset; `new` is true when the workspace
+  became the demo, false when only the interval changed. `tools` of `core.demo.seed_saved` and
+  `core.demo.reset`: the names of the tools that saved or restored their part.
 - `tool`, `action`, `target`, `result` of `core.mcp.called`: the tool, the MCP tool, the target as
   `{id, name}` or null, and the result as in the action log (`ok`, `denied`, `invalid`,
   `not_found`, `error`, `rate_limited`). `actor` is the access key; `agent` is there only when the
@@ -448,7 +478,10 @@ that time; `account`, `workspace`, and `agent` are `{id, name}`.
 
 The admin log keeps `core.account.reset_link_created`, `core.account.disabled`,
 `core.account.enabled`, `core.member.role_changed`, `core.member.removed`, `core.agent.created`,
-`core.agent.updated`, `core.agent.disabled`, and `core.agent.instructions_changed`.
+`core.agent.updated`, `core.agent.disabled`, `core.agent.instructions_changed`, `core.demo.set`,
+`core.demo.ended`, and `core.demo.seed_saved`.
+A reset of the demo (`core.demo.reset`) goes to the server log instead: it happens every hour by
+default.
 
 ## Names
 

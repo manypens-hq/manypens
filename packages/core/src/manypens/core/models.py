@@ -1,9 +1,9 @@
 """Data model of the platform: accounts and sessions, the setup key, invitations, workspaces and
-their members, password resets, access keys and OAuth connections, the OAuth clients with their
-pending requests, codes, and tokens, the agents of a workspace with their instructions, the
-connections that may act as them, and their sessions, the action log of the agents, and the admin
-log. The tables of a tool come with the tool (its `models`, manypens.core.registry.Tool); none of
-the tables here refers to one of them."""
+their members, the demo workspace, password resets, access keys and OAuth connections, the OAuth
+clients with their pending requests, codes, and tokens, the agents of a workspace with their
+instructions, the connections that may act as them, and their sessions, the action log of the
+agents, and the admin log. The tables of a tool come with the tool (its `models`,
+manypens.core.registry.Tool); none of the tables here refers to one of them."""
 
 import uuid
 from datetime import UTC, datetime
@@ -88,6 +88,10 @@ class Account(Base):
     language: Mapped[str] = mapped_column(String(5), default=DEFAULT_LANGUAGE, server_default="en")
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # A guest of the demo workspace (manypens.core.demo): made for one visitor without a sign-in,
+    # with a made-up address no mail reaches, no password, and the role guest in the demo
+    # workspace only. It appears in no list of accounts or members and goes with its last session.
+    guest: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utcnow, server_default=func.now()
     )
@@ -160,12 +164,12 @@ class Workspace(Base):
 
 
 class Membership(Base):
-    """Role of an account in a workspace: owner, editor, or viewer. Every workspace has at least one
-    owner."""
+    """Role of an account in a workspace: owner, editor, or viewer, and guest for the guest accounts
+    of the demo workspace (manypens.core.demo). Every workspace has at least one owner."""
 
     __tablename__ = "memberships"
     __table_args__ = (
-        CheckConstraint("role IN ('owner', 'editor', 'viewer')", name="memberships_role"),
+        CheckConstraint("role IN ('owner', 'editor', 'viewer', 'guest')", name="memberships_role"),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
@@ -175,6 +179,30 @@ class Membership(Base):
         ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     role: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now()
+    )
+
+
+class DemoWorkspace(Base):
+    """The demo workspace of the instance (manypens.core.demo): at most one row (id = 1), set by an
+    administrator. Visitors enter it as guests without an account; every `reset_minutes` its content
+    is put back to the state saved last (`seed_saved_at`; the tools keep their part of it in tables
+    of their own). `last_reset_at` is the end of the last reset, which the next one counts from."""
+
+    __tablename__ = "core_demo"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="core_demo_single_row"),
+        CheckConstraint("reset_minutes BETWEEN 15 AND 1440", name="core_demo_reset_minutes"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), unique=True
+    )
+    reset_minutes: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
+    seed_saved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    last_reset_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utcnow, server_default=func.now()
     )

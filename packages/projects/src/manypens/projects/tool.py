@@ -43,7 +43,17 @@ def start(app: FastAPI) -> Parts:
     """The tool in an application: the routes of its projects, missions, tasks,
     accesses, answers, messages, and quiet hours (under /api/projects), its projects in the
     answers of the platform, and its MCP tools."""
-    from . import access_api, api, content, mcp_tools, messages_api, quiet, quiet_api, reports_api
+    from . import (
+        access_api,
+        api,
+        content,
+        demo,
+        mcp_tools,
+        messages_api,
+        quiet,
+        quiet_api,
+        reports_api,
+    )
 
     # Read the default time zone of the quiet hours now, so that a server setting that names none
     # is logged once at the start rather than at the first poll.
@@ -60,6 +70,7 @@ def start(app: FastAPI) -> Parts:
         content=content.WorkspaceProjects(),
         instructions=mcp_tools.INSTRUCTIONS,
         mcp=lambda server: mcp_tools.register(app, server),
+        demo=demo.ProjectsDemo(),
     )
 
 

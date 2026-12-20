@@ -1,4 +1,5 @@
-"""Removal of the images that no board shows any more, and of image files without a row.
+"""Removal of the images that no board shows any more, and of image files without a row. An image
+the saved state of the demo workspace shows (manypens.draw.demo) counts as shown.
 
 An image (a row in draw_images and its file in the image store, manypens.core.images) is shown by
 the boards it was uploaded or imported to (draw_board_images). When the last of them is deleted, by
@@ -42,7 +43,7 @@ from manypens.core.images import ImageStore
 from manypens.core.models import utcnow
 
 from .images import EXTENSIONS, file_name
-from .models import BoardImage, Image
+from .models import BoardImage, DemoImage, Image
 
 log = logging.getLogger("manypens")
 
@@ -78,7 +79,10 @@ def remove_unused(
 
 
 def _remove_unlinked(sessionmaker: Callable[[], DbSession], store: ImageStore) -> int:
-    unlinked = ~exists().where(BoardImage.image_id == Image.id)
+    # An image the saved state of the demo workspace shows is kept (manypens.draw.demo)
+    unlinked = ~exists().where(BoardImage.image_id == Image.id) & ~exists().where(
+        DemoImage.image_id == Image.id
+    )
     removed = 0
     while True:
         with sessionmaker() as db, db.begin():
@@ -89,11 +93,10 @@ def _remove_unlinked(sessionmaker: Callable[[], DbSession], store: ImageStore) -
                 .with_for_update(skip_locked=True)
             ).all()
             # Linked meanwhile (committed after the statement above began): kept
+            ids = [r.id for r in held]
             linked = set(
-                db.scalars(
-                    select(BoardImage.image_id).where(BoardImage.image_id.in_([r.id for r in held]))
-                ).all()
-            )
+                db.scalars(select(BoardImage.image_id).where(BoardImage.image_id.in_(ids))).all()
+            ) | set(db.scalars(select(DemoImage.image_id).where(DemoImage.image_id.in_(ids))).all())
             gone = [r for r in held if r.id not in linked]
             if gone:
                 db.execute(delete(Image).where(Image.id.in_([r.id for r in gone])))

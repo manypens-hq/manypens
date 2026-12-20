@@ -100,12 +100,20 @@ def mission_ref(number: int) -> str:
 
 
 def check_member(db: DbSession, me: Account, workspace_id: uuid.UUID, action: Action) -> Role:
+    """The role of the member in the workspace if it may do `action` there. A guest of the demo
+    workspace (manypens.core.demo) only reads Projects: it counts as a viewer, in the answers as
+    well, so that the pages show it what they show a viewer."""
     try:
-        return check_workspace(db, me.id, workspace_id, action)
+        role = check_workspace(db, me.id, workspace_id, action)
     except NotFound:
         raise error(404, "not_found") from None
     except Forbidden:
         raise error(403, "forbidden") from None
+    if role == Role.GUEST:
+        if action != Action.VIEW:
+            raise error(403, "forbidden")
+        return Role.VIEWER
+    return role
 
 
 def find_project(

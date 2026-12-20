@@ -173,6 +173,7 @@ export const de: Record<DrawTextKey, string> = {
   "presence.guestSelf": "Gast",
   "presence.agent": "{name} (Agent)",
   "presence.agentVia": "{name} (Agent über {via})",
+  "editor.demoReset": "Die Demo wurde auf den Ausgangsstand zurückgesetzt: Das Board zeigt wieder diesen Stand.",
   "editor.rejected": "Der Server hat eine Änderung abgewiesen, weil sie nicht zum Format des Boards passt. Das Board wurde neu geladen, die Änderung fehlt.",
   "editor.readOnly": "Nur ansehen",
   "editor.menu": "Menü",

@@ -302,6 +302,38 @@ client cannot take more places by using more addresses of its network. The
 same client address counts for the answers a guest gets when it connects
 (see [Known limits](#known-limits)).
 
+### Guests of the demo workspace
+
+An instance can let visitors try it without an account: an administrator marks
+one workspace as the demo ([Operations](operations.md#a-demo-workspace-for-visitors));
+off by default. Everything in that workspace is open to anyone who finds the
+instance, so put nothing there that is not meant to be public.
+
+- The way in (the button below the sign-in form and `/demo`) exists only while
+  a demo is set up. Each visitor gets a guest account of its own with a random
+  address under `guest.invalid` and no password, and a session of
+  `MP_GUEST_SESSION_HOURS` (24 hours by default). A guest cannot sign in with a
+  password, ask for a reset link, or be added to any workspace; signing out
+  deletes it, and the hourly cleanup deletes guests whose session has ended.
+- A guest has the role `guest` in the demo workspace and in no other. It may
+  view the content and edit it: draw, create, rename, and copy boards, create
+  and rename folders, and read Projects. It may not delete boards or folders,
+  see the agents, create read links, invite people, see or
+  change members, create access keys, agents, or OAuth connections, change the
+  settings of the workspace or its own account, or reach the administration
+  area; every such request is refused by the server (403, or 404 for what lies
+  outside the demo), not only hidden in the interface. With no access key and
+  no way to approve an app, a guest cannot reach MCP at all.
+- Guests are not listed as members, in the administration area, or anywhere in
+  other workspaces; the member list of the demo is empty for them.
+- An image a guest uploads and a board file a guest imports are at most 1 MB.
+- New guests per client address are limited (`MP_GUEST_ENTRY_LIMIT` in
+  `MP_GUEST_ENTRY_WINDOW_SECONDS`), and so are the requests of each guest
+  (`MP_GUEST_API_RATE_LIMIT` in `MP_API_RATE_WINDOW_SECONDS`), below those of
+  people.
+- The reset puts the saved state back at its interval, so what guests leave
+  behind lasts at most until then. It touches the demo workspace only.
+
 ### Uploads, imports, and images
 
 - Images are PNG, JPEG, or WebP, at most 10 MB and 40 million pixels. The

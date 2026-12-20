@@ -52,6 +52,7 @@ from starlette.requests import ClientDisconnect
 from manypens.core import bodylimit, security
 from manypens.core.auth import CurrentSession, Db, error, require_csrf
 from manypens.core.config import Settings
+from manypens.core.demo import guest_limit
 from manypens.core.models import Account, utcnow
 from manypens.core.permissions import Action, Forbidden, NotFound, check_workspace
 from manypens.core.quotas import Limit, exceeded
@@ -524,18 +525,25 @@ async def export_board(
 
 def import_limits(request: Request, workspace_id: uuid.UUID, me: Account) -> tuple[Limit, Limit]:
     """The quotas draw.import_bytes and draw.import_document_bytes for the workspace and the
-    account, the settings import_max_bytes and import_document_max_bytes built in (thread pool)."""
+    account, the settings import_max_bytes and import_document_max_bytes built in (thread pool); for
+    a guest of the demo workspace at most the size of its uploads (manypens.core.demo)."""
     settings = request.app.state.settings
     quotas = request.app.state.quotas
     return (
-        quotas.limit(
-            IMPORT_QUOTA, settings.import_max_bytes, workspace_id=workspace_id, account_id=me.id
+        guest_limit(
+            me,
+            quotas.limit(
+                IMPORT_QUOTA, settings.import_max_bytes, workspace_id=workspace_id, account_id=me.id
+            ),
         ),
-        quotas.limit(
-            DOCUMENT_QUOTA,
-            settings.import_document_max_bytes,
-            workspace_id=workspace_id,
-            account_id=me.id,
+        guest_limit(
+            me,
+            quotas.limit(
+                DOCUMENT_QUOTA,
+                settings.import_document_max_bytes,
+                workspace_id=workspace_id,
+                account_id=me.id,
+            ),
         ),
     )
 

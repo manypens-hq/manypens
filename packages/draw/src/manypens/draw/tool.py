@@ -64,6 +64,7 @@ def start(app: FastAPI) -> Parts:
         boards,
         contentevents,
         copying,
+        demo,
         folders,
         images,
         mcp_jobs,
@@ -107,6 +108,7 @@ def start(app: FastAPI) -> Parts:
         content=boards.WorkspaceBoards(),
         instructions=mcp_tools.INSTRUCTIONS,
         mcp=lambda server: mcp_tools.register(app, server),
+        demo=demo.DrawDemo(app),
     )
 
 

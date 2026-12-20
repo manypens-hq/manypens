@@ -31,12 +31,13 @@ import {
   type FolderItem,
 } from "./boardlist";
 
-export type Role = "owner" | "editor" | "viewer";
+// A guest of the demo workspace edits the content like an editor; it may not delete or share it.
+export type Role = "owner" | "editor" | "viewer" | "guest";
 type WorkspaceItem = { id: string; name: string; role: Role };
 // The folders are missing only in the answer of a server from before folders: then every board is in none
 type WorkspaceDetail = { id: string; name: string; role: Role; boards: BoardItem[]; folders?: FolderItem[] };
 
-export const canEdit = (r: Role) => r === "owner" || r === "editor";
+export const canEdit = (r: Role) => r === "owner" || r === "editor" || r === "guest";
 export const canManage = (r: Role) => r === "owner";
 function Link(props: { to: string; nav: Nav; children: string; testId?: string }) {
   return (
@@ -114,6 +115,7 @@ export function HomePage(props: { nav: Nav }) {
   // Trying again after a failed load starts the request once more
   const { attempt, retry } = useLoadAttempts();
   const [creating, setCreating] = useState(false);
+  const guest = !!items?.some((w) => w.role === "guest");
   useEffect(() => {
     // With error handling: otherwise the page keeps loading forever on a network error, and a request aborted
     // while leaving the page became a page error in Firefox.
@@ -128,10 +130,13 @@ export function HomePage(props: { nav: Nav }) {
           <h1>{t("ws.listTitle")}</h1>
           {items && items.length > 0 && <p className="page-lead">{tCount("ws.count", items.length)}</p>}
         </div>
-        <button type="button" className="page-action" data-testid="create-workspace-open" onClick={() => setCreating(true)}>
-          <Icon name="plus" size={15} />
-          {t("ws.create")}
-        </button>
+        {/* A guest of the demo workspace creates no workspaces (the server refuses it) */}
+        {!guest && (
+          <button type="button" className="page-action" data-testid="create-workspace-open" onClick={() => setCreating(true)}>
+            <Icon name="plus" size={15} />
+            {t("ws.create")}
+          </button>
+        )}
       </header>
       {loadError ? (
         <section className="card">
@@ -446,6 +451,7 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
         boards={ws.boards}
         filter={shown}
         editor={editor}
+        canDelete={ws.role !== "guest"}
         onFilter={setFilter}
         onCreate={() => setDialog({ kind: "createFolder" })}
         onAction={(kind: FolderAction, folder) => setDialog({ kind: kind === "rename" ? "renameFolder" : "deleteFolder", folder })}
@@ -770,7 +776,7 @@ export function BoardPage(props: {
   if (missing) return <NoAccess testId="board-no-access" text={t("board.noAccess")} nav={props.nav} />;
   if (failure) return <LoadError text={failure} onRetry={retry} retried={attempt > 0} toHome={() => props.nav("/")} />;
   if (!board) return <Loading shape="canvas" />;
-  const canEdit = board.role === "owner" || board.role === "editor";
+  const canEdit = board.role === "owner" || board.role === "editor" || board.role === "guest";
   // The head of the board is the first island in the editor: the way back to the boards of the workspace, the name,
   // and the menus. The read links of an owner sit at the top right, next to the participants.
   const backTo = `/w/${board.workspaceId}`;

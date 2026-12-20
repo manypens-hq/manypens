@@ -404,7 +404,7 @@ def test_public_answers_do_not_tell_whether_mail_is_sent(clean_db, mail):
         guest.post("/api/auth/logout", headers=csrf(guest))
         session = guest.get("/api/session")
         assert session.status_code == 200
-        assert set(session.json()) == {"setupRequired", "account", "csrfToken", "signIn"}
+        assert set(session.json()) == {"setupRequired", "account", "csrfToken", "signIn", "demo"}
         assert session.json()["signIn"] == "password"  # the authentication, whatever the mail
         assert session.json()["setupRequired"] is False and session.json()["account"] is None
         for address in (email, unique_email("unknown")):

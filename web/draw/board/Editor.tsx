@@ -145,12 +145,16 @@ export const CLOSE_LINK_REVOKED = 4410;
 const CLOSE_ROLE_CHANGED = 4409;
 const CLOSE_FORBIDDEN = 4403;
 const CLOSE_NOT_FOUND = 4404;
+/** Close code: the demo workspace was reset to its saved state (CLOSE_RESET): reload, then the board shows that state. */
+const CLOSE_RESET = 4412;
 const REJECTED_KEY = "mp-rejected";
+const RESET_KEY = "mp-reset";
 
-/** Message after reloading because of a rejected update (only for this board; the note is removed in an effect,
- * because React computes the initial value twice in development mode). */
+/** Message after reloading because of a rejected update or a reset of the demo workspace (only for this board; the
+ * note is removed in an effect, because React computes the initial value twice in development mode). */
 function rejectedNotice(boardId: string): string {
   try {
+    if (sessionStorage.getItem(RESET_KEY) === boardId) return t("editor.demoReset");
     return sessionStorage.getItem(REJECTED_KEY) === boardId ? t("editor.rejected") : "";
   } catch {
     return "";
@@ -451,6 +455,7 @@ export function Editor(props: {
   useEffect(() => {
     try {
       sessionStorage.removeItem(REJECTED_KEY);
+      sessionStorage.removeItem(RESET_KEY);
     } catch {
       /* nothing to remove */
     }
@@ -834,6 +839,17 @@ export function Editor(props: {
         return;
       }
       if (close.code === CLOSE_ROLE_CHANGED) {
+        provider.destroy();
+        window.location.reload();
+        return;
+      }
+      if (close.code === CLOSE_RESET) {
+        // The demo went back to its saved state: load the board anew, with a note why it changed
+        try {
+          sessionStorage.setItem(RESET_KEY, boardId);
+        } catch {
+          /* without storage: reload without a message */
+        }
         provider.destroy();
         window.location.reload();
         return;

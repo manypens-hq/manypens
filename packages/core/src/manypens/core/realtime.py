@@ -43,6 +43,9 @@ CLOSE_LINK_REVOKED = 4410  # read link revoked: the view loses access and shows 
 CLOSE_ROLE_CHANGED = (
     4409  # role in the workspace changed: the editor reloads and continues with the new role
 )
+CLOSE_RESET = (
+    4412  # the content was put back to a saved state (the demo workspace): the editor reloads
+)
 
 
 class RecentEnds:

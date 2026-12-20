@@ -3,7 +3,8 @@
 // another workspace. The functions take the storage as an argument, so that they work without a browser in tests.
 import type { ToolManifest } from "./tools";
 
-export type WorkspaceRole = "owner" | "editor" | "viewer";
+/** The role in a workspace; "guest" only in the demo workspace (a visitor without an account). */
+export type WorkspaceRole = "owner" | "editor" | "viewer" | "guest";
 /** A workspace of the signed-in account as GET /api/workspaces lists it. */
 export type WorkspaceEntry = { id: string; name: string; role: WorkspaceRole };
 
@@ -92,9 +93,10 @@ export function storeRail(rail: boolean, store: Storage | null = localStore()): 
 export const WORKSPACE_VIEWS = ["members", "keys", "log"] as const;
 export type WorkspaceView = (typeof WORKSPACE_VIEWS)[number];
 
-/** The workspace pages a role may open: members for everyone, access keys and the log for owners. */
+/** The workspace pages a role may open: members for every member, access keys and the log for owners; none for a guest
+ * of the demo workspace. */
 export function workspaceViews(role: WorkspaceRole | null | undefined): WorkspaceView[] {
-  if (!role) return [];
+  if (!role || role === "guest") return [];
   return role === "owner" ? [...WORKSPACE_VIEWS] : ["members"];
 }
 

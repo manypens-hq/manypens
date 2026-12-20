@@ -13,11 +13,11 @@ import { BOARD_DRAG } from "./folders";
 export type BoardAction = "rename" | "copy" | "move" | "export" | "delete";
 
 /** The entries of the menu of a board for a role: viewers export (as in the editor, everyone who sees a board may),
- * editors also rename, copy, and move it into a folder, owners also delete. */
+ * editors and guests of the demo workspace also rename, copy, and move it into a folder, owners also delete. */
 export function boardActions(role: Role): BoardAction[] {
   return role === "owner"
     ? ["rename", "copy", "move", "export", "delete"]
-    : role === "editor"
+    : role === "editor" || role === "guest"
       ? ["rename", "copy", "move", "export"]
       : ["export"];
 }

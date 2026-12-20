@@ -304,7 +304,7 @@ def _reset_for(app: Any, email: str, requested_at: datetime) -> None:
     try:
         with app.state.sessionmaker() as db:
             account = db.scalar(select(Account).where(Account.email == email))
-            if account is None or account.disabled:
+            if account is None or account.disabled or account.guest:
                 return
             token = new_reset(db, account, requested_at=requested_at)
             db.commit()

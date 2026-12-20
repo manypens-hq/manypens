@@ -27,10 +27,10 @@ from projects.test_work_items import create_mission, create_project, create_task
 # at a revision the chain no longer knows.
 REVISIONS = [
     ("projects_0001", None),
-    *((f"projects_{n:04d}", f"projects_{n - 1:04d}") for n in range(2, 16)),
+    *((f"projects_{n:04d}", f"projects_{n - 1:04d}") for n in range(2, 17)),
 ]
 # The revision before the newest one: a database of an earlier release that is behind
-EARLIER = "projects_0014"
+EARLIER = "projects_0015"
 
 
 def test_the_revisions_keep_their_names_their_order_and_their_files() -> None:

@@ -6,12 +6,14 @@ Every row carries the workspace it belongs to, so that every query is bound to t
 member who asks. Projects hold missions and tasks; a task belongs to at most one mission of its
 project. Missions and tasks have a readable number per workspace (`M-<n>`, `T-<n>`), handed out by
 `Counter` and never handed out twice, so a task keeps its number wherever it moves, also into
-another project of the workspace."""
+another project of the workspace. The saved state of the demo workspace (`DemoState`) is a copy of
+its projects, missions, and tasks."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -797,3 +799,17 @@ class WorkspaceSettings(Base):
     quiet_end: Mapped[int] = mapped_column(Integer)
     updated_by: Mapped[uuid.UUID | None] = _created_by()
     updated_at: Mapped[datetime] = _created_at()
+
+
+class DemoState(Base):
+    """The saved state of Projects in the demo workspace (manypens.projects.demo): its projects,
+    missions, and tasks, and the counters of the readable numbers, as JSON. The row goes with its
+    workspace."""
+
+    __tablename__ = "projects_demo"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    saved_at: Mapped[datetime] = _created_at()

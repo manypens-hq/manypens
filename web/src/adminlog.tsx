@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { errorMessage, formatDate, t, tCount, type TextKey } from "./i18n";
+import { intervalText } from "./demo";
 import { SectionHead } from "./pagehead";
 import { Loading } from "./pages";
 
@@ -27,6 +28,9 @@ export const ADMIN_ACTIONS = [
   "core.agent.updated",
   "core.agent.disabled",
   "core.agent.instructions_changed",
+  "core.demo.set",
+  "core.demo.ended",
+  "core.demo.seed_saved",
 ] as const;
 export const ADMIN_LOG_COLUMNS = ["admin.log.time", "admin.log.actor", "admin.log.action", "admin.log.target", "admin.log.details"] as const;
 // The newest entries the server sends
@@ -68,7 +72,8 @@ export function adminActorText(entry: Pick<AdminAction, "actor">): string {
 
 /** The details of an entry: the workspace and the roles of a change of roles, the workspace and the former role of
  * a removed member, the numbers of revoked keys and disconnected apps of a disabled account; for an agent the
- * workspace with its role, what changed, or the number of the new version of its instructions. */
+ * workspace with its role, what changed, or the number of the new version of its instructions; for the demo workspace
+ * the interval of its reset, the guests removed when it ended, or the tools whose state was saved. */
 export function adminDetailsText(entry: Pick<AdminAction, "action" | "details">): string {
   const d = entry.details;
   const workspace = (d.workspace as { name?: string } | undefined)?.name ?? "";
@@ -80,6 +85,13 @@ export function adminDetailsText(entry: Pick<AdminAction, "action" | "details">)
   if (entry.action === "core.agent.disabled") return t("admin.log.agentDisabled", { workspace });
   if (entry.action === "core.agent.instructions_changed") {
     return t("admin.log.agentInstructions", { workspace, version: String(d.version ?? "?") });
+  }
+  if (entry.action === "core.demo.set" && typeof d.reset_minutes === "number") {
+    return t("admin.log.demoSet", { interval: intervalText(d.reset_minutes) });
+  }
+  if (entry.action === "core.demo.ended") return tCount("admin.log.demoEnded", typeof d.removed_guests === "number" ? d.removed_guests : 0);
+  if (entry.action === "core.demo.seed_saved") {
+    return t("admin.log.demoSeed", { tools: Array.isArray(d.tools) ? d.tools.join(", ") : "" });
   }
   if (entry.action === "core.member.role_changed") {
     const workspace = (d.workspace as { name?: string } | undefined)?.name ?? "";

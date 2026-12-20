@@ -33,14 +33,15 @@ CHAINS = {
     "core": {"accounts", "sessions", "setup_state", "invitations", "workspaces", "memberships", "password_resets",
              "api_keys", "agent_actions", "admin_actions", "api_oauth_clients", "api_oauth_requests", "api_oauth_codes",
              "api_oauth_tokens", "agents", "agent_instructions", "agent_keys", "agent_sessions",
-             "core_search_documents", "core_search_scopes", "core_search_sources"},
+             "core_search_documents", "core_search_scopes", "core_search_sources", "core_demo"},
     "draw": {"draw_boards", "draw_board_updates", "draw_images", "draw_board_images", "draw_read_links",
-             "draw_board_previews", "draw_folders", "draw_workspace_settings"},
+             "draw_board_previews", "draw_folders", "draw_workspace_settings", "draw_demo_folders",
+             "draw_demo_boards", "draw_demo_images"},
     "projects": {"projects_access", "projects_answers", "projects_context_changes", "projects_counters",
                  "projects_imports", "projects_messages", "projects_missions", "projects_pickups",
                  "projects_plan_changes", "projects_projects", "projects_questions", "projects_releases",
                  "projects_reports", "projects_run_inherits", "projects_run_tasks", "projects_runs", "projects_tasks",
-                 "projects_workspace_settings"},
+                 "projects_workspace_settings", "projects_demo"},
 }
 VERSION_TABLES = {"core": "alembic_version", "draw": "draw_alembic_version", "projects": "projects_alembic_version"}
 # The full text of the search depends on the database and only the migration of the platform makes it: on SQLite the
@@ -120,7 +121,7 @@ def test_alembic_check_finds_no_difference_after_upgrade(engine, chain):
 
 
 def test_every_chain_has_its_own_start_migration_and_version_table(engine):
-    assert versions(engine) == {"core": ["core_0005"], "draw": ["draw_0004"], "projects": ["projects_0015"]}
+    assert versions(engine) == {"core": ["core_0006"], "draw": ["draw_0005"], "projects": ["projects_0016"]}
 
 
 def test_downgrade_removes_every_table_and_upgrade_restores_them(engine):
