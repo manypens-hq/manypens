@@ -222,7 +222,15 @@ export function SetupPage(props: { onDone: (s: SessionState) => void; password: 
       <Field id="email" label={t("field.email")} type="email" value={email} onChange={setEmail} autoComplete="username" />
       <Field id="name" label={t("field.name")} value={name} onChange={setName} autoComplete="name" />
       {props.password && (
-        <Field id="password" label={t("field.password")} type="password" value={password} onChange={setPassword} autoComplete="new-password" />
+        <Field
+          id="password"
+          label={t("field.password")}
+          type="password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          hint={t("register.passwordHint")}
+        />
       )}
     </Form>
   );
@@ -667,19 +675,22 @@ type AdminAccount = {
   activeConnections?: Record<string, number>;
 };
 
-/** What disabling an account revokes: its valid access keys and its connected apps. The text and the button of the
- * confirmation, or null if there is nothing to revoke. */
-export function disableWarning(a: Pick<AdminAccount, "name" | "activeKeys" | "activeConnections">): { text: string; confirm: string } | null {
+/** The text and the button of the confirmation before an account is disabled. Disabling always ends the sessions of
+ * the account; it also revokes its valid access keys and disconnects its connected apps, which enabling the account
+ * again does not bring back: the text names how many there are, and the button what it revokes. */
+export function disableWarning(a: Pick<AdminAccount, "name" | "activeKeys" | "activeConnections">): { text: string; confirm: string } {
   const apps = Object.values(a.activeConnections ?? {}).reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0);
-  if (a.activeKeys <= 0 && apps <= 0) return null;
   const text = [
+    t("admin.accounts.confirmDisableSessions", { name: a.name }),
     a.activeKeys > 0 ? tCount("admin.accounts.confirmDisable", a.activeKeys, { name: a.name }) : "",
     apps > 0 ? tCount("admin.accounts.confirmDisableApps", apps, { name: a.name }) : "",
+    a.activeKeys > 0 || apps > 0 ? t("admin.accounts.confirmDisablePermanent") : "",
   ].filter(Boolean).join(" ");
-  // The button names what disabling revokes: the keys, the apps, or both.
+  // The button names what disabling revokes: the keys, the apps, both, or nothing beyond the sessions.
   const confirm = a.activeKeys > 0 && apps > 0
     ? "admin.accounts.confirmDisableBothButton"
-    : a.activeKeys > 0 ? "admin.accounts.confirmDisableButton" : "admin.accounts.confirmDisableAppsButton";
+    : a.activeKeys > 0 ? "admin.accounts.confirmDisableButton"
+    : apps > 0 ? "admin.accounts.confirmDisableAppsButton" : "admin.accounts.disable";
   return { text, confirm: t(confirm) };
 }
 /** The number of items of one tool in a workspace, with the name and the display names of the tool. */
@@ -701,7 +712,8 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
   const [items, setItems] = useState<AdminAccount[] | null>(null);
   const [error, setError] = useState("");
   const [resetLink, setResetLink] = useState<{ name: string; link: string } | null>(null);
-  const [confirming, setConfirming] = useState<AdminAccount | null>(null);  // disabling revokes keys and apps
+  // Disabling ends sessions and revokes keys and apps: it asks first. Enabling again does not.
+  const [confirming, setConfirming] = useState<AdminAccount | null>(null);
   const [loadError, setLoadError] = useState("");
   useEffect(() => {
     api<{ accounts: AdminAccount[] }>("GET", "/api/admin/accounts")
@@ -709,7 +721,7 @@ function Accounts(props: { me: string; mailConfigured: boolean; passwordSignIn: 
       .catch((e) => setLoadError(errorMessage(e)));
   }, []);
   function request(a: AdminAccount) {
-    if (!a.disabled && disableWarning(a)) setConfirming(a);
+    if (!a.disabled) setConfirming(a);
     else void toggle(a);
   }
   async function createResetLink(a: AdminAccount) {

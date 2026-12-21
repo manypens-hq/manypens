@@ -143,6 +143,9 @@ def test_sign_in_create_a_board_and_draw_with_the_german_interface(browser: Brow
     expect(ben.get_by_test_id("account-status")).to_have_text(text("admin.accounts.active"))
     expect(ben.get_by_test_id("account-toggle")).to_have_text(text("admin.accounts.disable"))
     ben.get_by_test_id("account-toggle").click()
+    admin.get_by_test_id("account-confirm").get_by_role(
+        "button", name=text("admin.accounts.disable"), exact=True
+    ).click()
     expect(ben.get_by_test_id("account-status")).to_have_text(text("admin.accounts.disabled"))
     expect(ben.get_by_test_id("account-status")).to_have_attribute("data-status", "off")
     admin.context.close()

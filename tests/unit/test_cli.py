@@ -22,12 +22,15 @@ from pathlib import Path
 import httpx
 import pytest
 from alembic.script import ScriptDirectory
+from sqlalchemy.engine import make_url
 
 from conftest import (
     MANYPENS_COMMAND,
     SQLITE,
+    _admin_execute,
     _db_url,
     _free_port,
+    _migrate,
     api_client,
     cli_environment,
     create_named_database,
@@ -232,6 +235,32 @@ def test_the_setup_address_of_init_has_the_configured_port_and_says_that_serve_m
     assert r.returncode == 0, r.stderr
     assert "2. Open https://board.example.org/setup" in r.stdout
     assert "--port" not in r.stdout
+
+
+def test_init_before_the_server_of_the_container_image_asks_to_run_no_command(env, tmp_path, monkeypatch, capsys):
+    """The entrypoint of the image starts the server right after init: init names no command to run, and as the
+    address the one the container is published at, unless base_url names it."""
+    image = {**env, "MANYPENS_SERVER_FOLLOWS": "1", "MP_HOST": "0.0.0.0"}
+    r = manypens("init", "--data-dir", str(tmp_path / "data"), env=image, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.endswith(
+        "\nNext: create the first admin account.\n"
+        "  1. The server starts now and prints the setup key (docker logs shows it).\n"
+        "  2. Open /setup at the address the container is published at (for example http://127.0.0.1:8100/setup) "
+        "and enter the setup key.\n"), r.stdout
+    assert "manypens serve" not in r.stdout and "--port" not in r.stdout
+    given = {**image, "MP_BASE_URL": "https://board.example.org"}
+    r = manypens("init", "--data-dir", str(tmp_path / "other"), env=given, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "  2. Open https://board.example.org/setup and enter the setup key.\n" in r.stdout
+
+    from manypens import cli
+    from manypens.core.config import Settings
+
+    monkeypatch.setattr(cli, "setup_done", lambda settings: True)
+    cli.say_next_in_the_image(Settings(secret_key=SECRET_KEY, base_url="https://board.example.org"))
+    assert capsys.readouterr().out == (
+        "\nThe first admin account exists. The server starts now: sign in at https://board.example.org/\n")
 
 
 def test_serve_writes_its_access_log_to_standard_output_as_it_is(monkeypatch):
@@ -918,6 +947,54 @@ def test_an_unreachable_database_is_named_without_its_url(env, tmp_path):
         assert "Connection refused" in r.stderr or "connection failed" in r.stderr, r.stderr
         output = r.stdout + r.stderr
         assert "Traceback" not in output and "hunter2-pw" not in output and url not in output, output
+
+
+@pytest.mark.skipif(SQLITE, reason="the owners of tables and the rights on them are those of PostgreSQL")
+def test_tables_of_another_role_stop_every_command_with_one_line_that_names_the_restore(env, tmp_path):
+    """A dump restored by a superuser with pg_restore --no-owner leaves the tables to the superuser: the user of
+    ManyPens may connect but not use them. Every command stops with exit 2 and one line that says so and how to
+    restore the dump as that user, not with a traceback."""
+    name = database_name("test", secrets.token_hex(4))
+    role, password = f"{name}_user", "restore-pw-" + secrets.token_hex(4)
+    create_named_database(name)
+    _admin_execute(f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}'")
+    try:
+        _migrate(_db_url(name))  # the tables belong to the user of the development database
+        _admin_execute(f'GRANT CONNECT ON DATABASE "{name}" TO "{role}"')
+        url = make_url(_db_url(name)).set(username=role, password=password).render_as_string(hide_password=False)
+        env = {**env, "MP_SECRET_KEY": SECRET_KEY, "MP_DATABASE_URL": url}
+        for command in ("migrate", "serve"):
+            extra = ["--port", str(_free_port())] if command == "serve" else []
+            r = manypens(command, "--data-dir", str(tmp_path / "data"), *extra, env=env, cwd=tmp_path)
+            assert r.returncode == 2, (command, r.stdout, r.stderr)
+            line = r.stderr.splitlines()[-1]
+            assert line.startswith(f"manypens {command}: The database refuses the user {role} (postgresql at "), line
+            assert "permission denied for table alembic_version" in line, line
+            assert f"pg_restore --no-owner --role={role}" in line, line
+            output = r.stdout + r.stderr
+            assert "Traceback" not in output and password not in output, output
+    finally:
+        drop_named_database(name)
+        _admin_execute(f'DROP ROLE IF EXISTS "{role}"')
+
+
+def test_a_refused_statement_for_another_reason_stays_as_it_is():
+    from sqlalchemy.exc import ProgrammingError
+
+    from manypens.cli import refused
+    from manypens.core.config import ConfigError, Settings
+
+    class Refusal(Exception):
+        sqlstate = "42P01"  # a table that does not exist
+
+    exc = ProgrammingError("SELECT 1", None, Refusal("relation does not exist"))
+    settings = Settings(secret_key=SECRET_KEY, database_url="postgresql+psycopg://manypens@db/manypens")
+    assert refused(settings, exc) is exc
+    Refusal.sqlstate = "42501"
+    error = refused(settings, exc)
+    assert isinstance(error, ConfigError)
+    assert str(error).startswith("The database refuses the user manypens (postgresql at db:default port, database "
+                                 "manypens): relation does not exist. ")
 
 
 def test_serve_with_an_unreadable_manypens_toml_names_it(env, tmp_path):

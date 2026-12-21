@@ -152,7 +152,8 @@ does that.
 
 ### Disabled accounts
 
-An administrator disables an account under Administration → Accounts.
+An administrator disables an account under Administration → Accounts, after
+a question that names what ends with it.
 
 - All its sessions end at once, open boards included.
 - All access keys the account created are revoked; agents that use them lose
@@ -168,7 +169,7 @@ An administrator disables an account under Administration → Accounts.
 
 Enabling the account again lets the person sign in; revoked keys stay
 revoked, and disconnected apps have to be connected again. Accounts cannot
-be deleted in 0.1.0.
+be deleted.
 
 ### Password resets
 
@@ -303,8 +304,15 @@ rebuild it while the server runs or stops:
 
 ```bash
 manypens search rebuild
-manypens search rebuild --workspace 4b0e…
+manypens search rebuild --workspace 4b0e8f9a-2c41-4d7e-9a35-6f1b2c3d4e5f
 ```
+
+`--workspace` takes the whole ID of a workspace, not the beginning of it: the
+ID is in the address of the workspace in the browser
+(`/draw/w/<ID>`, also `/projects/w/<ID>`). With Docker, run the command in
+the running container (`docker exec manypens manypens search rebuild`) or,
+with the container stopped, in a new one on the same volume
+(`docker run --rm -v manypens-data:/data ghcr.io/manypens-hq/manypens:latest search rebuild`).
 
 The command takes the data directory (`--data-dir`) and the database like `manypens migrate`,
 rebuilds the index of every pen (in every workspace, or in the one named), says how many entries
@@ -486,6 +494,43 @@ chain; `--yes` goes on without asking, for scripts. Nothing changes when:
 Then start the older version. `manypens serve` and `manypens migrate` of the
 newer version would migrate the database forward again.
 
+### From 0.4 back to 0.3
+
+0.3 knows the revisions `core_0003` and `draw_0002` and no Projects. Take
+back the chains of 0.4 in this order, with the commands of 0.4 and the
+server stopped: Projects first (its tables refer to those of the platform),
+then the whiteboard, then the platform.
+
+```bash
+sudo systemctl stop manypens
+sudo -u manypens /opt/manypens/venv/bin/manypens migrate --data-dir /var/lib/manypens --chain projects --to base
+sudo -u manypens /opt/manypens/venv/bin/manypens migrate --data-dir /var/lib/manypens --chain draw --to draw_0002
+sudo -u manypens /opt/manypens/venv/bin/manypens migrate --data-dir /var/lib/manypens --chain core --to core_0003
+```
+
+Each command lists what it undoes and asks for the name of its chain. Where
+the list names data that 0.3 cannot keep (folders of boards or agents, for
+example), the command stops and changes nothing until you add
+`--discard`. Then install 0.3 into a new virtual environment
+([From 0.3 to 0.4](installation.md#from-03-to-04) says why the old one does
+not do) and start it.
+
+With Docker, stop the container and run the three commands in a container of
+the 0.4 image on the same volume. Start each with `manypens`: the image then
+runs it as it is given, without the `manypens init` that would migrate the
+database forward again first.
+
+```bash
+docker stop manypens
+docker run --rm -it -v manypens-data:/data ghcr.io/manypens-hq/manypens:latest manypens migrate --chain projects --to base
+docker run --rm -it -v manypens-data:/data ghcr.io/manypens-hq/manypens:latest manypens migrate --chain draw --to draw_0002
+docker run --rm -it -v manypens-data:/data ghcr.io/manypens-hq/manypens:latest manypens migrate --chain core --to core_0003
+```
+
+Use the tag of the 0.4 version you run, and with Docker Compose the name of
+its volume (`docker volume ls`). Then create the container again with the
+tag `0.3.0` (with Docker Compose: `MANYPENS_TAG=0.3.0` in `.env`).
+
 ## Moving to another installation
 
 There are two ways to move the data of a ManyPens installation to another
@@ -518,14 +563,26 @@ This moves everything: accounts, workspaces, boards, images, keys, logs.
    migrates the database if the new version is newer.
 
 With PostgreSQL, the database travels separately: dump it on the old server
-and restore it into an empty UTF8 database on the new one, then copy the data
-directory (for `manypens.toml` and `images/`) as above and correct
-`database_url` in `manypens.toml`:
+and restore it into an empty UTF8 database on the new one, created as in
+[PostgreSQL](installation.md#postgresql), then copy the data directory (for
+`manypens.toml` and `images/`) as above and correct `database_url` in
+`manypens.toml`. Both commands connect as the user of `database_url`
+(`manypens` here, on the host `127.0.0.1`) and ask for its password, which
+`PGPASSWORD` or a line in `~/.pgpass` gives without asking:
 
 ```bash
-(umask 077; pg_dump -Fc -f manypens.dump manypens)
-pg_restore --no-owner -d manypens manypens.dump
+# on the old server
+(umask 077; pg_dump -U manypens -h 127.0.0.1 -Fc -f manypens.dump manypens)
+# on the new server
+pg_restore -U manypens -h 127.0.0.1 --no-owner --role=manypens -d manypens manypens.dump
 ```
+
+The tables have to belong to the user of `database_url`. `--no-owner
+--role=manypens` makes them its own, also when another role runs the
+restore (the superuser `postgres`, for example). Tables restored without it
+belong to whoever ran `pg_restore`: `manypens migrate` and `manypens serve`
+then stop with a message that the database refuses the user. Drop the
+database, create it empty again, and restore it as above.
 
 If the address changes, set `base_url` to the new one. People stay signed in,
 and access keys keep working; agents only need the new address.

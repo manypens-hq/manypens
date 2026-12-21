@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -17,6 +18,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -327,6 +329,8 @@ def test_the_options_of_going_back_are_those_of_the_command() -> None:
 
     page = read("operations.md")
     text = page[slice(*section(page, "## Going back to an earlier version"))]
+    # The options of `docker run` in front of a command of manypens are those of Docker
+    text = re.sub(r"docker run [^\n]*? (?=manypens migrate)", "", text)
     named = set(re.findall(r"(?<![\w-])(--[a-z][a-z-]+)", text))
     commands = next(
         action for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)
@@ -335,6 +339,243 @@ def test_the_options_of_going_back_are_those_of_the_command() -> None:
     options = {o for action in migrate._actions for o in action.option_strings}
     assert {"--to", "--chain", "--yes", "--discard"} <= named
     assert named <= options, named - options
+
+
+def test_the_commands_back_to_0_3_leave_the_revisions_of_0_3(tmp_path: Path) -> None:
+    """The commands of "From 0.4 back to 0.3", run in their order on a database of this version
+    (with --yes, as a script would), leave the revisions that 0.3 knows and no tables of
+    Projects."""
+    page = read("operations.md")
+    text = page[slice(*section(page, "### From 0.4 back to 0.3"))]
+    block = text.split("```bash\n", 1)[1].split("\n```", 1)[0]
+    data = tmp_path / "data"
+    manypens = str(Path(sys.executable).with_name("manypens"))
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "MP_DATA_DIR": str(data)}
+    env.pop("MP_DATABASE_URL", None)
+    init = [manypens, "init", "--data-dir", str(data)]
+    subprocess.run(init, env=env, check=True, capture_output=True, timeout=120)
+    commands = [line for line in block.splitlines() if "systemctl" not in line]
+    assert len(commands) == 3
+    for line in commands:
+        line = line.replace("sudo -u manypens /opt/manypens/venv/bin/manypens", manypens)
+        line = line.replace("/var/lib/manypens", str(data))
+        done = subprocess.run(
+            [*shlex.split(line), "--yes"], env=env, capture_output=True, text=True, timeout=120
+        )
+        assert done.returncode == 0, (line, done.stdout, done.stderr)
+    with sqlite3.connect(data / "manypens.sqlite3") as conn:
+        tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master")}
+        core = conn.execute("SELECT version_num FROM alembic_version").fetchall()
+        assert core == [("core_0003",)]
+        assert conn.execute("SELECT version_num FROM draw_alembic_version").fetchall() == [
+            ("draw_0002",)
+        ]
+        # Of Projects only its empty table of revisions stays, which 0.3 does not read
+        assert conn.execute("SELECT version_num FROM projects_alembic_version").fetchall() == []
+    assert [name for name in tables if name.startswith("projects")] == ["projects_alembic_version"]
+
+
+def projects_tool_roles() -> dict[str, set[str]]:
+    """The roles each tool of Projects names in its description (Worker, Manager), from the source
+    of the tools."""
+    import ast
+
+    def text_of(node: ast.expr) -> str:
+        """The text of a description, with what is computed in it left out."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            return "".join(text_of(value) for value in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return text_of(node.left) + text_of(node.right)
+        return ""
+
+    source = ROOT / "packages/projects/src/manypens/projects/mcp_tools.py"
+    roles = {}
+    for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "tool":
+            given = {k.arg: k.value for k in node.keywords}
+            if "name" in given and "description" in given:
+                text = text_of(given["description"])
+                found = re.findall(r"(?:^|\. )(Worker|Manager)(?: \(|:)", text)
+                roles[ast.literal_eval(given["name"])] = {role.lower() for role in found}
+    return roles
+
+
+def test_the_table_of_the_tools_of_projects_names_the_accesses_of_each_tool() -> None:
+    page = read("mcp.md")
+    text = page[slice(*section(page, "## The tools of Projects"))]
+    table = dict(re.findall(r"^\| `(projects_\w+)` \| ([a-z, ]+) \|", text, re.MULTILINE))
+    roles = projects_tool_roles()
+    assert set(table) == set(roles)
+    assert {name: set(access.split(", ")) for name, access in table.items()} == roles
+    assert roles["projects_get"] == {"worker", "manager"}
+
+
+def test_the_first_steps_of_mcp_name_the_start_of_an_agent() -> None:
+    """A key that acts as an agent has to call agent_start first: the section on keys says so, and
+    the example of the Python SDK shows it with the fields the SDK has."""
+    from mcp.types import CallToolResult
+
+    page = read("mcp.md")
+    keys = " ".join(page[slice(*section(page, "## Creating an access key"))].split())
+    assert "calls `agent_start` with the handle of an agent first" in keys
+    assert "[search](#search)" in keys
+    clients = page[slice(*section(page, "## Connecting other clients"))]
+    example = clients.split("start the session of the agent first", 1)[1]
+    assert 'call_tool("agent_start", {"agent": "writer"})' in example
+    field = re.search(r"started\.(\w+)\[\"agent_token\"\]", example)
+    assert field
+    assert field[1] in CallToolResult.model_fields
+    assert '{"agent_token": token}' in example
+
+
+def init_and_update_output(tmp_path: Path) -> tuple[str, str]:
+    """What `manypens init` prints for a new installation in the default data directory, and what
+    `manypens migrate` prints for a database of 0.3 (taken back with the commands of the guide),
+    each with the paths of the examples of the guide."""
+    manypens = str(Path(sys.executable).with_name("manypens"))
+    home = tmp_path / "home"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MP_", "XDG_"))}
+    env["HOME"] = str(home)
+    done = subprocess.run(
+        [manypens, "init"], env=env, capture_output=True, text=True, timeout=120, check=True
+    )
+    init = done.stdout.replace(str(home), "/home/you")
+    data = home / ".local" / "share" / "manypens"
+    for chain, target in (("projects", "base"), ("draw", "draw_0002"), ("core", "core_0003")):
+        back = [manypens, "migrate", "--data-dir", str(data), "--chain", chain, "--to", target]
+        subprocess.run([*back, "--yes"], env=env, capture_output=True, timeout=120, check=True)
+    done = subprocess.run(
+        [manypens, "migrate", "--data-dir", str(data)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    return init, done.stdout.replace(str(data), "/var/lib/manypens")
+
+
+def test_the_examples_of_init_and_of_an_update_are_the_output_of_this_version(
+    tmp_path: Path,
+) -> None:
+    page = read("installation.md")
+    install = page[slice(*section(page, "## Install and start"))]
+    shown = install.split("```text\n", 1)[1].split("```", 1)[0]
+    updating = page[slice(*section(page, "## Updating"))]
+    shown_update = updating.split("```text\n", 1)[1].split("```", 1)[0]
+    init, update = init_and_update_output(tmp_path)
+    assert shown == init
+    assert shown_update == update
+
+
+def test_every_install_of_the_suite_names_the_option_for_a_release_candidate() -> None:
+    """While the packages have the version of a release that pip does not have yet, pip installs
+    the release before it: the first sentence after each command that installs the suite (after
+    the blocks of commands that follow it at once) says how to get the candidate."""
+    line = "Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`."
+    installs = re.compile(r'pip install (?:manypens|"manypens\[postgres\]")$', re.M)
+    for path in (ROOT / "README.md", DOCS / "installation.md"):
+        text = path.read_text(encoding="utf-8")
+        found = 0
+        for block in re.finditer(r"```bash\n(.*?)\n```\n", text, re.S):
+            if not installs.search(block[1]):
+                continue
+            found += 1
+            paragraphs = text[block.end() :].split("\n\n")
+            after = next(
+                p.strip()
+                for p in paragraphs
+                if p.strip() and not p.lstrip().startswith("```") and not p.rstrip().endswith(":")
+            )
+            assert after == line, (path.name, block[1])
+        assert found, path.name
+    assert len(re.findall(re.escape(line), read("installation.md"))) == 5
+
+
+def test_the_dump_and_the_restore_of_postgresql_name_the_user_and_the_host() -> None:
+    commands = [
+        line.strip()
+        for name in ("installation.md", "operations.md")
+        for line in read(name).splitlines()
+        if re.search(r"\bpg_(?:dump|restore) ", line) and not line.lstrip().startswith(("|", "-"))
+    ]
+    assert len(commands) == 3, commands
+    for command in commands:
+        assert " -U manypens -h 127.0.0.1 " in command, command
+    restore = [command for command in commands if "pg_restore" in command]
+    assert restore
+    assert all("--no-owner --role=manypens" in command for command in restore)
+
+
+def test_the_first_steps_of_the_readme_name_the_labels_of_the_interface() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    step = " ".join(readme.split("\n3. ", 1)[1].split("\n\n", 1)[0].split())
+    labels = set(re.findall(r"\*\*(.+?)\*\*", step))
+    shell = (ROOT / "web" / "src" / "locales" / "en.ts").read_text(encoding="utf-8")
+    draw = (ROOT / "web" / "draw" / "locales" / "en.ts").read_text(encoding="utf-8")
+    known = set(re.findall(r'": "([^"]+)"', shell + draw)) | {"Draw"}
+    assert labels == {"Draw", "All workspaces", "Create workspace"}
+    assert labels <= known
+    assert "Home" not in step
+
+
+def test_the_docker_guide_explains_its_warning_and_restores_into_an_empty_volume() -> None:
+    from manypens import cli
+
+    page = read("installation.md")
+    docker = " ".join(page[slice(*section(page, "## Docker"))].split())
+    # The warning of serve that the example triggers: every address, no https base URL
+    assert "the server listens on every address of this machine" in inspect.getsource(cli).lower()
+    assert (
+        "a warning at every start that the server listens on every address without https" in docker
+    )
+    assert "`-e MP_BASE_URL=https://...`" in docker
+    restore = docker.split("To restore,", 1)[1]
+    order = [
+        "docker rm -f manypens",
+        "docker volume rm manypens-data",
+        "docker create --name manypens",
+        "docker cp --archive - manypens:/",
+        "docker start manypens",
+    ]
+    found = [restore.index(step) for step in order]
+    assert found == sorted(found)
+    assert "docker compose create" in restore
+
+
+def test_the_guide_to_the_search_index_says_where_the_id_of_a_workspace_is() -> None:
+    page = read("operations.md")
+    text = " ".join(page[slice(*section(page, "## The search index"))].split())
+    assert "…" not in text.split("--workspace", 1)[1].split("```", 1)[0]
+    assert re.search(
+        r"--workspace [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", text
+    )
+    assert "the ID is in the address of the workspace in the browser (`/draw/w/<ID>`" in text
+
+
+def test_the_operations_guide_names_no_old_version_as_the_current_one() -> None:
+    assert "in 0.1.0." not in " ".join(read("operations.md").split())
+
+
+def test_the_docker_commands_back_to_an_earlier_version_do_not_migrate_forward_first(
+    tmp_path: Path,
+) -> None:
+    """The commands that take the database of a volume back (docs/operations.md) reach `manypens
+    migrate` as they are, without the `manypens init` of the entrypoint, which would migrate the
+    database forward again before each of them."""
+    from test_package_workflows import entrypoint
+
+    page = read("operations.md")
+    image = "ghcr.io/manypens-hq/manypens:latest "
+    runs = [
+        line for line in page.splitlines() if line.startswith("docker run") and " --to " in line
+    ]
+    assert len(runs) == 3
+    for line in runs:
+        arguments = line.split(image, 1)[1].split()
+        assert entrypoint(tmp_path, *arguments) == (0, "", [" ".join(arguments[1:])])
 
 
 def test_the_connections_the_guide_counts_are_those_of_the_pool() -> None:
@@ -1775,7 +2016,7 @@ INSTALLED = "/var/lib/manypens"
 def backup_commands() -> dict[str, str]:
     """The commands of the section on backups, by the name in the comment in front of each."""
     found = dict(BACKUP.findall(read("installation.md")))
-    assert set(found) == {"stopped", "running", "postgresql", "restore"}
+    assert set(found) == {"stopped", "running", "postgresql", "aside", "restore"}
     return found
 
 
@@ -1872,6 +2113,47 @@ def test_the_backup_of_a_running_server_is_for_its_owner_only_and_restores(
     run_with_an_open_umask(as_a_user(commands["restore"], restored), work)
     assert open_to_others(restored) == []
     assert content(restored) == content(backup)
+
+
+def crash_after_changes(database: Path, rows: int) -> None:
+    """Commits rows the way a running server does, into the write-ahead log, and ends the process
+    without closing the database, as a crash or a power cut would: the changes stay in
+    manypens.sqlite3-wal, which SQLite applies at the next opening of the database next to it."""
+    program = (
+        "import os, sqlite3, sys\n"
+        "c = sqlite3.connect(sys.argv[1])\n"
+        "c.execute('PRAGMA wal_autocheckpoint = 0')\n"
+        f"c.executemany('INSERT INTO accounts VALUES (?)', [('later',)] * {rows})\n"
+        "c.commit()\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([sys.executable, "-c", program, str(database)], check=True, timeout=60)
+
+
+def test_a_restore_after_a_crash_gives_the_backup_and_not_the_changes_left_in_the_log(
+    tmp_path: Path,
+) -> None:
+    """The commands of the page restore the state of the backup also when the server did not stop
+    in order: the data directory is moved out of the way first, so that the write-ahead log of the
+    changes made after the backup is not applied to the restored database."""
+    data, work = tmp_path / "lib" / "manypens", tmp_path / "work"
+    data.parent.mkdir()
+    work.mkdir()
+    installation(data, with_images=False)
+    commands = backup_commands()
+    run_with_an_open_umask(as_a_user(commands["running"], data), work)
+    crash_after_changes(data / "manypens.sqlite3", rows=5)
+    assert (data / "manypens.sqlite3-wal").stat().st_size > 0  # the changes wait in the log
+
+    run_with_an_open_umask(as_a_user(commands["aside"] + "\n" + commands["restore"], data), work)
+    assert not (data / "manypens.sqlite3-wal").exists()
+    assert content(data) == content(work / "manypens-backup")
+    with sqlite3.connect(data / "manypens.sqlite3") as conn:
+        assert conn.execute("SELECT password_hash FROM accounts").fetchall() == [("a hash",)]
+    # The data directory as it was before stays, with the changes, until it is deleted
+    moved = data.parent / "manypens.before-restore"
+    with sqlite3.connect(moved / "manypens.sqlite3") as conn:
+        assert conn.execute("SELECT count(*) FROM accounts").fetchone() == (6,)
 
 
 def test_the_archive_of_a_stopped_server_is_for_its_owner_only_and_restores(

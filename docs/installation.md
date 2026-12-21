@@ -41,6 +41,8 @@ manypens init
 manypens serve
 ```
 
+Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
+
 `source ~/manypens-venv/bin/activate` puts the command `manypens` on the
 `PATH` of that shell. In a new shell, run that line again before any
 `manypens` command on this page, or call the command with its path:
@@ -59,8 +61,11 @@ create the virtual environment themselves and put `manypens` into
 Created /home/you/.local/share/manypens/manypens.toml with a generated secret (readable only by you).
 Data directory: /home/you/.local/share/manypens
 Database: sqlite:////home/you/.local/share/manypens/manypens.sqlite3
-The database was migrated from a new database to revision core_0004 (4 migrations).
-The tables of the tool draw were created at revision draw_0002 (2 migrations).
+The database was migrated from a new database to revision core_0006 (6 migrations).
+The tables of the tool draw were created at revision draw_0006 (6 migrations).
+The tables of the tool projects were created at revision projects_0016 (16 migrations).
+Search index of draw rebuilt: 0 entries
+Search index of projects rebuilt: 0 entries
 
 Next: create the first admin account.
   1. Start the server: manypens serve
@@ -155,6 +160,8 @@ PostgreSQL instead, install ManyPens with its driver:
 source ~/manypens-venv/bin/activate
 pip install "manypens[postgres]"
 ```
+
+Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
 
 With pipx or uv, name the extra when you install:
 `pipx install "manypens[postgres]"` or `uv tool install "manypens[postgres]"`.
@@ -280,8 +287,11 @@ starting the server, if you prefer to migrate first and look at the result:
 
 ```text
 Database: sqlite:////var/lib/manypens/manypens.sqlite3
-The database was migrated from revision core_0003 to revision core_0004 (1 migration).
-The tables of the tool draw are up to date (revision draw_0002).
+The database was migrated from revision core_0003 to revision core_0006 (3 migrations).
+The tables of the tool draw were migrated from revision draw_0002 to revision draw_0006 (4 migrations).
+The tables of the tool projects were created at revision projects_0016 (16 migrations).
+Search index of draw rebuilt: 0 entries
+Search index of projects rebuilt: 0 entries
 ```
 
 Make a [backup](#backups) before an update. A database that a newer version of
@@ -319,6 +329,8 @@ The installation of [Running as a service](#running-as-a-service):
 sudo /opt/manypens/venv/bin/pip uninstall --yes manypens
 sudo /opt/manypens/venv/bin/pip install manypens
 ```
+
+Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
 
 A new virtual environment works as well; the data directory and
 `manypens.toml` are not part of it and stay as they are. The same holds for
@@ -427,6 +439,8 @@ source ~/manypens-venv/bin/activate
 pip install manypens
 ```
 
+Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
+
 ## Running as a service
 
 Always start the server with `manypens serve`, not with `uvicorn` directly.
@@ -447,6 +461,8 @@ sudo python3 -m venv /opt/manypens/venv
 sudo /opt/manypens/venv/bin/pip install manypens
 sudo -u manypens /opt/manypens/venv/bin/manypens init --data-dir /var/lib/manypens
 ```
+
+Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
 
 Save the unit as `/etc/systemd/system/manypens.service`:
 
@@ -513,6 +529,13 @@ server listens on all its interfaces (`MP_HOST=0.0.0.0`); `-p 127.0.0.1:...`
 publishes the port on this machine only, for a reverse proxy that provides
 https ([Running behind nginx](reverse-proxy.md)).
 
+Until `MP_BASE_URL` names the https address of that proxy, the log has a
+warning at every start that the server listens on every address without
+https. With the command above it is expected: the container has to listen
+on all its interfaces, and only this machine reaches the published port. It
+ends once `-e MP_BASE_URL=https://...` is set, as in the example for Docker
+Compose below.
+
 An installation made with pip moves into the image with its data directory:
 see [Moving a pip installation to Docker](#moving-a-pip-installation-to-docker).
 
@@ -542,17 +565,20 @@ docker compose up -d
   not written.
 - **Commands:** the arguments of `docker run` (or `docker compose run`)
   after the image are a command of `manypens` when they start with `serve`,
-  `migrate`, `init`, or an option; `serve` and `migrate` run `manypens init`
-  first, which a new volume needs. Anything else runs as it is given:
+  `migrate`, `init`, `search`, or an option; `serve` and `migrate` run
+  `manypens init` first, which a new volume needs. Anything else runs as it
+  is given:
 
   ```bash
   # with the container of the server stopped
   docker run --rm -v manypens-data:/data ghcr.io/manypens-hq/manypens:latest migrate
+  docker run --rm -v manypens-data:/data ghcr.io/manypens-hq/manypens:latest search rebuild
   docker run --rm ghcr.io/manypens-hq/manypens:latest --version
   docker run --rm -it ghcr.io/manypens-hq/manypens:latest sh
   ```
 
-  In a running container: `docker exec manypens manypens migrate`. Give the
+  In a running container: `docker exec manypens manypens migrate`, or
+  `docker exec manypens manypens search rebuild`. Give the
   port with `MP_PORT`, not with `serve --port`, which the health check does
   not see.
 - **Health:** the image checks `/api/health` every 30 seconds; `docker ps`
@@ -575,10 +601,29 @@ docker compose up -d
   docker start manypens
   ```
 
-  To restore, create the container with an empty volume (`docker create` with
-  the options of `docker run` above), copy the archive into it with
-  `gunzip -c manypens-backup.tar.gz | docker cp --archive - manypens:/`, which
-  keeps the owner 10001, and start it.
+  To restore, remove the container and its volume, create both anew with an
+  empty volume, copy the archive into it, which keeps the owner 10001, and
+  start it. `docker volume rm` deletes the data of the installation: check
+  that the backup is complete first.
+
+  ```bash
+  docker rm -f manypens
+  docker volume rm manypens-data
+  docker create --name manypens --restart unless-stopped \
+    -p 127.0.0.1:8100:8100 -v manypens-data:/data \
+    ghcr.io/manypens-hq/manypens:latest
+  gunzip -c manypens-backup.tar.gz | docker cp --archive - manypens:/
+  docker start manypens
+  ```
+
+  Use the options and the tag of your own `docker run`. With Docker
+  Compose, the container and the volume carry the name of the project (the
+  directory of `docker-compose.yml`, for example `compose-manypens-1` and
+  `compose_manypens-data`; `docker compose ps` and `docker volume ls` name
+  them): stop with `docker compose down`, remove the volume with
+  `docker volume rm`, create the container with `docker compose create`,
+  copy the archive into it with its name, and start it with
+  `docker compose start`. The backup works the same way with those names.
 
 ## Moving a pip installation to Docker
 
@@ -907,19 +952,41 @@ dump instead of the copy of the SQLite file:
 
 <!-- backup: postgresql -->
 ```bash
-(umask 077; pg_dump -Fc -f manypens.dump manypens)
+(umask 077; pg_dump -U manypens -h 127.0.0.1 -Fc -f manypens.dump manypens)
 ```
 
-To restore, stop the server, put the files back into an empty data directory
-that belongs to the user of the service, and start the server:
+The dump connects as the user and to the host of `database_url` and asks for
+the password of that user; `PGPASSWORD` or a line in `~/.pgpass` gives it
+without asking. Without `-U` and `-h` it would connect as the user of the
+system you run it as, which PostgreSQL does not know as a rule.
+
+To restore, stop the server and move the data directory out of the way. Do
+not copy a backup over a data directory that exists: after a server that
+did not stop in order (a crash, a power cut), `manypens.sqlite3-wal` is still
+next to the database, and SQLite would apply its changes, which are newer
+than the backup, to the restored file. The result would be neither the
+backup nor the state before.
+
+<!-- backup: aside -->
+```bash
+sudo systemctl stop manypens
+sudo mv /var/lib/manypens /var/lib/manypens.before-restore
+```
+
+Then put the files into a new, empty data directory that belongs to the
+user of the service, and start the server:
 
 <!-- backup: restore -->
 ```bash
 sudo install -d -m 0700 -o manypens -g manypens /var/lib/manypens
 sudo cp -R manypens-backup/. /var/lib/manypens/
 sudo chown -R manypens:manypens /var/lib/manypens
+sudo systemctl start manypens
 ```
 
-The archive of the stopped server is restored with
+Delete `/var/lib/manypens.before-restore` once the restored installation
+works. The archive of the stopped server is restored the same way: move the
+data directory out of the way, then
 `sudo tar -C /var/lib -xzf manypens-backup.tar.gz`, which keeps the modes and
-the owners.
+the owners. A dump of PostgreSQL is restored as described in
+[Moving to another installation](operations.md#the-whole-installation).

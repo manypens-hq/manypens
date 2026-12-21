@@ -40,7 +40,20 @@ def test_disabled_account_is_sent_to_login_and_cannot_sign_in_until_enabled(brow
     # The administrator cannot disable the own account: no button in the own row
     expect(row(admin, "admin@example.test")).to_be_visible()
     expect(row(admin, "admin@example.test").get_by_test_id("account-toggle")).to_have_count(0)
+    # Disabling asks first and says that the sessions end; Cancel keeps the account active
     row(admin, setup.emails["Ben"]).get_by_test_id("account-toggle").click()
+    confirm = admin.get_by_test_id("account-confirm")
+    expect(confirm).to_have_accessible_name("Disable Ben?")
+    expect(confirm).to_contain_text(
+        "Ben is signed out everywhere at once and cannot sign in until the account is enabled again."
+    )
+    expect(confirm.get_by_role("button", name="Cancel")).to_be_focused()
+    confirm.get_by_role("button", name="Cancel").click()
+    expect(confirm).to_have_count(0)
+    expect(row(admin, setup.emails["Ben"]).get_by_test_id("account-status")).to_have_text("active")
+    row(admin, setup.emails["Ben"]).get_by_test_id("account-toggle").click()
+    confirm.get_by_role("button", name="Disable", exact=True).click()
+    expect(confirm).to_have_count(0)
     expect(row(admin, setup.emails["Ben"]).get_by_test_id("account-status")).to_have_text("disabled")
     expect(row(admin, setup.emails["Ben"])).to_have_attribute("data-disabled", "true")
 
@@ -59,8 +72,10 @@ def test_disabled_account_is_sent_to_login_and_cannot_sign_in_until_enabled(brow
     expect(ben.get_by_role("alert")).to_contain_text("Email or password is wrong.")
     expect(ben).to_have_url(re.compile(r"/login$"))
 
+    # Enabling again asks nothing
     row(admin, setup.emails["Ben"]).get_by_test_id("account-toggle").click()
     expect(row(admin, setup.emails["Ben"]).get_by_test_id("account-status")).to_have_text("active")
+    expect(admin.get_by_test_id("account-confirm")).to_have_count(0)
     # Enabled again, Ben signs in and is back on the page where the server ended his session: the board, or the
     # workspace he clicked. The sign-in page that a reload led to was loaded anew without a session in between: the
     # start page then.

@@ -777,6 +777,23 @@ def test_events_that_did_not_fit_or_failed_are_repaired(
         engine.dispose()
 
 
+def test_the_lines_of_a_rebuild_count_one_entry_in_the_singular(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from manypens.core import search
+
+    counts = {"draw": 1, "projects": 0, "other": 2}
+    monkeypatch.setattr(search, "forget_others", lambda db, sources: None)
+    monkeypatch.setattr(search, "rebuild", lambda db, app, source, workspace_id: counts[app])
+    said: list[str] = []
+    search.rebuild_all(None, dict.fromkeys(counts), say=said.append)  # type: ignore[arg-type]
+    assert said == [
+        "Search index of draw rebuilt: 1 entry",
+        "Search index of projects rebuilt: 0 entries",
+        "Search index of other rebuilt: 2 entries",
+    ]
+
+
 def test_the_command_rebuilds_the_index(team: Any, settings: Settings, tmp_path: Path) -> None:
     with team.client.app.state.sessionmaker() as db:
         db.execute(delete(SearchDocument))

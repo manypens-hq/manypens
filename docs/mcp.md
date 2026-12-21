@@ -38,8 +38,17 @@ Only an owner of a workspace can create keys.
 
 | Role | The agent can |
 |---|---|
-| `viewer` | list and read boards, render them as PNG, read the drawing guide |
+| `viewer` | list and read boards, render them as PNG, read the drawing guide, and [search](#search) the workspace |
 | `editor` | all of that, and create, change, and delete elements, create, rename, and copy boards, and upload images |
+
+The tools of Projects need an access of Projects in addition
+([The tools of Projects](#the-tools-of-projects)).
+
+An owner can also let a key act as one or more [agents](#agents) of the
+workspace. Such a key calls `agent_start` with the handle of an agent first
+and gives the `agent_token` it returns in every further call; any other call
+without it is refused with a message that names `agent_list` and
+`agent_start`. A key that may act as no agent calls the tools directly.
 
 The same page lists every key with its state. "Revoke" asks first and then
 ends the key at once.
@@ -102,6 +111,15 @@ async def main() -> None:
 
 
 asyncio.run(main())
+```
+
+With a key that acts as an agent, start the session of the agent first and
+give its token in every call:
+
+```python
+            started = await client.call_tool("agent_start", {"agent": "writer"})
+            token = started.structured_content["agent_token"]
+            boards = await client.call_tool("draw_list_boards", {"agent_token": token})
 ```
 
 ## Connecting apps with OAuth
@@ -884,7 +902,7 @@ for its arguments.
 | `projects_focus` | worker | Names the tasks of the mission a mission run works on. |
 | `projects_poll` | worker | Returns the answers and messages that wait for the run, and when to ask again. |
 | `projects_ack` | worker | Confirms the answers and messages the run picked up. |
-| `projects_get` | worker | Reads a question or a message of the run again. |
+| `projects_get` | worker, manager | Reads a question or a message again: of the run (worker, with `run_token`), or of the project (manager, without it). |
 | `projects_overview` | manager | The missions and tasks of the project with their status. |
 | `projects_read` | manager | The history of a mission or a task. |
 | `projects_send` | manager | Sends a message to a mission or a task. |
@@ -1024,8 +1042,9 @@ The same text is available in two ways:
 
 Errors of a tool call (a board that does not exist, invalid elements, a
 viewer key that tries to change something, a limit) come back as the result
-of the call, marked as an error, with a message written for the agent. They
-say whether anything changed; almost always nothing has. Arguments that do
+of the call, marked as an error, with a message written for the agent. Almost
+always nothing has changed; many messages say so ("nothing changed"), not
+all of them. Arguments that do
 not fit the schema of the tool are named one by one, with what their value
 must be and what kind of value was given, for example "Invalid arguments for
 draw_render_png, nothing changed: scale must be at most 4 (got a number)."

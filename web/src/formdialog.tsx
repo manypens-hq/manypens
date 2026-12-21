@@ -17,10 +17,12 @@ export function FormDialog(props: {
   onClose: () => void;
   /** A sentence above the fields. */
   intro?: string;
+  /** The message for a failure, when the form has a better one for some errors than the general errorMessage. */
+  errorText?: (err: unknown) => string;
   children: ReactNode;
   testId?: string;
 }) {
-  const { title, submit, onSubmit, onClose, intro, children, testId } = props;
+  const { title, submit, onSubmit, onClose, intro, errorText = errorMessage, children, testId } = props;
   const formId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -43,7 +45,7 @@ export function FormDialog(props: {
       await onSubmit();
     } catch (err) {
       if (mounted.current) {
-        setError(errorMessage(err));
+        setError(errorText(err));
         setFailed((n) => n + 1);
       }
     } finally {
