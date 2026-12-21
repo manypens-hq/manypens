@@ -214,9 +214,9 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   access key at most 200 (`draw.open_suggestions_per_board` and
   `draw.open_suggestions_per_key` in the
   [quota policy](docs/extending.md#providers)); decided and withdrawn
-  suggestions are deleted after 30 days. Suggesting, accepting, rejecting, and withdrawing
-  are events (`draw.suggestion.*`) and in the action log. The database
-  migration `draw_0006` adds the tables. See
+  suggestions are deleted after 30 days. Suggesting, accepting, rejecting, and
+  withdrawing are events (`draw.suggestion.*`) and in the action log. The
+  database migration `draw_0006` adds the tables. See
   [MCP](docs/mcp.md#suggestion-mode) and
   [Security](docs/security.md#suggestions-of-agents).
 - **A demo workspace for visitors.** An administrator can mark one workspace as
@@ -258,7 +258,9 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   environment. With pipx, update with `pipx reinstall manypens`; uv
   (`uv tool upgrade manypens`, `uv pip`) needs nothing more, and an installation
   with Docker is updated as before, with the new image. Going back from 0.4 to
-  0.3 needs a new virtual environment and a backup made before the update.
+  0.3 needs a new virtual environment and either a backup made before the
+  update or the commands that take the database back
+  ([From 0.4 back to 0.3](docs/operations.md#from-04-back-to-03)).
   [From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands, and
   the repair of an installation already updated. The update adds the tables
   of the agents and no agent: access keys and connected apps work as before
@@ -361,8 +363,8 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   empty spot under the bars.
 - Draw: on a phone the toolbar fades at an edge where more follows.
 - Draw: revoking a read link asks first.
-- Draw: exported PNG files are named after what they hold (transparent,
-  selection); guests and viewers see "Live" instead of "Saved".
+- Draw: a PNG exported with a transparent background says so in its file name;
+  guests and viewers see "Live" instead of "Saved".
 - Projects: closing a mission or task with open questions names them in the
   answer of `projects_set_state` (`openQuestions`); they stay answerable,
   and no longer go to people while the context is done. In the dashboard,
