@@ -12,7 +12,7 @@ import { exportBoardJson } from "./boardexport";
 import { dropPlan, importFiles, isBoardFile, useFileDrop, type FileResult } from "./dropimport";
 import { LoadError, useLoadAttempts } from "./loaderror";
 import { BoardList, type BoardAction } from "./boardgrid";
-import { copyName } from "./boardlist";
+import { copyName, NAME_MAX } from "./boardlist";
 import { FolderBar, type FolderAction } from "./folders";
 import {
   BOARD_SORTS,
@@ -66,6 +66,13 @@ function NameDialog(props: {
   const formId = useId();
   async function submit(e: FormEvent) {
     e.preventDefault();
+    // A name longer than the server takes is refused here with its own message: the server only says that the name
+    // is invalid. Counted in characters, as the server counts them, not in UTF-16 units.
+    if ([...name.trim()].length > NAME_MAX) {
+      setError(t("error.name_too_long", { limit: String(NAME_MAX) }));
+      document.getElementById(props.fieldId)?.focus();
+      return;
+    }
     // The buttons are disabled while the name is sent, and a disabled button gives the focus away: it waits in the
     // field instead, to correct the name after a refusal, and so that Escape still reaches the dialog
     document.getElementById(props.fieldId)?.focus();

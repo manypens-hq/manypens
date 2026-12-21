@@ -241,3 +241,27 @@ def test_files_dropped_right_after_a_folder_is_created_go_into_it(browser: Brows
     assert folder_of(setup, "First") == "Imports"
     assert folder_of(setup, "Second") == "Imports"
     page.context.close()
+
+
+def test_a_name_over_the_limit_is_called_too_long(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_workspace(browser, setup)
+    page.get_by_test_id("folder-create-open").click()
+    dialog = page.get_by_test_id("create-folder")
+    dialog.get_by_label("Folder name").fill("F" * 101)
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog.get_by_test_id("form-error")).to_have_text("The name may have at most 100 characters.")
+    expect(dialog.get_by_label("Folder name")).to_be_focused()
+    # Exactly 100 characters are a name like any other; white space at the ends does not count
+    dialog.get_by_label("Folder name").fill(" " + "F" * 100 + " ")
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog).to_have_count(0)
+    assert [f["name"] for f in workspace(setup)["folders"]] == ["F" * 100]
+
+    page.get_by_test_id("create-board-open").click()
+    dialog = page.get_by_test_id("create-board")
+    dialog.get_by_label("Board name").fill("B" * 101)
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog.get_by_test_id("form-error")).to_have_text("The name may have at most 100 characters.")
+    assert len(workspace(setup)["boards"]) == 1
+    page.context.close()

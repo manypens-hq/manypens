@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { ConfirmDialog, Icon, Menu, type MenuEntry } from "@manypens/shell";
 import { t } from "../i18n";
-import { LIMITS } from "./limits";
+import { charCount, LIMITS } from "./limits";
 import { cleanTabName, validTabName, type Tab } from "./model";
 
 const DRAG_TYPE = "application/x-manypens-tab";
@@ -38,11 +38,18 @@ export function TabBar(props: {
   const [dragging, setDragging] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The tab whose renaming ended with Enter or Escape: the focus goes back to it, as it came from there
+  const refocus = useRef<string | null>(null);
+  const tooLong = renaming !== null && charCount(renaming.value) > LIMITS.tabName;
   const nameOf = (tab: Tab) => tab.name ?? t("tabs.first");
   const shownIndex = tabs.findIndex((x) => x.id === current);
 
   useEffect(() => {
     if (renaming) inputRef.current?.select();
+    else if (refocus.current) {
+      listRef.current?.querySelector<HTMLElement>(`[data-testid="tab-${refocus.current}"]`)?.focus();
+      refocus.current = null;
+    }
   }, [renaming?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tab shown stays in sight when there are more tabs than the bar has room for
@@ -101,15 +108,20 @@ export function TabBar(props: {
                 value={renaming.value}
                 maxLength={LIMITS.tabName * 2}
                 aria-invalid={!validTabName(renaming.value)}
+                aria-describedby={tooLong ? "tab-name-error" : undefined}
                 onChange={(e) => setRenaming({ id: tab.id, value: e.target.value })}
                 onBlur={commitRename}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
+                    // A name over the limit stays in the field with the message below, to be shortened
+                    if (tooLong) return;
+                    refocus.current = tab.id;
                     commitRename();
                   } else if (e.key === "Escape") {
                     e.preventDefault();
                     e.stopPropagation();
+                    refocus.current = tab.id;
                     setRenaming(null);
                   }
                 }}
@@ -162,12 +174,17 @@ export function TabBar(props: {
                   } else onKey(e, index);
                 }}
               >
-                {nameOf(tab)}
+                <span className="tab-name">{nameOf(tab)}</span>
               </button>
             </div>
           );
         })}
       </div>
+      {tooLong && (
+        <p className="tab-name-error" id="tab-name-error" role="alert" data-testid="tab-name-error">
+          {t("tabs.nameTooLong", { max: String(LIMITS.tabName) })}
+        </p>
+      )}
       {/* The menu of the tab shown, outside the row: the row scrolls in itself and would cut the open menu off */}
       {canEdit && shownIndex >= 0 && (
         <Menu

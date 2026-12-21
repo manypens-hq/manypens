@@ -38,8 +38,8 @@ export type BoardView = "grid" | "list";
 /** The order of the boards: the last change first, by name, or the newest first. */
 export type BoardSort = "changed" | "name" | "created";
 
-// The longest name of a board the server accepts
-const NAME_MAX = 100;
+// The longest name of a workspace, a board, or a folder the server accepts
+export const NAME_MAX = 100;
 
 /** The name a copy of a board is offered: the name of the original with a note, within the limit for names. */
 export function copyName(name: string): string {

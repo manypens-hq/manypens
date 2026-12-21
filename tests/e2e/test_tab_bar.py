@@ -220,3 +220,42 @@ def test_the_first_page_is_named_in_the_language_of_the_account(browser, fresh_i
     eventually(lambda: tab_names(page), lambda names: names == [german, "Details"], timeout=5.0)
     assert [name for _, name in stored_tabs(setup)] == [german, "Details"]
     page.context.close()
+
+
+def test_renaming_a_page_names_the_limit_and_returns_the_focus_to_its_tab(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    page = open_board(browser, setup)
+    page.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(page), lambda names: names == ["Page 1", "Page 2"])
+    second = shown_tab(page)
+    tab = page.get_by_test_id(f"tab-{second}")
+
+    # A name over 100 characters stays in the field and says why
+    tab.focus()
+    page.keyboard.press("F2")
+    name_input = page.get_by_test_id("tab-name-input")
+    name_input.fill("T" * 101)
+    name_input.press("Enter")
+    expect(page.get_by_test_id("tab-name-error")).to_have_text("The name of a page may have at most 100 characters.")
+    expect(name_input).to_be_focused()
+    expect(name_input).to_have_attribute("aria-invalid", "true")
+
+    # Shortened, Enter renames the page and the focus is back on its tab
+    name_input.press("Backspace")
+    expect(page.get_by_test_id("tab-name-error")).to_have_count(0)
+    name_input.press("Enter")
+    eventually(lambda: stored_tabs(setup), lambda t: t == [("main", "Page 1"), (second, "T" * 100)])
+    expect(tab).to_be_focused()
+
+    # A long name ends with an ellipsis inside its tab
+    name = tab.locator(".tab-name")
+    assert name.evaluate("e => getComputedStyle(e).textOverflow") == "ellipsis"
+    assert name.evaluate("e => e.scrollWidth > e.clientWidth")
+
+    # Escape leaves the name as it was, the focus also back on the tab
+    page.keyboard.press("F2")
+    name_input.fill("Something else")
+    name_input.press("Escape")
+    expect(tab).to_be_focused()
+    assert tab_names(page) == ["Page 1", "T" * 100]
+    page.context.close()
