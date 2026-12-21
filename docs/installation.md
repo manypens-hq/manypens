@@ -370,9 +370,9 @@ The start of 0.4 (or `manypens migrate` before it) also runs these migrations
 of the database, each once:
 
 - `core_0005`: the tables of the [search index](operations.md#the-search-index).
-  They start empty, and the server builds the index in the background at its
-  start, or `manypens migrate` before it; until it is done, the search finds
-  less.
+  They start empty; the server builds the index in the background at its
+  start (or `manypens migrate` builds it before), and until it is done the
+  search finds less.
 - `draw_0003`: the folders of boards; existing boards are in no folder.
 - `draw_0004`: the expiry and the password of read links and the settings of
   Draw per workspace. Existing read links keep working as before, and agents
@@ -383,14 +383,26 @@ of the database, each once:
   workspace.
 - `draw_0006`: the [suggestion mode](mcp.md#suggestion-mode), off in every
   workspace and on every board.
+- `projects_0001` to `projects_0016`, for an installation without Projects
+  before: the tables of Projects, created empty.
 
 The pages of a board need no migration: an existing board has one page.
 
 An installation of a release candidate of 0.4.0 is updated like any later
-version, with the commands of [Updating](#updating) and the version of the
-newer candidate (pip takes a candidate only when it is named, for example
-`manypens==0.4.0rc4`, or with `--pre`). Its start runs the migrations it does
-not have yet: those above for 0.4.0rc3.
+version, but with the version of the newer candidate named: pip takes a
+candidate only when it is named or with `--pre`.
+
+```bash
+source ~/manypens-venv/bin/activate
+pip install --upgrade "manypens==0.4.0rc4"
+```
+
+With pipx or uv, name the version the same way
+(`pipx install --force "manypens==0.4.0rc4"`,
+`uv tool install "manypens==0.4.0rc4"`); with Docker, set the tag of the
+candidate in `.env` ([Pre-release images](#pre-release-images)). The start of
+the new candidate runs the migrations it does not have yet: those above for
+0.4.0rc3.
 
 ### Removing a part
 

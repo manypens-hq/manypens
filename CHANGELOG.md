@@ -96,7 +96,8 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   of boards of the workspace and the limits of an import of the board as a
   file. The event `draw.board.created` names the original in `copied_from`.
 - **Export a board from the board list.** The menu of a board exports it as
-  a JSON file in the [board format](docs/data-format.md) without opening it, with the file name
+  a JSON file in the [board format](docs/data-format.md) without opening it,
+  with the file name
   and the messages of the export in the editor. Viewers, who could export
   only in the editor so far, get a menu with Export alone.
 - **Import boards by dropping files on the board list.** Owners and editors
@@ -215,8 +216,9 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - **A demo workspace for visitors.** An administrator can mark one workspace
   as the demo (Administration → Demo workspace, off by default). Visitors then
   enter it without an account, from a button on the sign-in page or at
-  `/demo`, as guests with the new role `guest`: they draw, create and rename
-  boards, and read Projects, and may do nothing else (no deleting, read links,
+  `/demo`, as guests with the new role `guest`: they draw, create, rename,
+  copy, and move boards, create and rename folders, and read Projects, and may
+  do nothing else (no deleting, read links,
   members, keys, agents, settings, other workspaces, or MCP; uploads and
   imports up to 1 MB). New guests per client address and the requests of each
   guest are limited (`MP_GUEST_ENTRY_LIMIT`, `MP_GUEST_API_RATE_LIMIT`), and a
