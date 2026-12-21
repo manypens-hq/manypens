@@ -106,6 +106,7 @@ export const en = {
   "search.count": "{count} hits",
   "search.countOne": "1 hit",
   "search.results": "Hits",
+  "search.close": "Close the search",
   "nav.account": "{name}, account",
   "members.role": "Role",
   "members.title": "Members",

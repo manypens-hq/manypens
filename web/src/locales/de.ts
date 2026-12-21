@@ -108,6 +108,7 @@ export const de: Record<TextKey, string> = {
   "search.count": "{count} Treffer",
   "search.countOne": "1 Treffer",
   "search.results": "Treffer",
+  "search.close": "Suche schließen",
   "nav.account": "{name}, Konto",
   "members.role": "Rolle",
   "members.title": "Mitglieder",
