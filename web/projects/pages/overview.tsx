@@ -13,7 +13,7 @@ import { StatusDot } from "../status-dot";
 import { text } from "../texts";
 import { canEdit, type About, type BacklogTask, type Mission, type ContextStatus, type ProjectDetail, type Run } from "../types";
 import { BreakableText, ErrorLine, Link, useAction, useLoaded, type App } from "../ui";
-import { QuestionList, StatusBadge } from "../work";
+import { LateAnswers, QuestionList, StatusBadge } from "../work";
 
 export function Overview(props: { app: App; project: ProjectDetail; changes: number; onChange: () => Promise<void> }) {
   const { app, project } = props;
@@ -28,6 +28,7 @@ export function Overview(props: { app: App; project: ProjectDetail; changes: num
   return (
     <div className="projects-overview">
       <div className="projects-overview-main">
+        <LateAnswers app={app} />
         {/* What waits for a person shows only when something does; with nothing, a single calm line instead */}
         {lists.questions.length > 0 && (
           <section data-testid="inbox" aria-labelledby="overview-questions">

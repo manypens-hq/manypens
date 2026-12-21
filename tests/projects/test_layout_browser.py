@@ -156,3 +156,34 @@ def test_the_german_page_keeps_to_the_screen_too(
         assert size["scroll"] <= size["client"], (width, size)
         assert page.evaluate(OVERFLOWS) == [], width
         page.context.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_words_without_a_break_wrap_inside_their_cards(
+    browser: Browser, live: LiveClient, width: int
+) -> None:
+    """A suggestion of 200 letters without a space (a long path or link) and a goal of a mission
+    with a long compound word wrap inside their cards on the overview, on the mission page and in
+    the tab of the goal."""
+    scene = make_scene(live)
+    word = "Supercalifragilisticexpialidocious" * 7
+    response = scene.owner.patch(
+        f"/api/projects/missions/{scene.mission['id']}", {"goal": f"Find the {word} soon."}
+    )
+    assert response.status_code == 200, response.text
+    _, token = start(scene.worker, "M-1")
+    asked(scene.worker, token, "M-1", "Which one?", ["A" * 200, "Short"])
+    page = signed_in(browser, live, scene.owner)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"/projects/p/{scene.project}")
+    expect(page.get_by_test_id("answer-option")).to_have_count(2)
+    size = page_width(page)
+    assert size["scroll"] <= size["client"], size
+    assert page.evaluate(OVERFLOWS) == []
+    page.goto(f"/projects/m/{scene.mission['id']}")
+    expect(page.get_by_test_id("answer-option")).to_have_count(2)
+    page.get_by_test_id("tab-goal").click()
+    expect(page.get_by_test_id("mission-goal")).to_contain_text("Find the")
+    size = page_width(page)
+    assert size["scroll"] <= size["client"], size
+    assert page.evaluate(OVERFLOWS) == []

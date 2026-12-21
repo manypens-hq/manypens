@@ -124,6 +124,8 @@ export function SearchDialog(props: { workspace: string; language: string; nav: 
         .catch((err: unknown) => {
           if (!current) return;
           waiting.current = false;
+          // The hits of an earlier query are not the hits of this one: the list and its count go
+          setAnswer(null);
           setAnswered(asked);
           setError(errorMessage(err));
         })

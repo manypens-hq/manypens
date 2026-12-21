@@ -35,6 +35,8 @@
 .projects-facts dt { color: var(--text-3); }
 .projects-facts dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
+/* A word longer than the card (a path, a link, a compound word) wraps anywhere, as in the history. */
+.projects-markdown { overflow-wrap: anywhere; min-width: 0; }
 .projects-markdown pre { overflow-x: auto; padding: 12px; border-radius: 6px; background: var(--surface-2); }
 .projects-markdown code { font-family: var(--mono); font-size: 13px; }
 

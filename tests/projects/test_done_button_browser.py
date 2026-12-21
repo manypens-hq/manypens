@@ -1,7 +1,8 @@
 """In the dashboard, the state of a task and of a mission stands on its own, and a button beside it
 says what a click does: "Mark as done" for an open one, "Reopen" for a done one, in English and in
 German, on a phone and on a desktop; a viewer sees the state without the button. A closed mission
-takes no task and none of its tasks opens again: the page says why."""
+takes no task and none of its tasks opens again: the page says why. Closing what still has open
+tasks, active runs or open questions asks first and names them."""
 
 from __future__ import annotations
 
@@ -10,12 +11,13 @@ from playwright.sync_api import Browser, Locator, Page, expect
 
 from projects.choices import choose, expect_value
 from projects.support import LiveClient
-from projects.test_access import Scene, make_scene
+from projects.test_access import Scene, make_scene, start
 from projects.test_access_browser import signed_in
 from projects.test_after_done import close
 from projects.test_mission_state import set_state
 from projects.test_planning import locale_text
 from projects.test_reach_browser import speaks
+from projects.test_reports import asked
 
 pytestmark = pytest.mark.e2e
 
@@ -138,3 +140,42 @@ def test_a_closed_mission_takes_no_task_in_the_dashboard(
     expect(still_open.get_by_test_id("done-button")).to_have_text(
         locale_text(language, "tasks.markDone")
     )
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_closing_with_work_left_asks_first_and_names_it(
+    browser: Browser, live: LiveClient, scene: Scene, language: str
+) -> None:
+    speaks(scene, language)
+    _, token = start(scene.worker, "M-1")
+    asked(scene.worker, token, "M-1", "Which colors?", ["Blue", "Green"])
+    page = signed_in(browser, live, scene.owner)
+    page.goto(f"/projects/m/{scene.mission['id']}")
+    state = page.get_by_test_id("mission-state")
+    page.get_by_test_id("mission-done-button").click()
+    dialog = page.get_by_test_id("close-confirm")
+    expect(dialog).to_be_visible()
+    lines = dialog.get_by_test_id("close-left").locator("li")
+    expect(lines).to_have_text(
+        [
+            locale_text(language, "tasks.leftTasks").replace("{count}", "2"),
+            locale_text(language, "tasks.leftRun").replace("{count}", "1"),
+            locale_text(language, "tasks.leftQuestion").replace("{count}", "1"),
+        ]
+    )
+    # Cancel leaves the mission open.
+    dialog.get_by_role("button", name=locale_text(language, "form.cancel")).click()
+    expect(dialog).to_have_count(0)
+    expect(state).to_have_attribute("data-state", "open")
+    # Confirmed, it closes.
+    page.get_by_test_id("mission-done-button").click()
+    dialog.get_by_role("button", name=locale_text(language, "tasks.markDone")).click()
+    expect(dialog).to_have_count(0)
+    expect(state).to_have_attribute("data-state", "done")
+    # Opened again, nothing to ask about on the way back; a task without open work closes at once.
+    page.get_by_test_id("mission-done-button").click()
+    expect(state).to_have_attribute("data-state", "open")
+    page.goto(f"/projects/t/{scene.tasks['T-3']['id']}")
+    page.get_by_test_id("done-button").click()
+    expect(page.get_by_test_id("close-confirm")).to_have_count(0)
+    expect(page.get_by_test_id("state")).to_have_attribute("data-state", "done")

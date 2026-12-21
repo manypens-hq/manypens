@@ -12,7 +12,7 @@ from manypens.core.models import Account
 from projects.support import LiveClient
 from projects.test_access import make_scene, start
 from projects.test_access_browser import signed_in
-from projects.test_reports import OPTIONS, asked
+from projects.test_reports import OPTIONS, asked, task_page
 from projects.test_reports_browser import german
 
 pytestmark = pytest.mark.e2e
@@ -120,3 +120,36 @@ def test_questions_go_to_the_main_session_and_on_to_people(
     page.goto(f"/projects/p/{scene.project}/access")
     expect(manager).to_contain_text(german("access.mayAnswer"))
     assert scene.manager.key not in page.content()
+
+
+def test_an_answer_that_comes_second_says_who_was_first_and_keeps_the_text(
+    browser: Browser, live: LiveClient
+) -> None:
+    scene = make_scene(live)
+    _, token = start(scene.worker, "T-1")
+    ref = asked(scene.worker, token, "T-1", "Logo left or centered?", OPTIONS)
+    [question] = [q for q in task_page(scene, "T-1")["questions"] if q["ref"] == ref]
+    page = signed_in(browser, live, scene.workspace.editor)
+    page.goto(f"/projects/p/{scene.project}")
+    card = page.get_by_test_id("inbox").locator(f'[data-testid="question"][data-ref="{ref}"]')
+    expect(card).to_be_visible()
+    # The owner answers in another browser while this page still shows the question.
+    first = scene.owner.post(f"/api/projects/questions/{question['id']}/answer", {"option": 0})
+    assert first.status_code == 200, first.text
+    card.get_by_test_id("answer-option").nth(1).click()
+    card.get_by_test_id("answer-text").fill("Centered, as in the style guide.")
+    card.get_by_test_id("answer-send").click()
+    late = page.get_by_test_id("late-answer")
+    expect(late).to_have_attribute("data-ref", ref)
+    expect(late).to_contain_text(f"{ref} was answered already, by owner: {OPTIONS[0]}.")
+    expect(late).to_contain_text("Your answer was not sent.")
+    expect(late.get_by_test_id("late-answer-mine")).to_have_value(
+        f"{OPTIONS[1]} – Centered, as in the style guide."
+    )
+    # The notice stays after the page loaded the question as answered, until it is closed.
+    expect(card).to_have_count(0)
+    late.get_by_test_id("late-answer-close").click()
+    expect(page.get_by_test_id("late-answer")).to_have_count(0)
+    # Only the first answer counts.
+    [after] = [q for q in task_page(scene, "T-1")["questions"] if q["ref"] == ref]
+    assert after["answer"]["option"] == 0

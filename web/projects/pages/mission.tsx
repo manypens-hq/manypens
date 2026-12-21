@@ -15,7 +15,7 @@ import { canEdit, type MissionDetail } from "../types";
 import { ErrorLine, Link, PageState, useAction, useLoaded, type App } from "../ui";
 import { creatorName, stateSetterName } from "../run-name";
 import { MessageForm, PinnedQuestions, StatusBadge, Thread, shortDate } from "../work";
-import { DoneButton, StateChip, useShowInThread } from "./task";
+import { DoneButton, StateChip, pendingOf, useShowInThread } from "./task";
 
 export function MissionPage(props: { app: App; id: string }) {
   const { app, id } = props;
@@ -70,6 +70,7 @@ export function MissionPage(props: { app: App; id: string }) {
                 onChange={loaded.reload}
                 mission
                 primary={!open && mission.state === "open"}
+                pending={{ ...pendingOf(mission), tasks: mission.tasks.filter((t) => t.state !== "done").length }}
               />
             </>
           )
@@ -230,6 +231,7 @@ function MissionTasks(props: { app: App; mission: MissionDetail; onChange: () =>
                   onChange={props.onChange}
                   label={`${t.ref} ${t.title}`}
                   locked={mission.state === "done"}
+                  pending={{ questions: t.status.openQuestions }}
                 />
                 {editor && (
                   <Menu
