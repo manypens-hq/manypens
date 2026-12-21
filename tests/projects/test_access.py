@@ -567,6 +567,11 @@ def test_an_ended_run_stops_at_once(scene: Scene) -> None:
     # The other run in the same context, and new ones, go on.
     assert reached(scene.worker, "T-1", other)
     start(scene.worker, "T-1")
+    # Its release withdrawn and granted again later, the run stays one a person ended.
+    release = next(r for r in scene.overview()["releases"] if r["context"]["ref"] == "T-1")
+    assert scene.owner.delete(f"/api/projects/releases/{release['id']}").status_code == 200
+    scene.release("T-1")
+    assert read(scene.worker, "T-1", token).text == ENDED_BY_A_PERSON
 
 
 def test_a_done_context_ends_its_release_and_runs(scene: Scene) -> None:

@@ -450,9 +450,21 @@ def end_reason(db: DbSession, run: Run) -> str:
     closed = context_closed_for(db, access, context)
     if closed is not None:
         return closed
-    # Released again after the run started: the release the run worked under was withdrawn.
-    release = release_for(db, access, context)
-    if release is not None and release.created_at > run.started_at:
+    # Released again since: the release the run worked under was withdrawn while the run went on
+    # (a run a person ended first stays ended by the person).
+    column = Release.task_id if context.is_task else Release.mission_id
+    withdrawn = db.scalar(
+        select(Release.revoked_at)
+        .where(
+            Release.access_id == access.id,
+            column == context.id,
+            Release.revoked_at.is_not(None),
+            Release.revoked_at >= run.started_at,
+        )
+        .order_by(Release.revoked_at)
+        .limit(1)
+    )
+    if withdrawn is not None and (run.ended_at is None or withdrawn <= run.ended_at):
         return RELEASED_AGAIN.format(ref=context.ref)
     return ENDED_BY_PERSON
 

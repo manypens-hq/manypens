@@ -40,7 +40,7 @@ from manypens.projects.models import (
 from projects.agents import access_key, act_as
 from projects.support import LiveClient, new_workspace
 from projects.test_access import Scene, bind, ended_done, make_scene, read, start
-from projects.test_answers import _asked_with_manager, called, pass_time
+from projects.test_answers import _asked_with_manager, called, let_answer, pass_time
 from projects.test_answers import state as answer_state
 from projects.test_planning import let_plan
 from projects.test_reports import asked, mission_page, task_page
@@ -557,6 +557,11 @@ def test_a_question_that_went_to_people_when_asked_stays_with_them_after_closing
     count = scene.owner.get(f"/api/projects/workspaces/{scene.workspace.id}/open-questions")
     assert count.json() == {"count": 1}
     assert task_page(scene, "T-1")["status"]["withManager"] == 0
+    # The main session neither has it in its inbox nor answers it.
+    let_answer(scene)
+    inbox = scene.manager.call("projects_inbox", {})
+    assert inbox.data is not None
+    assert inbox.data["questions"] == []
 
 
 def test_an_open_question_of_a_reopened_task_goes_to_people_again(scene: Scene) -> None:

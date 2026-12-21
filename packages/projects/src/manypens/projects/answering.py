@@ -232,7 +232,7 @@ def with_manager(db: DbSession, project_id: uuid.UUID, now: datetime) -> list[Qu
                 Answer.id.is_(None),
                 Question.withdrawn_at.is_(None),
                 Question.escalated_at.is_(None),
-                or_(Question.with_manager_until > now, of_done_item()),
+                or_(Question.with_manager_until > now, _held()),
             )
             .order_by(Question.created_at, Question.number)
         ).all()

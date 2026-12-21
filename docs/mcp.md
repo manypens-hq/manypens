@@ -1031,8 +1031,8 @@ arguments the tool takes, for example "Invalid arguments for
 projects_create_mission, nothing changed: goal is not an argument of this
 tool (the goal of a mission is given as description). The arguments of
 projects_create_mission are: description, project, title, and agent_token."
-Only an argument that looks like a name (letters, digits, and `_`, at most 40
-characters) is named; any other is only counted.
+Up to five arguments that look like a name (a letter or `_`, then letters,
+digits, and `_`, at most 40 characters) are named; any other is only counted.
 The checks of the board tools after that follow the same rule: invalid
 elements are named by their place and the rule they break, for example
 "$.elements[0].x: must be a number (got a string of 3 characters)". A field
