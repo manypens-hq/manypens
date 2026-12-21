@@ -139,6 +139,8 @@ export const de: Record<DrawTextKey, string> = {
   "editor.synced": "Gespeichert",
   "editor.undoOtherPage": "Rückgängig gemacht auf der Seite „{page}“.",
   "editor.redoOtherPage": "Wiederhergestellt auf der Seite „{page}“.",
+  "editor.pageDeleted": "Jemand hat die Seite „{page}“ gelöscht.",
+  "editor.pageDeletedInput": "Jemand hat die Seite „{page}“ gelöscht. Was du dort geschrieben hast, wurde nicht gespeichert.",
   "editor.syncedView": "Live",
   "editor.connecting": "Verbindung wird hergestellt …",
   "editor.closed": "Verbindung vom Server beendet. Bitte lade die Seite neu.",

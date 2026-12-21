@@ -324,3 +324,53 @@ def test_undo_and_redo_on_a_page_not_shown_name_that_page(browser, fresh_instanc
     eventually(lambda: setup.elements(), lambda els: len(els) == 1)
     expect(notice).to_have_count(0)
     page.context.close()
+
+
+def test_text_typed_on_a_page_someone_deletes_is_dropped_with_a_notice(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    bid = setup.board_id
+    anna = open_board(browser, setup, "Anna")
+    anna.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(anna), lambda names: len(names) == 2)
+    second = shown_tab(anna)
+    draw_rect(anna, bid, 300, 300)  # a shape on the first page, under the place Ben types at
+    anna.get_by_test_id("tab-main").click()
+    draw_rect(anna, bid, 100, 100)
+    eventually(lambda: setup.elements(), lambda els: len(els) == 2)
+    ben = open_board(browser, setup, "Ben")
+    eventually(lambda: tab_names(ben), lambda names: names == ["Page 1", "Page 2"])
+    ben.get_by_test_id(f"tab-{second}").click()
+
+    # Ben starts a text on the second page and does not finish it
+    tool(ben, "text")
+    ben.mouse.click(*to_screen(ben, bid, 120, 120))
+    editor = ben.get_by_test_id("text-editor")
+    expect(editor).to_be_focused()
+    ben.keyboard.type("Still typing")
+
+    # Anna deletes that page: Ben is on the first page, told so, and his input is gone instead of landing there
+    anna.get_by_test_id(f"tab-{second}").click()
+    anna.get_by_test_id("tab-menu").click()
+    anna.get_by_role("menuitem", name="Delete").click()
+    anna.get_by_test_id("tab-delete-dialog").get_by_role("button", name="Delete").click()
+    eventually(lambda: shown_tab(ben), lambda t: t == "main")
+    expect(editor).to_have_count(0)
+    expect(ben.get_by_test_id("page-notice")).to_contain_text(
+        "Someone deleted the page “Page 2”. What you were typing there was not saved."
+    )
+    ben.keyboard.press("Escape")
+    ben.mouse.click(*to_screen(ben, bid, 600, 600))
+    stored = eventually(lambda: setup.elements(), lambda els: len(els) == 1)
+    assert [e["type"] for e in stored.values()] == ["rectangle"]
+
+    # Ben deleting a page himself needs no notice
+    ben.get_by_test_id("page-notice").get_by_role("button").click()
+    ben.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(ben), lambda names: len(names) == 2)
+    ben.get_by_test_id("tab-menu").click()
+    ben.get_by_role("menuitem", name="Delete").click()
+    ben.get_by_test_id("tab-delete-dialog").get_by_role("button", name="Delete").click()
+    eventually(lambda: tab_names(ben), lambda names: names == ["Page 1"])
+    expect(ben.get_by_test_id("page-notice")).to_have_count(0)
+    anna.context.close()
+    ben.context.close()

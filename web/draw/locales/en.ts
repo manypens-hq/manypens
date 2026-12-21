@@ -138,6 +138,8 @@ export const en = {
   "editor.synced": "Saved",
   "editor.undoOtherPage": "Undone on the page “{page}”.",
   "editor.redoOtherPage": "Redone on the page “{page}”.",
+  "editor.pageDeleted": "Someone deleted the page “{page}”.",
+  "editor.pageDeletedInput": "Someone deleted the page “{page}”. What you were typing there was not saved.",
   "editor.syncedView": "Live",
   "editor.connecting": "Connecting …",
   "editor.closed": "The server closed the connection. Please reload the page.",

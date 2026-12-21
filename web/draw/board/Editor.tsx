@@ -1053,12 +1053,21 @@ export function Editor(props: {
     // A change of the tabs: the list again, and the elements of the tab shown (an element of a tab that is gone is on
     // the first tab now). If the tab shown was deleted (by someone else, or by undo), the first tab is shown.
     const tabsY = tabsMap(doc);
-    const onTabs = () => {
+    // When someone else deletes it, a short notice names the page, and an input still open on it is dropped rather
+    // than written to the first page.
+    const onTabs = (events?: Y.YEvent<Y.Map<unknown>>[]) => {
       const next = readTabs(doc);
+      const gone = tabsRef.current.find((x) => x.id === tabRef.current);
       tabsRef.current = next;
       setTabs(next);
       if (next.some((x) => x.id === tabRef.current)) onChange();
-      else showTabRef.current(next[0].id);
+      else {
+        if (gone && events?.some((event) => !event.transaction.local)) {
+          const dropped = discardEditingRef.current();
+          setPageNotice(t(dropped ? "editor.pageDeletedInput" : "editor.pageDeleted", { page: gone.name ?? t("tabs.first") }));
+        }
+        showTabRef.current(next[0].id);
+      }
     };
     tabsY.observeDeep(onTabs);
     onTabs();
@@ -1651,6 +1660,15 @@ export function Editor(props: {
   };
 
   const committedRef = useRef<Editing | null>(null);
+  /** Close the open input without writing it; true if one was open. */
+  const discardEditingRef = useRef<() => boolean>(() => false);
+  discardEditingRef.current = () => {
+    if (!editing || committedRef.current === editing) return false;
+    committedRef.current = editing;
+    setEditing(null);
+    setTool((t0) => (t0 === "text" ? "select" : t0));
+    return true;
+  };
   const commitEditing = useCallback(() => {
     const ed = editing;
     // A click on the canvas and losing the focus can both finish: apply only once
