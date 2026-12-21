@@ -133,6 +133,11 @@
 .tabbar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center;
   gap: 2px; height: var(--island-height); padding: 0 4px; max-width: min(720px, calc(100% - 360px)); color: var(--text-2); }
 .tab-list { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+/* A row that scrolls in itself fades out at the edge where there is more of it (scrollhint.ts) */
+:is(.tab-list, .toolbar)[data-more-end] { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+:is(.tab-list, .toolbar)[data-more-start] { mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+:is(.tab-list, .toolbar)[data-more-start][data-more-end] {
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .tab { position: relative; flex: none; display: flex; align-items: center; border-radius: 8px; }
 .tab.active { background: var(--accent-wash); color: var(--accent-ink); }
 .tab.dragging { opacity: 0.5; }

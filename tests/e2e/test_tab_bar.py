@@ -12,6 +12,7 @@ from test_suggestion_mode import key_for, ok
 from board_tools import channel
 from manypens.draw import tabs
 from mcp_client import Agent
+from touch_helpers import open_touch_board
 
 pytestmark = pytest.mark.e2e
 
@@ -258,4 +259,36 @@ def test_renaming_a_page_names_the_limit_and_returns_the_focus_to_its_tab(browse
     name_input.press("Escape")
     expect(tab).to_be_focused()
     assert tab_names(page) == ["Page 1", "T" * 100]
+    page.context.close()
+
+
+def test_on_a_phone_the_toolbar_and_the_pages_show_that_they_scroll(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    phone = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 1, "is_mobile": True, "has_touch": True}
+    page = open_touch_board(browser, setup, phone)
+    for _ in range(4):
+        page.get_by_test_id("tab-add").tap()
+    eventually(lambda: tab_names(page), lambda names: len(names) == 5)
+    toolbar = page.get_by_role("toolbar", name="Tools")
+    tabs_row = page.get_by_test_id("tab-bar").locator(".tab-list")
+    for row in (toolbar, tabs_row):
+        assert row.evaluate("e => e.scrollWidth > e.clientWidth")  # more than there is room for
+    # The toolbar starts at its first tool: it fades out at the end only, where more tools are
+    expect(toolbar).to_have_attribute("data-more-end", "")
+    expect(toolbar).not_to_have_attribute("data-more-start", "")
+    assert toolbar.evaluate("e => getComputedStyle(e).maskImage") != "none"
+    # Scrolled to its end, it fades out at the start only
+    toolbar.evaluate("e => { e.scrollLeft = e.scrollWidth; }")
+    expect(toolbar).to_have_attribute("data-more-start", "")
+    expect(toolbar).not_to_have_attribute("data-more-end", "")
+    # The pages: the last one added is shown, so there are more pages before it
+    expect(tabs_row).to_have_attribute("data-more-start", "")
+    tabs_row.evaluate("e => { e.scrollLeft = 0; }")
+    expect(tabs_row).to_have_attribute("data-more-end", "")
+    page.context.close()
+
+    # Where everything fits, nothing fades
+    page = open_board(browser, setup)
+    expect(page.get_by_role("toolbar", name="Tools")).not_to_have_attribute("data-more-end", "")
+    expect(page.get_by_test_id("tab-bar").locator(".tab-list")).not_to_have_attribute("data-more-end", "")
     page.context.close()

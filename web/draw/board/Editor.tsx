@@ -48,6 +48,7 @@ import {
 } from "./model";
 import { lineWidths, measureText, Renderer } from "./renderer";
 import { clampShift, clampText, insideCoordinates, LIMITS, thinPoints } from "./limits";
+import { useScrollHint } from "./scrollhint";
 import { arrowLabelCenter, labelFitHeight, labelWrapWidth, wrapLabel } from "./shapes";
 import { exportElements, fetchDataUrl, imageIds, toPng, toSvg } from "./export";
 import { anchorFor, arrowGeometry, bindable, BIND_REACH, bindTargetAt, followArrows, snapEnd, unbindFrom, worldPoints, type End } from "./binding";
@@ -289,6 +290,8 @@ export function Editor(props: {
   const jsonRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  // On a phone the toolbar scrolls in itself: it fades out at the edge where more tools are
+  useScrollHint(toolbarRef, [props.canEdit]);
   const viewbarRef = useRef<HTMLDivElement>(null);
   const tabbarRef = useRef<HTMLDivElement>(null);
 

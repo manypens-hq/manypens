@@ -8,6 +8,7 @@ import { ConfirmDialog, Icon, Menu, type MenuEntry } from "@manypens/shell";
 import { t } from "../i18n";
 import { charCount, LIMITS } from "./limits";
 import { cleanTabName, validTabName, type Tab } from "./model";
+import { useScrollHint } from "./scrollhint";
 
 const DRAG_TYPE = "application/x-manypens-tab";
 
@@ -41,6 +42,7 @@ export function TabBar(props: {
   // The tab whose renaming ended with Enter or Escape: the focus goes back to it, as it came from there
   const refocus = useRef<string | null>(null);
   const tooLong = renaming !== null && charCount(renaming.value) > LIMITS.tabName;
+  useScrollHint(listRef, [tabs.length, renaming?.id]);
   const nameOf = (tab: Tab) => tab.name ?? t("tabs.first");
   const shownIndex = tabs.findIndex((x) => x.id === current);
 
