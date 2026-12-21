@@ -320,6 +320,9 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 - The sidebar takes the form for the width of the window also when the
   window is resized or turned while the page loads; before, it could keep the
   form of the old width until the width changed again.
+- Draw: a large change (an import) whose request the server cancels while it
+  stops, and that then ends with an error, no longer leaves "Task exception
+  was never retrieved" in the log.
 
 ### Internal
 
