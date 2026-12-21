@@ -2,7 +2,8 @@
 // access keys of a former owner and the connected apps above the new role.
 import { afterEach, describe, expect, it } from "vitest";
 import { dictionaries, getLanguage, setLanguage, tCount } from "./i18n";
-import { memberChangeWarning, removeQuestion } from "./members";
+import { ApiError } from "./api";
+import { addMemberError, memberChangeWarning, removeQuestion } from "./members";
 import type { Member } from "./workspace";
 
 const before = getLanguage();
@@ -128,5 +129,43 @@ describe("The texts of the members", () => {
       expect(de[`${key}One`]).not.toBe(de[key].replace("{count}", "1"));
     }
     setLanguage(before);
+  });
+});
+
+describe("The message when a person cannot be added", () => {
+  const notAddable = new ApiError(404, "no_addable_account");
+
+  it("tells an owner nothing about the accounts, as before", () => {
+    setLanguage("en");
+    expect(addMemberError(notAddable, false)).toBe(
+      "No account you can add has this address. You can add people who already share a workspace with you; "
+      + "an administrator can help with others.");
+  });
+
+  it("leads an administrator to the invitations and to the accounts", () => {
+    setLanguage("en");
+    expect(addMemberError(notAddable, true)).toBe(
+      "No active account has this address. If the person has no account yet, invite them under Administration → "
+      + "Invitations; if their account is disabled, enable it under Administration → Accounts. Then add them here.");
+    setLanguage("de");
+    const { de, en } = dictionaries;
+    expect(addMemberError(notAddable, true)).toBe(de["members.noAccountAdmin"]);
+    expect(addMemberError(notAddable, false)).toBe(de["error.no_addable_account"]);
+    expect(de["members.noAccountAdmin"]).not.toBe(en["members.noAccountAdmin"]);
+    // The places it names are the ones the interface calls so
+    for (const lang of ["en", "de"] as const) {
+      const text = dictionaries[lang]["members.noAccountAdmin"];
+      for (const key of ["app.admin", "admin.invite.title", "admin.accounts.title"] as const) {
+        expect(text, `${lang} ${key}`).toContain(dictionaries[lang][key]);
+      }
+    }
+  });
+
+  it("is the usual message for every other error, also for an administrator", () => {
+    setLanguage("en");
+    const member = new ApiError(409, "already_member");
+    expect(addMemberError(member, true)).toBe(dictionaries.en["error.already_member"]);
+    expect(addMemberError(member, false)).toBe(dictionaries.en["error.already_member"]);
+    expect(addMemberError(new TypeError("Failed to fetch"), true)).toBe(dictionaries.en["error.unknown"]);
   });
 });

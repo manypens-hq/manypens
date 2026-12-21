@@ -15,6 +15,9 @@ def test_first_admin_only_via_setup_key(page: Page, fresh_instance):
     page.goto(url)
     expect(page).to_have_url(f"{url}/setup")
     expect(page.locator("#setupKey")).to_be_visible()
+    # The password field says before sending how long the password must be, as on the registration page
+    expect(page.locator("#password-hint")).to_have_text("At least 10 characters.")
+    expect(page.locator("#password")).to_have_attribute("aria-describedby", "password-hint")
 
     # A wrong key: an error message, no account
     page.locator("#setupKey").fill("AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GG")

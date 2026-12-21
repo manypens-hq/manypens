@@ -172,12 +172,16 @@ export type ConfirmDialogProps = {
   testId?: string;
 };
 
-/** A question before a step: Cancel and the step, the focus on Cancel. */
+/** A question before a step: Cancel and the step, the focus on Cancel. Both buttons are disabled while the step runs,
+ * which takes the focus from the pressed one to <body>, outside the dialog: if the step fails, the focus comes back
+ * to Cancel, so that the keyboard (Escape, Tab) goes on working in the dialog. */
 export function ConfirmDialog(props: ConfirmDialogProps) {
   const { title, message, confirmLabel, danger = false, onConfirm, onClose, testId } = props;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(0);
   const mounted = useRef(true);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   useEffect(
     () => () => {
       mounted.current = false;
@@ -194,10 +198,19 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
     } catch (err) {
       if (mounted.current) {
         setError(errorMessage(err));
+        setFailed((n) => n + 1);
         setBusy(false);
       }
     }
   };
+
+  // After a failure, once the buttons take input again: the focus back into the dialog if it left it
+  useEffect(() => {
+    const cancel = cancelButton.current;
+    if (!failed || busy || !cancel) return;
+    if (cancel.closest("[role=dialog]")?.contains(document.activeElement)) return;
+    cancel.focus();
+  }, [failed, busy]);
 
   return (
     <Dialog
@@ -209,7 +222,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
       testId={testId}
       actions={
         <>
-          <button type="button" className="secondary" data-autofocus disabled={busy} onClick={onClose}>
+          <button type="button" className="secondary" ref={cancelButton} data-autofocus disabled={busy} onClick={onClose}>
             {t("app.cancel")}
           </button>
           <button type="button" className={danger ? "destructive" : undefined} disabled={busy} aria-busy={busy} onClick={() => void confirm()}>

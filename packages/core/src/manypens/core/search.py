@@ -543,8 +543,13 @@ def rebuild_all(
     for app in apps:
         counts[app] = rebuild(db, app, sources[app], workspace_id)
         if say is not None:
-            say(f"Search index of {app} rebuilt: {counts[app]} entries")
+            say(f"Search index of {app} rebuilt: {entries(counts[app])}")
     return counts
+
+
+def entries(count: int) -> str:
+    """The number of entries of an index, for the lines that say what a rebuild did."""
+    return "1 entry" if count == 1 else f"{count} entries"
 
 
 # --- Searching ------------------------------------------------------------------------------------
@@ -818,9 +823,9 @@ class SearchIndex(EventSink):
                     started = time.monotonic()
                     count = rebuild(db, app, self.sources[app], stop=stop)
                     log.info(
-                        "Search index of %s rebuilt: %d entries in %.1f s",
+                        "Search index of %s rebuilt: %s in %.1f s",
                         app,
-                        count,
+                        entries(count),
                         time.monotonic() - started,
                     )
             return

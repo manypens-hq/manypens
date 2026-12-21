@@ -645,6 +645,7 @@ export function App() {
             navigate={nav}
             setWorkspace={setWorkspace}
             onRenamed={() => setListAsked((n) => n + 1)}
+            isAdmin={session.account?.isAdmin ?? false}
           />
         );
         break;

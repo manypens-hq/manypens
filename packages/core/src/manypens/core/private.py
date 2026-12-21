@@ -73,10 +73,19 @@ def write_file(path: Path, content: bytes) -> None:
         f.write(content)
 
 
-def open_to_others(paths: list[Path]) -> list[str]:
+# What a path of the data directory holds, for the warning about it: the configuration holds other
+# secrets than the database, the images, and the directories that lead to them
+HOLDS_DATA = "It holds password hashes and the content of the boards, or leads to them."
+HOLDS_SECRETS = (
+    "It holds the secret of the installation and may hold passwords (of the database, of the mail "
+    "server)."
+)
+
+
+def open_to_others(paths: list[Path], holds: dict[Path, str] | None = None) -> list[str]:
     """One warning for each of the paths that exists and that the group or others can read, write,
     or enter, with the command that closes it, with the path quoted for the shell so that it can be
-    copied as it is."""
+    copied as it is. `holds` says what a path holds, for those that do not hold HOLDS_DATA."""
     if not POSIX:
         return []
     warnings = []
@@ -90,8 +99,7 @@ def open_to_others(paths: list[Path]) -> list[str]:
             close = f"chmod {wanted} {shlex.quote(str(path))}"
             warnings.append(
                 f"The {kind} {path} can be accessed by other users of this machine (mode "
-                f"{mode:04o}). It holds password hashes and the content of the boards, or leads to "
-                f"them. Close it: {close}"
+                f"{mode:04o}). {(holds or {}).get(path, HOLDS_DATA)} Close it: {close}"
             )
     return warnings
 

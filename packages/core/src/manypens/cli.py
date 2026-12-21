@@ -7,6 +7,7 @@ defaults, in this order (manypens.core.config).
 
 import argparse
 import contextlib
+import getpass
 import json
 import logging
 import logging.config
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
 from . import __version__
 from .core import images, private, registry, wsframes
@@ -111,6 +112,8 @@ def migrate_database(settings: Settings, say) -> None:
         check_writable(settings)
     except OperationalError as exc:
         raise ConfigError(unreachable(settings, exc)) from None
+    except ProgrammingError as exc:
+        raise refused(settings, exc) from None
     for line in result.lines():  # the platform, then every tool
         say(line)
 
@@ -151,26 +154,59 @@ def check_writable(settings: Settings) -> None:
         connection.close()
 
 
-def unreachable(settings: Settings, exc: OperationalError) -> str:
-    """Message for a database that cannot be reached: where it is and the first line of the reason,
-    without the URL and its password."""
+def database_place(settings: Settings) -> str:
+    """Where the database of the settings is, without the URL and its password."""
     url = make_url(settings.database_url)
     if url.get_backend_name() == "sqlite":
-        where = f"sqlite, file {url.database}"
-    else:
-        where = (
-            f"{url.get_backend_name()} at {url.host or 'localhost'}:{url.port or 'default port'}, "
-            f"database {url.database}"
-        )
-    lines = str(exc.orig if exc.orig is not None else exc).strip().splitlines()
+        return f"sqlite, file {url.database}"
+    return (
+        f"{url.get_backend_name()} at {url.host or 'localhost'}:{url.port or 'default port'}, "
+        f"database {url.database}"
+    )
+
+
+def database_reason(settings: Settings, exc: Exception) -> str:
+    """The first line of what the database said, without the URL and its password."""
+    url = make_url(settings.database_url)
+    orig = getattr(exc, "orig", None)
+    lines = str(orig if orig is not None else exc).strip().splitlines()
     reason = lines[0] if lines else type(exc).__name__
     for secret in (settings.database_url, url.password):
         if secret:
             reason = reason.replace(str(secret), "***")
+    return reason
+
+
+def unreachable(settings: Settings, exc: OperationalError) -> str:
+    """Message for a database that cannot be reached: where it is and the first line of the reason,
+    without the URL and its password."""
+    url = make_url(settings.database_url)
+    where, reason = database_place(settings), database_reason(settings, exc)
     message = f"The database cannot be reached ({where}): {reason}"
     if url.get_backend_name() == "sqlite" and url.database and url.database != ":memory:":
         message += sqlite_owner_hint(settings, Path(url.database))
     return message
+
+
+# The SQLSTATE of PostgreSQL for a statement on an object the connecting user has no rights on
+INSUFFICIENT_PRIVILEGE = "42501"
+
+
+def refused(settings: Settings, exc: ProgrammingError) -> Exception:
+    """The error to raise for a statement the database refused: for a lack of rights on its tables
+    (mostly tables that belong to another role, such as the superuser who restored a dump with
+    pg_restore --no-owner), a ConfigError that says so in one line and how to restore the dump as
+    the user of ManyPens; any other error as it is."""
+    if getattr(exc.orig, "sqlstate", None) != INSUFFICIENT_PRIVILEGE:
+        return exc
+    # Without a user in the URL, libpq connects as the user of the operating system
+    user = make_url(settings.database_url).username or getpass.getuser()
+    return ConfigError(
+        f"The database refuses the user {user} ({database_place(settings)}): "
+        f"{database_reason(settings, exc)}. The tables of ManyPens have to belong to this user. "
+        "After a restore of a dump by another role, restore it again into an empty database as "
+        f"this user: pg_restore --no-owner --role={user}."
+    )
 
 
 def sqlite_owner_hint(settings: Settings, database: Path) -> str:
@@ -256,6 +292,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     migrate_database(settings, print)
     # The search index as well, so that a following `manypens migrate` finds nothing to do
     rebuild_search(settings, print, only_outdated=True)
+    if os.environ.get(SERVER_FOLLOWS) == "1":
+        say_next_in_the_image(settings)
+        return 0
     serve = "manypens serve" + (
         f" --data-dir {shlex.quote(str(data_dir))}" if args.data_dir else ""
     )
@@ -281,6 +320,37 @@ def cmd_init(args: argparse.Namespace) -> int:
         "  3. Enter the setup key that the server prints at startup."
     )
     return 0
+
+
+# Set by the entrypoint of the container image (docker/entrypoint.sh) for the `manypens init` that
+# runs right before the server starts there
+SERVER_FOLLOWS = "MANYPENS_SERVER_FOLLOWS"
+
+
+def say_next_in_the_image(settings: Settings) -> None:
+    """What to do after `manypens init` in the container image, where the server starts right after
+    it: there is no command to run, and the address is the one the container is published at (the
+    port of the host may differ from the one in the container), unless base_url names it."""
+    base = settings.base_url.rstrip("/")
+    if setup_done(settings):
+        where = (
+            f"at {base}/"
+            if settings.base_url_given
+            else "at the address the container is published at"
+        )
+        print(f"\nThe first admin account exists. The server starts now: sign in {where}")
+        return
+    setup = (
+        f"{base}/setup"
+        if settings.base_url_given
+        else "/setup at the address the container is published at (for example "
+        "http://127.0.0.1:8100/setup)"
+    )
+    print(
+        "\nNext: create the first admin account.\n"
+        "  1. The server starts now and prints the setup key (docker logs shows it).\n"
+        f"  2. Open {setup} and enter the setup key."
+    )
 
 
 def database_url_note(path: Path) -> str | None:
@@ -344,7 +414,8 @@ def warn_about_access(settings: Settings, warn) -> None:
     url = make_url(settings.database_url)
     if url.get_backend_name() == "sqlite" and url.database and url.database != ":memory:":
         paths.append(Path(url.database))
-    for text in private.open_to_others(paths):
+    holds = {config_file(settings.data_dir): private.HOLDS_SECRETS}
+    for text in private.open_to_others(paths, holds):
         warn(text)
 
 
@@ -402,6 +473,8 @@ def rebuild_search(
                 "command again"
             ) from None
         raise ConfigError(unreachable(settings, exc)) from None
+    except ProgrammingError as exc:
+        raise refused(settings, exc) from None
     finally:
         engine.dispose()
 
@@ -433,6 +506,8 @@ def migrate_to(settings: Settings, args: argparse.Namespace) -> int:
         chosen = migrate.plan(settings, args.to, args.chain)
     except OperationalError as exc:
         raise ConfigError(unreachable(settings, exc)) from None
+    except ProgrammingError as exc:
+        raise refused(settings, exc) from None
     chain = chosen.chain.name
     if not chosen.up and not chosen.down:
         at = f"at revision {chosen.current}" if chosen.current else "without tables"
@@ -476,6 +551,8 @@ def migrate_to(settings: Settings, args: argparse.Namespace) -> int:
         notes = migrate.go(settings, chosen)
     except OperationalError as exc:
         raise ConfigError(unreachable(settings, exc)) from None
+    except ProgrammingError as exc:
+        raise refused(settings, exc) from None
     print(chosen.summary())
     for note in notes:
         print(f"  {note}")

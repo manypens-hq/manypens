@@ -31,6 +31,10 @@ pytestmark = pytest.mark.skipif(
 
 SECRET = "k" * 48
 REASON = "It holds password hashes and the content of the boards, or leads to them."
+SECRETS = (
+    "It holds the secret of the installation and may hold passwords (of the database, of the mail "
+    "server)."
+)
 OPEN_UMASK = 0o022  # the usual one: new files 0644, new directories 0755
 
 
@@ -132,7 +136,7 @@ def test_an_existing_open_database_configuration_and_image_directory_are_named_a
     found = warnings(r.stderr)
     assert len(found) == 3, r.stderr
     assert f"The file {data / 'manypens.toml'} " in found[0]
-    assert found[0].endswith(f"(mode 0640). {REASON} Close it: chmod 600 {data / 'manypens.toml'}")
+    assert found[0].endswith(f"(mode 0640). {SECRETS} Close it: chmod 600 {data / 'manypens.toml'}")
     assert f"The directory {data / 'images'} " in found[1]
     assert found[1].endswith(f"chmod 700 {data / 'images'}")
     assert f"The file {data / 'manypens.sqlite3'} " in found[2]

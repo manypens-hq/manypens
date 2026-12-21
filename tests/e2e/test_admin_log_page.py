@@ -26,6 +26,7 @@ def test_the_admin_log_shows_the_actions_of_the_administrators(browser: Browser,
 
     ben = page.locator(f'[data-testid="account-row"][data-email="{emails["Ben"]}"]')
     ben.get_by_test_id("account-toggle").click()
+    page.get_by_test_id("account-confirm").get_by_role("button", name="Disable", exact=True).click()
     expect(ben).to_have_attribute("data-disabled", "true")
     rows = log.get_by_test_id("admin-log-row")
     expect(rows).to_have_count(1)
