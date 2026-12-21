@@ -578,9 +578,11 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
           onClose={() => setDialog(null)}
           onSubmit={async (name) => {
             const folder = await api<FolderItem>("POST", `/api/workspaces/${ws.id}/folders`, { name });
+            // The new folder opens once the page knows it: before, the filter would fall back to all boards (a
+            // folder it does not know is one deleted meanwhile), and boards created or dropped then went into none
+            await reload();
             setDialog(null);
             setFilter({ folder: folder.id });
-            await reload();
           }}
         />
       )}

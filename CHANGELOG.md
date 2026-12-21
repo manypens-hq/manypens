@@ -323,6 +323,9 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 - Draw: a large change (an import) whose request the server cancels while it
   stops, and that then ends with an error, no longer leaves "Task exception
   was never retrieved" in the log.
+- Draw: files dropped right after a folder is created go into that folder.
+  Before, the new folder opened before the page knew it, so a drop in that
+  moment imported the boards into no folder.
 
 ### Internal
 
