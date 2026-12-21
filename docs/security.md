@@ -333,10 +333,10 @@ instance, so put nothing there that is not meant to be public.
   password, ask for a reset link, or be added to any workspace; signing out
   deletes it, and the hourly cleanup deletes guests whose session has ended.
 - A guest has the role `guest` in the demo workspace and in no other. It may
-  view the content and edit it: draw, create, rename, and copy boards, create
-  and rename folders, and read Projects. It may not delete boards or folders,
-  see the agents, create read links, invite people, see or
-  change members, create access keys, agents, or OAuth connections, change the
+  view the content and edit it: draw, create, rename, copy, and move boards,
+  create and rename folders, and read Projects. It may not delete boards or
+  folders, see the agents, create read links, invite people, see or change
+  members, create access keys, agents, or OAuth connections, change the
   settings of the workspace or its own account, or reach the administration
   area; every such request is refused by the server (403, or 404 for what lies
   outside the demo), not only hidden in the interface. With no access key and
