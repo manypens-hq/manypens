@@ -13,8 +13,16 @@ tasks), and the suite `manypens`, which installs all three, so installing the
 suite gives ManyPens as before. ManyPens Projects joins the open core under
 the AGPL. Agents become members of a workspace, with a name, a role, and
 instructions; access keys and connected apps act as them, and Projects works
-with these agents. An installation of 0.3 updated with pip or pipx needs one
-more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
+with these agents. A search covers the boards and projects of a workspace, in
+the web interface and over MCP. Boards get folders and pages, labels wrap
+inside their shapes and can have a text color of their own, agents draw
+flowcharts from Mermaid and can work in a suggestion mode that people accept
+or reject, read links can expire and ask for a password, and an instance can
+offer a demo workspace to visitors without an account. The update migrates
+the database at the next start and builds the search index by itself; an
+installation of 0.3 updated with pip or pipx needs one more step: see
+[From 0.3 to 0.4](docs/installation.md#from-03-to-04) and
+[What else the update adds](docs/installation.md#what-else-the-update-adds).
 
 ### Added
 
@@ -38,8 +46,9 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   and names the folder of the board with each hit;
   Projects indexes projects, missions, tasks, and questions with their
   answers. A pen becomes searchable through a search source
-  (`Tool.search`, [Extending ManyPens](docs/extending.md#search)). The index
-  is rebuilt at the start and by `manypens migrate` when it is missing or
+  (`Tool.search`, [Extending ManyPens](docs/extending.md#search)). The
+  migration `core_0005` adds the tables of the index, which start empty; the
+  index is rebuilt at the start and by `manypens migrate` when it is missing or
   out of date, and on demand with `manypens search rebuild`
   ([Operations](docs/operations.md#the-search-index)).
 - New events `draw.board.content_changed` (the elements of a board changed,
@@ -87,7 +96,7 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   of boards of the workspace and the limits of an import of the board as a
   file. The event `draw.board.created` names the original in `copied_from`.
 - **Export a board from the board list.** The menu of a board exports it as
-  a JSON file (`manypens-board/v1`) without opening it, with the file name
+  a JSON file in the [board format](docs/data-format.md) without opening it, with the file name
   and the messages of the export in the editor. Viewers, who could export
   only in the editor so far, get a menu with Export alone.
 - **Import boards by dropping files on the board list.** Owners and editors
@@ -183,8 +192,9 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
   color of a label (`label.color`), with its schema
   `schema/manypens-board-v2.json`. Import reads both versions. An export, and
   `draw_read_board`, stay `manypens-board/v1` as long as no label has a color
-  of its own; a file with a label color is `manypens-board/v2` and needs
-  ManyPens 0.4.0 or later to be imported. See
+  of its own; a board with one page and a label color is written as
+  `manypens-board/v2`, which needs ManyPens 0.4.0 or later to be imported (a
+  board with several pages is `manypens-board/v3`, see the pages above). See
   [Board format](docs/data-format.md#versions).
 - **Suggestion mode for agents.** With it on, the changes agents make to a
   board over MCP (`draw_create_elements`, `draw_update_elements`,
@@ -323,9 +333,6 @@ more step: see [From 0.3 to 0.4](docs/installation.md#from-03-to-04).
 - Draw: a large change (an import) whose request the server cancels while it
   stops, and that then ends with an error, no longer leaves "Task exception
   was never retrieved" in the log.
-- Draw: files dropped right after a folder is created go into that folder.
-  Before, the new folder opened before the page knew it, so a drop in that
-  moment imported the boards into no folder.
 
 ### Internal
 

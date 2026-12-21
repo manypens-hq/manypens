@@ -12,8 +12,9 @@ useful on its own; together they link to each other.
 
 One principle holds for all of them: agents propose, people decide.
 
-## Now: ManyPens 0.4.0 with Draw, Projects, and agents
+## Next: ManyPens 0.4.0 with Draw, Projects, and agents
 
+The current release is 0.3.0; 0.4.0 is out as release candidates.
 ManyPens comes in packages per app: `manypens-core` (the platform),
 `manypens-draw` (the whiteboard), `manypens-projects`, and the suite
 `manypens`, which installs all three. ManyPens Projects is part of the open
@@ -25,7 +26,7 @@ interface. The search finds boards and projects across the workspace, in the
 web interface and over MCP. See the [README](README.md) and the
 [changelog](CHANGELOG.md).
 
-Next:
+After 0.4.0:
 
 - Context for agents via MCP: agents fetch details, docs and decisions on
   demand ("what was decided about X, where is the doc, which board belongs to

@@ -42,7 +42,8 @@ three packages, and they run as one server.
 
 ## What is stable
 
-Releases 0.4.x bring fixes. The parts under "Stable" are meant to be built
+Releases 0.3.x bring fixes, and so will releases 0.4.x once 0.4.0 is out.
+The parts under "Stable" are meant to be built
 on; if a later version changes one of them, the
 [changelog](../CHANGELOG.md) names the change. The parts under "Not stable"
 change without notice.

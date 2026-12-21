@@ -256,9 +256,10 @@ each other's changes live.
 ## Updating
 
 An installation of 0.3 or older is updated to 0.4 differently: see
-[From 0.3 to 0.4](#from-03-to-04) first, and
-[Agents after the update](#agents-after-the-update) for what 0.4 changes for
-access keys. From 0.4 on:
+[From 0.3 to 0.4](#from-03-to-04) first;
+[Agents after the update](#agents-after-the-update) says what 0.4 changes for
+access keys, and [What else the update adds](#what-else-the-update-adds) what
+it adds to the database besides. From 0.4 on:
 
 ```bash
 source ~/manypens-venv/bin/activate
@@ -362,6 +363,34 @@ the `agent_token` it returns in every call, also to the tools of Draw.
 `manypens migrate` names the agents and every access that ended;
 [Accesses move to agents](projects.md#accesses-move-to-agents-projects_0015)
 has the rules.
+
+### What else the update adds
+
+The start of 0.4 (or `manypens migrate` before it) also runs these migrations
+of the database, each once:
+
+- `core_0005`: the tables of the [search index](operations.md#the-search-index).
+  They start empty, and the server builds the index in the background at its
+  start, or `manypens migrate` before it; until it is done, the search finds
+  less.
+- `draw_0003`: the folders of boards; existing boards are in no folder.
+- `draw_0004`: the expiry and the password of read links and the settings of
+  Draw per workspace. Existing read links keep working as before, and agents
+  may not manage read links until the owners of a workspace allow it.
+- `core_0006`, `draw_0005`, and `projects_0016`: the
+  [demo workspace](operations.md#a-demo-workspace-for-visitors). No workspace
+  is a demo until an administrator sets one up under Administration → Demo
+  workspace.
+- `draw_0006`: the [suggestion mode](mcp.md#suggestion-mode), off in every
+  workspace and on every board.
+
+The pages of a board need no migration: an existing board has one page.
+
+An installation of a release candidate of 0.4.0 is updated like any later
+version, with the commands of [Updating](#updating) and the version of the
+newer candidate (pip takes a candidate only when it is named, for example
+`manypens==0.4.0rc4`, or with `--pre`). Its start runs the migrations it does
+not have yet: those above for 0.4.0rc3.
 
 ### Removing a part
 

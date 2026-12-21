@@ -176,12 +176,17 @@ The [documentation](docs/index.md) is part of this repository:
 
 ## Status
 
-The current release is 0.4.0. It splits ManyPens into packages per app,
-brings ManyPens Projects into the open core under the AGPL, and makes agents
-members of a workspace; it also adds the search across the workspace, pages
+The current release is 0.3.0. 0.4.0, the next version, is out as release
+candidates. It splits ManyPens into packages per app, brings ManyPens Projects
+into the open core under the AGPL, and makes agents members of a workspace; it
+also adds the search across the workspace, pages
 and folders in Draw, Mermaid diagrams, read links with an expiry and a
 password, the suggestion mode for agents, and the demo workspace. The
-[changelog](CHANGELOG.md) lists every change.
+[changelog](CHANGELOG.md) lists every change. pip takes a release candidate
+only when its version is named (for example `manypens==0.4.0rc4`) or with the
+option `--pre`; without either it installs 0.3.0
+([Pre-release images](docs/installation.md#pre-release-images) has the same
+for Docker).
 
 The MCP tools with signing in to them by OAuth, the board format, the
 commands, the settings, and the extension interface are stable; the HTTP API
