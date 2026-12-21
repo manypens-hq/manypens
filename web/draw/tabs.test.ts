@@ -17,6 +17,7 @@ import {
   TabLimit,
   tabOf,
   tabsMap,
+  validTabName,
   type BoardElement,
 } from "./board/model";
 import { LIMITS } from "./board/limits";
@@ -95,5 +96,14 @@ describe("Page in a read link", () => {
     expect(readLinkFragment("#abc")).toEqual({ token: "abc", tab: null });
     expect(readLinkFragment("#abc&tab=0f4c3c5e-7f51-4f3d-9f0e-2a3b4c5d6e7f")).toEqual({ token: "abc", tab: "0f4c3c5e-7f51-4f3d-9f0e-2a3b4c5d6e7f" });
     expect(readLinkFragment("")).toEqual({ token: "", tab: null });
+  });
+});
+
+describe("validTabName", () => {
+  it("counts the name without the white space at its ends, as it is stored", () => {
+    expect(validTabName("T".repeat(100))).toBe(true);
+    expect(validTabName(`${"T".repeat(100)}  `)).toBe(true);
+    expect(validTabName("T".repeat(101))).toBe(false);
+    expect(validTabName("   ")).toBe(false);
   });
 });

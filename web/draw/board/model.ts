@@ -255,7 +255,8 @@ export function cleanTabName(name: string): string {
 }
 
 export function validTabName(name: string): boolean {
-  return cleanTabName(name).length > 0 && charCount(name) <= LIMITS.tabName;
+  const clean = cleanTabName(name);
+  return clean.length > 0 && charCount(clean) <= LIMITS.tabName;
 }
 
 /** The tabs of the board in their order (by order, then by id). */
