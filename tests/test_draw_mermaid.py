@@ -241,6 +241,8 @@ def test_import_of_a_mermaid_file_in_the_web(team):
         "code": "mermaid_invalid",
         "line": 3,
         "reason": 'expected a node id at "the end of the line"',
+        "kind": "node_id_at_end",
+        "params": {},
     }
     r = anna.post(f"/api/workspaces/{ws}/boards/mermaid", content=b"\xff\xfe", headers=csrf(anna))
     assert r.status_code == 422

@@ -266,6 +266,8 @@ def test_a_change_becomes_a_suggestion_and_the_answer_says_so(site: Site) -> Non
     }
     text = text_of(result)
     assert text.startswith(f"Suggestion {suggestion['id']} stored, not applied")
+    # The counts read right whatever the numbers: no "1 elements"
+    assert "elements on the board: 1 created, 0 changed, 0 deleted)" in text
     assert "later calls cannot refer to them" in text and "draw_withdraw_suggestion" in text
     (new_id,) = made["ids"]
     assert made["refs"] == {"start": new_id}

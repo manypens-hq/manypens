@@ -66,6 +66,8 @@ export function errorText(code: string | undefined, detail: Record<string, unkno
   const key = `error.${code}` as TextKey;
   if (code === "rate_limited") {
     const wait = detail.retryAfter;
+    // A wait of a minute or more in whole minutes, rounded up: "885 seconds" is hard to grasp
+    if (typeof wait === "number" && wait >= 60) return tCount("error.rate_limitedMinutes", Math.ceil(wait / 60), {}, "minutes");
     return typeof wait === "number" ? tCount(key, wait, {}, "seconds") : t(key, { seconds: String(wait ?? "?") });
   }
   return key in en ? t(key) : t("error.unknown");

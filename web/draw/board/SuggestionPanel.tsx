@@ -71,7 +71,8 @@ export function SuggestionPanel(props: {
           />
         </div>
       )}
-      <p className="suggestion-intro muted">{t(mode?.enabled ? "suggestions.introOn" : "suggestions.introOff")}</p>
+      {/* Whoever only views changes nothing, and decides on no suggestion */}
+      <p className="suggestion-intro muted">{t(mode?.enabled ? (props.canEdit ? "suggestions.introOn" : "suggestions.introOnView") : "suggestions.introOff")}</p>
       {props.suggestions.length === 0 ? (
         <p className="suggestion-empty" data-testid="suggestions-empty">{t("suggestions.none")}</p>
       ) : (

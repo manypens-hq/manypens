@@ -247,6 +247,32 @@ export function labelShapeHeight(type: string, width: number, lines: number, fon
   return null;
 }
 
+/** The share of the width of a shape a label wraps to when the shape has to grow for it: the width of the largest
+ * rectangle inside the outline (1/√2 of an ellipse, half of a diamond). */
+const GROW_WRAP_SHARE: Record<string, number> = { rectangle: 1, ellipse: Math.SQRT1_2, diamond: 0.5 };
+const MAX_GROW_WRAP_SHARE = 0.8;
+
+/** The height a shape of this type and size takes for this label: its own height while the wrapped label fits, else
+ * the least height in which it fits. A small ellipse or diamond narrows its label with every further line until one
+ * character is left per line, and the height for those lines is many times what the text needs; so the lines are also
+ * taken at the width of the largest rectangle inside the outline, and the lower of the two heights wins. Wrapped again
+ * at the height returned (wrapLabel), the label has at most as many lines as were measured for it. The editor grows a
+ * shape to this height when a label is edited, and shows the input at it while the label is typed. */
+export function labelFitHeight(text: string, type: string, width: number, height: number, fontSize: number, measure: MeasureLines): number {
+  if (labelWrapWidth(type, width, height, fontSize, 1) === null || !String(text).trim()) return height;
+  const needed = (lines: string[]) => labelShapeHeight(type, width, lines.length, fontSize, Math.max(...measure(lines, fontSize)));
+  const here = needed(wrapLabel(text, type, width, height, fontSize, measure));
+  if (here !== null && here <= height) return height;
+  // A word wider than that widens the lines up to it, so that it does not break, as long as the shape stays a few
+  // times as high as the lines at most
+  const longest = Math.max(...measure(String(text).split(/\s+/), fontSize));
+  const share = Math.max(GROW_WRAP_SHARE[type] ?? 1, Math.min((longest + 2 * LABEL_PADDING) / width, MAX_GROW_WRAP_SHARE));
+  const inner = Math.max(width * share - 2 * LABEL_PADDING, fontSize);
+  const grown = needed(wrapText(text, inner, fontSize, measure));
+  const best = [here, grown].filter((h): h is number => h !== null);
+  return best.length ? Math.max(height, Math.ceil(Math.min(...best))) : height;
+}
+
 /** The text as it is drawn: with `wrap`, its lines wrapped inside that shape (wrapLabel) and centered again around the
  * same middle. */
 export function fitText(op: TextOp, measure: MeasureLines): TextOp {

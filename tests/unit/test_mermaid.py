@@ -11,6 +11,7 @@ draw_create_elements.
 
 from __future__ import annotations
 
+import ast
 import itertools
 import json
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 import pytest
 from pycrdt import Doc
 
+from conftest import interface_texts
 from manypens.draw import agent_edits, diagram
 from manypens.draw.mermaid import (
     MAX_EDGES,
@@ -245,14 +247,16 @@ def test_data_over_several_lines_ends_at_its_brace_outside_quotes():
 
 def test_a_label_far_too_long_is_refused_before_it_is_read():
     raw = "*a " * 2000  # markdown emphasis that never closes, far beyond the limit
-    texts = (
-        f'flowchart TD\nA["`{raw}`"]',
-        f'flowchart TD\nA@{{ label: "{raw}" }}',
-        f"flowchart TD\nA -->|{raw}| B",
-    )
-    for text in texts:
-        with pytest.raises(MermaidError, match=rf"^line 2: .* is longer than {MAX_TEXT} characters$"):
+    texts = {
+        f'flowchart TD\nA["`{raw}`"]': "text_too_long",
+        f'flowchart TD\nA@{{ label: "{raw}" }}': "text_too_long",
+        f"flowchart TD\nA -->|{raw}| B": "edge_label_too_long",
+    }
+    for text, kind in texts.items():
+        with pytest.raises(MermaidError, match=rf"^line 2: .* is longer than {MAX_TEXT} characters$") as refused:
             parse(text)
+        assert refused.value.kind == kind
+        assert refused.value.params["limit"] == MAX_TEXT
     # Titles are cut instead
     chart = parse(f"flowchart TD\nsubgraph s [{'x' * 6000}]\nA\nend")
     assert len(chart.subgraphs["s"].title) == MAX_TEXT
@@ -351,6 +355,55 @@ def test_invalid_text_names_the_line_and_the_reason(source, line, reason):
     assert caught.value.line == line
     assert reason in caught.value.reason
     assert str(caught.value).startswith(f"line {line}: " if line else reason[:10])
+    # The editor says the same reason from its kind and values: in English word for word
+    assert editor_reason("en", caught.value.kind, caught.value.params) == caught.value.reason
+    assert editor_reason("de", caught.value.kind, caught.value.params) != caught.value.reason
+
+
+def editor_reason(language: str, kind: str, params: dict) -> str:
+    """The reason as the editor words it (mermaidReason in web/draw/i18n.ts): the text of the kind
+    with its values, numbers with the separators of English (both languages here use the comma only
+    for numbers of five digits and more, which the cases above do not have)."""
+    text = json.loads(f'"{interface_texts(language)[f"import.mermaidKind.{kind}"]}"')
+    for name, value in params.items():
+        text = text.replace(f"{{{name}}}", f"{value:,}" if isinstance(value, int) else value)
+    return text
+
+
+def raised_kinds(path: Path) -> set[str]:
+    """The kinds of every MermaidError raised in a module, and of mermaid_error in the import."""
+    kinds = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) in (
+            "MermaidError",
+            "mermaid_error",
+        ):
+            kind = node.args[2]
+            # The import passes on the kind the layout gave
+            if isinstance(kind, ast.Constant):
+                kinds.add(kind.value)
+    return kinds
+
+
+def test_every_reason_has_a_text_in_each_language_of_the_editor():
+    package = Path(diagram.__file__).parent
+    kinds = raised_kinds(package / "mermaid.py") | raised_kinds(package / "boardio.py")
+    kinds.add("too_many_ranks")  # given by the layout (diagram.convert)
+    assert len(kinds) > 30
+    for language in ("en", "de"):
+        texts = interface_texts(language)
+        missing = sorted(k for k in kinds if f"import.mermaidKind.{k}" not in texts)
+        assert missing == [], (language, missing)
+    assert (
+        editor_reason("en", "too_many_ranks", {"limit": diagram.MAX_BENDS})
+        == (
+            diagram.convert(
+                "flowchart TD\n"
+                + "\n".join(f"N{i} --> N{i + 1}" for i in range(299))
+                + "\nN0 --> N299" * (diagram.MAX_BENDS // 298 + 1)
+            )["error"]["reason"]
+        )
+    )
 
 
 def test_limits_of_a_diagram():
@@ -550,6 +603,8 @@ def test_convert_gives_checked_elements_or_the_error():
         "error": {
             "line": 1,
             "reason": "journey diagrams are not supported, only flowcharts (flowchart or graph)",
+            "kind": "other_diagram",
+            "params": {"name": "journey"},
         }
     }
     assert diagram.moved([{"type": "arrow"}, {"type": "text", "x": 1, "y": 2}], 10, 20) == [
@@ -578,6 +633,8 @@ def test_a_diagram_whose_edges_pass_too_many_ranks_is_refused_before_its_layout(
             "line": 0,
             "reason": f"the edges pass more than {diagram.MAX_BENDS:,} ranks in all, too many to lay "
             "out: shorten the edges that skip many ranks or split the diagram",
+            "kind": "too_many_ranks",
+            "params": {"limit": diagram.MAX_BENDS},
         }
     }
 

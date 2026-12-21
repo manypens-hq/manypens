@@ -431,6 +431,8 @@ def test_the_saved_state_sits_in_the_island_of_the_participants(browser: Browser
     ben = open_board(browser, setup, "Ben", viewport={"width": 1440, "height": 900})
     wait_synced(ben)
     assert ben.get_by_test_id("board-sync").bounding_box()["width"] <= 1
+    # and is not told that something was saved: the board is live
+    expect(ben.get_by_test_id("board-sync")).to_have_text(interface_texts("en")["editor.syncedView"])
     for p in (anna, ben):
         p.context.close()
 

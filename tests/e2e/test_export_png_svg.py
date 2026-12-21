@@ -72,8 +72,10 @@ def test_png_export_shows_every_element_in_place_with_its_style(browser: Browser
     compare_all(board, got)
     assert (got[0, 0] == 255).all(), "the background is not white"
 
-    # optionally transparent: the corner has no coverage, the elements stay
-    clear = np.asarray(PilImage.open(export(page, "exportPngTransparent", tmp_path)).convert("RGBA"))
+    # optionally transparent, under a name of its own: the corner has no coverage, the elements stay
+    transparent = export(page, "exportPngTransparent", tmp_path)
+    assert transparent.name == "Sketch-transparent.png"
+    clear = np.asarray(PilImage.open(transparent).convert("RGBA"))
     assert clear[0, 0, 3] == 0 and (clear[..., 3] > 0).any()
 
 

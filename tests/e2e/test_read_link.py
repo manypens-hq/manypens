@@ -51,6 +51,8 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     # A private window without an account: the board is shown, Anna's changes arrive live, nothing can be changed
     guest = open_guest(browser, url)
     expect(guest.get_by_test_id("board-role")).to_have_text("Read link · View only")
+    # A guest saves nothing and is not told so: the board is live
+    expect(guest.get_by_test_id("board-sync")).to_have_text("Live")
     expect(guest.get_by_test_id("logout")).to_have_count(0)  # not signed in
     # No shell, no way back and no name of the workspace: the link shows the board alone
     expect(guest.get_by_test_id("sidebar")).to_have_count(0)
@@ -96,8 +98,18 @@ def test_read_link_live_and_revoke(browser: Browser, fresh_instance, browser_nam
     dialog = anna.get_by_test_id("share-dialog")
     expect(dialog.get_by_test_id("share-link")).to_have_count(2)
     first_id = dialog.get_by_test_id("share-link").first.get_attribute("data-id")
+    revoke = dialog.locator(f'[data-testid="share-link"][data-id="{first_id}"]').get_by_test_id("share-revoke")
+    # Revoking asks first; Cancel keeps the link
+    revoke.click()
+    confirm = anna.get_by_test_id("share-revoke-dialog")
+    expect(confirm).to_contain_text("The link stops working at once")
+    confirm.get_by_role("button", name="Cancel").click()
+    expect(confirm).to_have_count(0)
+    expect(dialog.get_by_test_id("share-link")).to_have_count(2)
+    expect(guest.get_by_test_id("board-canvas")).to_be_visible()
+    revoke.click()
     start = time.monotonic()
-    dialog.locator(f'[data-testid="share-link"][data-id="{first_id}"]').get_by_test_id("share-revoke").click()
+    confirm.get_by_role("button", name="Revoke").click()
     expect(guest.get_by_test_id("readlink-message")).to_have_text(
         "The read link has expired or has been revoked. The board can no longer be viewed through it.", timeout=2000
     )
