@@ -308,12 +308,13 @@ def test_a_report_with_a_branch_that_breaks_a_rule_stores_nothing(
 
 def test_a_run_has_no_pr_argument(scene: Scene) -> None:
     _, token = start(scene.worker, "T-3")
-    called(
-        scene.worker,
-        "projects_report",
-        {"run_token": token, "about": "T-3", "kind": "progress", "pr": PR},
+    refused = scene.worker.call(
+        "projects_report", {"run_token": token, "about": "T-3", "kind": "progress", "pr": PR}
     )
+    assert refused.is_error
+    assert "pr is not an argument of this tool" in refused.text, refused.text
     assert task_page(scene, "T-3")["pr"] is None
+    assert [e for e in task_page(scene, "T-3")["history"] if e["type"] == "report"] == []
 
 
 # --- The main session -----------------------------------------------------------------------------

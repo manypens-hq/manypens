@@ -322,6 +322,18 @@ def test_the_mcp_tool_refuses_what_it_cannot_search(team: Any) -> None:
     unknown = team.agent.call("search", {"query": "roadmap", "app": "nowhere"})
     assert unknown.is_error
     assert "nowhere" in unknown.text
+    # A kind no tool has, or one the named tool does not have, is refused with the kinds of each
+    # tool rather than answered with no hits.
+    bogus = team.agent.call("search", {"query": "roadmap", "kind": "bogus"})
+    assert bogus.is_error
+    assert bogus.text.startswith("bogus is no kind of a searchable tool, nothing was searched")
+    assert "draw: board, label, text" in bogus.text
+    mismatch = team.agent.call("search", {"query": "roadmap", "app": "draw", "kind": "task"})
+    assert mismatch.is_error
+    assert mismatch.text == (
+        "task is no kind of the tool draw, nothing was searched (kinds: draw: board, label, text)."
+    )
+    assert not team.agent.call("search", {"query": "roadmap", "app": "draw", "kind": "board"}).is_error
 
 
 def test_changes_of_a_board_reach_the_index(team: Any) -> None:

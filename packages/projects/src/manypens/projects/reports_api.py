@@ -101,6 +101,7 @@ def answer_question(
         answer,
         reports.about_json(context.item) if context else {},
         {me.id: me.name},
+        done=answering.item_done(db, question),
     )
 
 

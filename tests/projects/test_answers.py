@@ -430,11 +430,16 @@ def test_worker_runs_never_answer(scene: Scene) -> None:
     for tool, arguments in (
         ("projects_inbox", {}),
         ("projects_answer", {"question": ref, "option": 0}),
-        ("projects_answer", {"question": ref, "option": 0, "run_token": token}),
         ("projects_escalate", {"question": ref, "reason": "No."}),
     ):
         refused = scene.worker.call(tool, arguments)
         assert refused.text == USE_MANAGER.format(tool=tool), tool
+    # A run_token is no argument of projects_answer: the call is refused before any answer.
+    refused = scene.worker.call(
+        "projects_answer", {"question": ref, "option": 0, "run_token": token}
+    )
+    assert refused.is_error
+    assert "run_token is not an argument of this tool" in refused.text, refused.text
     # Even with the switch forced on in the row of the worker access.
     with scene.client.app.state.sessionmaker() as db, db.begin():
         found = db.get(Access, uuid.UUID(scene.worker_access))

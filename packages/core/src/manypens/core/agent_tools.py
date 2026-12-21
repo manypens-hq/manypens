@@ -97,7 +97,7 @@ class AgentTools(Tools):
         with self.sessionmaker() as db:
             agent = agents.by_handle(db, key["workspace_id"], handle)
             if agent is None:
-                raise Denied("not_found", f"Agent {handle} not found")
+                raise Denied("not_found", f"Agent {handle} not found: {agents.CHOOSE_ANOTHER}")
             return agent.id, agent.name
 
     @staticmethod
@@ -128,10 +128,13 @@ class AgentTools(Tools):
                 with self.sessionmaker() as db:
                     agent = db.get(Agent, target[0])
                     row = db.get(ApiKey, key["id"])
-                    if agent is None or row is None or not agents.may_act_as(db, row, agent):
-                        raise Denied(
-                            "denied", f"This connection may not act as the agent {handle}."
-                        )
+                    reason = (
+                        agents.acting_refusal(db, row, agent)
+                        if agent is not None and row is not None
+                        else agents.CHOOSE_ANOTHER
+                    )
+                    if reason is not None:
+                        raise Denied("denied", f"{reason} Nothing changed.")
                     token = agents.start_session(db, row, agent)
                     db.commit()
                     current = agents.current_instructions(db, agent)
@@ -268,7 +271,7 @@ class AgentTools(Tools):
                     agent = db.get(Agent, target[0], with_for_update=True, populate_existing=True)
                     me = db.get(Agent, manager["id"])
                     if agent is None or me is None:
-                        raise Denied("not_found", f"Agent {handle} not found")
+                        raise Denied("not_found", f"Agent {handle} not found: {agents.CHOOSE_ANOTHER}")
                     if (why := agents.refusal(me, Role(key["role"]), agent)) is not None:
                         raise Denied("denied", f"{why} Nothing changed.")
                     try:

@@ -259,9 +259,10 @@ def test_the_tab_tools_list_create_rename_and_delete(team):  # noqa: F811
     assert ok(agent.call("draw_delete_tab", {"board_id": board, "tab_id": tab})) == {
         "tab": {"id": tab, "name": "Notes"}, "elements": 1}
     last = agent.call("draw_delete_tab", {"board_id": board, "tab_id": "main"})
-    assert last.is_error and "last tab" in text_of(last)
+    assert last.is_error and text_of(last) == (
+        "The tab is not deleted, nothing changed: the last tab of a board cannot be deleted")
     missing = agent.call("draw_rename_tab", {"board_id": board, "tab_id": tab, "name": "Back"})
-    assert missing.is_error and "draw_list_tabs" in text_of(missing)
+    assert missing.is_error and text_of(missing).startswith("The tab is not renamed, nothing changed: $.tab_id: ")
     empty = agent.call("draw_create_tab", {"board_id": board, "name": "   "})
     assert empty.is_error and "$.name" in text_of(empty)
 

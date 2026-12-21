@@ -261,6 +261,13 @@ class Tools:
     # (agent_start and agent_list); an agent_token they are given that is not valid (any more) is
     # left aside for them.
     agent_optional: frozenset[str] = frozenset()
+    # A hint per MCP tool and unknown argument, (tool, argument) → text, added to the refusal of a
+    # call that gives the argument: for a name an agent may take for an argument of the tool, e.g.
+    # because the tools that read the same item use it.
+    argument_hints: dict[tuple[str, str], str] = {}
+    # What a key below the role a tool needs cannot do, per MCP tool, where the action of the tool
+    # alone does not say it (e.g. a tool that only lists but needs the editor role).
+    cannot: dict[str, str] = {}
 
     def __init__(self, app) -> None:
         self.app = app
@@ -366,10 +373,16 @@ class Tools:
                 if key.get(
                     "agent"
                 ):  # the lower of the roles of the agent and the key, either may limit it
-                    who = f'"{key["agent"]["name"]}" works with the {key["role"]} role'
+                    agent = key["agent"]
+                    who = (
+                        f'"{agent["name"]}" works with the {key["role"]} role (the lower of its '
+                        f'own role, {agent["role"]}, and the role of the connection "{key["name"]}", '
+                        f'{key.get("key_role", key["role"])})'
+                    )
                 else:
                     who = f'"{key["name"]}" has the {key["role"]} role'
-                raise Denied("denied", f"{who} and cannot {_CANNOT[action]}")
+                cannot = self.cannot.get(tool) or _CANNOT[action]
+                raise Denied("denied", f"{who} and cannot {cannot}. Nothing changed.")
             if target_ref is not None:
                 target = await run_in_threadpool(self.find_target, key, target_ref)
             outcome = await work(key, target)
@@ -385,7 +398,9 @@ class Tools:
             await run_in_threadpool(
                 self._log, key, tool, target, target_ref, ids, "invalid", str(exc)
             )
-            return _error(f"Invalid element data, nothing changed: {exc}")
+            # An error may say what was not done in its own words (`refusal`).
+            refusal = getattr(exc, "refusal", None) or "Invalid element data"
+            return _error(f"{refusal}, nothing changed: {exc}")
         except Exception:
             log.exception("MCP tool %s failed", tool)
             if storing["storing"]:
@@ -583,6 +598,38 @@ class Audit:
             return None
         return None
 
+    def _unknown_arguments(self, name: str, arguments: dict) -> str | None:
+        """The message for a call of the known tool `name` with arguments its schema does not
+        have, naming the arguments it does have; None if every argument is one of the tool. An
+        unknown name is named only when it looks like the name of an argument: a key of the call
+        in another form may be a value put in the wrong place, which a message never names. None
+        too if the schema cannot be reached (see `_invalid_arguments`)."""
+        try:
+            tool = self.server._tool_manager.get_tool(name)  # type: ignore[union-attr]
+            properties = tool.parameters.get("properties") or {}
+        except Exception:
+            log.warning("The schema of %s could not be read", name, exc_info=True)
+            return None
+        unknown = [k for k in arguments if k not in properties]
+        if not unknown:
+            return None
+        frame, _ = self._frame(name, arguments)
+        named = [k for k in unknown if isinstance(k, str) and _ARGUMENT_NAME.fullmatch(k)]
+        parts = []
+        for argument in named[:_ERRORS_SHOWN]:
+            hint = frame.argument_hints.get((name, argument)) if frame is not None else None
+            parts.append(
+                f"{argument} is not an argument of this tool" + (f" ({hint})" if hint else "")
+            )
+        if len(unknown) > len(parts):
+            more = len(unknown) - len(parts)
+            parts.append(f"{more} more unknown {'argument' if more == 1 else 'arguments'}")
+        valid = ", ".join(sorted(properties)) or "none"
+        return (
+            f"Invalid arguments for {name}, nothing changed: {'; '.join(parts)}. "
+            f"The arguments of {name} are: {valid}, and {AGENT_ARGUMENT}."
+        )
+
     def _over_the_limit(self, key: dict) -> str | None:
         """Count a request of the key against the limit of MCP requests per key. None: counted;
         otherwise the message for the agent, with the time to wait."""
@@ -623,6 +670,18 @@ class Audit:
         agent_mark = _agent_call.set(given)
         params = dict(getattr(ctx, "params", None) or {})
         name = str(params.get("name", ""))
+        arguments = params.get("arguments")
+        if (
+            isinstance(arguments, dict)
+            and await self._known(name)
+            and (message := self._unknown_arguments(name, arguments)) is not None
+        ):
+            # An argument the tool does not have is refused before the tool runs: the SDK would
+            # drop it, and the call would succeed without what the agent meant to give.
+            _logged.reset(token)
+            _agent_call.reset(agent_mark)
+            await self._log(ctx, key, "invalid", message, given)
+            return _error(message)
         try:
             result = await call_next(ctx)
         except Exception as exc:
@@ -793,6 +852,9 @@ _RULES = {
 }
 # At most this many errors are named in one message; the others are counted.
 _ERRORS_SHOWN = 5
+# A key of the arguments of a call that a message may name as an unknown argument: a word of the
+# form of the names of arguments.
+_ARGUMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,39}")
 
 
 def invalid_arguments(

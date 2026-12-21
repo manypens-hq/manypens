@@ -118,6 +118,15 @@ def test_viewers_never_manage_read_links(site: Site) -> None:
     token = site.start(key, "vic")
     refusal = site.refused(key, "draw_create_read_link", {"board_id": board, "agent_token": token})
     assert "works with the viewer role" in refusal
+    # Listing is no change: the refusal says that read links need the editor role, also to list
+    # them, and where the lower role comes from.
+    listing = site.refused(key, "draw_list_read_links", {"board_id": board, "agent_token": token})
+    assert listing.endswith(
+        "works with the viewer role (the lower of its own role, viewer, and the role of the connection "
+        '"Desktop", editor) and cannot list read links (read links need the editor role, also to '
+        "list them). Nothing changed."
+    ), listing
+    assert "make changes" not in listing
     assert [x["id"] for x in web_links(site, board)] == [made["id"]]
 
 

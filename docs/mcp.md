@@ -409,11 +409,13 @@ overview.
 | `draw_withdraw_suggestion` | editor | Withdraws an open suggestion of the key or of the agent it acts as. |
 
 A call with a viewer key to a tool that needs the editor role fails with a
-clear tool error ("… has the viewer role and cannot make changes"); the
-error names the role of the key and what it cannot do. A call as an agent
-names the agent and the role the call works with, the lower of the roles of
-the key and the agent ("… works with the viewer role and cannot make
-changes"). Boards cannot be
+clear tool error ("… has the viewer role and cannot make changes. Nothing
+changed."); the error names the role of the key and what it cannot do. A
+call as an agent names the agent and the role the call works with, the lower
+of the roles of the key and the agent, and both of these roles ("… works
+with the viewer role (the lower of its own role, editor, and the role of the
+connection "Reader", viewer) and cannot make changes. Nothing changed.").
+Read links need the editor role also to list them. Boards cannot be
 deleted over MCP; an owner does that in the web interface.
 
 Coordinates are in board units: one unit is one pixel at 100 % zoom, x grows

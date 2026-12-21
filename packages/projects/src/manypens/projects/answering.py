@@ -5,7 +5,9 @@ there in the last MANAGER_WAIT (a call of a manager tool with the editor role, s
 note_manager); otherwise it goes to people at once. The main session answers it or hands it on to
 people with a note; if it does neither within MANAGER_WAIT, the question is with people from then
 on. That last step follows from the time (with_manager_until) and writes nothing, so no question
-waits for a process to move it. When no access that may answer is left (the owner switched it off
+waits for a process to move it. A question the main session still holds stays with it while the
+mission or task it is about is done (`held`): closing a context does not hand its open questions to
+people, and they stay answerable. When no access that may answer is left (the owner switched it off
 or revoked the access), the questions with the main session go to people at once.
 
 People answer any open question; the main session only those with it. The first answer counts."""
@@ -17,11 +19,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from .models import (
     ACCESS_LABEL_MAX,
+    DONE,
     ESCALATED_BY_MANAGER,
     ESCALATED_MANAGER_GONE,
     ESCALATED_NO_MANAGER,
@@ -62,8 +65,39 @@ class Escalation:
         }
 
 
+def item_done(db: DbSession, question: Question) -> bool:
+    """Whether the mission or the task a question is about is done (closed)."""
+    if question.task_id is not None:
+        task = db.get(Task, question.task_id)
+        return task is not None and task.state == DONE
+    mission = None if question.mission_id is None else db.get(Mission, question.mission_id)
+    return mission is not None and mission.state == DONE
+
+
+def _of_done_item() -> Any:
+    """The condition on Question: the mission or the task it is about is done (item_done)."""
+    return or_(
+        Question.task_id.in_(select(Task.id).where(Task.state == DONE)),
+        and_(
+            Question.task_id.is_(None),
+            Question.mission_id.in_(select(Mission.id).where(Mission.state == DONE)),
+        ),
+    )
+
+
+def _held() -> Any:
+    """The condition on Question: not handed on, and about a done mission or task (`held`)."""
+    return and_(Question.escalated_at.is_(None), _of_done_item())
+
+
+def held(question: Question, done: bool) -> bool:
+    """Whether an open question stays with the main session because its mission or task is done
+    (`done`, item_done) and nobody handed it on: it does not go to people by itself then."""
+    return done and question.escalated_at is None
+
+
 def escalation_of(
-    question: Question, answered_at: datetime | None, now: datetime
+    question: Question, answered_at: datetime | None, now: datetime, done: bool = False
 ) -> Escalation | None:
     """When and why the question went to people, as of `now`; None while it is with the main
     session, and for a question answered before it went to people. A question asked before the
@@ -78,30 +112,36 @@ def escalation_of(
             question.escalated_by_label,
         )
     until = question.with_manager_until
-    if until is None:
+    if until is None or held(question, done):
         return None
     if now < until or (answered_at is not None and answered_at < until):
         return None
     return Escalation(until, ESCALATED_TIMEOUT)
 
 
-def state_of(question: Question, answered_at: datetime | None, now: datetime) -> str:
-    """answered, with_manager, or escalated, as of `now`."""
+def state_of(
+    question: Question, answered_at: datetime | None, now: datetime, done: bool = False
+) -> str:
+    """answered, with_manager, or escalated, as of `now` (`done`: see held)."""
     if answered_at is not None:
         return ANSWERED
-    if is_with_manager(question, now):
+    if is_with_manager(question, now, done):
         return WITH_MANAGER
     return ESCALATED
 
 
-def is_with_manager(question: Question, now: datetime) -> bool:
-    """Whether an open question is with the main session at `now`."""
+def is_with_manager(question: Question, now: datetime, done: bool = False) -> bool:
+    """Whether an open question is with the main session at `now` (`done`: see held)."""
+    if held(question, done):
+        return True
     until = question.with_manager_until
     return question.escalated_at is None and until is not None and now < until
 
 
-def escalates_at(question: Question) -> datetime | None:
-    """When a question with the main session goes to people by itself."""
+def escalates_at(question: Question, done: bool = False) -> datetime | None:
+    """When a question with the main session goes to people by itself; None while it is held."""
+    if held(question, done):
+        return None
     return question.with_manager_until if question.escalated_at is None else None
 
 
@@ -187,7 +227,7 @@ def with_manager(db: DbSession, project_id: uuid.UUID, now: datetime) -> list[Qu
                 Answer.id.is_(None),
                 Question.withdrawn_at.is_(None),
                 Question.escalated_at.is_(None),
-                Question.with_manager_until > now,
+                or_(Question.with_manager_until > now, _of_done_item()),
             )
             .order_by(Question.created_at, Question.number)
         ).all()
@@ -218,6 +258,7 @@ def with_people_counts(
                 Question.with_manager_until.is_(None),
                 Question.with_manager_until <= now,
             ),
+            ~_held(),
         )
         .group_by(project)
     ).all()

@@ -311,6 +311,8 @@ export const en = {
   "log.agent": "Agent",
   "log.actor.agent": "Agent",
   "log.via": "via {key}",
+  "log.suggestionBy": "Suggestion by {agent} via {key}",
+  "log.suggestionVia": "Suggestion via {key}",
   "admin.title": "Administration",
   "admin.lead": "Workspaces, accounts, and invitations of this instance, and what administrators did.",
   "admin.invite.title": "Invitations",

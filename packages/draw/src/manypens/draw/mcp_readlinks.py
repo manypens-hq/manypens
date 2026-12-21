@@ -207,6 +207,7 @@ def add_tools(server, tools: "BoardTools", board_id_type) -> None:
         expires_in_days: Annotated[
             int | None,
             Field(
+                strict=True,
                 ge=DAYS_MIN,
                 le=DAYS_MAX,
                 description="Days until the link expires. Without it the link is valid until it "

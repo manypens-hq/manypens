@@ -313,6 +313,8 @@ export const de: Record<TextKey, string> = {
   "log.agent": "Agent",
   "log.actor.agent": "Agent",
   "log.via": "über {key}",
+  "log.suggestionBy": "Vorschlag von {agent} über {key}",
+  "log.suggestionVia": "Vorschlag über {key}",
   "admin.title": "Verwaltungsbereich",
   "admin.lead": "Arbeitsbereiche, Konten und Einladungen dieser Instanz und was Administratoren getan haben.",
   "admin.invite.title": "Einladungen",

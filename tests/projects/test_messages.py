@@ -29,7 +29,15 @@ from manypens.projects.mcp_tools import (
 from manypens.projects.models import Answer, Message, Pickup, Question, Report, RunTask
 from projects.agents import Agent, Result, access_key, act_as
 from projects.support import LiveClient, Person, new_workspace
-from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_access import (
+    ENDED_BY_A_PERSON,
+    Scene,
+    bind,
+    ended_unreleased,
+    make_scene,
+    read,
+    start,
+)
 from projects.test_pickup import ack, acked, get, go_quiet, polled, waiting
 from projects.test_reports import OPTIONS, answer, asked, mission_page, reported, task_page
 from projects.test_work_items import create_mission, create_project, create_task
@@ -352,7 +360,7 @@ def test_a_revoked_release_ends_the_pickup_of_its_runs_only(scene: Scene, runs: 
         ack(scene.worker, runs.t2[1], ["N-1"]),
         get(scene.worker, runs.t2[1], "N-1"),
     ):
-        assert refused.text == RUN_ENDED
+        assert refused.text == ended_unreleased("T-2")
     assert waiting(scene, *runs.t3) == []
     assert messages(scene, runs.t3) == ["N-2"]
 
@@ -361,16 +369,18 @@ def test_a_revoked_mission_release_ends_the_mission_run(scene: Scene, runs: Runs
     sent(scene, "M-1")
     release = next(r for r in scene.overview()["releases"] if r["context"]["ref"] == "M-1")
     assert scene.owner.delete(f"/api/projects/releases/{release['id']}").status_code == 200
-    assert scene.worker.call("projects_poll", {"run_token": runs.mission[1]}).text == RUN_ENDED
-    assert focus(scene.worker, runs.mission[1], ["T-1"]).text == RUN_ENDED
+    assert scene.worker.call("projects_poll", {"run_token": runs.mission[1]}).text == (
+        ended_unreleased("M-1")
+    )
+    assert focus(scene.worker, runs.mission[1], ["T-1"]).text == ended_unreleased("M-1")
     assert messages(scene, runs.t2) == []
 
 
 def test_an_ended_run_picks_up_nothing(scene: Scene, runs: Runs) -> None:
     sent(scene, "T-3")
     assert scene.owner.post(f"/api/projects/runs/{runs.t3[0]}/end").status_code == 200
-    assert scene.worker.call("projects_poll", {"run_token": runs.t3[1]}).text == RUN_ENDED
-    assert ack(scene.worker, runs.t3[1], ["N-1"]).text == RUN_ENDED
+    assert scene.worker.call("projects_poll", {"run_token": runs.t3[1]}).text == ENDED_BY_A_PERSON
+    assert ack(scene.worker, runs.t3[1], ["N-1"]).text == ENDED_BY_A_PERSON
 
 
 # --- The main session -----------------------------------------------------------------------------

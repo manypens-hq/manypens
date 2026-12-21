@@ -19,7 +19,13 @@ from sqlalchemy import select
 
 from manypens.core.models import AgentAction
 from manypens.projects import access as rules
-from manypens.projects.mcp_tools import NEEDS_AGENT, NO_ACCESS, RUN_ENDED
+from manypens.projects.access import (
+    ACCESS_ENDED,
+    CONTEXT_IS_DONE,
+    CONTEXT_NOT_RELEASED,
+    ENDED_BY_PERSON,
+)
+from manypens.projects.mcp_tools import NEEDS_AGENT, NO_ACCESS, RUN_ENDED, RUN_HAS_ENDED
 from manypens.projects.models import DONE, Release, Run, Task
 from projects.agents import Agent, Result, access_key, act_as, connection, grant, start_as
 from projects.support import LiveClient, Person, Workspace, new_workspace
@@ -65,6 +71,21 @@ class Scene:
         assert response.status_code == 200, response.text
         found: dict[str, Any] = response.json()
         return found
+
+
+def ended_done(ref: str) -> str:
+    """The refusal of a call of a run whose context `ref` is done."""
+    return RUN_HAS_ENDED.format(reason=CONTEXT_IS_DONE.format(ref=ref))
+
+
+def ended_unreleased(ref: str) -> str:
+    """The refusal of a call of a run whose context `ref` is no longer released to its access."""
+    return RUN_HAS_ENDED.format(reason=CONTEXT_NOT_RELEASED.format(ref=ref))
+
+
+# The refusal of a call of a run that a person ended, and of one whose access has ended
+ENDED_BY_A_PERSON = RUN_HAS_ENDED.format(reason=ENDED_BY_PERSON)
+ENDED_WITH_THE_ACCESS = RUN_HAS_ENDED.format(reason=ACCESS_ENDED)
 
 
 def bind(owner: Person, project: str, agent: Agent, role: str) -> str:
@@ -505,7 +526,7 @@ def test_a_revoked_access_stops_at_once(scene: Scene) -> None:
     # Bound again, the old run and its releases stay ended; a new release starts a new run.
     access = bind(scene.owner, scene.project, scene.worker, "worker")
     assert scene.worker.call("projects_start", {"context": "T-1"}).text == "T-1 not found"
-    assert read(scene.worker, "T-1", token).text == RUN_ENDED
+    assert read(scene.worker, "T-1", token).text == ENDED_WITH_THE_ACCESS
     scene.release("T-1", access=access)
     start(scene.worker, "T-1")
 
@@ -520,8 +541,11 @@ def test_a_revoked_release_stops_at_once(scene: Scene) -> None:
     release = next(r for r in scene.overview()["releases"] if r["context"]["ref"] == "T-1")
     revoked = scene.owner.delete(f"/api/projects/releases/{release['id']}")
     assert revoked.status_code == 200, revoked.text
-    assert read(scene.worker, "T-1", token).text == RUN_ENDED
-    assert scene.worker.call("projects_start", {"context": "T-1"}).text == "T-1 not found"
+    assert read(scene.worker, "T-1", token).text == ended_unreleased("T-1")
+    # The access had a run there: it learns why no new run starts.
+    assert scene.worker.call("projects_start", {"context": "T-1"}).text == (
+        CONTEXT_NOT_RELEASED.format(ref="T-1")
+    )
     # The run in another context goes on.
     assert reached(scene.worker, "T-3", other)
 
@@ -532,7 +556,7 @@ def test_an_ended_run_stops_at_once(scene: Scene) -> None:
     ended = scene.owner.post(f"/api/projects/runs/{run_id}/end")
     assert ended.status_code == 200, ended.text
     assert ended.json()["active"] is False
-    assert read(scene.worker, "T-1", token).text == RUN_ENDED
+    assert read(scene.worker, "T-1", token).text == ENDED_BY_A_PERSON
     # The other run in the same context, and new ones, go on.
     assert reached(scene.worker, "T-1", other)
     start(scene.worker, "T-1")
@@ -543,16 +567,22 @@ def test_a_done_context_ends_its_release_and_runs(scene: Scene) -> None:
     _, mission_token = start(scene.worker, "M-1")
     done = scene.owner.patch(f"/api/projects/tasks/{scene.tasks['T-1']['id']}", {"state": "done"})
     assert done.status_code == 200, done.text
-    assert read(scene.worker, "T-1", task_token).text == RUN_ENDED
-    assert scene.worker.call("projects_start", {"context": "T-1"}).text == "T-1 not found"
+    assert read(scene.worker, "T-1", task_token).text == ended_done("T-1")
+    assert scene.worker.call("projects_start", {"context": "T-1"}).text == (
+        CONTEXT_IS_DONE.format(ref="T-1")
+    )
     # The mission still has an open task: its run goes on, until that one is done too.
     assert reached(scene.worker, "T-2", mission_token)
     scene.owner.patch(f"/api/projects/tasks/{scene.tasks['T-2']['id']}", {"state": "done"})
-    assert read(scene.worker, "M-1", mission_token).text == RUN_ENDED
-    assert scene.worker.call("projects_start", {"context": "M-1"}).text == "M-1 not found"
+    assert read(scene.worker, "M-1", mission_token).text == ended_done("M-1")
+    assert scene.worker.call("projects_start", {"context": "M-1"}).text == (
+        CONTEXT_IS_DONE.format(ref="M-1")
+    )
     # Opened again, the task needs a new release.
     scene.owner.patch(f"/api/projects/tasks/{scene.tasks['T-1']['id']}", {"state": "open"})
-    assert scene.worker.call("projects_start", {"context": "T-1"}).text == "T-1 not found"
+    assert scene.worker.call("projects_start", {"context": "T-1"}).text == (
+        CONTEXT_NOT_RELEASED.format(ref="T-1")
+    )
     scene.release("T-1")
     start(scene.worker, "T-1")
 
@@ -562,7 +592,7 @@ def test_a_mission_done_by_moving_its_open_task_out_ends_its_runs(scene: Scene) 
     scene.owner.patch(f"/api/projects/tasks/{scene.tasks['T-1']['id']}", {"state": "done"})
     assert reached(scene.worker, "M-1", token)
     scene.owner.patch(f"/api/projects/tasks/{scene.tasks['T-2']['id']}", {"missionId": None})
-    assert read(scene.worker, "M-1", token).text == RUN_ENDED
+    assert read(scene.worker, "M-1", token).text == ended_done("M-1")
 
 
 @pytest.mark.parametrize("back", ["change", "assignment", "new task"])
@@ -603,9 +633,9 @@ def test_an_empty_mission_done_by_a_done_task_stays_ended(
             f"/api/projects/{scene.project}/tasks", {"title": "Open", "missionId": empty["id"]}
         )
     assert added.status_code in (200, 201), added.text
-    assert read(scene.worker, empty["ref"], token).text == RUN_ENDED
+    assert read(scene.worker, empty["ref"], token).text == ended_unreleased(empty["ref"])
     refused = scene.worker.call("projects_start", {"context": empty["ref"]})
-    assert refused.text == f"{empty['ref']} not found"
+    assert refused.text == CONTEXT_NOT_RELEASED.format(ref=empty["ref"])
     releases = {r["context"]["ref"]: r["active"] for r in scene.overview()["releases"]}
     assert releases[empty["ref"]] is False
 
@@ -619,8 +649,10 @@ def test_a_release_of_a_done_context_admits_nothing_even_before_it_ends(scene: S
         assert task is not None
         task.state = DONE
         db.commit()
-    assert read(scene.worker, "T-3", token).text == RUN_ENDED
-    assert scene.worker.call("projects_start", {"context": "T-3"}).text == "T-3 not found"
+    assert read(scene.worker, "T-3", token).text == ended_done("T-3")
+    assert scene.worker.call("projects_start", {"context": "T-3"}).text == (
+        CONTEXT_IS_DONE.format(ref="T-3")
+    )
 
 
 @pytest.mark.parametrize("move", ["change", "assignment", "new mission"])
@@ -646,8 +678,10 @@ def test_a_mission_done_by_a_move_stays_ended_when_tasks_come_back(scene: Scene,
         f"/api/projects/tasks/{scene.tasks['T-3']['id']}", {"missionId": scene.mission["id"]}
     )
     assert back.status_code == 200, back.text
-    assert read(scene.worker, "M-1", token).text == RUN_ENDED
-    assert scene.worker.call("projects_start", {"context": "M-1"}).text == "M-1 not found"
+    assert read(scene.worker, "M-1", token).text == ended_unreleased("M-1")
+    assert scene.worker.call("projects_start", {"context": "M-1"}).text == (
+        CONTEXT_NOT_RELEASED.format(ref="M-1")
+    )
     releases = {r["context"]["ref"]: r["active"] for r in scene.overview()["releases"]}
     assert releases["M-1"] is False
 
