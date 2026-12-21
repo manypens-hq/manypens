@@ -155,3 +155,20 @@ def test_favicon_switches_with_color_scheme(browser, browser_name, app_url: str,
         return Array.from(g.getImageData(14, 2, 1, 1).data.slice(0, 3)); }""")
     assert all(abs(a - b) <= 8 for a, b in zip(rgb, background, strict=True)), (scheme, rgb)
     ctx.close()
+
+
+def test_a_text_field_focused_when_a_page_loads_does_not_look_like_an_error(page: Page, fresh_instance):
+    """Sign-in, the forgotten password, and the other forms put the focus into their first field. Its ring is the
+    blue of the selection, not the coral of the focus ring of other controls, which next to a field reads as an
+    error."""
+    api_create_accounts(fresh_instance, [])
+    tokens = dict(re.findall(r"(--mp-[a-z]+):\s*(#[0-9a-f]{6})", BRAND_COLORS.read_text()))
+    coral = "rgb({}, {}, {})".format(*(int(tokens["--mp-coral"][i : i + 2], 16) for i in (1, 3, 5)))
+    for path in ("/login", "/forgot"):
+        page.goto(f"{fresh_instance.url}{path}")
+        field = page.locator("#email")
+        expect(field).to_be_focused()
+        style = field.evaluate("e => [getComputedStyle(e).outlineColor, getComputedStyle(e).borderColor]")
+        assert coral not in style, (path, style)
+        assert field.evaluate("e => getComputedStyle(e).outlineStyle") == "solid"  # the focus is still visible
+        assert field.get_attribute("aria-invalid") in (None, "false")

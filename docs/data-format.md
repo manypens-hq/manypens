@@ -322,8 +322,10 @@ named after the file without its ending; the Mermaid text is not kept.
 The request is `POST /api/workspaces/{id}/boards/mermaid` with the text as
 its body and the optional query parameters `name` and `folder`. A diagram
 that cannot be drawn is refused with status 422 and
-`{"code": "mermaid_invalid", "line": n, "reason": "…"}` (line 0: the whole
-text), and no board is created. Agents draw the same diagrams with the MCP
+`{"code": "mermaid_invalid", "line": n, "reason": "…", "kind": "…", "params": {…}}`
+(line 0: the whole text; `reason` in English, `kind` names it with the values
+in `params`, from which the editor words it in the language of the person),
+and no board is created. Agents draw the same diagrams with the MCP
 tool `draw_create_mermaid`; [Supported Mermaid
 syntax](mcp.md#supported-mermaid-syntax) lists what is read.
 

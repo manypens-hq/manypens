@@ -1,6 +1,6 @@
 // Read links: owners create and revoke them in the board; guests open /draw/r#<token> without an account.
 
-import { ApiError, Dialog, Field, Loading, Select, useTitle, api, refused } from "@manypens/shell";
+import { ApiError, ConfirmDialog, Dialog, Field, Loading, Select, useTitle, api, refused } from "@manypens/shell";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CLOSE_LINK_REVOKED, Editor } from "./board/Editor";
 import { errorMessage, locale, t } from "./i18n";
@@ -69,6 +69,8 @@ export function ShareDialog(props: {
   const [fresh, setFresh] = useState<{ id: string; url: string; password: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  // The link whose revoking waits for the confirmation: revoking is final and ends the view of every guest on it
+  const [revoking, setRevoking] = useState<ReadLink | null>(null);
   const [expiry, setExpiry] = useState<ExpiryChoice>("never");
   const [day, setDay] = useState("");
   const [withPassword, setWithPassword] = useState(false);
@@ -120,15 +122,12 @@ export function ShareDialog(props: {
     }
   }
 
+  // Refused, the confirmation stays open and says why
   async function revoke(id: string) {
     setError("");
-    try {
-      await api("DELETE", `/api/boards/${props.boardId}/read-links/${id}`);
-      if (fresh?.id === id) setFresh(null);
-      await load();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
+    await api("DELETE", `/api/boards/${props.boardId}/read-links/${id}`);
+    if (fresh?.id === id) setFresh(null);
+    await load();
   }
 
   return (
@@ -225,12 +224,23 @@ export function ShareDialog(props: {
                 </>
               )}
             </span>
-            <button type="button" className="secondary" onClick={() => revoke(l.id)} data-testid="share-revoke">
+            <button type="button" className="secondary" onClick={() => setRevoking(l)} data-testid="share-revoke">
               {t("share.revoke")}
             </button>
           </li>
         ))}
       </ul>
+      {revoking && (
+        <ConfirmDialog
+          title={t("share.revokeTitle", { prefix: `${revoking.prefix}…` })}
+          message={t("share.revokeText")}
+          confirmLabel={t("share.revoke")}
+          danger
+          testId="share-revoke-dialog"
+          onConfirm={() => revoke(revoking.id)}
+          onClose={() => setRevoking(null)}
+        />
+      )}
     </Dialog>
   );
 }

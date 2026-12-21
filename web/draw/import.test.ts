@@ -26,6 +26,25 @@ describe("Message for a rejected import", () => {
       .toBe("The file was not imported. Location $.format: This format version is not supported (expected: manypens-board/v1, manypens-board/v2, or manypens-board/v3).");
     setLanguage("de");
   });
+  it("words the reason a Mermaid diagram was refused in the chosen language, from its kind and values", () => {
+    const { de } = dictionaries;
+    const refused = {
+      code: "mermaid_invalid", line: 2, reason: 'the text of node "A" is not closed', kind: "text_not_closed", params: { name: "A" },
+    };
+    setLanguage("de");
+    expect(importErrorText(refused)).toBe(
+      de["import.mermaid"].replace("{line}", "2").replace("{reason}", () => de["import.mermaidKind.text_not_closed"].replace("{name}", "A")),
+    );
+    expect(importErrorText(refused)).not.toContain("is not closed");
+    expect(importErrorText({ code: "mermaid_invalid", line: 0, reason: "the diagram is longer than 100,000 characters", kind: "too_long", params: { limit: 100_000 } }))
+      .toBe(de["import.mermaidText"].replace("{reason}", () => de["import.mermaidKind.too_long"].replace("{limit}", "100.000")));
+    // A kind this version does not know keeps the reason of the server
+    expect(importErrorText({ code: "mermaid_invalid", line: 1, reason: "something new", kind: "made_up", params: {} }))
+      .toBe(de["import.mermaid"].replace("{line}", "1").replace("{reason}", "something new"));
+    setLanguage("en");
+    expect(importErrorText(refused)).toBe('The Mermaid diagram was not imported. Line 2: the text of node "A" is not closed');
+    setLanguage("de");
+  });
   it("says that too many imports are running when the server is busy, in the chosen language", () => {
     const { de, en } = dictionaries;
     setLanguage("de");

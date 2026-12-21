@@ -48,7 +48,8 @@ import {
 } from "./model";
 import { lineWidths, measureText, Renderer } from "./renderer";
 import { clampShift, clampText, insideCoordinates, LIMITS, thinPoints } from "./limits";
-import { arrowLabelCenter, labelShapeHeight, labelWrapWidth, wrapLabel } from "./shapes";
+import { useScrollHint } from "./scrollhint";
+import { arrowLabelCenter, labelFitHeight, labelWrapWidth, wrapLabel } from "./shapes";
 import { exportElements, fetchDataUrl, imageIds, toPng, toSvg } from "./export";
 import { anchorFor, arrowGeometry, bindable, BIND_REACH, bindTargetAt, followArrows, snapEnd, unbindFrom, worldPoints, type End } from "./binding";
 import { mergeStyle, StylePanel, type StylePatch } from "./StylePanel";
@@ -159,6 +160,30 @@ function saveView(boardId: string, v: View, tabId?: string): void {
     localStorage.setItem(viewKey(boardId, tabId), JSON.stringify(v));
   } catch {
     /* storage not available */
+  }
+}
+
+// A board just imported opens with all of its content in sight: the board list marks it for the next opening in this
+// tab (fitOnOpen), the editor fits the view to the content once, at the first synchronization (takeFitOnOpen)
+const fitKey = (boardId: string) => `mp-fit-${boardId}`;
+
+/** Mark a board to open with its content fitted into the view, as a board just imported. */
+export function fitOnOpen(boardId: string): void {
+  try {
+    sessionStorage.setItem(fitKey(boardId), "1");
+  } catch {
+    /* storage not available: the board opens at the usual view */
+  }
+}
+
+/** Whether the board was marked by fitOnOpen; the mark is gone afterwards. */
+function takeFitOnOpen(boardId: string): boolean {
+  try {
+    const marked = sessionStorage.getItem(fitKey(boardId)) !== null;
+    sessionStorage.removeItem(fitKey(boardId));
+    return marked;
+  } catch {
+    return false;
   }
 }
 
@@ -289,6 +314,8 @@ export function Editor(props: {
   const jsonRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  // On a phone the toolbar scrolls in itself: it fades out at the edge where more tools are
+  useScrollHint(toolbarRef, [props.canEdit]);
   const viewbarRef = useRef<HTMLDivElement>(null);
   const tabbarRef = useRef<HTMLDivElement>(null);
 
@@ -1026,12 +1053,21 @@ export function Editor(props: {
     // A change of the tabs: the list again, and the elements of the tab shown (an element of a tab that is gone is on
     // the first tab now). If the tab shown was deleted (by someone else, or by undo), the first tab is shown.
     const tabsY = tabsMap(doc);
-    const onTabs = () => {
+    // When someone else deletes it, a short notice names the page, and an input still open on it is dropped rather
+    // than written to the first page.
+    const onTabs = (events?: Y.YEvent<Y.Map<unknown>>[]) => {
       const next = readTabs(doc);
+      const gone = tabsRef.current.find((x) => x.id === tabRef.current);
       tabsRef.current = next;
       setTabs(next);
       if (next.some((x) => x.id === tabRef.current)) onChange();
-      else showTabRef.current(next[0].id);
+      else {
+        if (gone && events?.some((event) => !event.transaction.local)) {
+          const dropped = discardEditingRef.current();
+          setPageNotice(t(dropped ? "editor.pageDeletedInput" : "editor.pageDeleted", { page: gone.name ?? t("tabs.first") }));
+        }
+        showTabRef.current(next[0].id);
+      }
     };
     tabsY.observeDeep(onTabs);
     onTabs();
@@ -1279,8 +1315,34 @@ export function Editor(props: {
       setSelected((sel) => sel.filter((id) => elementsMap(doc).has(id)));
       return;
     }
-    if (redo) undoManager.redo();
-    else undoManager.undo();
+    // Undo and redo reach the changes of this person on every page: a step on a page not shown is named, so that it
+    // does not happen out of sight. The page of each element it changes, before and after the step.
+    const elements = elementsMap(doc);
+    const pageOf = (id: string) => {
+      const m = elements.get(id);
+      return m instanceof Y.Map ? tabOf({ tab: m.get("tab") }, new Set(tabsRef.current.map((x) => x.id)), tabsRef.current[0].id) : null;
+    };
+    const before = new Map<string, string | null>();
+    for (const id of elements.keys()) before.set(id, pageOf(id));
+    const changed = new Set<string>();
+    const watch = (events: Y.YEvent<Y.Map<unknown>>[]) => {
+      for (const event of events) {
+        if (event.target === elements) (event as Y.YMapEvent<unknown>).keysChanged.forEach((id) => changed.add(id));
+        else if (typeof event.path[0] === "string") changed.add(event.path[0]);
+      }
+    };
+    elements.observeDeep(watch);
+    try {
+      if (redo) undoManager.redo();
+      else undoManager.undo();
+    } finally {
+      elements.unobserveDeep(watch);
+    }
+    const pages = new Set([...changed].flatMap((id) => [before.get(id) ?? null, pageOf(id)]).filter((x): x is string => x !== null));
+    if (pages.size && !pages.has(tabRef.current)) {
+      const page = tabsRef.current.find((x) => pages.has(x.id));
+      if (page) setPageNotice(t(redo ? "editor.redoOtherPage" : "editor.undoOtherPage", { page: page.name ?? t("tabs.first") }));
+    }
     // only what still exists stays selected
     setSelected((sel) => sel.filter((id) => elementsMap(doc).has(id)));
   };
@@ -1297,6 +1359,13 @@ export function Editor(props: {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [suggestionBusy, setSuggestionBusy] = useState(false);
   const [suggestionNotice, setSuggestionNotice] = useState("");
+  // What undo or redo changed on a page not shown (undoRedo)
+  const [pageNotice, setPageNotice] = useState("");
+  useEffect(() => {
+    if (!pageNotice) return;
+    const timer = window.setTimeout(() => setPageNotice(""), 8000);
+    return () => window.clearTimeout(timer);
+  }, [pageNotice]);
   const previewRef = useRef<{ ghosts: BoardElement[]; deleted: string[]; color: string } | null>(null);
   const acceptedRef = useRef<AcceptedStep[]>([]);
   // The IDs seen so far: a suggestion not among them is new (null: nothing loaded yet, so nothing is new)
@@ -1591,6 +1660,15 @@ export function Editor(props: {
   };
 
   const committedRef = useRef<Editing | null>(null);
+  /** Close the open input without writing it; true if one was open. */
+  const discardEditingRef = useRef<() => boolean>(() => false);
+  discardEditingRef.current = () => {
+    if (!editing || committedRef.current === editing) return false;
+    committedRef.current = editing;
+    setEditing(null);
+    setTool((t0) => (t0 === "text" ? "select" : t0));
+    return true;
+  };
   const commitEditing = useCallback(() => {
     const ed = editing;
     // A click on the canvas and losing the focus can both finish: apply only once
@@ -1622,11 +1700,8 @@ export function Editor(props: {
         applyPatch(doc, id, { label });
         // A shape grows downward when its wrapped label needs more height than it has, at most to the largest size (it
         // never shrinks); bound arrows follow
-        if (!el || !label || labelWrapWidth(el.type, el.width, el.height, LABEL_FONT_SIZE, 1) === null) return;
-        const lines = wrapLabel(value, el.type, el.width, el.height, LABEL_FONT_SIZE, lineWidths);
-        const widest = Math.max(...lineWidths(lines, LABEL_FONT_SIZE));
-        const needed = labelShapeHeight(el.type, el.width, lines.length, LABEL_FONT_SIZE, widest);
-        const height = needed === null ? 0 : Math.min(Math.ceil(needed), LIMITS.size.max);
+        if (!el || !label) return;
+        const height = Math.min(labelFitHeight(value, el.type, el.width, el.height, LABEL_FONT_SIZE, lineWidths), LIMITS.size.max);
         if (height > el.height) {
           applyPatch(doc, id, { height });
           followInDoc([id]);
@@ -2201,6 +2276,16 @@ export function Editor(props: {
   };
   const fitContent = () => setView(fitView(unionBox(elsRef.current), size.width, size.height, 40, freeInsets()));
 
+  // A board just imported: at the first synchronization the view takes in all of its content, next to the bars and
+  // the style panel, at most at 100 %
+  const fitOnOpenRef = useRef<boolean | null>(null);
+  if (fitOnOpenRef.current === null) fitOnOpenRef.current = takeFitOnOpen(boardId);
+  useEffect(() => {
+    if (!synced || !fitOnOpenRef.current) return;
+    fitOnOpenRef.current = false;
+    if (elsRef.current.length) fitContent();
+  }, [synced]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The tab of the address (props.tab), once the board is synchronized and has it; a tab it does not have is left
   // alone, and the first tab stays shown
   const tabAskedRef = useRef<string | null>(null);
@@ -2248,11 +2333,15 @@ export function Editor(props: {
     const el = editing.id ? current(editing.id) : null;
     const unscaled = editing.kind === "label" ? (el?.label?.fontSize ?? LABEL_FONT_SIZE) : (el?.fontSize ?? TEXT_FONT_SIZE);
     const fs = unscaled * view.zoom;
-    // The label of a shape wraps in the input as it is drawn: the input is as wide as the wrapped lines may be
-    const wrapped = editing.kind === "label" && el && labelWrapWidth(el.type, el.width, el.height, unscaled, 1) !== null
-      ? wrapLabel(editing.value, el.type, el.width, el.height, unscaled, lineWidths)
+    // The label of a shape wraps in the input as it is drawn, in the height the shape grows to when the label is
+    // applied: the input is as wide as the wrapped lines may be there
+    const fitHeight = editing.kind === "label" && el
+      ? Math.min(labelFitHeight(editing.value, el.type, el.width, el.height, unscaled, lineWidths), LIMITS.size.max)
+      : 0;
+    const wrapped = editing.kind === "label" && el && labelWrapWidth(el.type, el.width, fitHeight, unscaled, 1) !== null
+      ? wrapLabel(editing.value, el.type, el.width, fitHeight, unscaled, lineWidths)
       : null;
-    const wrap = wrapped && el ? labelWrapWidth(el.type, el.width, el.height, unscaled, wrapped.length) : null;
+    const wrap = wrapped && el ? labelWrapWidth(el.type, el.width, fitHeight, unscaled, wrapped.length) : null;
     const lines = Math.max(1, (wrapped ?? editing.value.split("\n")).length);
     const color = (editing.kind === "label" ? el?.label?.color : undefined) ?? el?.style.strokeColor ?? "#1e1e1e";
     const base: React.CSSProperties = {
@@ -2268,7 +2357,8 @@ export function Editor(props: {
       return { ...base, left, top: top - 2, width: `${w}px`, textAlign: "left" };
     }
     if (!el) return base;
-    let [lx, ly] = [el.width / 2, el.height / 2];
+    // A shape grows downward, so the label stays centered in the height it will have
+    let [lx, ly] = [el.width / 2, (wrap !== null ? fitHeight : el.height) / 2];
     if (el.type === "arrow" && el.points && el.points.length >= 2) [lx, ly] = arrowLabelCenter(el.points);
     const [mx, my] = toScreen(view, el.x + lx, el.y + ly);
     const w = wrap !== null ? wrap * view.zoom : Math.max(80, el.type === "arrow" ? 200 : el.width * view.zoom);
@@ -2525,7 +2615,9 @@ export function Editor(props: {
         const svg = toSvg(els, images, font ? font.slice(font.indexOf(",") + 1) : null);
         blob = new Blob([svg], { type: "image/svg+xml" });
       }
-      saveFile(blob, `${fileName(boardName || "board")}${onlySelection ? `-${t("file.selectionSuffix")}` : ""}.${kind}`);
+      // The variants get a suffix each, so that the files of one board can be told apart (and do not replace each other)
+      const suffixes = [onlySelection ? t("file.selectionSuffix") : "", transparent ? t("file.transparentSuffix") : ""].filter(Boolean);
+      saveFile(blob, `${fileName(boardName || "board")}${suffixes.map((x) => `-${x}`).join("")}.${kind}`);
     } catch {
       setMessage(t("file.exportFailed"));
     }
@@ -2806,7 +2898,8 @@ export function Editor(props: {
               data-testid="board-sync"
               data-synced={synced ? "true" : "false"}
             >
-              {closed ? t("editor.closedShort") : offline ? t("editor.offlineShort") : synced ? t("editor.synced") : t("editor.connecting")}
+              {/* Whoever only views saves nothing: for them the board is live */}
+              {closed ? t("editor.closedShort") : offline ? t("editor.offlineShort") : synced ? t(props.canEdit ? "editor.synced" : "editor.syncedView") : t("editor.connecting")}
             </span>
           }
         >
@@ -2847,6 +2940,14 @@ export function Editor(props: {
           <p className="editor-message notice" role="status" data-testid="suggestion-notice">
             {suggestionNotice}
             <button type="button" className="secondary" onClick={() => setSuggestionNotice("")} aria-label={t("editor.dismiss")}>
+              ×
+            </button>
+          </p>
+        )}
+        {pageNotice && (
+          <p className="editor-message notice" role="status" data-testid="page-notice">
+            {pageNotice}
+            <button type="button" className="secondary" onClick={() => setPageNotice("")} aria-label={t("editor.dismiss")}>
               ×
             </button>
           </p>
