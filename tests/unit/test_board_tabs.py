@@ -11,6 +11,7 @@ import io
 import json
 import time
 import uuid
+from pathlib import Path
 
 import pytest
 from PIL import Image as PilImage
@@ -22,6 +23,7 @@ from board_tools import channel, read_elements
 from manypens.draw import agent_edits, boardio, realtime, tabs, yupdate
 from mcp_client import image_of, text_of
 
+ROOT = Path(__file__).resolve().parents[2]
 RECT = {"type": "rectangle", "width": 160, "height": 80}
 SEARCH_WAIT_S = 20
 A = "6f9619ff-8b86-4011-b42d-00c04fc964ff"  # the ID of the one element of a file
@@ -47,6 +49,24 @@ def test_creating_a_tab_writes_the_first_one_too_and_keeps_the_order():
         (third.id, "More"),
     ]
     assert doc.get(tabs.ROOT, type=Map).to_py()["main"] == {"name": "Page 1", "order": 0.0}
+
+
+@pytest.mark.parametrize("language", ["en", "de", None])
+def test_the_first_tab_gets_its_entry_in_the_language_of_whoever_creates_the_second(language):
+    name = tabs.FIRST_NAMES[language or "en"]
+    doc = Doc()
+    assert tabs.localized(tabs.of(doc), language) == [tabs.Tab("main", name, 0)]
+    with doc.transaction():
+        tabs.create(doc, "Details", language=language)
+    assert doc.get(tabs.ROOT, type=Map).to_py()["main"] == {"name": name, "order": 0.0}
+    # Once it has its entry, the first tab keeps its name in every language
+    assert [t.name for t in tabs.localized(tabs.of(doc), "en")] == [name, "Details"]
+
+
+def test_the_first_tab_of_the_server_is_named_like_the_one_of_the_editor():
+    for language, name in tabs.FIRST_NAMES.items():
+        text = (ROOT / "web" / "draw" / "locales" / f"{language}.ts").read_text(encoding="utf-8")
+        assert f'"tabs.first": {json.dumps(name)},' in text
 
 
 def test_renaming_deleting_and_the_limits():
@@ -246,6 +266,21 @@ def test_the_tab_tools_list_create_rename_and_delete(team):  # noqa: F811
     assert empty.is_error and "$.name" in text_of(empty)
 
 
+def test_the_tools_name_the_first_tab_in_the_language_of_the_account_of_the_key(team):  # noqa: F811
+    """The key was created by Anna: with her interface in German the first tab has its German name, in the list of a
+    board without tabs of its own and in the entry it gets when a second tab is created. A board that has its entry
+    keeps its name."""
+    agent, anna, board = team["agent"], team["users"]["Anna"], team["boards"]["Architecture"]
+    german = tabs.FIRST_NAMES["de"]
+    assert anna.patch("/api/account", json={"language": "de"}, headers=csrf(anna)).status_code == 200
+    assert ok(agent.call("draw_list_tabs", {"board_id": board}))["tabs"] == [{"id": "main", "name": german}]
+    read = ok(agent.call("draw_read_board", {"board_id": board}))
+    assert (read["tab"], read["tabs"]) == ({"id": "main", "name": german}, [{"id": "main", "name": german}])
+    ok(agent.call("draw_create_tab", {"board_id": board, "name": "Details"}))
+    assert anna.patch("/api/account", json={"language": "en"}, headers=csrf(anna)).status_code == 200
+    assert [t["name"] for t in ok(agent.call("draw_list_tabs", {"board_id": board}))["tabs"]] == [german, "Details"]
+
+
 def test_the_element_tools_work_on_one_tab(team):  # noqa: F811
     agent, anna, board = team["agent"], team["users"]["Anna"], team["boards"]["Architecture"]
     tab = ok(agent.call("draw_create_tab", {"board_id": board, "name": "Second"}))["tab"]["id"]
@@ -388,6 +423,23 @@ def test_an_import_refuses_a_missing_tab_a_duplicate_tab_and_too_many_tabs(team)
     r = import_doc(anna, board, base)
     assert r.status_code == 422 and r.json()["detail"]["kind"] == "too_many_tabs"
     assert read_elements(anna, board)  # the first import stays
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_tabs_imported_into_a_board_with_content_name_its_first_tab_in_the_language_of_the_import(
+        team, language):  # noqa: F811
+    name = tabs.FIRST_NAMES[language]
+    anna, board = team["users"]["Anna"], team["boards"]["Flow"]
+    assert anna.patch("/api/account", json={"language": language}, headers=csrf(anna)).status_code == 200
+    single = {"format": "manypens-board/v1", "name": "One", "elements": [text_el(A, "Already there")]}
+    assert import_doc(anna, board, single).status_code == 200
+    second = "0f4c3c5e-7f51-4f3d-9f0e-2a3b4c5d6e7f"
+    pages = {"format": "manypens-board/v3", "name": "Pages",
+             "tabs": [{"id": "main", "name": "Overview"}, {"id": second, "name": "Details"}],
+             "elements": [text_el(A, "Imported", tab=second)]}
+    assert import_doc(anna, board, pages).status_code == 200
+    exported = anna.get(f"/api/boards/{board}/export").json()
+    assert [t["name"] for t in exported["tabs"]] == [name, "Overview", "Details"]
 
 
 def test_a_v3_file_without_tabs_is_a_board_with_one_tab(team):  # noqa: F811

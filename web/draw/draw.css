@@ -147,6 +147,11 @@
 .tab-add:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
 .tabbar.single .tab.active { background: transparent; color: var(--text-2); }
 .tabbar.single .tab-button { font-weight: 400; }
+/* A tab the suggestion shown changes: outlined dashed like the ghosts of the preview, with a dot, in the color of its
+   agent */
+.tab.suggested { outline: 1.5px dashed var(--agent); outline-offset: -2px; }
+.tab.suggested .tab-button::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px;
+  border-radius: 50%; background: var(--agent); vertical-align: middle; }
 /* The menu of a tab opens upward: the bar is at the bottom of the board */
 .tabbar .action-menu-list { top: auto; bottom: calc(100% + 6px); }
 
@@ -355,6 +360,7 @@
 .suggestion-author { font-weight: 600; }
 .suggestion-note { overflow-wrap: anywhere; }
 .suggestion-meta { font-size: 12px; color: var(--text-2); }
+.suggestion-pages { font-size: 12px; color: var(--text-2); }
 .suggestion-stale { font-size: 12px; color: var(--danger); }
 .suggestion-actions { display: flex; gap: 8px; }
 .suggestion-actions button { height: 30px; padding: 0 10px; gap: 4px; font-size: 13px; }

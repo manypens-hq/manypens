@@ -161,6 +161,7 @@ def test_a_suggestion_on_another_page_is_previewed_and_accepted_there(browser: B
     # The preview opens the page of the suggestion and draws the ghost there
     without = ghost_pixels(anna)
     item = anna.locator(f'[data-testid="suggestion"][data-id="{made["suggestion"]["id"]}"]')
+    expect(item.get_by_test_id("suggestion-pages")).to_have_count(0)  # one page: named by the preview alone
     item.get_by_test_id("suggestion-preview").click()
     eventually(lambda: anna.evaluate("window.__manypensTab()"), lambda shown: shown == tab, timeout=5.0)
     expect(anna).to_have_url(re.compile(rf"\?tab={tab}$"))
@@ -171,3 +172,41 @@ def test_a_suggestion_on_another_page_is_previewed_and_accepted_there(browser: B
     anna.get_by_test_id("tab-main").click()
     eventually(lambda: anna.evaluate("window.__manypensTab()"), lambda shown: shown == "main", timeout=5.0)
     wait_local(anna, lambda els: new_id not in els)
+
+
+def test_a_suggestion_on_several_pages_marks_them_all(browser: Browser, fresh_instance):
+    """A change without a page (draw_delete_elements by ID) can reach elements on several pages: while it is
+    previewed, the tab bar marks each of them, and the list names them; the preview opens the first of them in the
+    order of the board."""
+    setup = create_board(fresh_instance, ("Anna",))
+    agent = Agent(setup.url, key_for(setup))
+    tab = ok(agent.call("draw_create_tab", {"board_id": setup.board_id, "name": "Details"}))["tab"]["id"]
+    ok(agent.call("draw_create_tab", {"board_id": setup.board_id, "name": "Untouched"}))
+    (on_first,) = ok(agent.call("draw_create_elements", {"board_id": setup.board_id, "elements": [BOX]}))["ids"]
+    made_on_details = agent.call("draw_create_elements", {"board_id": setup.board_id, "tab_id": tab, "elements": [BOX]})
+    (on_details,) = ok(made_on_details)["ids"]
+    anna = open_board(browser, setup, "Anna")
+    edit_menu(anna, "suggestions")
+    choose(anna.get_by_test_id("suggestion-mode"), "on")
+    expect_value(anna.get_by_test_id("suggestion-mode"), "on")
+    made = ok(agent.call("draw_delete_elements", {"board_id": setup.board_id, "ids": [on_details, on_first]}))
+    item = anna.locator(f'[data-testid="suggestion"][data-id="{made["suggestion"]["id"]}"]')
+    expect(item.get_by_test_id("suggestion-pages")).to_have_text("On 2 pages: Page 1, Details")
+    bar = anna.get_by_test_id("tab-bar")
+    expect(bar.locator("[data-suggested]")).to_have_count(0)
+
+    anna.get_by_test_id(f"tab-{tab}").click()
+    eventually(lambda: anna.evaluate("window.__manypensTab()"), lambda shown: shown == tab, timeout=5.0)
+    item.get_by_test_id("suggestion-preview").click()
+    eventually(lambda: anna.evaluate("window.__manypensTab()"), lambda shown: shown == "main", timeout=5.0)
+    marked = bar.locator("[data-suggested=true] [role=tab]")
+    expect(marked).to_have_count(2)
+    assert marked.evaluate_all("els => els.map(e => e.dataset.tabName)") == ["Page 1", "Details"]
+    expect(marked.first).to_have_attribute("aria-description", "Changed by the suggestion shown")
+    # On the other page of the suggestion the marks stay
+    anna.get_by_test_id(f"tab-{tab}").click()
+    eventually(lambda: anna.evaluate("window.__manypensTab()"), lambda shown: shown == tab, timeout=5.0)
+    expect(marked).to_have_count(2)
+    # Without the preview, no page is marked
+    item.get_by_test_id("suggestion-preview").click()
+    expect(bar.locator("[data-suggested]")).to_have_count(0)

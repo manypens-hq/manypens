@@ -66,7 +66,8 @@ def _lines(board_tabs: list[tabs.Tab]) -> str:
 
 async def list_tabs(tools: "BoardTools", ctx: Context, board_id: str) -> CallToolResult:
     async def work(key, board):
-        board_tabs = await tools.hub.read(board[0], tabs.of)
+        language = await run_in_threadpool(tools.language, key)
+        board_tabs = tabs.localized(await tools.hub.read(board[0], tabs.of), language)
         tools.presence(key, board, None)
         text = (
             f'{counted(len(board_tabs), "tab")} of the board "{board[1]}", in their order:\n'
@@ -81,8 +82,13 @@ async def create(tools: "BoardTools", ctx: Context, board_id: str, name: str) ->
     from .mcp_tools import NO_LINK  # mcp_tools imports this module
 
     async def work(key, board):
+        # The first tab of a board without tabs of its own gets its entry now, named in the language
+        # of the account of the key, as the editor names it in the language of its interface
+        language = await run_in_threadpool(tools.language, key)
         tab = await tools.hub.change(
-            board[0], _tab_change(lambda doc: tabs.create(doc, name)), tools.storing
+            board[0],
+            _tab_change(lambda doc: tabs.create(doc, name, language=language)),
+            tools.storing,
         )
         tools.presence(key, board, None)
         url = tools.link(board[0], tab.id)

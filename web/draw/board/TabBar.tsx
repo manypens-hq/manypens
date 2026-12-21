@@ -2,6 +2,7 @@
 // tab and, for editors, a button that adds one. A board with one tab shows a calm bar with that tab and the button.
 // Editors rename a tab by a double click (or its menu), reorder the tabs by dragging (or Move left/right in the menu),
 // and duplicate or delete one from its menu. Deleting asks first; it can be undone like any other change (Ctrl+Z).
+// While a suggestion of an agent is previewed, the tabs it changes are marked in the color of the agent.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { ConfirmDialog, Icon, Menu, type MenuEntry } from "@manypens/shell";
 import { t } from "../i18n";
@@ -28,6 +29,8 @@ export function TabBar(props: {
   style?: CSSProperties;
   panelRef: Ref<HTMLDivElement>;
   grip?: ReactNode;
+  /** The tabs the suggestion shown changes, and the color of its agent; null without a preview. */
+  marked?: { ids: string[]; color: string } | null;
 }) {
   const { tabs, current, canEdit, actions } = props;
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
@@ -86,6 +89,7 @@ export function TabBar(props: {
       <div className="tab-list" role="tablist" aria-label={t("tabs.label")} ref={listRef}>
         {tabs.map((tab, index) => {
           const active = tab.id === current;
+          const marked = props.marked?.ids.includes(tab.id) ? props.marked : null;
           if (renaming?.id === tab.id)
             return (
               <input
@@ -114,7 +118,9 @@ export function TabBar(props: {
           return (
             <div
               key={tab.id}
-              className={`tab${active ? " active" : ""}${dragging === tab.id ? " dragging" : ""}`}
+              className={`tab${active ? " active" : ""}${dragging === tab.id ? " dragging" : ""}${marked ? " suggested" : ""}`}
+              style={marked ? ({ "--agent": marked.color } as CSSProperties) : undefined}
+              data-suggested={marked ? "true" : undefined}
               onDragOver={(e) => {
                 if (dragging && e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
               }}
@@ -139,6 +145,7 @@ export function TabBar(props: {
                 tabIndex={active ? 0 : -1}
                 data-testid={`tab-${tab.id}`}
                 data-tab-name={nameOf(tab)}
+                aria-description={marked ? t("tabs.suggested") : undefined}
                 draggable={canEdit}
                 onDragStart={(e) => {
                   e.dataTransfer.setData(DRAG_TYPE, tab.id);
