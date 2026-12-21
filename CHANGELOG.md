@@ -334,6 +334,28 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - Draw: a large change (an import) whose request the server cancels while it
   stops, and that then ends with an error, no longer leaves "Task exception
   was never retrieved" in the log.
+- Restoring a backup moves the old data directory out of the way first
+  (docs): copied over it, a write-ahead log left by a crash was applied to
+  the restored database.
+- `manypens migrate` and `manypens serve` stop with one line and exit code 2
+  instead of a traceback when PostgreSQL refuses the user the tables (tables
+  of another role after a restore); the docs restore a dump with
+  `--role=manypens` and name the user and host for the dump.
+- The Docker image runs `search rebuild` as a command of `manypens`, and
+  `manypens init` there names no `manypens serve` to run but the address the
+  container is published at.
+- The warning about the mode of `manypens.toml` names what the file holds:
+  the secret of the installation and maybe passwords.
+- The lines of a rebuild of the search index say "1 entry".
+- Disabling an account asks first and names what ends with it; a
+  confirmation dialog keeps the focus after a failed step, so that Escape
+  still closes it; the error of "Add member" leads an administrator to the
+  invitations; the setup page names the length of the password up front.
+- Docs: `--pre` while 0.4.0 is a release candidate, the first steps after
+  the setup, current output of `manypens init` and of an update, the warning
+  of the Docker example, a Docker restore with an empty volume, the way back
+  from 0.4 to 0.3, where the ID of a workspace is, and the first steps with
+  agents over MCP.
 
 ### Internal
 

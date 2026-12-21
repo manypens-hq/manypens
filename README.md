@@ -95,6 +95,8 @@ manypens init
 manypens serve
 ```
 
+Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
+
 In a new terminal, run the `source` line again before a `manypens` command,
 or call `~/manypens-venv/bin/manypens`. `pipx install manypens` and
 `uv tool install manypens` work as well; they create the environment
@@ -107,7 +109,8 @@ generated secret. `manypens serve` starts the server on
 1. Open <http://127.0.0.1:8100/setup>.
 2. Enter the setup key from the output of the server and create the first
    admin account. You land in the administration area.
-3. Go to **Home**, create a workspace, and in it a board or a project.
+3. Open **Draw** in the sidebar (or the workspace menu → **All workspaces**),
+   choose **Create workspace**, and in it create a board or a project.
 
 This reaches ManyPens from your own machine only. To use it with others, put
 it behind a reverse proxy with HTTPS: see

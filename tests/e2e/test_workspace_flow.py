@@ -8,7 +8,7 @@ from playwright.sync_api import Browser, Page, expect
 from playwright.sync_api import Error as PlaywrightError
 from select_helpers import choose, expect_options, expect_value
 
-from conftest import api_create_accounts, api_create_workspace, browser_login
+from conftest import ADMIN_PASSWORD, api_client, api_create_accounts, api_create_workspace, browser_login
 
 pytestmark = pytest.mark.e2e
 
@@ -244,8 +244,17 @@ def test_workspace_roles_and_boards(browser: Browser, fresh_instance):
     expect(question).to_contain_text("Anna loses access to this workspace.")
     question.get_by_role("button", name="Remove").click()
     expect(question.get_by_role("alert")).to_have_text("A workspace needs at least one owner.")
-    question.get_by_role("button", name="Cancel").click()
+    # The buttons waited meanwhile: the focus is back in the dialog, on Cancel, and Escape closes it
+    expect(question.get_by_role("button", name="Cancel")).to_be_focused()
+    anna.keyboard.press("Escape")
+    expect(question).to_have_count(0)
     expect(member_row(anna, emails["Anna"])).to_be_visible()
+    # Cancel closes it after a failure as well
+    remove_anna.click()
+    question.get_by_role("button", name="Remove").click()
+    expect(question.get_by_role("alert")).to_have_text("A workspace needs at least one owner.")
+    question.get_by_role("button", name="Cancel").click()
+    expect(question).to_have_count(0)
 
     # Removing a member without keys or apps asks as well; after the answer the member is gone
     member_row(anna, emails["Carla"]).get_by_test_id("member-remove").click()
@@ -291,3 +300,41 @@ def test_an_owner_renames_the_workspace(browser: Browser, fresh_instance):
     expect(ben.get_by_test_id("rename-workspace-open")).to_have_count(0)
     for page in (anna, ben):
         page.context.close()
+
+
+def test_an_administrator_is_led_to_the_invitations_for_an_unknown_address(browser: Browser, fresh_instance):
+    """An administrator may add every enabled account, also one that shares no workspace with them. For an address
+    without such an account the dialog points to the invitations instead of to an administrator."""
+    url = fresh_instance.url
+    emails = api_create_accounts(fresh_instance, ["Dora"])
+    admin = api_client(url)
+    try:
+        admin.post(
+            "/api/auth/login", json={"email": "admin@example.test", "password": ADMIN_PASSWORD}
+        ).raise_for_status()
+        r = admin.post("/api/workspaces", json={"name": "Team A"})
+        r.raise_for_status()
+        ws = r.json()["id"]
+    finally:
+        admin.close()
+    page = browser.new_context().new_page()
+    page.goto(f"{url}/login")
+    page.locator("#email").fill("admin@example.test")
+    page.locator("#password").fill(ADMIN_PASSWORD)
+    page.locator("button[type=submit]").click()
+    page.get_by_test_id("admin-area").wait_for()
+    page.goto(f"{url}/w/{ws}/members")
+    page.get_by_test_id("add-member-open").click()
+    form = page.get_by_test_id("add-member")
+    form.locator("#member-email").fill("nobody@example.test")
+    form.locator("button[type=submit]").click()
+    expect(form.get_by_test_id("form-error")).to_have_text(
+        "No active account has this address. If the person has no account yet, invite them under Administration → "
+        "Invitations; if their account is disabled, enable it under Administration → Accounts. Then add them here."
+    )
+    # Dora shares no workspace with the administrator and is added all the same
+    form.locator("#member-email").fill(emails["Dora"])
+    form.locator("button[type=submit]").click()
+    expect(form).to_have_count(0)
+    expect(member_row(page, emails["Dora"])).to_be_visible()
+    page.context.close()

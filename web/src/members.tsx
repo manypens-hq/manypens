@@ -3,7 +3,7 @@
 // change of the role asks first when it revokes access keys or disconnects apps (memberChangeWarning); the question
 // names what ends. Owners and editors add agents and open the page of an agent, where they change it.
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { AGENT_ROLES, agentRoleText, handleFor, type Agent, type AgentRole } from "./agents";
 import { Avatar } from "./avatar";
 import { ConfirmDialog } from "./dialog";
@@ -44,6 +44,14 @@ export function memberChangeWarning(m: Member, role: Role | null): { text: strin
   return { text, confirm };
 }
 
+/** The message when a person cannot be added. Whom an owner may add is not told, so that nobody can test which
+ * addresses have accounts; an administrator may add every enabled account, so for one the answer means that no
+ * enabled account has the address, and the way on is an invitation or enabling the account. */
+export function addMemberError(err: unknown, isAdmin: boolean): string {
+  if (isAdmin && err instanceof ApiError && err.code === "no_addable_account") return t("members.noAccountAdmin");
+  return errorMessage(err);
+}
+
 /** The question before removing a member: what ends with it, or that the member loses access. */
 export function removeQuestion(m: Member): { title: string; text: string; confirm: string } {
   const warning = memberChangeWarning(m, null);
@@ -79,6 +87,8 @@ export function Members(props: {
   navigate: (path: string) => void;
   /** Tells the shell that the workspace has a new name, for the workspace switcher. */
   onRenamed: () => void;
+  /** The person is an administrator of the installation, who may add every account. */
+  isAdmin: boolean;
 }) {
   const { ws } = props;
   const manage = ws.role === "owner";
@@ -346,6 +356,7 @@ export function Members(props: {
           intro={t("members.addIntro")}
           submit={t("members.add")}
           testId="add-member"
+          errorText={(err) => addMemberError(err, props.isAdmin)}
           onClose={() => setAdding(false)}
           onSubmit={async () => {
             await api("POST", base, { email, role });

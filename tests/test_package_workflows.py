@@ -1951,11 +1951,14 @@ def test_a_changed_dockerfile_is_refused(change: str, old: str, new: str) -> Non
     assert dockerfile_problems(text.replace(old, new, 1)) != [], change
 
 
+# A call of init before the server is marked: init then says what to do in the image
+SERVER_FOLLOWS = " (the server follows)"
 ENTRYPOINT_CASES = [
-    ((), "", ["init", "serve"]),
-    (("serve", "--port", "9000"), "", ["init", "serve --port 9000"]),
+    ((), "", [f"init{SERVER_FOLLOWS}", "serve"]),
+    (("serve", "--port", "9000"), "", [f"init{SERVER_FOLLOWS}", "serve --port 9000"]),
     (("migrate",), "", ["init", "migrate"]),
     (("init", "--help"), "", ["init --help"]),
+    (("search", "rebuild"), "", ["search rebuild"]),
     (("--version",), "", ["--version"]),
     (("printf", "%s", "as given"), "as given", []),
 ]
@@ -1970,7 +1973,7 @@ def entrypoint(tmp_path: Path, *arguments: str, **variables: str) -> tuple[int, 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "manypens").write_text(
-        '#!/bin/sh\necho "$*" >> "$CALLS"\n'
+        f'#!/bin/sh\necho "$*${{MANYPENS_SERVER_FOLLOWS:+{SERVER_FOLLOWS}}}" >> "$CALLS"\n'
         'if [ "$1" = init ] && [ -n "${FAIL_INIT:-}" ]; then exit 3; fi\n'
     )
     (bin_dir / "manypens").chmod(0o755)
@@ -1988,7 +1991,7 @@ def entrypoint(tmp_path: Path, *arguments: str, **variables: str) -> tuple[int, 
 @pytest.mark.parametrize(
     ("arguments", "output", "calls"),
     ENTRYPOINT_CASES,
-    ids=["nothing", "serve", "migrate", "init", "an option", "another program"],
+    ids=["nothing", "serve", "migrate", "init", "search", "an option", "another program"],
 )
 def test_the_entrypoint_initializes_before_the_server_and_runs_anything_else_as_given(
     tmp_path: Path, arguments: tuple[str, ...], output: str, calls: list[str]
@@ -1999,7 +2002,7 @@ def test_the_entrypoint_initializes_before_the_server_and_runs_anything_else_as_
 def test_the_server_does_not_start_when_the_data_directory_cannot_be_initialized(
     tmp_path: Path,
 ) -> None:
-    assert entrypoint(tmp_path, FAIL_INIT="1") == (3, "", ["init"])
+    assert entrypoint(tmp_path, FAIL_INIT="1") == (3, "", [f"init{SERVER_FOLLOWS}"])
     assert entrypoint(tmp_path, "migrate", FAIL_INIT="1") == (3, "", ["init"])
 
 
