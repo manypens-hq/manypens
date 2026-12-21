@@ -292,3 +292,35 @@ def test_on_a_phone_the_toolbar_and_the_pages_show_that_they_scroll(browser, fre
     expect(page.get_by_role("toolbar", name="Tools")).not_to_have_attribute("data-more-end", "")
     expect(page.get_by_test_id("tab-bar").locator(".tab-list")).not_to_have_attribute("data-more-end", "")
     page.context.close()
+
+
+def test_undo_and_redo_on_a_page_not_shown_name_that_page(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    bid = setup.board_id
+    page = open_board(browser, setup)
+    page.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(page), lambda names: names == ["Page 1", "Page 2"])
+    draw_rect(page, bid, 200, 200)
+    eventually(lambda: setup.elements(), lambda els: len(els) == 1)
+    page.get_by_test_id("tab-main").click()
+    assert shown_tab(page) == "main"
+
+    # The rectangle on Page 2 goes, and the page shown says where
+    page.get_by_test_id("board-canvas").focus()
+    page.keyboard.press("Control+z")
+    eventually(lambda: setup.elements(), lambda els: len(els) == 0)
+    notice = page.get_by_test_id("page-notice")
+    expect(notice).to_have_text("Undone on the page “Page 2”.×")
+    page.keyboard.press("Control+Shift+z")
+    eventually(lambda: setup.elements(), lambda els: len(els) == 1)
+    expect(notice).to_have_text("Redone on the page “Page 2”.×")
+
+    # Undo on the page shown needs no notice
+    notice.get_by_role("button").click()
+    draw_rect(page, bid, 100, 100)
+    eventually(lambda: setup.elements(), lambda els: len(els) == 2)
+    page.get_by_test_id("board-canvas").focus()
+    page.keyboard.press("Control+z")
+    eventually(lambda: setup.elements(), lambda els: len(els) == 1)
+    expect(notice).to_have_count(0)
+    page.context.close()

@@ -1306,8 +1306,34 @@ export function Editor(props: {
       setSelected((sel) => sel.filter((id) => elementsMap(doc).has(id)));
       return;
     }
-    if (redo) undoManager.redo();
-    else undoManager.undo();
+    // Undo and redo reach the changes of this person on every page: a step on a page not shown is named, so that it
+    // does not happen out of sight. The page of each element it changes, before and after the step.
+    const elements = elementsMap(doc);
+    const pageOf = (id: string) => {
+      const m = elements.get(id);
+      return m instanceof Y.Map ? tabOf({ tab: m.get("tab") }, new Set(tabsRef.current.map((x) => x.id)), tabsRef.current[0].id) : null;
+    };
+    const before = new Map<string, string | null>();
+    for (const id of elements.keys()) before.set(id, pageOf(id));
+    const changed = new Set<string>();
+    const watch = (events: Y.YEvent<Y.Map<unknown>>[]) => {
+      for (const event of events) {
+        if (event.target === elements) (event as Y.YMapEvent<unknown>).keysChanged.forEach((id) => changed.add(id));
+        else if (typeof event.path[0] === "string") changed.add(event.path[0]);
+      }
+    };
+    elements.observeDeep(watch);
+    try {
+      if (redo) undoManager.redo();
+      else undoManager.undo();
+    } finally {
+      elements.unobserveDeep(watch);
+    }
+    const pages = new Set([...changed].flatMap((id) => [before.get(id) ?? null, pageOf(id)]).filter((x): x is string => x !== null));
+    if (pages.size && !pages.has(tabRef.current)) {
+      const page = tabsRef.current.find((x) => pages.has(x.id));
+      if (page) setPageNotice(t(redo ? "editor.redoOtherPage" : "editor.undoOtherPage", { page: page.name ?? t("tabs.first") }));
+    }
     // only what still exists stays selected
     setSelected((sel) => sel.filter((id) => elementsMap(doc).has(id)));
   };
@@ -1324,6 +1350,13 @@ export function Editor(props: {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [suggestionBusy, setSuggestionBusy] = useState(false);
   const [suggestionNotice, setSuggestionNotice] = useState("");
+  // What undo or redo changed on a page not shown (undoRedo)
+  const [pageNotice, setPageNotice] = useState("");
+  useEffect(() => {
+    if (!pageNotice) return;
+    const timer = window.setTimeout(() => setPageNotice(""), 8000);
+    return () => window.clearTimeout(timer);
+  }, [pageNotice]);
   const previewRef = useRef<{ ghosts: BoardElement[]; deleted: string[]; color: string } | null>(null);
   const acceptedRef = useRef<AcceptedStep[]>([]);
   // The IDs seen so far: a suggestion not among them is new (null: nothing loaded yet, so nothing is new)
@@ -2889,6 +2922,14 @@ export function Editor(props: {
           <p className="editor-message notice" role="status" data-testid="suggestion-notice">
             {suggestionNotice}
             <button type="button" className="secondary" onClick={() => setSuggestionNotice("")} aria-label={t("editor.dismiss")}>
+              ×
+            </button>
+          </p>
+        )}
+        {pageNotice && (
+          <p className="editor-message notice" role="status" data-testid="page-notice">
+            {pageNotice}
+            <button type="button" className="secondary" onClick={() => setPageNotice("")} aria-label={t("editor.dismiss")}>
               ×
             </button>
           </p>

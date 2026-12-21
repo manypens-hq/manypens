@@ -137,6 +137,8 @@ export const de: Record<DrawTextKey, string> = {
   "layout.delete": "Anordnung entfernen: {name}",
   "layout.hint": "Jede Leiste lässt sich an ihrem Griff verschieben. Speichern legt die aktuelle Anordnung unter dem Namen ab. Alles gilt für diesen Browser.",
   "editor.synced": "Gespeichert",
+  "editor.undoOtherPage": "Rückgängig gemacht auf der Seite „{page}“.",
+  "editor.redoOtherPage": "Wiederhergestellt auf der Seite „{page}“.",
   "editor.syncedView": "Live",
   "editor.connecting": "Verbindung wird hergestellt …",
   "editor.closed": "Verbindung vom Server beendet. Bitte lade die Seite neu.",

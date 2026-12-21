@@ -136,6 +136,8 @@ export const en = {
   "layout.delete": "Remove layout: {name}",
   "layout.hint": "Drag any panel by its grip. Save stores the current layout under that name. Everything applies to this browser.",
   "editor.synced": "Saved",
+  "editor.undoOtherPage": "Undone on the page “{page}”.",
+  "editor.redoOtherPage": "Redone on the page “{page}”.",
   "editor.syncedView": "Live",
   "editor.connecting": "Connecting …",
   "editor.closed": "The server closed the connection. Please reload the page.",
