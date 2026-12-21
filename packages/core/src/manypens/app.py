@@ -6,6 +6,7 @@ create_app builds the application for the given settings; `manypens serve` (many
 manypens.main (for `uvicorn manypens.main:app --no-proxy-headers`) start it."""
 
 import asyncio
+import functools
 import logging
 import mimetypes
 from contextlib import asynccontextmanager
@@ -76,9 +77,11 @@ def create_app(settings: Settings | None = None, *, announce_setup_key: bool = T
         app.state.search.start()
         # Ended sessions, reset links, and invitations are removed at the start and then regularly;
         # with another authentication than the password every reset link has ended
-        # (manypens.core.cleanup)
+        # (manypens.core.cleanup). The realtime connections of the guests it removes end with them.
         ended = cleanup.running(
-            app.state.sessionmaker, password_sign_in=settings.auth == auth.BUILT_IN_SIGN_IN
+            app.state.sessionmaker,
+            password_sign_in=settings.auth == auth.BUILT_IN_SIGN_IN,
+            guests_removed=functools.partial(demo.disconnect_guests, app.state.registry),
         )
         # The pending work of password reset requests is done before the application stops
         # The demo workspace is put back to its saved state at its interval (manypens.core.demo)

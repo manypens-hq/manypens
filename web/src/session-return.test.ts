@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   followsSessionReturn,
   forgetSessionReturn,
+  rememberDemoGuest,
   rememberSessionReturn,
   SESSION_RETURN_LIFETIME_MS,
+  takeDemoGuest,
   takeSessionReturn,
 } from "./App";
 import type { ToolManifest } from "./tools";
@@ -160,6 +162,27 @@ describe("The way back after the session ended", () => {
     expect(() => rememberSessionReturn(BOARD, ANNA, 1000, blocked)).not.toThrow();
     expect(takeSessionReturn(ANNA, 1000, blocked)).toBeNull();
     expect(() => forgetSessionReturn(blocked)).not.toThrow();
+  });
+});
+
+describe("A guest of the demo in this tab, whose session end leads to the entry of the demo", () => {
+  it("is kept for a guest, once, and not for an account", () => {
+    const store = memoryStorage();
+    rememberDemoGuest(true, store);
+    expect(takeDemoGuest(store)).toBe(true);
+    expect(takeDemoGuest(store)).toBe(false);
+    rememberDemoGuest(true, store);
+    rememberDemoGuest(false, store);
+    expect(takeDemoGuest(store)).toBe(false);
+    expect(store.data.size).toBe(0);
+  });
+
+  it("is not there without a storage or with a storage the browser refuses", () => {
+    rememberDemoGuest(true, null);
+    expect(takeDemoGuest(null)).toBe(false);
+    const blocked = blockedStorage();
+    expect(() => rememberDemoGuest(true, blocked)).not.toThrow();
+    expect(takeDemoGuest(blocked)).toBe(false);
   });
 });
 

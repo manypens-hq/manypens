@@ -264,8 +264,11 @@ once at the start: `core.login_failures`, `core.api_requests`, `core.guest_api_r
 `core.guest_entries`, `core.mcp_calls`,
 `core.invalid_keys`, `core.reset_requests`, `core.oauth_registrations`,
 `core.oauth_token_requests` (the rate limits of the configuration; the limit of sign-ins
-and reset requests per client address, `signin_ip_rate_limit`, is the setting alone). Draw asks per
-request: `draw.image_bytes` (an uploaded image, 10 MB), `draw.import_bytes` (an imported file, the
+and reset requests per client address, `signin_ip_rate_limit`, is the setting alone). It asks per
+call for `core.agents_by_agents` (the agents that agents create in a workspace with `agent_create`,
+50). Draw asks per request: `draw.open_suggestions_per_board` (open suggestions of a board, 50) and
+`draw.open_suggestions_per_key` (open suggestions of an access key in its workspace, 200) when an
+agent's change becomes a suggestion, and `draw.image_bytes` (an uploaded image, 10 MB), `draw.import_bytes` (an imported file, the
 setting `import_max_bytes`, 100 MB), `draw.import_document_bytes` (an imported file without the
 data of its embedded images, the setting `import_document_max_bytes`, 25 MB), and `draw.boards`
 (the number of boards in a workspace, without a limit built in: the built-in value is 2^53 − 1).

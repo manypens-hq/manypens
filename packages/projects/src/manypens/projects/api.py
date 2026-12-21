@@ -613,7 +613,7 @@ def get_project(project_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
         "withManager": [q for q in open_questions if q["state"] == answering.WITH_MANAGER],
         "activeContexts": reports.active_contexts(db, project.id, now, statuses),
         # Runs that reported done and stopped polling: what is sent to them waits unread.
-        "silentRuns": silent_runs(db, project.id),
+        "silentRuns": silent_runs(db, project.id, me.guest),
     }
 
 
@@ -757,7 +757,7 @@ def get_task(task_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, Any]:
         "role": role,
         "project": _project_head(db, project),
         "missions": [_mission_link(m) for m in missions],
-        "runs": context_runs(db, task),
+        "runs": context_runs(db, task, me.guest),
         "status": reports.context_status(db, context, utcnow()).json(),
         "questions": reports.questions_of(db, [], [task]),
         "history": reports.history(db, context),
@@ -1004,7 +1004,7 @@ def get_mission(mission_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
         "role": role,
         "project": _project_head(db, project),
         "tasks": listed,
-        "runs": context_runs(db, mission),
+        "runs": context_runs(db, mission, me.guest),
         "status": mission_status[mission.id].json(),
         # The questions about the mission and the tasks in it, each once.
         "questions": reports.questions_of(db, [mission], tasks),

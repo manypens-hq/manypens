@@ -237,6 +237,7 @@ SERIAL_MODULES = {
     "test_core_without_draw.py",  # builds and installs a wheel, starts `manypens serve`, waits up to 30 s
     "test_stand_in_providers.py",  # starts its own instance with the stand-in providers, waits up to 30 s
     "test_board_quota.py",        # a second creation waits for the lock (> 1.5 s held), twelve at once
+    "test_mermaid_time.py",       # a Mermaid text that is hard to read is read in < 1 s
     "test_large_imports.py",      # answers < 5 s with the slot taken, body time limits of 1 and 3 s; realtime < 3 s
                                   # during an import and an export close to the element limit
     "test_mcp_robust.py",         # jobs stopped after 1.5 s, the next ones within a few seconds
@@ -396,6 +397,7 @@ PYTHON_GROUPS: tuple[frozenset[str], ...] = (
         "unit/test_limits.py",
         "unit/test_mcp_descriptions.py",
         "unit/test_mermaid.py",
+        "unit/test_mermaid_time.py",
         "unit/test_rough_port.py",
         "unit/test_startup_time.py",
         "unit/test_workspaces.py",

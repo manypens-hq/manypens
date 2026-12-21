@@ -200,7 +200,7 @@ describe("The refusals of a request", () => {
   it("are told apart from no connection and from other errors", () => {
     setLanguage("en");
     expect(consentErrorText(new TypeError("Failed to fetch"))).toBe(dictionaries.en["error.unknown"]);
-    expect(consentErrorText(new ApiError(429, "rate_limited", { retryAfter: 3 }))).toBe("Too many attempts. Please try again in 3 seconds.");
+    expect(consentErrorText(new ApiError(429, "rate_limited", { retryAfter: 3 }))).toBe("Too many requests. Please try again in 3 seconds.");
     expect(consentErrorText(new ApiError(403, "csrf_invalid"))).toBe(dictionaries.en["error.csrf_invalid"]);
   });
 

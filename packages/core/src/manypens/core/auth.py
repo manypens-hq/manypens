@@ -9,6 +9,7 @@ from collections.abc import Iterable, Iterator
 from datetime import timedelta
 from typing import Annotated
 
+from anyio import from_thread
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
@@ -426,8 +427,11 @@ def setup(body: SetupIn, request: Request, response: Response, db: Db) -> dict:
 
 @account_router.post("/auth/logout", dependencies=[Depends(require_csrf)])
 def logout(request: Request, response: Response, db: Db, sess: CurrentSession) -> dict:
+    """End the session of this browser. Its realtime connections end with it (a tab left open on
+    another device writes no more); those of the other sessions of the account stay."""
     if sess is not None:
-        account = db.get(Account, sess.account_id)
+        account_id, session_hash = sess.account_id, sess.token_hash
+        account = db.get(Account, account_id)
         db.delete(sess)
         if account is not None and account.guest:
             # A guest who leaves does not come back to this account: it goes with its session
@@ -437,6 +441,14 @@ def logout(request: Request, response: Response, db: Db, sess: CurrentSession) -
                 db.execute(delete(Membership).where(Membership.account_id == account.id))
                 db.delete(account)
         db.commit()
+        tools = getattr(request.app.state, "registry", None)
+        if tools is not None:
+            # A plain route runs in a worker thread; the connections are closed in the event loop.
+            # The session is gone already: a tool that fails here does not fail the sign-out.
+            try:
+                from_thread.run(tools.end_session, account_id, session_hash)
+            except Exception:
+                log.exception("Closing the realtime connections of a session failed")
     # The API limit no longer counts requests with this cookie for the account
     # (manypens.core.ratelimit)
     forget_session(request, request.cookies.get(session_cookie_name(request)))

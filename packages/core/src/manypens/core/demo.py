@@ -165,12 +165,23 @@ def remove_guests(db: DbSession, ids: list[uuid.UUID] | None = None) -> list[uui
     return found
 
 
-def remove_ended_guests(db: DbSession) -> int:
-    """Delete the guest accounts that have no session left (committed by the caller). An entry
-    makes the account and its session in one transaction, so no account is caught between them."""
+def remove_ended_guests(db: DbSession) -> list[uuid.UUID]:
+    """Delete the guest accounts that have no session left (committed by the caller); their IDs. An
+    entry makes the account and its session in one transaction, so no account is caught between
+    them."""
     alive = select(Session.account_id).where(Session.account_id == Account.id).exists()
     ended = list(db.scalars(select(Account.id).where(Account.guest.is_(True), ~alive)).all())
-    return len(remove_guests(db, ended)) if ended else 0
+    return remove_guests(db, ended) if ended else []
+
+
+async def disconnect_guests(registry: Registry, ids: list[uuid.UUID]) -> None:
+    """The guest accounts `ids` were deleted because their sessions ended: their realtime
+    connections, still open in a tab, end at once and write nothing more."""
+    for account_id in ids:
+        try:
+            await registry.disconnect_account(account_id)
+        except Exception:
+            log.exception("The connections of a removed guest could not be closed")
 
 
 async def end_guests(registry: Registry, workspace_id: uuid.UUID, ids: list[uuid.UUID]) -> None:

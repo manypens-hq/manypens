@@ -41,6 +41,11 @@ MAX_SOURCE = 100_000  # characters
 MAX_NODES = 300  # nodes and subgraphs together
 MAX_EDGES = 600
 MAX_TEXT = 500  # characters of one label
+# Characters of one label as written, before quotes, tags, and entities are taken out: a longer one
+# is refused before any pattern reads it (the reading of markdown emphasis takes time that grows
+# with the square of the length). Eight times the limit leaves room for the entities and the
+# formatting tags of a label that is shown in full.
+MAX_RAW_TEXT = 8 * MAX_TEXT
 MAX_LENGTH = 6  # ranks one edge may span: every further mark adds a rank and a bend to lay out
 
 # Statements about colors and lines, accepted but not applied
@@ -210,10 +215,12 @@ class Flowchart:
 def clean_text(raw: str) -> str:
     """The text of a node, an edge, or a subgraph as it is shown: without the quotes and the
     backticks of a markdown string, `<br>` as a line break, simple formatting tags removed, entities
-    decoded, white space around every line trimmed."""
+    decoded, white space around every line trimmed. Only the first MAX_RAW_TEXT characters are
+    read: the callers refuse a longer label before, and longer titles are cut."""
     text = raw.strip()
     if len(text) >= 2 and text[0] == text[-1] == '"':
         text = text[1:-1]
+    text = text[:MAX_RAW_TEXT]
     if len(text) >= 2 and text[0] == text[-1] == "`":  # a markdown string: without its emphasis
         text = MARKDOWN_EMPHASIS.sub(r"\2", text[1:-1])
     text = BREAK.sub("\n", text)
@@ -543,6 +550,8 @@ class _Parser:
     def _set_text(self, ident: str, shape: str, label: str | None, number: int) -> None:
         """Shape and text of a node given by @{ ... }; without a label it keeps its text."""
         node = self.chart.nodes[ident]
+        if label is not None:
+            _check_raw(label, number, f'the text of node "{ident}"')
         text = node.text if label is None else clean_text(label)
         if len(text) > MAX_TEXT:
             raise MermaidError(
@@ -588,6 +597,7 @@ class _Parser:
             self._count_nodes(number)
             node = self.chart.nodes[ident] = Node(ident, ident)
         if shape is not None and label is not None:
+            _check_raw(label, number, f'the text of node "{ident}"')
             text = clean_text(label)
             if len(text) > MAX_TEXT:
                 raise MermaidError(
@@ -647,41 +657,82 @@ class _Parser:
         return edge, found.end()
 
     def _label(self, raw: str, number: int) -> str:
+        _check_raw(raw, number, "the label of an edge")
         text = clean_text(raw)
         if len(text) > MAX_TEXT:
             raise MermaidError(number, f"the label of an edge is longer than {MAX_TEXT} characters")
         return text
 
 
+def _check_raw(raw: str, number: int, what: str) -> None:
+    """Refuses a label that is longer than MAX_RAW_TEXT as written, with the error of a label that
+    is too long, before anything reads it."""
+    if len(raw) > MAX_RAW_TEXT:
+        raise MermaidError(number, f"{what} is longer than {MAX_TEXT} characters")
+
+
 def _joined(lines: list[str]) -> list[str]:
     """The lines with multi-line parts joined into the line where they start: a markdown string
     ("`...`") over several lines (its line breaks become <br>), data @{ ... } over several lines,
     and an accessible description accDescr { ... } over several lines.
-    Every joined line is replaced by an empty one, so that the lines after keep their numbers."""
+    Every joined line is replaced by an empty one, so that the lines after keep their numbers.
+
+    Each piece is read once (_OpenParts): a part that is never closed joins every line after it,
+    and looking at the whole joined line again after each piece would take time that grows with
+    the square of its length."""
     out: list[str] = []
     i = 0
     while i < len(lines):
-        line = lines[i]
+        parts = [lines[i]]
+        state = _OpenParts(lines[i])
         j = i
-        while j + 1 < len(lines) and (
-            line.count("`") % 2 == 1 or _open_data(line) or _open_description(line)
-        ):
+        while j + 1 < len(lines) and state.open():
             j += 1
-            glue = "<br>" if line.count("`") % 2 == 1 else " "
-            line = f"{line}{glue}{lines[j].strip()}"
-        out.append(line)
+            piece = ("<br>" if state.ticks else " ") + lines[j].strip()
+            parts.append(piece)
+            state.read(piece)
+        out.append("".join(parts))
         out += [""] * (j - i)
         i = j + 1
     return out
 
 
-def _open_description(line: str) -> bool:
-    return re.match(r"\s*accDescr\s*\{", line) is not None and "}" not in line
+class _OpenParts:
+    """What is still open at the end of a line that grows piece by piece: a markdown string (an odd
+    number of backticks), the data of its last @{ (no closing brace outside quotes after it, as
+    _data_end reads it), or an accessible description accDescr { without a closing brace. Each
+    piece is read once."""
 
+    def __init__(self, first: str) -> None:
+        self.ticks = False
+        self.data = False  # after the last @{ and before its closing brace
+        self.quote: str | None = None  # the open quote inside that data
+        self.description = re.match(r"\s*accDescr\s*\{", first) is not None
+        self.closed_brace = False  # a closing brace anywhere in the line
+        self.last = ""
+        self.read(first)
 
-def _open_data(line: str) -> bool:
-    start = line.rfind("@{")
-    return start >= 0 and _data_end(line, start + 2) is None
+    def read(self, piece: str) -> None:
+        self.ticks ^= piece.count("`") % 2 == 1
+        self.closed_brace = self.closed_brace or "}" in piece
+        before = self.last
+        for c in piece:
+            if before == "@" and c == "{":
+                # The last @{ is the one that counts: its data starts after it
+                self.data, self.quote = True, None
+            elif self.data:
+                if self.quote:
+                    if c == self.quote:
+                        self.quote = None
+                elif c in "\"'":
+                    self.quote = c
+                elif c == "}":
+                    self.data = False
+            before = c
+        self.last = before
+
+    def open(self) -> bool:
+        return self.ticks or self.data or (self.description and not self.closed_brace)
 
 
 def _data_end(text: str, start: int) -> int | None:

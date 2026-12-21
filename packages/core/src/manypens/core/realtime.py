@@ -119,6 +119,8 @@ class Hub:
         # (time.monotonic()) it happened. Also closes a connection that was between the check of its
         # session and joining (session_ended_since).
         self.sessions_ended = RecentEnds()
+        # Single sessions that ended (signed out), by the SHA-256 of their token, for the same gap
+        self.session_ended = RecentEnds()
         # revoked API keys, and keys that no longer act as an agent ((key ID, agent ID)): a call
         # that is still running does not enter the agent again
         self.revoked_keys = RecentEnds()
@@ -157,10 +159,37 @@ class Hub:
                 await client.close(code=CLOSE_SESSION_ENDED)
         return len(affected)
 
-    def session_ended_since(self, account_id: uuid.UUID, checked_at: float) -> bool:
-        """Whether the sessions of the account ended at or after `checked_at` (time.monotonic())."""
+    async def end_session(self, account_id: uuid.UUID, session_hash: str) -> int:
+        """Close the connections opened with one session of the account (its token hash, as stored
+        in the sessions table) with CLOSE_SESSION_ENDED, after it was deleted and committed (signed
+        out). The connections of its other sessions, in other browsers, stay. Returns their number.
+        A connection that was checked before and joins only afterward is closed by board_channel
+        (session_ended_since)."""
+        self.session_ended.add(session_hash)
+        affected = [
+            c
+            for room in list(self.rooms.values())
+            for c in list(room.clients)
+            if getattr(c.state, "account_id", None) == account_id
+            and getattr(c.state, "session_hash", None) == session_hash
+        ]
+        for client in affected:
+            client.state.can_edit = False
+        for client in affected:
+            with contextlib.suppress(Exception):
+                await client.close(code=CLOSE_SESSION_ENDED)
+        return len(affected)
+
+    def session_ended_since(
+        self, account_id: uuid.UUID, checked_at: float, session_hash: str | None = None
+    ) -> bool:
+        """Whether the sessions of the account, or the one session `session_hash`, ended at or after
+        `checked_at` (time.monotonic())."""
         ended = self.sessions_ended.at(account_id)
-        return ended is not None and ended >= checked_at
+        if ended is not None and ended >= checked_at:
+            return True
+        one = None if session_hash is None else self.session_ended.at(session_hash)
+        return one is not None and one >= checked_at
 
     async def role_changed(
         self, account_id: uuid.UUID, workspace_id: uuid.UUID, role: Role | None

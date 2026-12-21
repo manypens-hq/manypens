@@ -364,7 +364,7 @@ were refused.
 | `agent_list` | Lists the agents the key may act as, with the role a session as each would have. |
 | `agent_start` | Starts a session as an agent: `agent_token`, role, and instructions. |
 | `agent_create` | Creates an agent (handle, name, role, color, instructions); the key may act as it. |
-| `agent_update` | Changes the name, color, role, or instructions of an agent, or disables it. |
+| `agent_update` | Changes the name, color, role, or instructions of an agent, or disables it (only a person enables it again). |
 
 `agent_create` and `agent_update` work only for a session as an agent that
 may manage agents. Such an agent changes the agents it created and the agents
@@ -372,7 +372,11 @@ a person created and allowed (`mcpManaged`), and none of these: itself, an
 agent that may manage agents, an agent created by another agent, and an agent
 with a role above that of its own session. It never gives a role above that of
 its own session. The two switches are set by owners only, in the API.
-Disabling an agent ends its sessions.
+Disabling an agent ends its sessions; enabling a disabled agent again is for
+a person only, in the web interface, so that an agent an owner stopped stays
+stopped. Agents create at most 50 agents in a workspace (the quota
+`core.agents_by_agents`, disabled agents included); a further `agent_create`
+is refused.
 
 Every change of the instructions keeps the earlier versions with their author
 and time (at most 16 KiB of text each); `agent_start` returns the newest.
@@ -768,6 +772,11 @@ what would be refused is refused, with nothing stored. Then:
   starts with "Suggestion <id> stored, not applied".
 - The IDs in the answer are the ones the elements will have once the
   suggestion is accepted; later calls cannot refer to them before that.
+- A board has at most 50 open suggestions, and a key at most 200 in its
+  workspace (the quotas `draw.open_suggestions_per_board` and
+  `draw.open_suggestions_per_key`); beyond that the call is refused and
+  stores nothing, until people decide some or the agent withdraws its own.
+  Decided and withdrawn suggestions are deleted 30 days after the decision.
 - Creating, copying, renaming, and moving boards, uploading images, and a
   Mermaid diagram on a new board are not suggestions: they change no
   existing content. Neither are creating and renaming tabs; deleting a tab

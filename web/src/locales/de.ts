@@ -415,8 +415,8 @@ export const de: Record<TextKey, string> = {
   "error.password_too_short": "Das Passwort muss mindestens 10 Zeichen lang sein.",
   "error.password_too_long": "Das Passwort darf höchstens 256 Zeichen lang sein.",
   "error.invalid_credentials": "E-Mail oder Passwort ist falsch.",
-  "error.rate_limited": "Zu viele Versuche. Bitte in {seconds} Sekunden erneut versuchen.",
-  "error.rate_limitedOne": "Zu viele Versuche. Bitte in einer Sekunde erneut versuchen.",
+  "error.rate_limited": "Zu viele Anfragen. Bitte in {seconds} Sekunden erneut versuchen.",
+  "error.rate_limitedOne": "Zu viele Anfragen. Bitte in einer Sekunde erneut versuchen.",
   "error.account_disabled": "Dieses Konto ist gesperrt.",
   "error.invitation_required": "Eine Registrierung ist nur mit einer Einladung möglich.",
   "error.invitation_invalid": "Die Einladung ist ungültig oder bereits verwendet.",
@@ -440,7 +440,7 @@ export const de: Record<TextKey, string> = {
   "error.body_too_large": "Die Anfrage ist zu groß und wurde nicht angenommen.",
   "error.unknown": "Es ist ein Fehler aufgetreten. Bitte versuche es erneut.",
   "error.reset_invalid": "Dieser Link ist ungültig, abgelaufen oder wurde bereits verwendet.",
-  "error.demo_unavailable": "Hier gibt es keine Demo.",
+  "error.demo_unavailable": "Diese Installation bietet gerade keine Demo an.",
   "error.signed_in": "Du bist angemeldet: Melde dich zuerst ab, um die Demo als Gast auszuprobieren.",
   "error.guest_not_allowed": "Gäste der Demo können das nicht.",
   "error.no_seed": "Speichere zuerst den Stand der Demo: Das Zurücksetzen geht auf ihn zurück.",
@@ -460,6 +460,8 @@ export const de: Record<TextKey, string> = {
   "demo.admin.hoursOne": "1 Stunde",
   "demo.admin.none": "Kein Arbeitsbereich ist als Demo eingerichtet. Besucher sehen keinen Einstieg.",
   "demo.admin.set": "Als Demo einrichten",
+  "demo.admin.setConfirm":
+    "{workspace} wird für alle ohne Konto offen, als Gäste, die dort lesen und zeichnen dürfen. Lege dort nichts ab, was nicht öffentlich sein soll.",
   "demo.admin.change": "Änderungen speichern",
   "demo.admin.saved": "Die Demo ist eingerichtet.",
   "demo.admin.seed": "Gespeicherter Stand",
@@ -471,6 +473,8 @@ export const de: Record<TextKey, string> = {
   "demo.admin.saveSeed": "Aktuellen Stand speichern",
   "demo.admin.seedSaved": "Der aktuelle Stand ist gespeichert: Die Demo geht auf ihn zurück.",
   "demo.admin.reset": "Jetzt zurücksetzen",
+  "demo.admin.resetConfirm":
+    "{workspace} geht jetzt auf den gespeicherten Stand zurück. Alles, was Gäste seit dem letzten Zurücksetzen geändert haben, geht verloren; angemeldete Gäste bleiben angemeldet.",
   "demo.admin.resetDone": "Die Demo ist wieder auf dem gespeicherten Stand.",
   "demo.admin.end": "Demo beenden",
   "demo.admin.endConfirm":

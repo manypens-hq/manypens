@@ -24,6 +24,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,12 +36,14 @@ from pycrdt import (
     create_sync_message,
     handle_sync_message,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
 from manypens.core import security
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
-from manypens.core.models import Account, Membership, Workspace
+from manypens.core.models import Account, Membership, Workspace, utcnow
+from manypens.draw import suggestions
 from manypens.draw.models import Suggestion
 from manypens.draw.realtime import SUGGESTIONS_CHANGED
 from manypens.main import create_app
@@ -456,6 +459,59 @@ def test_agents_list_and_withdraw_only_their_own_suggestions(site: Site) -> None
         first["suggestion"]["id"]
     ]
     assert elements(site, board) == {}
+
+
+def test_open_suggestions_are_limited_per_board_and_per_key(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(suggestions, "OPEN_PER_BOARD", 2)
+    monkeypatch.setattr(suggestions, "OPEN_PER_KEY", 3)
+    board, second, third = board_of(site), board_of(site, "Second"), board_of(site, "Third")
+    workspace_mode(site, True)
+    key, tom = agent_key(site)
+    other_key, _ = site.key("editor", name="Plain key")
+
+    def suggest(on: str, by: str = key, token: str | None = tom) -> dict:
+        args = {"board_id": on, "elements": [BOX], **({"agent_token": token} if token else {})}
+        return site.call(by, "draw_create_elements", args)
+
+    made = [suggest(board), suggest(board)]
+    assert not any(r.get("isError") for r in made)
+    refused = suggest(board)
+    assert refused.get("isError") and "The board has 2 open suggestions" in text_of(refused)
+    # Another key is held back on the full board too, not elsewhere
+    assert "The board has 2 open suggestions" in text_of(suggest(board, other_key, None))
+    assert not suggest(second, other_key, None).get("isError")
+    # The key has 3 open suggestions now in all: no further one on any board
+    assert not suggest(second).get("isError")
+    refused = suggest(third)
+    assert "This access key has 3 open suggestions" in text_of(refused)
+    assert len(open_suggestions(site, board)["suggestions"]) == 2
+    # Deciding one makes room again
+    first = made[0]["structuredContent"]["suggestion"]["id"]
+    assert decide(site, board, first, "reject").status_code == 200
+    assert not suggest(third).get("isError")
+
+
+def test_decided_suggestions_go_after_a_while_open_ones_stay(site: Site) -> None:
+    board = board_of(site)
+    workspace_mode(site, True)
+    key, tom = agent_key(site)
+    ids = [
+        site.ok(
+            key, "draw_create_elements", {"board_id": board, "elements": [BOX], "agent_token": tom}
+        )["suggestion"]["id"]
+        for _ in range(3)
+    ]
+    assert decide(site, board, ids[0], "reject").status_code == 200
+    site.ok(key, "draw_withdraw_suggestion", {"suggestion_id": ids[1], "agent_token": tom})
+    sessionmaker = site.app.state.sessionmaker
+    assert suggestions.remove_decided(sessionmaker) == 0
+    later = utcnow() + suggestions.DECIDED_KEPT + timedelta(minutes=1)
+    assert suggestions.remove_decided(sessionmaker, later) == 2
+    with sessionmaker() as db:
+        left = db.scalars(select(Suggestion.id)).all()
+    assert [str(i) for i in left] == [ids[2]]
 
 
 # --- Deciding -----------------------------------------------------------------------------------------------------

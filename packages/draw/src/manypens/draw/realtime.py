@@ -983,6 +983,7 @@ def _role_for(ws: WebSocket, board_id: uuid.UUID) -> Role | int:
             try:
                 board, role = boards.check_board(db, sess.account_id, board_id, Action.VIEW)
                 ws.state.account_id = sess.account_id
+                ws.state.session_hash = sess.token_hash
                 ws.state.workspace_id = board.workspace_id
                 account = db.get(Account, sess.account_id)
                 ws.state.identity = presence.Identity(id=str(account.id), name=account.name)
@@ -1186,11 +1187,13 @@ async def board_channel(ws: WebSocket, board_id: uuid.UUID) -> None:
     heartbeat: asyncio.Task | None = None
     expiry: asyncio.Task | None = None
     try:
-        # The session ended (account disabled, new password set) between its check in _role_for and
-        # joining: such a connection is not reached by end_sessions, because it was not in the room
-        # yet; later ends do reach it.
+        # The session ended (account disabled, new password set, signed out) between its check in
+        # _role_for and joining: such a connection is not reached by end_sessions or end_session,
+        # because it was not in the room yet; later ends do reach it.
         account_id = getattr(ws.state, "account_id", None)
-        if account_id is not None and hub.session_ended_since(account_id, ws.state.checked_at):
+        if account_id is not None and hub.session_ended_since(
+            account_id, ws.state.checked_at, getattr(ws.state, "session_hash", None)
+        ):
             ws.state.can_edit = False
             await ws.close(code=CLOSE_SESSION_ENDED)
             return

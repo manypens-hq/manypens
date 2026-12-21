@@ -14,6 +14,7 @@ tools (Registry.mcp_server).
 
 from __future__ import annotations
 
+import functools
 import uuid
 from typing import Annotated, Any
 
@@ -25,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import agents, events
 from .mcp_server import Denied, Tools, tool_result
-from .models import ACTOR_AGENT, CORE_TOOL, Agent, AgentKey, ApiKey
+from .models import ACTOR_AGENT, CORE_TOOL, Agent, AgentKey, ApiKey, Workspace
 from .permissions import Action, Role
 
 PREFIX = "agent"
@@ -65,7 +66,8 @@ CREATE_DESCRIPTION = (
 )
 UPDATE_DESCRIPTION = (
     "Change an agent (agent: its handle): name, color, role, instructions (a new version), or "
-    "disabled (true disables it and ends its sessions, false enables it again). Only for a session "
+    "disabled (true disables it and ends its sessions; only a person enables a disabled agent "
+    "again, in the web interface). Only for a session "
     "as an agent that may manage agents, and only for an agent it created itself, or one a person "
     "created and allowed to be changed over MCP; never itself, never an agent that may manage "
     "agents, never one with a role above the role this session works with, and no role above it. "
@@ -210,11 +212,32 @@ class AgentTools(Tools):
             manager = self._manager(key)
             author = agents.Author(ACTOR_AGENT, manager["id"], manager["name"])
 
+            # Asked in the thread pool, before the writing transaction: a policy may take its time
+            limit = await run_in_threadpool(
+                functools.partial(
+                    self.app.state.quotas.limit,
+                    agents.AGENTS_BY_AGENTS_QUOTA,
+                    agents.AGENTS_BY_AGENTS,
+                    workspace_id=key["workspace_id"],
+                )
+            )
+
             def store() -> tuple[Agent, dict]:
                 with self.sessionmaker() as db:
                     try:
                         agents.checked_role(role, Role(key["role"]))
                         self.storing()
+                        # The workspace is locked, so that two creations at the same time do not
+                        # both find room for one more
+                        db.get(Workspace, key["workspace_id"], with_for_update=True)
+                        if agents.created_by_agents(db, key["workspace_id"]) >= limit.value:
+                            raise Denied(
+                                "denied",
+                                limit.message
+                                or f"The workspace has {limit.value} agents that agents created, "
+                                "as many as it may have; a person creates further agents in the "
+                                "web interface. Nothing changed.",
+                            )
                         agent = agents.create(
                             db,
                             key["workspace_id"],
@@ -271,6 +294,13 @@ class AgentTools(Tools):
                         raise Denied("not_found", f"Agent {handle} not found")
                     if (why := agents.refusal(me, Role(key["role"]), agent)) is not None:
                         raise Denied("denied", f"{why} Nothing changed.")
+                    if changes.get("disabled") is False and agent.disabled_at is not None:
+                        # A person may have disabled it to stop it: an agent cannot undo that
+                        raise Denied(
+                            "denied",
+                            f"The agent {agent.handle} is disabled; only a person enables it "
+                            "again, in the web interface. Nothing changed.",
+                        )
                     try:
                         self.storing()
                         changed = agents.change(

@@ -117,12 +117,9 @@ export function resolveRoute(session: SessionState, path: string, tools: ToolMan
   // The reset link from the mail also works while somebody is signed in in this browser.
   if (path === "/reset") return { page: password ? "reset" : "provider" };
   const at = toolAt(tools, path);
-  // The entry of visitors into the demo workspace: only while one is set up, and only without an account (a guest who
-  // is in already goes to the start page)
-  if (path === DEMO_PATH) {
-    if (session.account) return { page: "home", redirect: "/" };
-    if (session.demo) return { page: "demo" };
-  }
+  // The entry of visitors into the demo workspace, only without an account (a guest who is in already goes to the start
+  // page). Without a demo it says so (DemoEntryPage) instead of leading to the sign-in page without a word.
+  if (path === DEMO_PATH) return session.account ? { page: "home", redirect: "/" } : { page: "demo" };
   if (!session.account) {
     // Pages of a tool that are open without an account (a read link)
     if (at && at.tool.public.includes(at.sub)) return { page: "tool", tool: at.tool, path: at.sub };
@@ -300,6 +297,33 @@ export function takeSignInReturn(now: number = Date.now(), store: Storage | null
   return signInReturn(path);
 }
 
+// A guest of the demo in this tab. When the session of the guest ends (the demo ended, or the guest was removed), the
+// tab goes to the entry of the demo instead of the sign-in page: the entry says that there is no demo any more, or lets
+// the visitor in again.
+
+const DEMO_GUEST_KEY = "manypens.demoGuest";
+
+/** Keep whether the account of this tab is a guest of the demo. */
+export function rememberDemoGuest(guest: boolean, store: Storage | null = tabStorage()): void {
+  try {
+    if (guest) store?.setItem(DEMO_GUEST_KEY, "1");
+    else store?.removeItem(DEMO_GUEST_KEY);
+  } catch {
+    // storage refused: the end of the session then leads to the sign-in page
+  }
+}
+
+/** Whether the account of this tab was a guest of the demo, once: it is forgotten here. */
+export function takeDemoGuest(store: Storage | null = tabStorage()): boolean {
+  try {
+    const guest = store?.getItem(DEMO_GUEST_KEY) === "1";
+    store?.removeItem(DEMO_GUEST_KEY);
+    return guest;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether a page that loads with a session follows the way back kept from the end of a session (takeSessionReturn).
  * It does on the page a sign-in through another authentication than the password arrives on: the start page, or the
  * start page of the first tool, where the start page leads (resolveRoute). It also does on the sign-in page: the
@@ -370,6 +394,8 @@ export function App() {
     // No content without a session: on an error show its message instead of loading forever.
     loadShell()
       .then((loaded) => {
+        // A guest whose session ended while the tab was closed or reloading comes to the entry of the demo
+        if (!loaded.session.account && takeDemoGuest()) nav(DEMO_PATH, true);
         setTools(loaded.tools);
         setSession(loaded.session);
       })
@@ -381,9 +407,11 @@ export function App() {
   const sessionAccount = useRef<string | null>(null);
   const signingOut = useRef(false);
   const accountId = session?.account?.id;
+  const guest = session?.account?.isGuest;
   useEffect(() => {
     sessionAccount.current = accountId ?? null;
-  }, [accountId]);
+    if (accountId) rememberDemoGuest(!!guest);
+  }, [accountId, guest]);
 
   // Session ended (account disabled, session expired): go to the login page, with fresh state from the server
   useEffect(() => {
@@ -393,7 +421,7 @@ export function App() {
       // that (oauth.tsx, rememberSessionReturn)
       rememberConsent(window.location.pathname);
       if (!signingOut.current) rememberSessionReturn(window.location.pathname, sessionAccount.current);
-      window.location.assign("/login");
+      window.location.assign(!signingOut.current && takeDemoGuest() ? DEMO_PATH : "/login");
     });
   }, []);
 
@@ -526,6 +554,7 @@ export function App() {
       forgetSessionReturn();
       forgetSignInReturn();
       forgetWorkspace();
+      rememberDemoGuest(false);
       setWorkspaceState(null);
       sessionAccount.current = null;
       returnTo.current = null;

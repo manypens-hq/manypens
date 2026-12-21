@@ -220,7 +220,7 @@ itself and the interval of its reset are chosen in the administration area.
 | `guest_session_hours` | `MP_GUEST_SESSION_HOURS` | `24` | How long the session of a guest of the demo lasts, in hours (1 to 720). When it ends, the guest is removed by the next cleanup. |
 | `guest_entry_limit` | `MP_GUEST_ENTRY_LIMIT` | `10` | New guests per client address within the window. Counted like the limits per client address above. |
 | `guest_entry_window_seconds` | `MP_GUEST_ENTRY_WINDOW_SECONDS` | `3600` | Its window (1 hour). |
-| `guest_api_rate_limit` | `MP_GUEST_API_RATE_LIMIT` | `60` | Requests of the web interface per guest within the window of `api_rate_limit`. |
+| `guest_api_rate_limit` | `MP_GUEST_API_RATE_LIMIT` | `300` | Requests of the web interface per guest within the window of `api_rate_limit`. |
 
 ## OAuth
 

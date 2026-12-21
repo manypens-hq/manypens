@@ -18,6 +18,11 @@ affected, and with the mode off every change applies directly, as without it.
   only be rejected. The editor of the person who accepted keeps a step in its undo history that
   writes the earlier states back.
 - Reject drops it, withdraw (the agent) as well; neither changes the board.
+- Limits: a board has at most OPEN_PER_BOARD open suggestions, an access key at most OPEN_PER_KEY
+  in its workspace (the quotas draw.open_suggestions_per_board and draw.open_suggestions_per_key);
+  a change beyond them is refused and stores nothing. A suggestion that was decided or withdrawn
+  is deleted DECIDED_KEPT after that (`remove_decided`, with the removal of unused images,
+  manypens.draw.unused); the action log keeps every decision.
 - Every decision is in the action log of the workspace with the account as its actor and the agent
   of the suggestion (`log_decision`), and is reported as an event (draw.suggestion.*). Members in
   the board hear of every change of its suggestions over the realtime channel
@@ -27,13 +32,15 @@ affected, and with the mode off every change applies directly, as without it.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Annotated, Any
 
 from anyio import from_thread
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pycrdt import Doc, Map
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
@@ -43,6 +50,7 @@ from manypens.core.agents import Agent
 from manypens.core.auth import Db, error, require_account, require_csrf
 from manypens.core.models import ACTOR_ACCOUNT, Account, AgentAction, ApiKey, utcnow
 from manypens.core.permissions import Action, Forbidden, NotFound, check_workspace
+from manypens.core.quotas import Limit
 
 from . import tabs
 from .boards import board_for
@@ -58,6 +66,17 @@ REJECTED = "rejected"
 WITHDRAWN = "withdrawn"
 STATUSES = (OPEN, ACCEPTED, REJECTED, WITHDRAWN)
 NOTE_MAX = 200
+# Open suggestions at most, per board and per access key in its workspace: each one may hold a
+# change of a whole board, so that without a limit one key could fill the database. The built-in
+# values of the quotas OPEN_PER_BOARD_QUOTA and OPEN_PER_KEY_QUOTA.
+OPEN_PER_BOARD_QUOTA = "draw.open_suggestions_per_board"
+OPEN_PER_BOARD = 50
+OPEN_PER_KEY_QUOTA = "draw.open_suggestions_per_key"
+OPEN_PER_KEY = 200
+# How long a decided or withdrawn suggestion is kept after its decision
+DECIDED_KEPT = timedelta(days=30)
+# Rows per transaction of the removal
+REMOVE_BATCH = 500
 # The action log names a decision of a person with these actions (tool draw, actor the account)
 ACTION_ACCEPTED = "suggestion_accepted"
 ACTION_REJECTED = "suggestion_rejected"
@@ -218,6 +237,28 @@ def counts(changes: list[dict]) -> dict[str, int]:
     return out
 
 
+class TooMany(Exception):
+    """The board or the key has as many open suggestions as its limit allows."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def limits_of(app: Any, key: dict) -> tuple[Limit, Limit]:
+    """The limits of open suggestions for the workspace of the key: per board, per key. In the
+    thread pool, before the writing transaction: a policy may take its time."""
+    quotas = app.state.quotas
+    return (
+        quotas.limit(OPEN_PER_BOARD_QUOTA, OPEN_PER_BOARD, workspace_id=key["workspace_id"]),
+        quotas.limit(OPEN_PER_KEY_QUOTA, OPEN_PER_KEY, workspace_id=key["workspace_id"]),
+    )
+
+
+def _open_count(db: DbSession, *where: Any) -> int:
+    return db.scalar(select(func.count()).select_from(Suggestion).where(*where)) or 0
+
+
 def store(
     db: DbSession,
     key: dict,
@@ -225,8 +266,40 @@ def store(
     tool: str,
     note: str | None,
     changes: list[dict],
+    limits: tuple[Limit, Limit] | None = None,
 ) -> Suggestion:
-    """Store a new open suggestion of the key (and the agent it acts as); the caller commits."""
+    """Store a new open suggestion of the key (and the agent it acts as); the caller commits. With
+    `limits` (limits_of), TooMany if the board or the key has as many open suggestions as they
+    allow. The board is locked for the count, so that two suggestions to the same board at the same
+    time do not both find room for one more; suggestions of one key to different boards at the same
+    time may pass the limit of the key by as many, which keeps it a bound all the same."""
+    if limits is not None:
+        per_board, per_key = limits
+        db.get(Board, board_id, with_for_update=True)
+        if _open_count(db, Suggestion.board_id == board_id, Suggestion.status == OPEN) >= (
+            per_board.value
+        ):
+            raise TooMany(
+                per_board.message
+                or f"The board has {per_board.value} open suggestions, as many as it may have: "
+                "a person accepts or rejects some of them, or the agent withdraws its own, before "
+                "it takes a further one. Nothing changed."
+            )
+        if (
+            _open_count(
+                db,
+                Suggestion.workspace_id == key["workspace_id"],
+                Suggestion.key_id == key["id"],
+                Suggestion.status == OPEN,
+            )
+            >= per_key.value
+        ):
+            raise TooMany(
+                per_key.message
+                or f"This access key has {per_key.value} open suggestions, as many as it may have: "
+                "people decide some of them, or the agent withdraws its own, before it makes a "
+                "further one. Nothing changed."
+            )
     agent = key.get("agent")
     row = Suggestion(
         board_id=board_id,
@@ -244,6 +317,26 @@ def store(
     db.add(row)
     db.flush()
     return row
+
+
+def remove_decided(sessionmaker: Callable[[], DbSession], now: datetime | None = None) -> int:
+    """Delete the suggestions that were decided or withdrawn DECIDED_KEPT ago or earlier, in
+    transactions of at most REMOVE_BATCH rows; their number. Runs in a thread."""
+    before = (now or utcnow()) - DECIDED_KEPT
+    query = select(Suggestion.id).where(
+        Suggestion.status != OPEN,
+        Suggestion.decided_at.is_not(None),
+        Suggestion.decided_at <= before,
+    )
+    removed = 0
+    while True:
+        with sessionmaker() as db, db.begin():
+            batch = db.scalars(query.limit(REMOVE_BATCH)).all()
+            if batch:
+                db.execute(delete(Suggestion).where(Suggestion.id.in_(batch)))
+        removed += len(batch)
+        if len(batch) < REMOVE_BATCH:
+            return removed
 
 
 def author(row: Suggestion) -> str:
@@ -328,6 +421,14 @@ def _member(db: DbSession, me: Account, workspace_id: uuid.UUID, action: Action)
         raise error(403, "forbidden") from None
 
 
+def _not_a_guest(me: Account) -> None:
+    """Guests of the demo workspace edit the content but neither see the suggestions of agents (they
+    name access keys and agents) nor switch the mode or decide them: 403, as the editor does not
+    offer them either."""
+    if me.guest:
+        raise error(403, "forbidden")
+
+
 class WorkspaceModeIn(BaseModel):
     enabled: bool
 
@@ -384,8 +485,9 @@ class BoardModeIn(BaseModel):
 @router.get("/boards/{board_id}/suggestions")
 def list_suggestions(board_id: uuid.UUID, db: Db, me: Me) -> dict:
     """The open suggestions of the board, oldest first, with their changes, and the mode of the
-    board; every member reads them."""
+    board; every member reads them, a guest does not."""
     board, _ = board_for(db, me, board_id, Action.VIEW)
+    _not_a_guest(me)
     rows = db.scalars(
         select(Suggestion)
         .where(Suggestion.board_id == board.id, Suggestion.status == OPEN)
@@ -398,8 +500,10 @@ def list_suggestions(board_id: uuid.UUID, db: Db, me: Me) -> dict:
 def set_board_mode(
     request: Request, board_id: uuid.UUID, body: BoardModeIn, db: Db, me: Me
 ) -> dict:
-    """Editors switch the suggestion mode of the board: on, off, or as the workspace (null)."""
+    """Editors switch the suggestion mode of the board: on, off, or as the workspace (null); a guest
+    does not."""
     board, _ = board_for(db, me, board_id, Action.EDIT_CONTENT)
+    _not_a_guest(me)
     values = {"suggestions": body.enabled, "updated_by": me.id, "updated_at": utcnow()}
     found = db.get(BoardSettings, board.id)
     if found is None:
@@ -433,13 +537,15 @@ async def _decide(
 ) -> dict:
     """Accept or reject an open suggestion of the board (who may edit the board). Accepting applies
     it in one change of the board, refused with 409 stale (and the IDs of the elements) if the board
-    changed since; rejecting drops it. A suggestion that is no longer open: 409 not_open."""
+    changed since; rejecting drops it. A suggestion that is no longer open: 409 not_open. A guest
+    decides none (403)."""
     app = request.app
     account_id, account_name = me.id, me.name
 
     def load() -> tuple[str, list[dict]]:
         with app.state.sessionmaker() as db:
             board, _ = board_for(db, me, board_id, Action.EDIT_CONTENT)
+            _not_a_guest(me)
             row = db.get(Suggestion, suggestion_id)
             if row is None or row.board_id != board.id:
                 raise error(404, "not_found")

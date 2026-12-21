@@ -36,6 +36,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session as DbSession
 
+from manypens.core import agents as core_agents
 from manypens.core import events, presence, security
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
@@ -624,6 +625,44 @@ def test_a_disabled_agent_over_mcp_leaves_its_sessions(site: Site, managed: dict
     assert "core.agent.disabled" in [e.action for e in admin_log(site)]
 
 
+def test_agents_create_at_most_as_many_agents_as_the_quota_allows(
+    site: Site, managed: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, as_boss = managed["key"], managed["as_boss"]
+    monkeypatch.setattr(core_agents, "AGENTS_BY_AGENTS", 2)
+    for handle in ("one", "two"):
+        site.ok(key, "agent_create", {"handle": handle, "name": handle, "agent_token": as_boss})
+    # A disabled one still counts: agents are never deleted
+    assert site.change(created_id(site, "one"), disabled=True).status_code == 200
+    message = site.refused(
+        key, "agent_create", {"handle": "three", "name": "Three", "agent_token": as_boss}
+    )
+    assert "as many as it may have" in message
+    assert "three" not in [a["handle"] for a in site.ok(key, "agent_list")["agents"]]
+    # People are not held back by it
+    site.agent("four")
+
+
+def test_only_a_person_enables_a_disabled_agent_again(site: Site, managed: dict) -> None:
+    key, as_boss = managed["key"], managed["as_boss"]
+    site.ok(key, "agent_create", {"handle": "max", "name": "Max", "agent_token": as_boss})
+    max_id = created_id(site, "max")
+    # The owner stops the agent; the agent that created it cannot start it again
+    assert site.change(max_id, disabled=True).status_code == 200
+    assert "only a person enables it again" in site.refused(
+        key, "agent_update", {"agent": "max", "disabled": False, "agent_token": as_boss}
+    )
+    assert "may not act as the agent max" in site.refused(key, "agent_start", {"agent": "max"})
+    # Nor one it disabled itself; a person does
+    assert site.change(max_id, disabled=False).status_code == 200
+    site.ok(key, "agent_update", {"agent": "max", "disabled": True, "agent_token": as_boss})
+    site.refused(key, "agent_update", {"agent": "max", "disabled": False, "agent_token": as_boss})
+    assert site.change(max_id, disabled=False).status_code == 200
+    site.start(key, "max")
+    # Enabled already: false changes nothing and is no error
+    site.ok(key, "agent_update", {"agent": "max", "disabled": False, "agent_token": as_boss})
+
+
 # --- The API --------------------------------------------------------------------------------------
 
 
@@ -805,3 +844,21 @@ def test_a_board_shows_the_agent_with_its_connection_and_its_color(site: Site) -
     (state,) = [e.state for e in board_presence.p.entries.values()]
     assert json.loads(state)["user"]["color"] == "#0c8599"
     assert json.loads(state)["user"]["via"] == "Desktop"
+
+
+def test_a_value_in_the_place_of_an_id_stays_out_of_the_action_log(site: Site) -> None:
+    key, _ = site.key()
+    secret = "mpa_this-looks-like-a-token-given-in-the-wrong-field"
+    calls = {
+        "draw_read_board": {"board_id": secret},
+        "draw_withdraw_suggestion": {"suggestion_id": secret},
+        "draw_revoke_read_link": {"board_id": secret, "link_id": secret},
+    }
+    for tool, arguments in calls.items():
+        assert "(not an ID) not found" in site.refused(key, tool, arguments)
+    stored = site.stored_text()
+    assert secret not in stored
+    assert all(secret not in (entry.message or "") for entry in site.log())
+    # An ID is still named
+    board = str(uuid.uuid4())
+    assert f"Board {board} not found" in site.refused(key, "draw_read_board", {"board_id": board})

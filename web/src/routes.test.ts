@@ -39,10 +39,10 @@ describe("resolveRoute", () => {
   it("opens the administration area for signed-in accounts", () => {
     expect(resolveRoute(s(false, admin), "/admin", TOOLS).page).toBe("admin");
   });
-  it("opens the entry of the demo only while a demo is set up, and only without an account", () => {
+  it("opens the entry of the demo only without an account, also without a demo, which the entry then says", () => {
     const demo = { ...s(false), demo: true };
     expect(resolveRoute(demo, "/demo", TOOLS)).toEqual({ page: "demo" });
-    expect(resolveRoute(s(false), "/demo", TOOLS)).toEqual({ page: "login", redirect: "/login" });
+    expect(resolveRoute(s(false), "/demo", TOOLS)).toEqual({ page: "demo" });
     expect(resolveRoute({ ...s(false, admin), demo: true }, "/demo", TOOLS)).toEqual({ page: "home", redirect: "/" });
   });
   it("keeps a guest of the demo out of the pages of an account", () => {

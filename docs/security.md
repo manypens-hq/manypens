@@ -39,7 +39,8 @@ a hardening guide for servers. To report a vulnerability, see
   is yours to decide. Without a mail server the log contains invitation and
   reset links
   ([Operations](operations.md#mail-and-links-without-a-mail-server)). The
-  access log contains the addresses of clients.
+  access log contains the addresses of clients; it shows the words of a
+  search (`q=`) as `***`.
 - **Backups**, and keeping them as protected as the data: a copy of the
   data directory or a dump of the database holds the same hashes, boards, and
   secret, and ManyPens does not set the mode of files you create
@@ -110,7 +111,9 @@ whatever the account (30 per minute each by default;
 - Keys are revoked automatically when the account that created them is
   disabled, is removed from the workspace, or loses the owner role there.
 - Every tool call is recorded in the action log of the workspace with the
-  key, the tool, the target, and the result; refused calls too.
+  key, the tool, the target, and the result; refused calls too. The message
+  of a refusal names an ID the call gave only if it has the form of an ID,
+  so a token given in the wrong field does not end up in the log.
 - **Invalid keys.** Requests to `/mcp` without a valid key are counted per
   client address (an IPv4 address, or the /64 network of an IPv6 address).
   After 10 such requests within 10 minutes (`invalid_key_max`,
@@ -177,16 +180,32 @@ whatever the account (30 per minute each by default;
   agent another agent created, and never gives a role above its own; only
   owners decide which agents may manage agents and which keys act as which
   agents.
+- An agent may disable an agent it manages, but never enables a disabled
+  agent again: only a person does, so an agent an owner stopped stays
+  stopped.
+- Agents create at most 50 agents in a workspace (the quota
+  `core.agents_by_agents`; disabled ones count, as agents are never
+  deleted). People are not limited by it.
 
 ### Suggestions of agents
 
-- With the suggestion mode on, a change of an agent over MCP is stored as a
-  suggestion instead of being applied; it is checked as a direct change
-  would be (role, limits, the format), and nothing of it reaches the board
-  until a person accepts it.
+- With the suggestion mode on, a change of an agent to the elements of a
+  board (`draw_create_elements`, `draw_update_elements`,
+  `draw_delete_elements`, and `draw_create_mermaid` into an existing board)
+  is stored as a suggestion instead of being applied; it is checked as a
+  direct change would be (role, limits, the format), and nothing of it
+  reaches the board until a person accepts it. Creating, copying, renaming,
+  and moving boards, creating and renaming tabs, and uploading images apply
+  at once also with the mode on ([MCP](mcp.md#suggestion-mode)).
 - Only owners switch the mode for a workspace, and only editors and owners
   for a board, accept, and reject. Viewers see the suggestions of the boards
-  they can read; guests of read links do not.
+  they can read; guests of read links and of the demo workspace do not, and
+  the server refuses the suggestions to a guest of the demo (403).
+- A board has at most 50 open suggestions, and an access key at most 200 in
+  its workspace (the quotas `draw.open_suggestions_per_board` and
+  `draw.open_suggestions_per_key`); a further change is refused until people
+  decide some or the agent withdraws its own. A decided or withdrawn
+  suggestion is deleted 30 days later; the action log keeps the decision.
 - An agent lists and withdraws only its own suggestions (those of the key
   when it acts as no agent).
 - Accepting checks that every element still looks as the suggestion found
@@ -332,22 +351,29 @@ instance, so put nothing there that is not meant to be public.
   `MP_GUEST_SESSION_HOURS` (24 hours by default). A guest cannot sign in with a
   password, ask for a reset link, or be added to any workspace; signing out
   deletes it, and the hourly cleanup deletes guests whose session has ended.
+  Either way the boards it still has open stop taking its changes at once.
 - A guest has the role `guest` in the demo workspace and in no other. It may
   view the content and edit it: draw, create, rename, copy, and move boards,
   create and rename folders, and read Projects. It may not delete boards or
-  folders, see the agents, create read links, invite people, see or change
-  members, create access keys, agents, or OAuth connections, change the
+  folders, see the agents or the suggestions of agents, switch the suggestion
+  mode, create read links, invite people, see or change members, create
+  access keys, agents, or OAuth connections, change the
   settings of the workspace or its own account, or reach the administration
   area; every such request is refused by the server (403, or 404 for what lies
   outside the demo), not only hidden in the interface. With no access key and
   no way to approve an app, a guest cannot reach MCP at all.
 - Guests are not listed as members, in the administration area, or anywhere in
-  other workspaces; the member list of the demo is empty for them.
+  other workspaces; the member list of the demo is empty for them. The runs
+  of agents in Projects show them without the agent, the access key, and the
+  address of the session.
 - An image a guest uploads and a board file a guest imports are at most 1 MB.
+  The imports of guests have a slot of their own, so a guest's import never
+  holds up the imports of the members of the instance.
 - New guests per client address are limited (`MP_GUEST_ENTRY_LIMIT` in
   `MP_GUEST_ENTRY_WINDOW_SECONDS`), and so are the requests of each guest
-  (`MP_GUEST_API_RATE_LIMIT` in `MP_API_RATE_WINDOW_SECONDS`), below those of
-  people.
+  (`MP_GUEST_API_RATE_LIMIT` in `MP_API_RATE_WINDOW_SECONDS`, 300 a minute by
+  default, as for people: one page of the web interface asks for up to a
+  dozen things).
 - The reset puts the saved state back at its interval, so what guests leave
   behind lasts at most until then. It touches the demo workspace only.
 

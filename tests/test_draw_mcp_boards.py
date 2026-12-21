@@ -922,9 +922,10 @@ def test_a_call_with_wrong_arguments_is_logged_with_the_message_alone(team: Team
 
 
 def test_a_nul_in_a_call_is_recorded_without_it(team: Team) -> None:
-    """A NUL in the name of an unknown MCP tool or in an argument that a message quotes: the call
-    is answered and recorded, with U+FFFD for the NUL (PostgreSQL stores no NUL in text; the call
-    failed with an error that showed the SQL statement to the agent)."""
+    """A NUL in the name of an unknown MCP tool, or in an argument in the place of an ID: the call
+    is answered and recorded, with U+FFFD for the NUL in the name (PostgreSQL stores no NUL in
+    text; the call failed with an error that showed the SQL statement to the agent); a message
+    names no value that is not an ID."""
     body = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -943,7 +944,7 @@ def test_a_nul_in_a_call_is_recorded_without_it(team: Team) -> None:
     read = team.editor.call("draw_read_board", {"board_id": "abc\x00"})
     refused(read, "not found")
     logged = entry(team, "draw_read_board")
-    assert (logged["result"], logged["message"]) == ("not_found", "Board abc\ufffd not found")
+    assert (logged["result"], logged["message"]) == ("not_found", "Board (not an ID) not found")
 
 
 def test_a_viewer_key_and_a_revoked_key_create_no_board(team: Team) -> None:

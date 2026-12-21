@@ -146,5 +146,5 @@ def test_the_shell_shows_the_message_of_the_policy_when_it_cannot_load(page: Pag
 def test_without_a_message_the_shell_tells_how_long_to_wait(page: Page, few_requests_built_in: Instance):
     use_up_the_requests(page, few_requests_built_in)
     page.goto(f"{few_requests_built_in.url}/draw")
-    waiting = re.compile(r"Too many attempts\. Please try again in [0-9]+ seconds\.")
+    waiting = re.compile(r"Too many requests\. Please try again in [0-9]+ seconds\.")
     expect(page.get_by_test_id("load-error")).to_have_text(waiting)

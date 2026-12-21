@@ -254,6 +254,12 @@ class Events(Protocol):
         connections."""
         ...
 
+    async def end_session(self, account_id: uuid.UUID, session_hash: str) -> int:
+        """One session of the account ended (signed out; `session_hash` is the SHA-256 of its
+        token, as in the sessions table): close the connections opened with it, return how many.
+        Optional: the platform skips a receiver without it."""
+        ...
+
     def agent_gone(self, key_id: str, agent_id: str | None) -> None:
         """The access key no longer acts as the agent `agent_id` (its session ended: the agent was
         disabled, or the key may no longer act as it), or, with None, as any agent and on its own
@@ -832,6 +838,19 @@ class Registry:
 
     async def end_sessions(self, account_id: uuid.UUID) -> int:
         return await self._tell("end_sessions", account_id)
+
+    async def end_session(self, account_id: uuid.UUID, session_hash: str) -> int:
+        closed, failures = 0, []
+        for name, events in self._events():
+            method = getattr(events, "end_session", None)
+            if method is None:  # a receiver of an earlier version: it does not know the event
+                continue
+            try:
+                closed += await method(account_id, session_hash)
+            except Exception as exc:
+                failures.append((name, exc))
+        _raise_first("end_session", failures)
+        return closed
 
     async def disconnect_account(self, account_id: uuid.UUID) -> int:
         return await self._tell("disconnect_account", account_id)
