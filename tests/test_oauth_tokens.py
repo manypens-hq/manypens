@@ -428,7 +428,7 @@ def test_an_access_token_acts_with_the_role_of_its_connection_and_is_recorded_by
     assert r.json()["result"]["isError"] is True
     # The refusal names the connection, without calling it a key
     assert r.json()["result"]["content"][0]["text"] == (
-        '"Reader" has the viewer role and cannot make changes'
+        '"Reader" has the viewer role and cannot make changes. Nothing changed.'
     )
     r = site.mcp(editor["access_token"], "draw_create_board", create)
     assert r.status_code == 200

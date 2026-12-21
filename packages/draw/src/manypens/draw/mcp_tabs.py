@@ -43,15 +43,27 @@ MESSAGES = {
 PLACES = {"not_found": "$.tab_id", "invalid_name": "$.name"}
 
 
-def _tab_change(fn):
-    """A change of tabs for Hub.change: a refused change as the error of an invalid call, which
-    leaves the board unchanged."""
+class TabRefused(agent_edits.EditError):
+    """A refused change of tabs: the error of an invalid call, which leaves the board unchanged.
+    Its message starts with what was not done (`refusal`) instead of naming element data, and
+    names a place in the input only where one argument is at fault."""
+
+    def __init__(self, path: str | None, message: str, refusal: str) -> None:
+        super().__init__(path or "$", message)
+        self.refusal = refusal
+        if path is None:
+            self.args = (message,)
+
+
+def _tab_change(fn, refusal: str):
+    """A change of tabs for Hub.change: a refused change as the error of an invalid call
+    (TabRefused, starting with `refusal`), which leaves the board unchanged."""
 
     def change(doc):
         try:
             return fn(doc)
         except tabs.TabError as exc:
-            raise agent_edits.EditError(PLACES.get(exc.code, "$"), MESSAGES[exc.code]) from None
+            raise TabRefused(PLACES.get(exc.code), MESSAGES[exc.code], refusal) from None
 
     return change
 
@@ -87,7 +99,9 @@ async def create(tools: "BoardTools", ctx: Context, board_id: str, name: str) ->
         language = await run_in_threadpool(tools.language, key)
         tab = await tools.hub.change(
             board[0],
-            _tab_change(lambda doc: tabs.create(doc, name, language=language)),
+            _tab_change(
+                lambda doc: tabs.create(doc, name, language=language), "The tab is not created"
+            ),
             tools.storing,
         )
         tools.presence(key, board, None)
@@ -109,7 +123,9 @@ async def rename(
 ) -> CallToolResult:
     async def work(key, board):
         tab = await tools.hub.change(
-            board[0], _tab_change(lambda doc: tabs.rename(doc, tab_id, name)), tools.storing
+            board[0],
+            _tab_change(lambda doc: tabs.rename(doc, tab_id, name), "The tab is not renamed"),
+            tools.storing,
         )
         tools.presence(key, board, None)
         text = f'Tab {tab.id} of "{board[1]}" is now named "{tab.name}".'
@@ -130,7 +146,9 @@ async def delete(tools: "BoardTools", ctx: Context, board_id: str, tab_id: str) 
                 raise tabs.TabError("suggestion_mode", MESSAGES["suggestion_mode"])
             return tab, gone
 
-        tab, gone = await tools.hub.change(board[0], _tab_change(delete_tab), tools.storing)
+        tab, gone = await tools.hub.change(
+            board[0], _tab_change(delete_tab, "The tab is not deleted"), tools.storing
+        )
         tools.presence(key, board, None)
         text = (
             f'Tab "{tab.name}" (id {tab.id}) of "{board[1]}" deleted, with '

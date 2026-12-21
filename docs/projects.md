@@ -216,7 +216,13 @@ in it, and those of its mission once every task there is done; closing a mission
 with their runs for good. The main session closes a mission only once it has tasks and all of them
 are done (people may close any mission). Opening a mission again opens none of its tasks, and a
 task in a closed mission is opened only after its mission. A state the context has already changes
-nothing. Every change is in the action log, with the main session as its author in the history
+nothing. Closing answers no question: the answer of `projects_set_state` names the open questions
+of the context and its tasks (`openQuestions`), and those stay with the main session and do not go
+to people while the context is done; they can still be answered, though no run picks the answer
+up. In the dashboard, "Mark as done" asks first when the mission or task has open tasks, active
+runs, or open questions. A run of a closed context, or of one whose release was withdrawn, is told
+so with the reason when it calls, and `projects_start` names the reason too to an access that had
+a run there. Every change is in the action log, with the main session as its author in the history
 (and in `projects_inbox` and `projects_read`), and the pages of the mission and the task name the
 main session as the one who set the state. `projects_overview` says under `closing` whether the
 access may close. Worker runs, viewer keys, and manager accesses without "May close" are refused

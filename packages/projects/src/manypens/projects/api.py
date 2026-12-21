@@ -73,6 +73,7 @@ from .models import (
     Counter,
     Mission,
     Project,
+    Run,
     Task,
 )
 
@@ -408,7 +409,7 @@ def worker_notes(db: DbSession, value: str | None) -> str | None:
     several lines that holds no token and no key, since the start prompt of a session carries it."""
     if value is None:
         return None
-    notes = texts.block(value, WORKER_NOTES_MAX)
+    notes = texts.block(value, WORKER_NOTES_MAX, "workerNotes")
     if start_prompt.holds_secret(db, notes):
         raise error(422, "text_holds_secret")
     return notes
@@ -579,7 +580,7 @@ def create_project(
     project = Project(
         workspace_id=workspace_id,
         name=texts.line(body.name, PROJECT_NAME_MAX),
-        description=texts.block(body.description, PROJECT_DESCRIPTION_MAX),
+        description=texts.block(body.description, PROJECT_DESCRIPTION_MAX, "description"),
         created_by=me.id,
     )
     db.add(project)
@@ -624,7 +625,9 @@ def change_project(
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
     name = None if body.name is None else texts.line(body.name, PROJECT_NAME_MAX)
     description = (
-        None if body.description is None else texts.block(body.description, PROJECT_DESCRIPTION_MAX)
+        None
+        if body.description is None
+        else texts.block(body.description, PROJECT_DESCRIPTION_MAX, "description")
     )
     project = locked_project(db, project)
     changed = []
@@ -711,7 +714,7 @@ def create_task(
 ) -> dict[str, Any]:
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
     title = texts.line(body.title, TITLE_MAX)
-    description = texts.block(body.description, TASK_DESCRIPTION_MAX)
+    description = texts.block(body.description, TASK_DESCRIPTION_MAX, "description")
     project = locked_project(db, project)
     mission = _mission_of_project(db, project, body.missionId)
     refuse_closed(mission)
@@ -775,7 +778,7 @@ def change_task(
     sent = body.model_fields_set
     title = texts.line(body.title, TITLE_MAX) if body.title is not None else None
     description = (
-        texts.block(body.description, TASK_DESCRIPTION_MAX)
+        texts.block(body.description, TASK_DESCRIPTION_MAX, "description")
         if body.description is not None
         else None
     )
@@ -945,7 +948,7 @@ def create_mission(
     """A new mission of the project, with the tasks of `taskIds` moved into it."""
     project, _ = find_project(db, me, project_id, Action.EDIT_CONTENT)
     title = texts.line(body.title, TITLE_MAX)
-    goal = texts.block(body.goal, MISSION_GOAL_MAX)
+    goal = texts.block(body.goal, MISSION_GOAL_MAX, "goal")
     project = locked_project(db, project)
     tasks = _tasks_of_project(db, project, body.taskIds) if body.taskIds else []
     mission = Mission(
@@ -993,9 +996,19 @@ def get_mission(mission_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
         else {}
     )
     listed = [task_json(t, mission, people.get(t.state_by) if t.state_by else None) for t in tasks]
+    # The runs that work on each task, which closing the task ends: Mark as done names them.
+    running = db.scalars(
+        select(Run).where(Run.task_id.in_([t.id for t in tasks]), Run.ended_at.is_(None))
+    ).all()
+    live = access.live_runs(db, running)
+    active_runs: dict[uuid.UUID, int] = {}
+    for run in running:
+        if run.id in live and run.task_id is not None:
+            active_runs[run.task_id] = active_runs.get(run.task_id, 0) + 1
     for task, found in zip(tasks, listed, strict=True):
         found["status"] = task_status[task.id].json()
         found["stateByMainSession"] = planning.state_setter_json(db, task)
+        found["activeRuns"] = active_runs.get(task.id, 0)
     state_by = db.get(Account, mission.state_by) if mission.state_by else None
     return {
         **mission_json(mission, _task_counts(db, Task.mission_id, [mission.id]), state_by),
@@ -1022,7 +1035,7 @@ def change_mission(
     mission, _ = _mission(db, me, mission_id, Action.EDIT_CONTENT)
     links = Links(db, body)
     title = None if body.title is None else texts.line(body.title, TITLE_MAX)
-    goal = None if body.goal is None else texts.block(body.goal, MISSION_GOAL_MAX)
+    goal = None if body.goal is None else texts.block(body.goal, MISSION_GOAL_MAX, "goal")
     notes = worker_notes(db, body.workerNotes)
     project = db.get(Project, mission.project_id)
     if project is None:

@@ -25,7 +25,7 @@ import json
 import math
 import re
 import uuid
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from fastapi import HTTPException
 from mcp.server import MCPServer
@@ -115,6 +115,12 @@ class BoardTools(Tools):
     # channel refused the change
     invalid = (agent_edits.EditError, yupdate.Invalid)
     target_argument = "board_id"
+    # Read links need the editor role, also to list them: whoever holds one views the board.
+    cannot: ClassVar[dict[str, str]] = {
+        mcp_readlinks.CREATE: "manage read links (read links need the editor role)",
+        mcp_readlinks.LIST: "list read links (read links need the editor role, also to list them)",
+        mcp_readlinks.REVOKE: "manage read links (read links need the editor role)",
+    }
     check_after_error = (
         "Read the board with draw_read_board to see whether it was saved before you try again."
     )
@@ -1771,11 +1777,13 @@ def add_tools(server, tools: BoardTools) -> None:
         ] = None,
         x: Annotated[
             float | None,
-            Field(description="Left edge of the diagram on an existing board; with y."),
+            Field(
+                strict=True, description="Left edge of the diagram on an existing board; with y."
+            ),
         ] = None,
         y: Annotated[
             float | None,
-            Field(description="Top edge of the diagram on an existing board; with x."),
+            Field(strict=True, description="Top edge of the diagram on an existing board; with x."),
         ] = None,
         tab_id: Annotated[str | None, tab_id_field("of an existing board to draw on")] = None,
         note: NoteArg = None,
@@ -1804,7 +1812,8 @@ def add_tools(server, tools: BoardTools) -> None:
         board_id: BoardId,
         ctx: Context,
         area: Annotated[
-            dict[str, float] | None,
+            # Numbers only, as in the elements: a number given as a text is refused.
+            dict[str, Annotated[float, Field(strict=True)]] | None,
             Field(
                 description="Region {x, y, width, height} in board coordinates; width and height "
                 "greater than 0. Not together with element_ids."
@@ -1820,6 +1829,7 @@ def add_tools(server, tools: BoardTools) -> None:
         scale: Annotated[
             float,
             Field(
+                strict=True,
                 ge=0.1,
                 le=4,
                 description=(

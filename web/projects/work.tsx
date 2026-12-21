@@ -1,15 +1,17 @@
 // The work in a context as people see it: its status (derived from the questions and reports of runs), its open
 // questions pinned on top with the form to answer them, its history as a thread of reports, questions with their
 // answers, messages, and changes, each with who it came from, and the form to write a message to its runs.
-import { Fragment, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError, Avatar, api, formatDate, type AvatarKind } from "@manypens/shell";
 import { ageText } from "./age";
 import { paths } from "./routes";
+import { Markdown } from "./markdown-view";
 import { changeText, creatorName, escalationText, planText, runName, senderName } from "./run-name";
 import { text, type TextKey } from "./texts";
 import type {
   About,
   ActiveContext,
+  Answer,
   ChangeAuthor,
   ContextStatus,
   Creator,
@@ -117,6 +119,73 @@ export function QuestionList(props: {
   );
 }
 
+/** An answer that came too late: someone else answered the question first. */
+type LateAnswer = {
+  ref: string;
+  /** What the person chose and wrote, for them to copy. */
+  mine: string;
+  /** The answer that counts, as the server sent it with its refusal. */
+  first: Answer | null;
+};
+
+/** The answers of the page that came too late. They live outside the lists of questions, which a question leaves
+ * (and which may disappear with it) once the page loads it as answered; the notice of the page shows them until the
+ * person closes them or leaves the page. */
+let lateAnswers: LateAnswer[] = [];
+const lateListeners = new Set<() => void>();
+
+function setLateAnswers(next: LateAnswer[]): void {
+  lateAnswers = next;
+  lateListeners.forEach((listener) => listener());
+}
+
+function addLateAnswer(found: LateAnswer): void {
+  setLateAnswers([...lateAnswers.filter((l) => l.ref !== found.ref), found]);
+}
+
+function onLateChange(listener: () => void): () => void {
+  lateListeners.add(listener);
+  return () => lateListeners.delete(listener);
+}
+
+/** The notice of each answer of the page that came too late: who answered first and with what, and what the person
+ * had chosen and written, so that nothing they wrote is lost without a word. A page shows it once, above its
+ * questions, whether or not they are shown. */
+export function LateAnswers(props: { app: App }) {
+  const lang = props.app.language;
+  const late = useSyncExternalStore(onLateChange, () => lateAnswers);
+  // Leaving the page ends its notices.
+  useEffect(() => () => setLateAnswers([]), []);
+  if (!late.length) return null;
+  const dismiss = (ref: string) => setLateAnswers(lateAnswers.filter((l) => l.ref !== ref));
+  return (
+    <>
+      {late.map((l) => {
+        const first = l.first;
+        const given = first ? [first.optionText, first.text].filter(Boolean).join(" – ") : "";
+        return (
+          <div key={l.ref} className="projects-late" role="alert" data-testid="late-answer" data-ref={l.ref}>
+            <p>
+              {first?.answeredBy
+                ? text(lang, "questions.late", { ref: l.ref, name: creatorName(lang, first.answeredBy), answer: given })
+                : text(lang, "questions.lateNoName", { ref: l.ref, answer: given })}
+            </p>
+            {l.mine && (
+              <label className="projects-late-mine">
+                <span>{text(lang, "questions.lateMine")}</span>
+                <textarea readOnly value={l.mine} rows={2} data-testid="late-answer-mine" />
+              </label>
+            )}
+            <button type="button" className="secondary" onClick={() => dismiss(l.ref)} data-testid="late-answer-close">
+              {text(lang, "questions.lateClose")}
+            </button>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 /** The open questions of a mission or a task, pinned above its thread: what waits for a person comes first. */
 export function PinnedQuestions(props: {
   app: App;
@@ -129,23 +198,27 @@ export function PinnedQuestions(props: {
   onShow: (question: Question) => void;
 }) {
   const open = props.questions.filter((q) => q.open);
-  if (!open.length) return null;
+  const notice = <LateAnswers app={props.app} />;
+  if (!open.length) return notice;
   return (
-    <ul className="projects-questions projects-pinned" data-testid="context-questions">
-      {open.map((q, i) => (
-        <QuestionCard
-          key={q.id}
-          app={props.app}
-          question={q}
-          canAnswer={props.canAnswer}
-          showAbout={q.about.id !== props.context.id}
-          onAnswer={props.onAnswer}
-          onShow={() => props.onShow(q)}
-          compact={i > 0}
-          pinned
-        />
-      ))}
-    </ul>
+    <>
+      {notice}
+      <ul className="projects-questions projects-pinned" data-testid="context-questions">
+        {open.map((q, i) => (
+          <QuestionCard
+            key={q.id}
+            app={props.app}
+            question={q}
+            canAnswer={props.canAnswer}
+            showAbout={q.about.id !== props.context.id}
+            onAnswer={props.onAnswer}
+            onShow={() => props.onShow(q)}
+            compact={i > 0}
+            pinned
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -203,9 +276,7 @@ function QuestionCard(props: {
           {escalationText(lang, question.escalation)}
         </p>
       )}
-      <p className="projects-question-text" data-testid="question-text">
-        {question.text}
-      </p>
+      <Markdown source={question.text} className="projects-question-text" testId="question-text" />
       {answer ? (
         <AnswerView app={app} question={question} />
       ) : props.canAnswer ? (
@@ -254,7 +325,12 @@ function AnswerView(props: { app: App; question: Question }) {
 /** An answer in two steps, since it can never be changed: choose a suggestion (a second click takes the choice back),
  * add a note if wanted, then "Send answer". A text alone answers too. The button appears with a choice or the first
  * word. If someone else answered first, or the question was withdrawn, the page shows what is there now. */
-export function AnswerForm(props: { app: App; question: Question; onAnswer: () => Promise<void>; compact?: boolean }) {
+export function AnswerForm(props: {
+  app: App;
+  question: Question;
+  onAnswer: () => Promise<void>;
+  compact?: boolean;
+}) {
   const { app, question } = props;
   const lang = app.language;
   const [chosen, setChosen] = useState<number | null>(null);
@@ -272,6 +348,11 @@ export function AnswerForm(props: { app: App; question: Question; onAnswer: () =
         await api("POST", `/api/projects/questions/${question.id}/answer`, { option: chosen, text: body });
       } catch (err) {
         settled = err instanceof ApiError && err.status === 409;
+        if (settled && err instanceof ApiError && err.code === "question_answered") {
+          // The question leaves the list with the next load: the notice of the page says who was first.
+          const mine = [chosen === null ? "" : question.options[chosen], body.trim()].filter(Boolean).join(" – ");
+          addLateAnswer({ ref: question.ref, mine, first: (err.detail.answer as Answer | undefined) ?? null });
+        }
         throw err;
       }
       await props.onAnswer();
@@ -523,7 +604,7 @@ export function Thread(props: { app: App; entries: HistoryEntry[]; context: { id
                 bubble={
                   e.open ? undefined : (
                     <>
-                      <span className="projects-history-text">{e.text}</span>
+                      <Markdown source={e.text} className="projects-history-markdown" />
                       {e.answer && (
                         <span className="projects-thread-answer" data-testid="answer">
                           <strong>

@@ -9,7 +9,10 @@ as LF, whichever form they were sent in."""
 
 from __future__ import annotations
 
+import re
 import unicodedata
+
+from fastapi import HTTPException
 
 from manypens.extensions import error
 
@@ -46,11 +49,43 @@ def line(value: str, limit: int) -> str:
     return text
 
 
-def block(value: str, limit: int) -> str:
-    """A description or a goal: may be empty, at most `limit` characters, several lines."""
+def block(value: str, limit: int, field: str) -> str:
+    """A description or a goal: may be empty, at most `limit` characters, several lines. Too long,
+    the error names the field and its limit, so that the web interface says which text to shorten
+    and by how much."""
     text = value.replace("\r\n", "\n").replace("\r", "\n").strip()
     if len(text) > limit:
-        raise error(422, "text_too_long")
+        raise HTTPException(
+            status_code=422, detail={"code": "text_too_long", "field": field, "max": limit}
+        )
     if not fits_block(text):
         raise error(422, "text_control_characters")
     return text
+
+
+# The marks of the part of Markdown that the web interface renders (web/projects/markdown.ts), each
+# on one line: a fence of code, a heading, a quote, the marker of a list item, a link or an image,
+# code, strong, and emphasis (with "_" only around whole words, so snake_case keeps its "_").
+_FENCE = re.compile(r"^[ \t]*```[^\n]*$", re.MULTILINE)
+_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+", re.MULTILINE)
+_QUOTE = re.compile(r"^[ \t]{0,3}>[ \t]?", re.MULTILINE)
+_ITEM = re.compile(r"^([ \t]*)(?:[-*+]|\d{1,9}[.)])[ \t]+", re.MULTILINE)
+_LINK = re.compile(r"!?\[([^\]\n]+)\]\([^)\s]+\)")
+_CODE = re.compile(r"`([^`\n]+)`")
+_STRONG = re.compile(r"(\*\*|__)(?=\S)([^\n]*?\S)\1")
+_EM_STAR = re.compile(r"(?<![\w*])\*(?=[^\s*])([^\n*]*?[^\s*])\*(?![\w*])")
+_EM_UNDERSCORE = re.compile(r"(?<!\w)_(?=[^\s_])([^\n_]*?[^\s_])_(?!\w)")
+
+
+def plain(markdown: str) -> str:
+    """A text in Markdown as it reads, without its marks: for excerpts that show text, not
+    Markdown (the search)."""
+    text = _FENCE.sub("", markdown)
+    text = _HEADING.sub("", text)
+    text = _QUOTE.sub("", text)
+    text = _ITEM.sub(r"\1", text)
+    text = _LINK.sub(r"\1", text)
+    text = _CODE.sub(r"\1", text)
+    text = _STRONG.sub(r"\2", text)
+    text = _EM_STAR.sub(r"\1", text)
+    return _EM_UNDERSCORE.sub(r"\1", text)

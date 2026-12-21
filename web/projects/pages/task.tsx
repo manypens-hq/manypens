@@ -3,15 +3,15 @@
 // branch and pull request), its start prompt, and its runs. In the head the state, which a person sets with "Mark as
 // done" (or "Reopen"), and the forms that change the task and move it to another project, each in a dialog.
 import { useEffect, useState } from "react";
-import { Menu, Select, api, formatDate, useTitle } from "@manypens/shell";
+import { ConfirmDialog, Menu, Select, api, formatDate, useTitle } from "@manypens/shell";
 import { RunsPanel, StartPrompt, WorkerNotes } from "../context-access";
 import { ContextHead, WorkTabs } from "../context-page";
 import { FormDialog, TitleTextDialog } from "../dialogs";
 import { LinkFacts } from "../links";
 import { Markdown } from "../markdown-view";
 import { paths } from "../routes";
-import { text } from "../texts";
-import { canEdit, type Question, type Task, type TaskDetail, type WorkspaceProjects } from "../types";
+import { text, type TextKey } from "../texts";
+import { TASK_DESCRIPTION_MAX, canEdit, type Question, type Task, type TaskDetail, type WorkspaceProjects } from "../types";
 import { ErrorLine, Link, PageState, useAction, useLoaded, type App } from "../ui";
 import { creatorName, stateSetterName } from "../run-name";
 import { MessageForm, PinnedQuestions, StatusBadge, Thread, entryAnchor } from "../work";
@@ -45,13 +45,25 @@ export function DoneButton(props: {
   locked?: boolean;
   /** The next step of the page: the one black button. */
   primary?: boolean;
+  /** What closing leaves behind: open tasks, active runs (which end for good) and open questions. When any is there,
+   * "Mark as done" asks first and names them. */
+  pending?: Pending;
 }) {
   const { app, task } = props;
+  const lang = app.language;
   const [busy, setBusy] = useState(false);
-  const [error, act] = useAction(app.language);
+  const [confirming, setConfirming] = useState(false);
+  const [error, act] = useAction(lang);
   const done = task.state === "done";
   const prefix = props.mission ? "mission-" : "";
   if (!props.editor || (props.locked && done)) return null;
+  const setState = async () => {
+    await api("PATCH", `/api/projects/${props.mission ? "missions" : "tasks"}/${task.id}`, {
+      state: done ? "open" : "done",
+    });
+    await props.onChange();
+  };
+  const left = done ? [] : pendingLines(lang, props.pending);
   return (
     <span className="projects-state-action">
       <button
@@ -60,23 +72,69 @@ export function DoneButton(props: {
         disabled={busy}
         aria-busy={busy}
         data-testid={`${prefix}done-button`}
-        aria-label={props.label ? `${text(app.language, done ? "tasks.reopen" : "tasks.markDone")}: ${props.label}` : undefined}
+        aria-label={props.label ? `${text(lang, done ? "tasks.reopen" : "tasks.markDone")}: ${props.label}` : undefined}
         onClick={async () => {
+          if (left.length > 0) {
+            setConfirming(true);
+            return;
+          }
           setBusy(true);
-          await act(async () => {
-            await api("PATCH", `/api/projects/${props.mission ? "missions" : "tasks"}/${task.id}`, {
-              state: done ? "open" : "done",
-            });
-            await props.onChange();
-          });
+          await act(setState);
           setBusy(false);
         }}
       >
-        {text(app.language, done ? "tasks.reopen" : "tasks.markDone")}
+        {text(lang, done ? "tasks.reopen" : "tasks.markDone")}
       </button>
       <ErrorLine error={error} />
+      {confirming && (
+        <ConfirmDialog
+          title={text(lang, props.mission ? "tasks.closeMissionTitle" : "tasks.closeTaskTitle")}
+          message={
+            <>
+              <ul className="projects-close-left" data-testid="close-left">
+                {left.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <p>{text(lang, "tasks.closeNote")}</p>
+            </>
+          }
+          confirmLabel={text(lang, "tasks.markDone")}
+          onConfirm={async () => {
+            // A refusal shows below the button, in the words of Projects, as without the dialog
+            setBusy(true);
+            await act(setState);
+            setBusy(false);
+          }}
+          onClose={() => setConfirming(false)}
+          testId="close-confirm"
+        />
+      )}
     </span>
   );
+}
+
+/** What a mission or a task leaves behind when it is closed. */
+export type Pending = { tasks?: number; runs?: number; questions?: number };
+
+function pendingLines(lang: App["language"], pending: Pending | undefined): string[] {
+  if (!pending) return [];
+  const lines: string[] = [];
+  const add = (count: number | undefined, one: TextKey, many: TextKey) => {
+    if (count) lines.push(text(lang, count === 1 ? one : many, { count }));
+  };
+  add(pending.tasks, "tasks.leftTask", "tasks.leftTasks");
+  add(pending.runs, "tasks.leftRun", "tasks.leftRuns");
+  add(pending.questions, "tasks.leftQuestion", "tasks.leftQuestions");
+  return lines;
+}
+
+/** The pending work of a mission or a task page: its active runs and its open questions. */
+export function pendingOf(detail: { runs: { active: boolean }[]; questions: { open: boolean }[] }): Pending {
+  return {
+    runs: detail.runs.filter((r) => r.active).length,
+    questions: detail.questions.filter((q) => q.open).length,
+  };
 }
 
 /** Opens the tab of the thread and brings a question into view there. */
@@ -136,7 +194,14 @@ export function TaskPage(props: { app: App; id: string }) {
               <button type="button" className="secondary" onClick={() => setDialog("edit")} data-testid="edit-task-open">
                 {text(lang, "form.edit")}
               </button>
-              <DoneButton app={app} task={task} editor={editor} onChange={loaded.reload} primary={!open && task.state === "open"} />
+              <DoneButton
+                app={app}
+                task={task}
+                editor={editor}
+                onChange={loaded.reload}
+                primary={!open && task.state === "open"}
+                pending={pendingOf(task)}
+              />
               <Menu
                 items={[{ id: "move", label: text(lang, "move.open") }]}
                 onSelect={() => setDialog("move")}
@@ -278,6 +343,7 @@ export function TaskPage(props: { app: App; id: string }) {
           textLabel="tasks.description"
           initial={{ title: task.title, text: task.description }}
           rows={10}
+          textMax={TASK_DESCRIPTION_MAX}
           testId="edit-task"
           onClose={() => setDialog(null)}
           onSubmit={async (title, description) => {

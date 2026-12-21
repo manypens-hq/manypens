@@ -1,5 +1,6 @@
 """The backlog in the browser: an editor selects tasks, assigns them to a new mission and takes one
-out again, and every task keeps its ID; a viewer, who reads the page in German, can select nothing.
+out again (only where a selected task is in a mission), and every task keeps its ID; a viewer, who
+reads the page in German, can select nothing.
 
 The application runs as a server of its own (uvicorn) on the database of the test, with the built
 web interface of the shell and of the tool."""
@@ -187,7 +188,12 @@ def test_tasks_move_into_a_new_mission_and_out_again(browser: Browser, server: S
     expect(row(page, "T-4").get_by_test_id("task-mission")).to_have_text("No mission")
     expect(page.get_by_test_id("selection")).to_have_count(0)
 
+    # Removing from a mission applies only where a selected task is in one.
+    page.get_by_label("Select T-4").check()
+    expect(page.get_by_test_id("unassign")).to_be_disabled()
     page.get_by_label("Select T-2").check()
+    expect(page.get_by_test_id("unassign")).to_be_enabled()
+    page.get_by_label("Select T-4").uncheck()
     page.get_by_test_id("unassign").click()
     expect(row(page, "T-2").get_by_test_id("task-mission")).to_have_text("No mission")
     expect(row(page, "T-2")).to_contain_text("Payment")

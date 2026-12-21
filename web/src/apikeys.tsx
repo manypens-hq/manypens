@@ -431,10 +431,21 @@ export function logActorText(action: Pick<Action, "actorKind" | "keyName" | "acc
   return action.keyName;
 }
 
-/** The line below the actor: the key or connection it acted through (an agent: "via <key>"), or the key the entry is
- * about (a revocation by an account or the platform), with the first characters of the key. */
-export function logActorDetail(action: Pick<Action, "actorKind" | "keyName" | "keyPrefix">): string {
+/** The decisions of a person on a suggestion: the key of the entry is the one the suggestion came through. */
+const SUGGESTION_DECISIONS = ["suggestion_accepted", "suggestion_rejected"];
+
+/** The line below the actor: the key or connection it acted through (an agent: "via <key>"), the key the entry is
+ * about (a revocation by an account or the platform), or, for a person who decided on a suggestion, the agent and the
+ * key the suggestion came from, so that it does not read as if the person acted through that key. Each key with the
+ * first characters of it. */
+export function logActorDetail(
+  action: Pick<Action, "actorKind" | "keyName" | "keyPrefix"> & Partial<Pick<Action, "action" | "agentName">>,
+): string {
   if (action.actorKind === "agent") return t("log.via", { key: `${action.keyName} ${action.keyPrefix}…` });
+  if (action.actorKind === "account" && action.action && SUGGESTION_DECISIONS.includes(action.action)) {
+    const key = `${action.keyName} ${action.keyPrefix}…`;
+    return action.agentName ? t("log.suggestionBy", { agent: action.agentName, key }) : t("log.suggestionVia", { key });
+  }
   return action.actorKind === "key" ? `${action.keyPrefix}…` : `${action.keyName} ${action.keyPrefix}…`;
 }
 

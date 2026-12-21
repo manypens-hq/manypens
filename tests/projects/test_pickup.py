@@ -24,7 +24,15 @@ from manypens.projects.mcp_tools import RUN_ENDED, TOO_SOON
 from manypens.projects.models import Pickup, Question, Run, RunInherit
 from projects.agents import Agent, Result, connection
 from projects.support import LiveClient
-from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_access import (
+    ENDED_BY_A_PERSON,
+    Scene,
+    bind,
+    ended_unreleased,
+    make_scene,
+    read,
+    start,
+)
 from projects.test_reports import (
     OPTIONS,
     answer,
@@ -620,11 +628,11 @@ def test_poll_ack_and_get_need_a_live_run_of_a_worker(scene: Scene) -> None:
             "of the project: use the worker agent for it."
         )
     assert scene.owner.post(f"/api/projects/runs/{run_id}/end").status_code == 200
-    assert poll(scene.worker, token).text == RUN_ENDED
+    assert poll(scene.worker, token).text == ENDED_BY_A_PERSON
     _, live = start(scene.worker, "T-1")
     release = next(r for r in scene.overview()["releases"] if r["context"]["ref"] == "T-1")
     assert scene.owner.delete(f"/api/projects/releases/{release['id']}").status_code == 200
-    assert poll(scene.worker, live).text == RUN_ENDED
+    assert poll(scene.worker, live).text == ended_unreleased("T-1")
 
 
 def test_no_token_in_poll_ack_get_or_the_action_log(scene: Scene) -> None:

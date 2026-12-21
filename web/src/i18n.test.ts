@@ -31,6 +31,11 @@ describe("German and English texts", () => {
     }
   });
 
+  it("name a workspace in German with the word of the sidebar, not the English one", () => {
+    const english = Object.entries(dictionaries.de).filter(([, text]) => /\bWorkspaces?\b/.test(text));
+    expect(english.map(([key]) => key)).toEqual([]);
+  });
+
   it("write English in American spelling", () => {
     expect(britishInEnglish(dictionaries.en)).toEqual([]); // the check itself: draw/i18n.test.ts
   });

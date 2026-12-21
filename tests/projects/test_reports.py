@@ -20,7 +20,17 @@ from manypens.projects.mcp_tools import ANSWER_SWITCH, NO_ACCESS, RUN_ENDED
 from manypens.projects.models import DONE, Question, Report, Run, RunTask, Task
 from projects.agents import Agent, Result, access_key, act_as
 from projects.support import LiveClient, Person
-from projects.test_access import Scene, bind, make_scene, reached, read, start
+from projects.test_access import (
+    ENDED_BY_A_PERSON,
+    Scene,
+    bind,
+    ended_done,
+    ended_unreleased,
+    make_scene,
+    reached,
+    read,
+    start,
+)
 from projects.test_work_items import create_mission
 
 OPTIONS = ["Keep the old colors", "Use the new colors", "Ask the designer"]
@@ -214,12 +224,12 @@ def test_reports_and_questions_need_a_live_run(scene: Scene) -> None:
     # An ended run, a revoked release.
     reported(scene.worker, token, "T-1", "start")
     scene.owner.post(f"/api/projects/runs/{run_id}/end")
-    assert report(scene.worker, token, "T-1", "progress").text == RUN_ENDED
-    assert ask(scene.worker, token, "T-1", "Which?").text == RUN_ENDED
+    assert report(scene.worker, token, "T-1", "progress").text == ENDED_BY_A_PERSON
+    assert ask(scene.worker, token, "T-1", "Which?").text == ENDED_BY_A_PERSON
     _, other = start(scene.worker, "T-3")
     release = next(r for r in scene.overview()["releases"] if r["context"]["ref"] == "T-3")
     scene.owner.delete(f"/api/projects/releases/{release['id']}")
-    assert report(scene.worker, other, "T-3", "progress").text == RUN_ENDED
+    assert report(scene.worker, other, "T-3", "progress").text == ended_unreleased("T-3")
     with scene.client.app.state.sessionmaker() as db:
         assert [r.kind for r in db.scalars(select(Report))] == ["start"]
 
@@ -234,8 +244,8 @@ def test_a_run_in_a_done_context_reports_nothing_even_before_it_ends(scene: Scen
         assert task is not None
         task.state = DONE
         db.commit()
-    assert report(scene.worker, token, "T-3", "progress").text == RUN_ENDED
-    assert ask(scene.worker, token, "T-3", "Which?").text == RUN_ENDED
+    assert report(scene.worker, token, "T-3", "progress").text == ended_done("T-3")
+    assert ask(scene.worker, token, "T-3", "Which?").text == ended_done("T-3")
     with scene.client.app.state.sessionmaker() as db:
         assert [r.kind for r in db.scalars(select(Report))] == ["start"]
         assert db.scalars(select(Question)).all() == []

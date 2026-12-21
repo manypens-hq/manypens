@@ -408,6 +408,67 @@ def live_access(db: DbSession, run: Run) -> Access | None:
     return access
 
 
+# Why a run has ended, or why no run starts in a context any more (end_reason, context_closed_for).
+_WORK_OVER = "The work in it is over: end without a further report."
+CONTEXT_IS_DONE = (
+    "{ref} is done: people or the main session closed it. No new run starts in it. " + _WORK_OVER
+)
+CONTEXT_NOT_RELEASED = (
+    "{ref} is no longer released to this access: its release was withdrawn, or ended when it was "
+    "done. No new run starts in it until it is released again. " + _WORK_OVER
+)
+ACCESS_ENDED = "the access of this connection to the project has ended. " + _WORK_OVER
+CONTEXT_GONE = "its context is no longer in the project of this access. " + _WORK_OVER
+RELEASED_AGAIN = (
+    "the release of {ref} that it worked under was withdrawn; {ref} is released again since. To "
+    "work on, call projects_start with the context of this session for a new run."
+)
+ENDED_BY_PERSON = (
+    "a person ended it in the dashboard. To work on, call projects_start with the context of this "
+    "session for a new run."
+)
+
+
+def context_closed_for(db: DbSession, access: Access, context: Context) -> str | None:
+    """Why no run of the access starts in `context` any more, for an access that had a run there:
+    the context is done, or it is no longer released to the access. None if neither is so."""
+    if context_done(db, context):
+        return CONTEXT_IS_DONE.format(ref=context.ref)
+    if release_for(db, access, context) is None:
+        return CONTEXT_NOT_RELEASED.format(ref=context.ref)
+    return None
+
+
+def end_reason(db: DbSession, run: Run) -> str:
+    """Why a run has ended (or may no longer work, live_access), with what the worker does next."""
+    access = None if run.access_id is None else db.get(Access, run.access_id)
+    if access is None or access.revoked_at is not None or access.role != WORKER:
+        return ACCESS_ENDED
+    context = context_of(db, run)
+    if context is None:
+        return CONTEXT_GONE
+    closed = context_closed_for(db, access, context)
+    if closed is not None:
+        return closed
+    # Released again since: the release the run worked under was withdrawn while the run went on
+    # (a run a person ended first stays ended by the person).
+    column = Release.task_id if context.is_task else Release.mission_id
+    withdrawn = db.scalar(
+        select(Release.revoked_at)
+        .where(
+            Release.access_id == access.id,
+            column == context.id,
+            Release.revoked_at.is_not(None),
+            Release.revoked_at >= run.started_at,
+        )
+        .order_by(Release.revoked_at)
+        .limit(1)
+    )
+    if withdrawn is not None and (run.ended_at is None or withdrawn <= run.ended_at):
+        return RELEASED_AGAIN.format(ref=context.ref)
+    return ENDED_BY_PERSON
+
+
 def live_runs(db: DbSession, runs: Sequence[Run]) -> dict[uuid.UUID, Context]:
     """The runs among `runs` that may still work (live_access), with their contexts, read for all
     of them at once: a page that lists runs reads as much for many as for one."""

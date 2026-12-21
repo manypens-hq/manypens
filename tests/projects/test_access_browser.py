@@ -10,11 +10,10 @@ import re
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
-from manypens.projects.mcp_tools import RUN_ENDED
 from projects.agents import Agent, access_key, connection, grant, start_as
 from projects.choices import choose, expect_value
 from projects.support import LiveClient, Person, new_workspace
-from projects.test_access import read
+from projects.test_access import ENDED_BY_A_PERSON, read
 from projects.test_work_items import create_mission, create_project, create_task
 
 pytestmark = pytest.mark.e2e
@@ -135,7 +134,7 @@ def test_an_owner_admits_the_agents_and_copies_start_prompts(
     task_run.get_by_test_id("end-run").click()
     page.get_by_test_id("end-run-dialog").get_by_role("button", name="End run").click()
     expect(task_run.get_by_test_id("run-state")).to_have_text("ended")
-    assert read(worker, "T-1", first_token).text == RUN_ENDED
+    assert read(worker, "T-1", first_token).text == ENDED_BY_A_PERSON
     assert not read(worker, "M-1", second.data["run_token"]).is_error
 
     # The connection revoked in the workspace: no key may act as Ada any more, which the card says.

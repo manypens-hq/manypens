@@ -402,6 +402,27 @@ def start_session(db: DbSession, key: ApiKey, agent: Agent) -> str:
     return token
 
 
+# What an agent does when it may not act as an agent (any more): the agents it may act as.
+CHOOSE_ANOTHER = "agent_list names the agents this connection may act as."
+
+
+def acting_refusal(db: DbSession, key: ApiKey, agent: Agent) -> str | None:
+    """Why the key may not act as the agent now, with what to do next; None if it may."""
+    if agent.workspace_id != key.workspace_id:
+        return CHOOSE_ANOTHER
+    if agent.disabled_at is not None:
+        return (
+            f"The agent {agent.handle} is disabled: an owner or editor of the workspace turns it "
+            f"on again on the page Agents. {CHOOSE_ANOTHER}"
+        )
+    if not may_act_as(db, key, agent):
+        return (
+            f"This connection may not act as the agent {agent.handle}: an owner of the workspace "
+            f"lets its key act as it on the page of the keys. {CHOOSE_ANOTHER}"
+        )
+    return None
+
+
 class SessionRefused(Exception):
     """A token that does not make the key act as an agent; the message says why, without the
     token."""
@@ -416,7 +437,16 @@ def session_agent(db: DbSession, key_id: uuid.UUID, token: object, *, touch: boo
         raise refused
     session = db.get(AgentSession, security.sha256_hex(token))
     now = utcnow()
-    if session is None or session.key_id != key_id or session.ended_at is not None:
+    if session is None or session.key_id != key_id:
+        raise refused
+    if session.ended_at is not None:
+        # A session ends when the agent is disabled or the key may no longer act as it: the
+        # message says which, if one of them is still so.
+        agent = db.get(Agent, session.agent_id)
+        key = db.get(ApiKey, key_id)
+        reason = acting_refusal(db, key, agent) if agent is not None and key is not None else None
+        if reason is not None:
+            raise SessionRefused(f"The agent_token has ended. {reason}")
         raise refused
     if now - session.last_used_at >= IDLE:
         raise SessionRefused(
@@ -426,10 +456,8 @@ def session_agent(db: DbSession, key_id: uuid.UUID, token: object, *, touch: boo
     key = db.get(ApiKey, key_id)
     if agent is None or key is None:
         raise refused
-    if agent.disabled_at is not None:
-        raise SessionRefused(f"The agent {agent.handle} is disabled.")
-    if not may_act_as(db, key, agent):
-        raise SessionRefused(f"This connection may no longer act as the agent {agent.handle}.")
+    if (reason := acting_refusal(db, key, agent)) is not None:
+        raise SessionRefused(f"The agent_token has ended. {reason}")
     if touch and now - session.last_used_at >= TOUCH_EVERY:
         db.execute(
             update(AgentSession)

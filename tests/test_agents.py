@@ -343,7 +343,8 @@ def test_the_role_of_a_call_is_the_lower_of_key_and_agent(site: Site) -> None:
     message = site.refused(
         editor_key, "draw_create_board", {"name": "No", "agent_token": as_reader}
     )
-    assert '"Reader" works with the viewer role and cannot make changes' in message
+    assert '"Reader" works with the viewer role' in message
+    assert message.endswith("and cannot make changes. Nothing changed.")
     as_writer = site.start(editor_key, "writer")
     site.ok(editor_key, "draw_create_board", {"name": "Yes", "agent_token": as_writer})
     from_viewer = site.ok(viewer_key, "agent_start", {"agent": "writer"})
@@ -351,8 +352,11 @@ def test_the_role_of_a_call_is_the_lower_of_key_and_agent(site: Site) -> None:
     message = site.refused(
         viewer_key, "draw_create_board", {"name": "No", "agent_token": from_viewer["agent_token"]}
     )
-    # an editor agent limited by the viewer role of its connection
-    assert '"Writer" works with the viewer role and cannot make changes' in message
+    # an editor agent limited by the viewer role of its connection: the refusal names both roles
+    assert message == (
+        '"Writer" works with the viewer role (the lower of its own role, editor, and the role of '
+        'the connection "Connection", viewer) and cannot make changes. Nothing changed.'
+    )
     # A change of the role of the agent counts from the next call on
     assert site.change(writer["id"], role="viewer").status_code == 200
     site.refused(
@@ -405,7 +409,11 @@ def test_the_token_ends_when_the_key_may_no_longer_act_as_the_agent(site: Site) 
     site.grant(key_id, [tom["id"]])
     token = site.start(key, "tom")
     assert site.grant(key_id, []).json() == {"all": False, "agents": []}
-    assert "invalid or has ended" in site.refused(key, "draw_list_boards", {"agent_token": token})
+    assert site.refused(key, "draw_list_boards", {"agent_token": token}) == (
+        "The agent_token has ended. This connection may not act as the agent tom: an owner of "
+        "the workspace lets its key act as it on the page of the keys. agent_list names the "
+        "agents this connection may act as. Nothing changed."
+    )
     # Without any grant the key works on its own again
     site.ok(key, "draw_list_boards")
 
@@ -418,8 +426,14 @@ def test_the_token_ends_when_the_agent_is_disabled(site: Site) -> None:
     r = site.change(tom["id"], by="Erik", disabled=True)
     assert r.status_code == 200
     assert r.json()["disabledAt"]
-    site.refused(key, "draw_list_boards", {"agent_token": token})
-    assert "may not act as the agent tom" in site.refused(key, "agent_start", {"agent": "tom"})
+    disabled = (
+        "The agent tom is disabled: an owner or editor of the workspace turns it on again on the "
+        "page Agents. agent_list names the agents this connection may act as."
+    )
+    assert site.refused(key, "draw_list_boards", {"agent_token": token}) == (
+        f"The agent_token has ended. {disabled} Nothing changed."
+    )
+    assert site.refused(key, "agent_start", {"agent": "tom"}) == f"{disabled} Nothing changed."
     assert site.ok(key, "agent_list") == {"agents": []}
     assert site.change(tom["id"], disabled=False).status_code == 200
     site.ok(key, "draw_list_boards", {"agent_token": site.start(key, "tom")})
@@ -652,7 +666,7 @@ def test_only_a_person_enables_a_disabled_agent_again(site: Site, managed: dict)
     assert "only a person enables it again" in site.refused(
         key, "agent_update", {"agent": "max", "disabled": False, "agent_token": as_boss}
     )
-    assert "may not act as the agent max" in site.refused(key, "agent_start", {"agent": "max"})
+    assert "The agent max is disabled" in site.refused(key, "agent_start", {"agent": "max"})
     # Nor one it disabled itself; a person does
     assert site.change(max_id, disabled=False).status_code == 200
     site.ok(key, "agent_update", {"agent": "max", "disabled": True, "agent_token": as_boss})

@@ -21,6 +21,7 @@ import pytest
 from sqlalchemy import func, select
 
 from manypens.core.models import AgentAction
+from manypens.projects.access import CONTEXT_NOT_RELEASED
 from manypens.projects.mcp_tools import (
     ANSWER_TOOLS,
     CLOSE_TOOLS,
@@ -29,13 +30,12 @@ from manypens.projects.mcp_tools import (
     PLAN_EDITOR,
     PLAN_SWITCH,
     PLAN_TOOLS,
-    RUN_ENDED,
     USE_MANAGER,
 )
 from manypens.projects.models import Access, Message, Mission, PlanChange, Release, Task
 from projects.agents import Agent, Result, access_key, act_as, connection
 from projects.support import LiveClient, new_workspace
-from projects.test_access import Scene, bind, make_scene, read, start
+from projects.test_access import Scene, bind, ended_done, ended_unreleased, make_scene, read, start
 from projects.test_work_items import create_project, create_task
 
 
@@ -191,9 +191,9 @@ def test_the_main_session_plans_a_mission_that_a_worker_run_starts_in(scene: Sce
     [run] = [r for r in scene.overview()["runs"] if r["context"]["ref"] == "M-2"]
     assert run["endedAt"] is not None
     assert run["active"] is False
-    assert read(scene.worker, "M-2", token).text == RUN_ENDED
+    assert read(scene.worker, "M-2", token).text == ended_unreleased("M-2")
     refused = scene.worker.call("projects_start", {"context": "M-2"})
-    assert refused.text == "M-2 not found"
+    assert refused.text == CONTEXT_NOT_RELEASED.format(ref="M-2")
     gone = scene.manager.call("projects_withdraw", {"context": "M-2"})
     assert gone.is_error
     assert gone.text == "M-2 has no active release to this worker access"
@@ -347,7 +347,7 @@ def test_the_start_prompt_is_the_one_of_the_dashboard_and_releases_the_context(
         "released",
     ]
     planned(scene.manager, "projects_withdraw", {"context": "M-2"})
-    assert read(scene.worker, "M-2", token).text == RUN_ENDED
+    assert read(scene.worker, "M-2", token).text == ended_unreleased("M-2")
     # A task without a mission, for the only worker access.
     task = planned(scene.manager, "projects_start_prompt", {"context": "T-3"})
     assert task["prompt"] == dashboard_prompt(scene, "en", "T-3")
@@ -672,7 +672,7 @@ def test_moving_the_last_open_task_ends_the_release_of_its_mission(scene: Scene)
     scene.owner.patch(f"/api/projects/tasks/{scene.tasks['T-1']['id']}", {"state": "done"})
     _, token = start(scene.worker, "M-1")
     planned(scene.manager, "projects_assign", {"tasks": ["T-2"], "mission": "M-1", "remove": True})
-    assert read(scene.worker, "M-1", token).text == RUN_ENDED
+    assert read(scene.worker, "M-1", token).text == ended_done("M-1")
 
 
 def test_planning_deletes_nothing_and_leaves_states_to_the_close_tool(scene: Scene) -> None:
@@ -696,22 +696,34 @@ def test_planning_deletes_nothing_and_leaves_states_to_the_close_tool(scene: Sce
         *CLOSE_TOOLS,
     }
     let_plan(scene)
-    # A state or an ID given to create is no argument of the tool and changes nothing: the task is
-    # open, numbered by the server, and T-1 stays as it is.
-    created = planned(
-        scene.manager, "projects_create_task", {"title": "Open", "state": "done", "id": "T-1"}
+    # A state or an ID given to create is no argument of the tool: the call is refused and changes
+    # nothing, and T-1 stays as it is.
+    before = plan_state(scene)
+    created = scene.manager.call(
+        "projects_create_task", {"title": "Open", "state": "done", "id": "T-1"}
     )
-    assert (created["id"], created["state"]) == ("T-5", "open")
+    assert created.is_error
+    assert created.text == (
+        "Invalid arguments for projects_create_task, nothing changed: state is not an argument of "
+        "this tool; id is not an argument of this tool. The arguments of projects_create_task "
+        "are: description, mission, project, title, and agent_token."
+    )
     assert task_page(scene, scene.tasks["T-1"]["id"])["title"] == "Write the start page"
-    # Updating a task changes its texts only: a state or a mission given is no argument.
-    updated = planned(
-        scene.manager,
+    # Updating a task changes its texts only: a state or a mission given is refused.
+    updated = scene.manager.call(
         "projects_update_task",
         {"task": "T-3", "title": "Renamed", "state": "done", "mission": "M-1"},
     )
-    assert (updated["state"], updated["mission"]) == ("open", None)
+    assert updated.is_error
+    assert updated.text == (
+        "Invalid arguments for projects_update_task, nothing changed: state is not an argument of "
+        "this tool; mission is not an argument of this tool. The arguments of "
+        "projects_update_task are: branch, description, pr, task, title, worker_notes, and "
+        "agent_token."
+    )
+    assert plan_state(scene) == before
     page = task_page(scene, scene.tasks["T-3"]["id"])
-    assert (page["title"], page["state"], page["mission"]) == ("Renamed", "open", None)
+    assert (page["title"], page["state"], page["mission"]) == ("Choose the colors", "open", None)
 
 
 def test_texts_are_checked_and_hold_no_run_token(scene: Scene) -> None:
@@ -987,3 +999,32 @@ def test_without_the_built_interface_there_is_no_start_prompt(
     assert refused.text == (
         "the start prompt comes with the built web interface, which this server lacks"
     )
+
+
+def test_an_unknown_argument_is_refused_and_changes_nothing(scene: Scene) -> None:
+    # The tools that read a mission call its description "goal": a call of the tool that writes
+    # it with goal is refused, names the argument it takes, and creates no mission.
+    let_plan(scene)
+    before = plan_state(scene)
+    result = scene.manager.call("projects_create_mission", {"title": "Second", "goal": "A goal"})
+    assert result.is_error
+    assert result.text == (
+        "Invalid arguments for projects_create_mission, nothing changed: goal is not an argument "
+        "of this tool (the goal of a mission is given as description). The arguments of "
+        "projects_create_mission are: description, project, title, and agent_token."
+    )
+    result = scene.manager.call("projects_update_mission", {"mission": "M-1", "goal": "A goal"})
+    assert result.is_error
+    assert result.text == (
+        "Invalid arguments for projects_update_mission, nothing changed: goal is not an argument "
+        "of this tool (the goal of a mission is given as description). The arguments of "
+        "projects_update_mission are: branch, description, mission, pr, title, worker_notes, and "
+        "agent_token."
+    )
+    assert plan_state(scene) == before
+    # The refusal is in the action log as invalid.
+    with scene.client.app.state.sessionmaker() as db:
+        actions = db.scalars(
+            select(AgentAction).where(AgentAction.action == "projects_create_mission")
+        ).all()
+    assert [a.result for a in actions] == ["invalid"]
