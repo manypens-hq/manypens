@@ -8,11 +8,11 @@ from editor_helpers import create_board, drag, eventually, local, open_board, to
 from playwright.sync_api import Page, expect
 from pycrdt import Map
 from test_suggestion_mode import key_for, ok
+from touch_helpers import open_touch_board
 
 from board_tools import channel
 from manypens.draw import tabs
 from mcp_client import Agent
-from touch_helpers import open_touch_board
 
 pytestmark = pytest.mark.e2e
 

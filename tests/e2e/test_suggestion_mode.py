@@ -118,7 +118,8 @@ def test_a_suggestion_is_previewed_accepted_and_taken_back(browser: Browser, fre
     pick = item.get_by_test_id("suggestion-preview")
     expect(pick).to_have_attribute("aria-pressed", "true")
     assert pick.evaluate("b => getComputedStyle(b).backgroundColor") == "rgba(0, 0, 0, 0)"
-    assert contrast(item.evaluate("e => getComputedStyle(e).backgroundColor"), pick.evaluate("b => getComputedStyle(b).color")) >= 4.5
+    card = item.evaluate("e => getComputedStyle(e).backgroundColor")
+    assert contrast(card, pick.evaluate("b => getComputedStyle(b).color")) >= 4.5
 
     # Accepting applies it for both at once; the list is empty in both tabs
     item.get_by_test_id("suggestion-accept").click()

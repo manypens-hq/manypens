@@ -567,10 +567,13 @@ def test_a_board_just_imported_opens_with_all_of_its_content_in_sight(browser: B
         assert canvas["x"] <= left and right <= canvas["x"] + canvas["width"], el
         assert canvas["y"] <= top and bottom <= canvas["y"] + canvas["height"], el
         for bar in bars:
-            assert top >= bar["y"] + bar["height"] or bottom <= bar["y"] or right <= bar["x"] or left >= bar["x"] + bar["width"], (el, bar)
+            above, below = bottom <= bar["y"], top >= bar["y"] + bar["height"]
+            beside = right <= bar["x"] or left >= bar["x"] + bar["width"]
+            assert above or below or beside, (el, bar)
     # The next time the board opens at the view it was left at, not fitted anew
     page.evaluate("k => localStorage.setItem(k, JSON.stringify({x: 0, y: 0, zoom: 1}))", f"mp-view-{board_id}")
     page.reload()
     wait_synced(page)
-    assert page.evaluate("k => JSON.parse(localStorage.getItem(k))", f"mp-view-{board_id}") == {"x": 0, "y": 0, "zoom": 1}
+    again = page.evaluate("k => JSON.parse(localStorage.getItem(k))", f"mp-view-{board_id}")
+    assert again == {"x": 0, "y": 0, "zoom": 1}
     page.context.close()
