@@ -18,6 +18,9 @@ question reads that one again (a task with its questions, whose scopes follow it
 A hit opens the page of the project, the mission, or the task in the web interface (a question that
 of its context); over MCP its ref names the project and the readable IDs (M-<n>, T-<n>, Q-<n>) that
 the tools of Projects take.
+
+The texts are Markdown; their documents hold them as they read, without the marks, so that an
+excerpt shows "the start page", not "**the start page**".
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from manypens.extensions import Changes, Document, Event, SearchSource, Viewer
 
+from . import texts
 from .models import MANAGER, WORKER, Access, Answer, Mission, Project, Question, Release, Task
 
 # The pages of the tool below its path (web/projects/routes.ts)
@@ -63,7 +67,7 @@ def project_document(project: Project) -> Document:
         key=f"project:{project.id}",
         kind="project",
         title=project.name,
-        text=project.description or "",
+        text=texts.plain(project.description or ""),
         group=str(project.id),
         scopes=(f"project:{project.id}",),
         ref={"project": _project_ref(project)},
@@ -77,7 +81,7 @@ def mission_document(project: Project, mission: Mission) -> Document:
         key=f"mission:{mission.id}",
         kind="mission",
         title=f"{ref} {mission.title}",
-        text=mission.goal or "",
+        text=texts.plain(mission.goal or ""),
         context=project.name,
         group=str(project.id),
         scopes=(f"project:{project.id}", f"mission:{mission.id}"),
@@ -100,7 +104,7 @@ def task_document(project: Project, task: Task, mission: Mission | None) -> Docu
         key=f"task:{task.id}",
         kind="task",
         title=f"{ref} {task.title}",
-        text=task.description or "",
+        text=texts.plain(task.description or ""),
         context=project.name if mission is None else f"{project.name} · M-{mission.number}",
         group=str(project.id),
         scopes=_task_scopes(project, task),
@@ -128,17 +132,17 @@ def question_document(
     else:
         return None
     ref = f"Q-{question.number}"
-    parts = [question.text]
+    parts = [texts.plain(question.text)]
     if answer is not None:
         options = question.options or []
         if answer.option is not None and 0 <= answer.option < len(options):
             parts.append(options[answer.option])
         if answer.text:
-            parts.append(answer.text)
+            parts.append(texts.plain(answer.text))
     return Document(
         key=f"question:{question.id}",
         kind="question",
-        title=f"{ref} {_first_line(question.text)}",
+        title=f"{ref} {_first_line(texts.plain(question.text))}",
         text="\n\n".join(parts),
         context=f"{project.name} · {context}",
         group=str(project.id),
@@ -217,7 +221,8 @@ def _uuid(value: object) -> uuid.UUID | None:
 class ProjectsSearch(SearchSource):
     """The search source of ManyPens Projects (Tool.search)."""
 
-    version = 1
+    # 2: the texts of the documents without the marks of Markdown
+    version = 2
     kinds: ClassVar[Mapping[str, Mapping[str, str]]] = {
         "project": {"en": "Project", "de": "Projekt"},
         "mission": {"en": "Mission", "de": "Mission"},

@@ -578,7 +578,8 @@ def test_a_suggestion_keeps_its_tab_and_is_stale_once_the_tab_is_gone(site: Site
     assert elements(site, board) == {}
     # While the mode is on, a tab with elements is not deleted over MCP; an empty one is
     refused = site.call(key, "draw_delete_tab", args)
-    assert refused["isError"] and "suggestion mode" in text_of(refused)
+    assert refused["isError"] and text_of(refused).startswith(
+        "The tab is not deleted, nothing changed: the suggestion mode is on for this board")
     assert [e["id"] for e in site.ok(reader, "draw_read_board", args)["board"]["elements"]] == [created]
     empty = site.ok(key, "draw_create_tab", {"board_id": board, "name": "Empty"})["tab"]["id"]
     assert site.ok(key, "draw_delete_tab", {"board_id": board, "tab_id": empty})["elements"] == 0

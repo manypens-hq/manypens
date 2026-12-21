@@ -72,6 +72,19 @@ class SearchTools(Tools):
             if app is not None and app not in index.sources:
                 known = ", ".join(sorted(index.sources)) or "none"
                 raise Denied("invalid", f"The tool {app} cannot be searched (searchable: {known}).")
+            if kind is not None:
+                # A kind that no searched tool has would find nothing: the call is refused with
+                # the kinds of each tool instead of answering "No hits".
+                searched = [app] if app is not None else sorted(index.sources)
+                if not any(kind in index.sources[name].kinds for name in searched):
+                    kinds = "; ".join(
+                        f"{name}: {', '.join(index.sources[name].kinds)}" for name in searched
+                    )
+                    where = f"of the tool {app}" if app is not None else "of a searchable tool"
+                    raise Denied(
+                        "invalid",
+                        f"{kind} is no kind {where}, nothing was searched (kinds: {kinds}).",
+                    )
             agent = key.get("agent")
             viewer = search.Viewer(
                 workspace_id=key["workspace_id"],
@@ -146,7 +159,7 @@ def register(app, server, sources: Mapping[str, search.SearchSource]) -> SearchT
         query: Annotated[str, Field(min_length=1, max_length=search.QUERY_MAX)],
         app: Annotated[str | None, Field(max_length=40)] = None,
         kind: Annotated[str | None, Field(max_length=search.KIND_MAX)] = None,
-        limit: Annotated[int, Field(ge=1, le=search.LIMIT_MAX)] = search.LIMIT_DEFAULT,
+        limit: Annotated[int, Field(strict=True, ge=1, le=search.LIMIT_MAX)] = search.LIMIT_DEFAULT,
     ) -> CallToolResult:
         return await tools.search(ctx, query, app, kind, limit)
 

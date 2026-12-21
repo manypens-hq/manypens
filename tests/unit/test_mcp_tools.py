@@ -274,6 +274,26 @@ def test_render_png_board_area_and_elements(team):
     assert agent.call("draw_render_png", {"board_id": team["boards"]["Flow"]}).is_error  # empty
 
 
+def test_render_png_takes_numbers_only_like_the_elements(team):
+    """A number given as a text is refused in the area and the scale, as in the fields of elements."""
+    agent, anna, board = team["agent"], team["users"]["Anna"], team["boards"]["Architecture"]
+    import_example(anna, board)
+    texts = agent.call("draw_render_png", {"board_id": board, "area": {"x": "0", "y": 0, "width": 100, "height": 50}})
+    assert texts.is_error and text_of(texts) == (
+        "Invalid arguments for draw_render_png, nothing changed: area[…] must be a number (got a string of 1 "
+        "character)."), text_of(texts)
+    scale = agent.call("draw_render_png", {"board_id": board, "scale": "2"})
+    assert scale.is_error and "scale must be a number (got a string" in text_of(scale), text_of(scale)
+    # The position of a Mermaid diagram as well
+    mermaid = agent.call("draw_create_mermaid", {"board_id": board, "mermaid": "flowchart TD\n  A --> B",
+                                                 "x": "100", "y": 0})
+    assert mermaid.is_error and "x must be a number (got a string" in text_of(mermaid), text_of(mermaid)
+    # Whole numbers and fractions are both numbers.
+    res = agent.call("draw_render_png", {"board_id": board, "area": {"x": 0, "y": 0.5, "width": 100, "height": 50},
+                                         "scale": 1})
+    assert PilImage.open(io.BytesIO(image_of(res))).size == (100, 50)
+
+
 # --- action log -------------------------------------------------------------------------------------------------
 
 
@@ -559,3 +579,22 @@ def test_a_call_of_an_unknown_mcp_tool_belongs_to_no_tool(team):
     entries = sorted((a["action"], a["tool"], a["targetId"] or "") for a in log)
     assert entries == sorted([("read_board", "core", board), (longest, "core", board), (longest, "core", "")])
     assert all(a["result"] in ("not_found", "invalid") for a in log)
+
+
+def test_an_unknown_argument_is_refused_and_named_with_the_arguments_of_the_tool(team):
+    """An argument the tool does not have is refused instead of dropped: the board is not created.
+    A key of the call that does not look like a name is counted, not named."""
+    agent, anna = team["agent"], team["users"]["Anna"]
+    res = agent.call("draw_create_board", {"name": "Unknown", "folder": "Archive"})
+    assert res.is_error
+    assert text_of(res) == (
+        "Invalid arguments for draw_create_board, nothing changed: folder is not an argument of "
+        "this tool. The arguments of draw_create_board are: name, and agent_token."
+    )
+    res = agent.call("draw_create_board", {"name": "Unknown", "a secret value!": 1})
+    assert res.is_error
+    assert "a secret value" not in text_of(res)
+    assert "1 more unknown argument" in text_of(res)
+    assert "Unknown" not in str(ok(agent.call("draw_list_boards", {})))
+    log = anna.get(f"/api/workspaces/{team['ws_a']}/agent-log").json()["actions"]
+    assert [a["result"] for a in log if a["action"] == "draw_create_board"] == ["invalid", "invalid"]

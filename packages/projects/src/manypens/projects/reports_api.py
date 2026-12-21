@@ -11,12 +11,15 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session as DbSession
 
 from manypens.extensions import (
     ACTOR_ACCOUNT,
+    Account,
     Action,
     CurrentAccount,
     Db,
@@ -33,7 +36,7 @@ from .api import check_member, lock_workspace
 from .bell import bell_of
 from .bodies import TEXT_BODY_BYTES, json_body
 from .events import QUESTION_ANSWERED
-from .models import ANSWER_TEXT_MAX, Project, Question
+from .models import ANSWER_TEXT_MAX, Answer, Project, Question
 
 router = APIRouter(prefix="/api/projects")
 CSRF = [Depends(require_csrf)]
@@ -52,6 +55,21 @@ class AnswerIn(BaseModel):
     text: str = Field(default="", max_length=ANSWER_TEXT_MAX * _SLACK)
 
 
+def _answered_already(db: DbSession, question: Question) -> HTTPException:
+    """The refusal of a second answer, with the first one (what was chosen and written, by whom and
+    when), so that the person who answered second learns what counts."""
+    first = db.scalar(select(Answer).where(Answer.question_id == question.id))
+    detail: dict[str, Any] = {"code": "question_answered"}
+    if first is not None:
+        names: dict[uuid.UUID, str] = {}
+        if first.answered_by is not None:
+            account = db.get(Account, first.answered_by)
+            if account is not None:
+                names[account.id] = account.name
+        detail["answer"] = reports.answer_json(question, first, names)
+    return HTTPException(status_code=409, detail=detail)
+
+
 # The body, read by the route itself (see bodies)
 AnswerBody = Annotated[AnswerIn, Depends(json_body(AnswerIn, TEXT_BODY_BYTES))]
 
@@ -64,7 +82,7 @@ def answer_question(
     if question is None:
         raise error(404, "not_found")
     check_member(db, me, question.workspace_id, Action.EDIT_CONTENT)
-    text = texts.block(body.text, ANSWER_TEXT_MAX)
+    text = texts.block(body.text, ANSWER_TEXT_MAX, "answer")
     if body.option is not None and body.option >= len(question.options or []):
         raise error(422, "option_invalid")
     if body.option is None and not text:
@@ -77,11 +95,13 @@ def answer_question(
     try:
         answer = answering.store_answer(db, question, body.option, text, utcnow(), account_id=me.id)
     except answering.Refused as refused:
+        if refused.code == "question_answered":
+            raise _answered_already(db, question) from None
         raise error(422 if refused.code in _INVALID else 409, refused.code) from None
     except IntegrityError:
         # Answered at the same moment by someone else: the first answer stays.
         db.rollback()
-        raise error(409, "question_answered") from None
+        raise _answered_already(db, question) from None
     context = context_of(db, question)
     about = _about(context)
     project = db.get(Project, context.project_id) if context else None
@@ -101,6 +121,7 @@ def answer_question(
         answer,
         reports.about_json(context.item) if context else {},
         {me.id: me.name},
+        done=answering.item_done(db, question),
     )
 
 

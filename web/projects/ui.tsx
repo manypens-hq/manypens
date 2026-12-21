@@ -131,6 +131,11 @@ export function failureText(language: Language, err: unknown): string {
   if (!key) return errorMessage(err);
   // A refusal that names tasks (a project whose moved tasks keep history of its runs) lists them.
   const tasks = err instanceof ApiError && Array.isArray(err.detail.tasks) ? err.detail.tasks.join(", ") : "";
+  // A text that is too long: which one, and how long it may be.
+  const field = err instanceof ApiError ? errorKey(`field.${String(err.detail.field)}`) : null;
+  if (err instanceof ApiError && err.code === "text_too_long" && field && typeof err.detail.max === "number") {
+    return text(language, "error.text_too_long_max", { field: text(language, field), max: err.detail.max.toLocaleString(language) });
+  }
   return text(language, key, { tasks });
 }
 

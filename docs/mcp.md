@@ -409,11 +409,13 @@ overview.
 | `draw_withdraw_suggestion` | editor | Withdraws an open suggestion of the key or of the agent it acts as. |
 
 A call with a viewer key to a tool that needs the editor role fails with a
-clear tool error ("… has the viewer role and cannot make changes"); the
-error names the role of the key and what it cannot do. A call as an agent
-names the agent and the role the call works with, the lower of the roles of
-the key and the agent ("… works with the viewer role and cannot make
-changes"). Boards cannot be
+clear tool error ("… has the viewer role and cannot make changes. Nothing
+changed."); the error names the role of the key and what it cannot do. A
+call as an agent names the agent and the role the call works with, the lower
+of the roles of the key and the agent, and both of these roles ("… works
+with the viewer role (the lower of its own role, editor, and the role of the
+connection "Reader", viewer) and cannot make changes. Nothing changed.").
+Read links need the editor role also to list them. Boards cannot be
 deleted over MCP; an owner does that in the web interface.
 
 Coordinates are in board units: one unit is one pixel at 100 % zoom, x grows
@@ -848,8 +850,9 @@ set, as with the [links to boards](#links-to-boards).
 A key finds only what it may see: every board of its workspace; in Projects nothing without an
 agent, and as an agent only what its accesses reach: the whole project with a manager access, the
 contexts released to it with a worker access (a mission with its tasks, a task, and the questions
-about them). Nothing of another workspace is ever found. A query without a word (only signs) and
-an unknown tool are refused as `invalid`. Every call is in the action log with the tool `core` and
+about them). Nothing of another workspace is ever found. A query without a word (only signs), an
+unknown tool, and a `kind` that the searched tools do not have (all of them, or the one `app`
+names) are refused as `invalid`; the refusal lists the kinds of each tool. Every call is in the action log with the tool `core` and
 no target.
 
 ## The tools of Projects
@@ -1021,7 +1024,15 @@ The value itself is not repeated, neither in the message nor in the action
 log: a value given in the wrong field may be a secret. (A text of a check
 that quotes the call keeps only values shorter than four characters.) For the same reason a
 key the agent chose in an object with free keys is shown as `[…]`, for
-example "area[…] must be a number (got a string of 1 character)".
+example "area[…] must be a number (got a string of 1 character)". A number
+is given as a number, never as a text that holds one. An argument the tool
+does not have is refused too, before anything else is checked, with the
+arguments the tool takes, for example "Invalid arguments for
+projects_create_mission, nothing changed: goal is not an argument of this
+tool (the goal of a mission is given as description). The arguments of
+projects_create_mission are: description, project, title, and agent_token."
+Up to five arguments that look like a name (a letter or `_`, then letters,
+digits, and `_`, at most 40 characters) are named; any other is only counted.
 The checks of the board tools after that follow the same rule: invalid
 elements are named by their place and the rule they break, for example
 "$.elements[0].x: must be a number (got a string of 3 characters)". A field

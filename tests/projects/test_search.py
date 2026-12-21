@@ -4,7 +4,8 @@ agents.
 
 Members find every project of their workspace; agents only what their accesses reach (a manager
 access the whole project, a worker access the contexts released to it); a key that acts as no agent
-finds nothing of Projects; nobody finds anything of another workspace."""
+finds nothing of Projects; nobody finds anything of another workspace. A hit shows its text as it
+reads, without the marks of Markdown."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from manypens.projects.texts import plain
 from projects.agents import Agent, access_key
 from projects.support import LiveClient, Person, new_workspace
 from projects.test_access import Scene, make_scene, start
@@ -190,6 +192,45 @@ def test_questions_and_their_answers_are_found(scene: Scene) -> None:
     assert answered.status_code == 200, answered.text
     settle(scene.client)
     assert titles(scene.owner, scene.workspace.id, "keep calm") == [expected]
+
+
+def test_hits_show_the_text_without_the_marks_of_markdown(scene: Scene) -> None:
+    mission = scene.owner.patch(
+        f"/api/projects/missions/{scene.mission['id']}",
+        {
+            "goal": "## Launch\n\n- Make the **footer** and the `imprint` [ready](https://example.com)"
+        },
+    )
+    assert mission.status_code == 200, mission.text
+    _, token = start(scene.worker, "T-1")
+    asked(scene.worker, token, "T-1", "Should the navigation stay **fixed** at the top?", ["Yes"])
+    settle(scene.client)
+    response = searched(scene.owner, scene.workspace.id, "footer", app="projects")
+    [hit] = response.json()["hits"]
+    assert hit["excerpt"] == "Launch Make the footer and the imprint ready"
+    response = searched(scene.owner, scene.workspace.id, "fixed", app="projects")
+    [hit] = response.json()["hits"]
+    assert hit["title"] == "Q-1 Should the navigation stay fixed at the top?"
+    assert "*" not in hit["excerpt"]
+
+
+@pytest.mark.parametrize(
+    ("markdown", "text"),
+    [
+        ("Stay **fixed** or __scroll__?", "Stay fixed or scroll?"),
+        ("An *em* and an _em_ word", "An em and an em word"),
+        ("# Title\n> quoted\n1. one\n  - two", "Title\nquoted\none\n  two"),
+        ("```\ncode()\n```", "\ncode()\n"),
+        ("See ![logo](a.png) and [docs](https://example.com/a_b)", "See logo and docs"),
+        (
+            "Keep snake_case_names, 2 * 3 * 4 and a lone **",
+            "Keep snake_case_names, 2 * 3 * 4 and a lone **",
+        ),
+        ("`a*b*c`", "a*b*c"),
+    ],
+)
+def test_the_text_of_markdown_reads_without_its_marks(markdown: str, text: str) -> None:
+    assert plain(markdown) == text
 
 
 def test_the_index_follows_the_changes_of_people(scene: Scene) -> None:

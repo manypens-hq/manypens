@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import Session as DbSession
 
 from manypens.extensions import Account, utcnow
@@ -39,6 +39,7 @@ from . import answering, changes, pickup, planning
 from .access import Context
 from .messages import messages_to
 from .models import (
+    DONE,
     ESCALATED_NO_MANAGER,
     PROGRESS,
     REPORTED_DONE,
@@ -88,9 +89,14 @@ class Asked:
     picked_up_at: datetime | None = None
     until: datetime | None = None
     escalated: datetime | None = None
+    # The mission or task it is about is done: the question stays with the main session
+    # (answering.held)
+    done: bool = False
 
     def with_manager(self, now: datetime) -> bool:
-        return self.escalated is None and self.until is not None and now < self.until
+        if self.escalated is not None or self.until is None:
+            return False
+        return self.done or now < self.until
 
 
 @dataclass(frozen=True)
@@ -224,7 +230,8 @@ def _load(
         owner = _owner(mission_id, task_id)
         found[owner].reports.append(Reported(kind, at, owner))
     picked = pickup.first_pickups()
-    for mission_id, task_id, at, answered_at, picked_up_at, until, escalated_at in db.execute(
+    done_item = case((answering.of_done_item(), True), else_=False)
+    for mission_id, task_id, at, answered_at, picked_up_at, until, escalated_at, done in db.execute(
         select(
             Question.mission_id,
             Question.task_id,
@@ -233,6 +240,7 @@ def _load(
             picked.c.at,
             Question.with_manager_until,
             Question.escalated_at,
+            done_item,
         )
         .outerjoin(Answer, Answer.question_id == Question.id)
         .outerjoin(picked, picked.c.item_id == Answer.id)
@@ -240,7 +248,7 @@ def _load(
     ):
         owner = _owner(mission_id, task_id)
         found[owner].questions.append(
-            Asked(at, answered_at, owner, picked_up_at, until, escalated_at)
+            Asked(at, answered_at, owner, picked_up_at, until, escalated_at, bool(done))
         )
     return found
 
@@ -345,15 +353,17 @@ def question_json(
     names: dict[uuid.UUID, str] | None = None,
     pickups: list[dict[str, Any]] | None = None,
     now: datetime | None = None,
+    done: bool = False,
 ) -> dict[str, Any]:
     """A question as people read it: with its state (with the main session, with people, or
     answered) as of `now`, when it goes to people by itself while the main session has it, when and
-    why it went to people, and its answer."""
+    why it went to people, and its answer. `done`: whether its mission or task is done
+    (answering.held)."""
     at = now or utcnow()
     answered_at = None if answer is None else answer.answered_at
-    escalation = answering.escalation_of(question, answered_at, at)
-    state = answering.state_of(question, answered_at, at)
-    until = answering.escalates_at(question) if state == answering.WITH_MANAGER else None
+    escalation = answering.escalation_of(question, answered_at, at, done)
+    state = answering.state_of(question, answered_at, at, done)
+    until = answering.escalates_at(question, done) if state == answering.WITH_MANAGER else None
     return {
         "id": str(question.id),
         "ref": question_ref(question.number),
@@ -407,6 +417,13 @@ def _run_labels(db: DbSession, run_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, 
     return dict(db.execute(select(Run.id, Run.access_label).where(Run.id.in_(wanted))).all())
 
 
+def open_questions_of(db: DbSession, context: Context) -> list[str]:
+    """The readable IDs of the open questions about a context: a task, or a mission and the tasks
+    in it now."""
+    missions, tasks = _scope(db, context)
+    return [q["ref"] for q in questions_of(db, missions, tasks, only_open=True)]
+
+
 def questions_of(
     db: DbSession,
     missions: Sequence[Mission],
@@ -436,6 +453,7 @@ def questions_of(
     rows = db.execute(query).all()
     names = _account_names(db, (a.answered_by for _, a in rows if a is not None))
     pickups = pickup.pickups_of(db, [a.id for _, a in rows if a is not None])
+    done = {m.id for m in missions if m.state == DONE} | {t.id for t in tasks if t.state == DONE}
     return [
         question_json(
             q,
@@ -444,6 +462,7 @@ def questions_of(
             names,
             None if a is None else pickups.get(a.id),
             at,
+            (q.task_id or q.mission_id) in done,
         )
         for q, a in rows
     ]

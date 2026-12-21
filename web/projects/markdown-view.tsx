@@ -46,9 +46,9 @@ function block(item: Block, i: number): ReactNode {
   }
 }
 
-export function Markdown(props: { source: string; testId?: string }) {
+export function Markdown(props: { source: string; testId?: string; className?: string }) {
   return (
-    <div className="projects-markdown" data-testid={props.testId}>
+    <div className={props.className ? `projects-markdown ${props.className}` : "projects-markdown"} data-testid={props.testId}>
       {parseMarkdown(props.source).map(block)}
     </div>
   );

@@ -291,7 +291,14 @@ def test_the_first_answer_counts(scene: Scene) -> None:
     second = asked(scene.worker, token, "T-1", "Which subtitle?", OPTIONS)
     called(scene.manager, "projects_answer", {"question": second, "option": 2})
     late = answer(scene, second, option=0)
-    assert (late.status_code, late.json()["detail"]) == (409, {"code": "question_answered"})
+    assert late.status_code == 409
+    # The refusal names the answer that came first, for the page to show.
+    detail = late.json()["detail"]
+    assert detail["code"] == "question_answered"
+    assert (detail["answer"]["option"], detail["answer"]["answeredBy"]) == (
+        2,
+        {"kind": "main_session", "label": "Main session"},
+    )
     with scene.client.app.state.sessionmaker() as db:
         options = sorted(a.option for a in db.scalars(select(Answer)))
     assert options == [0, 2]
@@ -430,11 +437,20 @@ def test_worker_runs_never_answer(scene: Scene) -> None:
     for tool, arguments in (
         ("projects_inbox", {}),
         ("projects_answer", {"question": ref, "option": 0}),
-        ("projects_answer", {"question": ref, "option": 0, "run_token": token}),
         ("projects_escalate", {"question": ref, "reason": "No."}),
     ):
         refused = scene.worker.call(tool, arguments)
         assert refused.text == USE_MANAGER.format(tool=tool), tool
+    # A run_token is no argument of projects_answer: the call is refused before any answer.
+    refused = scene.worker.call(
+        "projects_answer", {"question": ref, "option": 0, "run_token": token}
+    )
+    assert refused.is_error
+    assert refused.text == (
+        "Invalid arguments for projects_answer, nothing changed: run_token is not an argument of "
+        "this tool. The arguments of projects_answer are: option, question, text, and "
+        "agent_token."
+    )
     # Even with the switch forced on in the row of the worker access.
     with scene.client.app.state.sessionmaker() as db, db.begin():
         found = db.get(Access, uuid.UUID(scene.worker_access))
