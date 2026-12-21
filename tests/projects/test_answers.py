@@ -446,7 +446,11 @@ def test_worker_runs_never_answer(scene: Scene) -> None:
         "projects_answer", {"question": ref, "option": 0, "run_token": token}
     )
     assert refused.is_error
-    assert "run_token is not an argument of this tool" in refused.text, refused.text
+    assert refused.text == (
+        "Invalid arguments for projects_answer, nothing changed: run_token is not an argument of "
+        "this tool. The arguments of projects_answer are: option, question, text, and "
+        "agent_token."
+    )
     # Even with the switch forced on in the row of the worker access.
     with scene.client.app.state.sessionmaker() as db, db.begin():
         found = db.get(Access, uuid.UUID(scene.worker_access))

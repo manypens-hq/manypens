@@ -73,6 +73,7 @@ from .models import (
     Counter,
     Mission,
     Project,
+    Run,
     Task,
 )
 
@@ -995,9 +996,19 @@ def get_mission(mission_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, 
         else {}
     )
     listed = [task_json(t, mission, people.get(t.state_by) if t.state_by else None) for t in tasks]
+    # The runs that work on each task, which closing the task ends: Mark as done names them.
+    running = db.scalars(
+        select(Run).where(Run.task_id.in_([t.id for t in tasks]), Run.ended_at.is_(None))
+    ).all()
+    live = access.live_runs(db, running)
+    active_runs: dict[uuid.UUID, int] = {}
+    for run in running:
+        if run.id in live and run.task_id is not None:
+            active_runs[run.task_id] = active_runs.get(run.task_id, 0) + 1
     for task, found in zip(tasks, listed, strict=True):
         found["status"] = task_status[task.id].json()
         found["stateByMainSession"] = planning.state_setter_json(db, task)
+        found["activeRuns"] = active_runs.get(task.id, 0)
     state_by = db.get(Account, mission.state_by) if mission.state_by else None
     return {
         **mission_json(mission, _task_counts(db, Task.mission_id, [mission.id]), state_by),

@@ -419,6 +419,10 @@ CONTEXT_NOT_RELEASED = (
 )
 ACCESS_ENDED = "the access of this connection to the project has ended. " + _WORK_OVER
 CONTEXT_GONE = "its context is no longer in the project of this access. " + _WORK_OVER
+RELEASED_AGAIN = (
+    "the release of {ref} that it worked under was withdrawn; {ref} is released again since. To "
+    "work on, call projects_start with the context of this session for a new run."
+)
 ENDED_BY_PERSON = (
     "a person ended it in the dashboard. To work on, call projects_start with the context of this "
     "session for a new run."
@@ -443,7 +447,14 @@ def end_reason(db: DbSession, run: Run) -> str:
     context = context_of(db, run)
     if context is None:
         return CONTEXT_GONE
-    return context_closed_for(db, access, context) or ENDED_BY_PERSON
+    closed = context_closed_for(db, access, context)
+    if closed is not None:
+        return closed
+    # Released again after the run started: the release the run worked under was withdrawn.
+    release = release_for(db, access, context)
+    if release is not None and release.created_at > run.started_at:
+        return RELEASED_AGAIN.format(ref=context.ref)
+    return ENDED_BY_PERSON
 
 
 def live_runs(db: DbSession, runs: Sequence[Run]) -> dict[uuid.UUID, Context]:

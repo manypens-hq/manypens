@@ -29,14 +29,21 @@ from manypens.projects.mcp_tools import (
     REOPEN_IN_CLOSED,
     USE_MANAGER,
 )
-from manypens.projects.models import MANAGER_WAIT, Access, Mission, PlanChange, Task
+from manypens.projects.models import (
+    MANAGER_WAIT,
+    Access,
+    Mission,
+    PlanChange,
+    Question,
+    Task,
+)
 from projects.agents import access_key, act_as
 from projects.support import LiveClient, new_workspace
 from projects.test_access import Scene, bind, ended_done, make_scene, read, start
 from projects.test_answers import _asked_with_manager, called, pass_time
 from projects.test_answers import state as answer_state
 from projects.test_planning import let_plan
-from projects.test_reports import mission_page, task_page
+from projects.test_reports import asked, mission_page, task_page
 from projects.test_work_items import create_mission, create_project, create_task
 
 TOOL = "projects_set_state"
@@ -512,8 +519,16 @@ def test_closing_with_an_open_question_names_it_and_keeps_it_with_the_main_sessi
     # Past the time with the main session, the question of the done task does not go to people.
     pass_time(scene, MANAGER_WAIT.total_seconds() / 60 + 1)
     assert answer_state(scene, ref) == "with_manager"
-    [question] = [q for q in task_page(scene, "T-1")["questions"] if q["ref"] == ref]
+    page = task_page(scene, "T-1")
+    [question] = [q for q in page["questions"] if q["ref"] == ref]
     assert (question["escalatesAt"], question["escalation"]) == (None, None)
+    # The status of the task says so too: the question is with the main session, not with people.
+    status = page["status"]
+    assert (status["status"], status["openQuestions"], status["withManager"]) == (
+        "with_manager",
+        1,
+        1,
+    )
     count = scene.owner.get(f"/api/projects/workspaces/{scene.workspace.id}/open-questions")
     assert count.json() == {"count": 0}
     # It stays answerable; the answer says that no run picks it up.
@@ -521,6 +536,27 @@ def test_closing_with_an_open_question_names_it_and_keeps_it_with_the_main_sessi
     assert answered["note"] == ANSWER_KEPT
     # A context without open questions is closed without them.
     assert "openQuestions" not in set_state(scene, "T-3", "done")
+
+
+def test_a_question_that_went_to_people_when_asked_stays_with_them_after_closing(
+    scene: Scene,
+) -> None:
+    # Asked while no main session could answer: it never was with the main session (as questions
+    # asked before the main session could answer at all).
+    _, token = start(scene.worker, "T-1")
+    ref = asked(scene.worker, token, "T-1", "Which headline?", ["One", "Two"])
+    with scene.client.app.state.sessionmaker() as db:
+        question = db.scalars(select(Question).where(Question.number == int(ref[2:]))).one()
+        question.with_manager_until = None
+        question.escalated_at = None
+        db.commit()
+    assert answer_state(scene, ref) == "escalated"
+    let_close(scene)
+    set_state(scene, "T-1", "done")
+    assert answer_state(scene, ref) == "escalated"
+    count = scene.owner.get(f"/api/projects/workspaces/{scene.workspace.id}/open-questions")
+    assert count.json() == {"count": 1}
+    assert task_page(scene, "T-1")["status"]["withManager"] == 0
 
 
 def test_an_open_question_of_a_reopened_task_goes_to_people_again(scene: Scene) -> None:

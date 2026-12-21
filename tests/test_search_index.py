@@ -311,6 +311,13 @@ def test_the_mcp_tool_finds_what_the_web_finds(team: Any) -> None:
     assert "Notes about the budget" in result.text
     limited = called(team.agent, "search", {"query": "t", "limit": 1})
     assert len(limited["hits"]) == 1
+    # The limit is a number, not a text that holds one
+    as_text = team.agent.call("search", {"query": "t", "limit": "1"})
+    assert as_text.is_error
+    assert as_text.text == (
+        "Invalid arguments for search, nothing changed: limit must be an integer (got a string "
+        "of 1 character)."
+    )
     texts = called(team.agent, "search", {"query": "notes", "kind": "text"})
     assert [hit["kind"] for hit in texts["hits"]] == ["text"]
 

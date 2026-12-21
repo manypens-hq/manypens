@@ -703,8 +703,11 @@ def test_planning_deletes_nothing_and_leaves_states_to_the_close_tool(scene: Sce
         "projects_create_task", {"title": "Open", "state": "done", "id": "T-1"}
     )
     assert created.is_error
-    assert "state is not an argument of this tool" in created.text, created.text
-    assert "id is not an argument of this tool" in created.text, created.text
+    assert created.text == (
+        "Invalid arguments for projects_create_task, nothing changed: state is not an argument of "
+        "this tool; id is not an argument of this tool. The arguments of projects_create_task "
+        "are: description, mission, project, title, and agent_token."
+    )
     assert task_page(scene, scene.tasks["T-1"]["id"])["title"] == "Write the start page"
     # Updating a task changes its texts only: a state or a mission given is refused.
     updated = scene.manager.call(
@@ -712,7 +715,12 @@ def test_planning_deletes_nothing_and_leaves_states_to_the_close_tool(scene: Sce
         {"task": "T-3", "title": "Renamed", "state": "done", "mission": "M-1"},
     )
     assert updated.is_error
-    assert "state is not an argument of this tool" in updated.text, updated.text
+    assert updated.text == (
+        "Invalid arguments for projects_update_task, nothing changed: state is not an argument of "
+        "this tool; mission is not an argument of this tool. The arguments of "
+        "projects_update_task are: branch, description, pr, task, title, worker_notes, and "
+        "agent_token."
+    )
     assert plan_state(scene) == before
     page = task_page(scene, scene.tasks["T-3"]["id"])
     assert (page["title"], page["state"], page["mission"]) == ("Choose the colors", "open", None)
@@ -1000,14 +1008,19 @@ def test_an_unknown_argument_is_refused_and_changes_nothing(scene: Scene) -> Non
     before = plan_state(scene)
     result = scene.manager.call("projects_create_mission", {"title": "Second", "goal": "A goal"})
     assert result.is_error
-    assert result.text.startswith(
+    assert result.text == (
         "Invalid arguments for projects_create_mission, nothing changed: goal is not an argument "
-        "of this tool (the goal of a mission is given as description)."
-    ), result.text
-    assert "description" in result.text.split("The arguments of")[1]
+        "of this tool (the goal of a mission is given as description). The arguments of "
+        "projects_create_mission are: description, project, title, and agent_token."
+    )
     result = scene.manager.call("projects_update_mission", {"mission": "M-1", "goal": "A goal"})
     assert result.is_error
-    assert "goal is not an argument of this tool" in result.text
+    assert result.text == (
+        "Invalid arguments for projects_update_mission, nothing changed: goal is not an argument "
+        "of this tool (the goal of a mission is given as description). The arguments of "
+        "projects_update_mission are: branch, description, mission, pr, title, worker_notes, and "
+        "agent_token."
+    )
     assert plan_state(scene) == before
     # The refusal is in the action log as invalid.
     with scene.client.app.state.sessionmaker() as db:

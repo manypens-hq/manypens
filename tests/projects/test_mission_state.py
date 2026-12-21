@@ -117,7 +117,11 @@ def test_the_main_session_does_not_close_a_mission(scene: Scene) -> None:
         "projects_update_mission", {"mission": "M-1", "title": "Launch soon", "state": "done"}
     )
     assert with_title.is_error
-    assert "state is not an argument of this tool" in with_title.text, with_title.text
+    assert with_title.text == (
+        "Invalid arguments for projects_update_mission, nothing changed: state is not an argument "
+        "of this tool. The arguments of projects_update_mission are: branch, description, "
+        "mission, pr, title, worker_notes, and agent_token."
+    )
     assert mission(scene)["state"] == "open"
     assert mission(scene)["title"] == "Launch"
     assert mission_release(scene)["active"] is True

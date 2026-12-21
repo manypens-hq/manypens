@@ -149,11 +149,20 @@ def test_closing_with_work_left_asks_first_and_names_it(
     speaks(scene, language)
     _, token = start(scene.worker, "M-1")
     asked(scene.worker, token, "M-1", "Which colors?", ["Blue", "Green"])
+    start(scene.worker, "T-1")
     page = signed_in(browser, live, scene.owner)
     page.goto(f"/projects/m/{scene.mission['id']}")
     state = page.get_by_test_id("mission-state")
-    page.get_by_test_id("mission-done-button").click()
+    # A task of the mission names the run in it that closing it ends.
+    row = page.locator('[data-testid="mission-task"][data-ref="T-1"]')
+    row.get_by_test_id("done-button").click()
     dialog = page.get_by_test_id("close-confirm")
+    expect(dialog.get_by_test_id("close-left").locator("li")).to_have_text(
+        [locale_text(language, "tasks.leftRun").replace("{count}", "1")]
+    )
+    dialog.get_by_role("button", name=locale_text(language, "form.cancel")).click()
+    expect(row.get_by_test_id("state")).to_have_attribute("data-state", "open")
+    page.get_by_test_id("mission-done-button").click()
     expect(dialog).to_be_visible()
     lines = dialog.get_by_test_id("close-left").locator("li")
     expect(lines).to_have_text(

@@ -232,7 +232,7 @@ function MissionTasks(props: { app: App; mission: MissionDetail; onChange: () =>
                   onChange={props.onChange}
                   label={`${t.ref} ${t.title}`}
                   locked={mission.state === "done"}
-                  pending={{ questions: t.status.openQuestions }}
+                  pending={{ runs: t.activeRuns, questions: t.status.openQuestions }}
                 />
                 {editor && (
                   <Menu

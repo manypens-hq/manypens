@@ -312,7 +312,11 @@ def test_a_run_has_no_pr_argument(scene: Scene) -> None:
         "projects_report", {"run_token": token, "about": "T-3", "kind": "progress", "pr": PR}
     )
     assert refused.is_error
-    assert "pr is not an argument of this tool" in refused.text, refused.text
+    assert refused.text == (
+        "Invalid arguments for projects_report, nothing changed: pr is not an argument of this "
+        "tool. The arguments of projects_report are: about, branch, kind, run_token, text, and "
+        "agent_token."
+    )
     assert task_page(scene, "T-3")["pr"] is None
     assert [e for e in task_page(scene, "T-3")["history"] if e["type"] == "report"] == []
 

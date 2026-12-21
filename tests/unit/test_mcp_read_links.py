@@ -186,6 +186,10 @@ def test_a_link_without_options_and_the_limits_of_the_options(site: Site) -> Non
     assert open_link(site, made["token"]).status_code == 200
     for days in (0, 366):
         assert site.call(key, "draw_create_read_link", {"board_id": board, "expires_in_days": days})["isError"]
+    # The days are a number, not a text that holds one
+    assert site.refused(key, "draw_create_read_link", {"board_id": board, "expires_in_days": "7"}) == (
+        "Invalid arguments for draw_create_read_link, nothing changed: expires_in_days must be an integer "
+        "(got a string of 1 character).")
     other = site.person("Olga").post(f"/api/workspaces/{site.workspace}/boards", json={"name": "Other"}).json()
     # A link of another board is not found through this one
     assert "not found" in site.refused(key, "draw_revoke_read_link",

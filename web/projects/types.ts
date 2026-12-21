@@ -235,7 +235,8 @@ export type MissionDetail = Mission &
     role: Role;
     project: ProjectHead;
     /** Each with who set its state last: stateBy names a person, stateByMainSession the main session. */
-    tasks: (Task & { status: ContextStatus; stateByMainSession: { label: string } | null })[];
+    /** activeRuns: the runs that work on the task, which closing it ends. */
+    tasks: (Task & { status: ContextStatus; stateByMainSession: { label: string } | null; activeRuns: number })[];
     runs: Run[];
     createdBy: Creator | null;
     /** The main session, when it set the state last (stateBy names a person). */

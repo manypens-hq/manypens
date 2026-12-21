@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import Session as DbSession
 
 from manypens.extensions import Account, utcnow
@@ -89,9 +89,14 @@ class Asked:
     picked_up_at: datetime | None = None
     until: datetime | None = None
     escalated: datetime | None = None
+    # The mission or task it is about is done: the question stays with the main session
+    # (answering.held)
+    done: bool = False
 
     def with_manager(self, now: datetime) -> bool:
-        return self.escalated is None and self.until is not None and now < self.until
+        if self.escalated is not None or self.until is None:
+            return False
+        return self.done or now < self.until
 
 
 @dataclass(frozen=True)
@@ -225,7 +230,8 @@ def _load(
         owner = _owner(mission_id, task_id)
         found[owner].reports.append(Reported(kind, at, owner))
     picked = pickup.first_pickups()
-    for mission_id, task_id, at, answered_at, picked_up_at, until, escalated_at in db.execute(
+    done_item = case((answering.of_done_item(), True), else_=False)
+    for mission_id, task_id, at, answered_at, picked_up_at, until, escalated_at, done in db.execute(
         select(
             Question.mission_id,
             Question.task_id,
@@ -234,6 +240,7 @@ def _load(
             picked.c.at,
             Question.with_manager_until,
             Question.escalated_at,
+            done_item,
         )
         .outerjoin(Answer, Answer.question_id == Question.id)
         .outerjoin(picked, picked.c.item_id == Answer.id)
@@ -241,7 +248,7 @@ def _load(
     ):
         owner = _owner(mission_id, task_id)
         found[owner].questions.append(
-            Asked(at, answered_at, owner, picked_up_at, until, escalated_at)
+            Asked(at, answered_at, owner, picked_up_at, until, escalated_at, bool(done))
         )
     return found
 

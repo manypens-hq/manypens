@@ -284,6 +284,10 @@ def test_render_png_takes_numbers_only_like_the_elements(team):
         "character)."), text_of(texts)
     scale = agent.call("draw_render_png", {"board_id": board, "scale": "2"})
     assert scale.is_error and "scale must be a number (got a string" in text_of(scale), text_of(scale)
+    # The position of a Mermaid diagram as well
+    mermaid = agent.call("draw_create_mermaid", {"board_id": board, "mermaid": "flowchart TD\n  A --> B",
+                                                 "x": "100", "y": 0})
+    assert mermaid.is_error and "x must be a number (got a string" in text_of(mermaid), text_of(mermaid)
     # Whole numbers and fractions are both numbers.
     res = agent.call("draw_render_png", {"board_id": board, "area": {"x": 0, "y": 0.5, "width": 100, "height": 50},
                                          "scale": 1})
@@ -581,7 +585,7 @@ def test_an_unknown_argument_is_refused_and_named_with_the_arguments_of_the_tool
     """An argument the tool does not have is refused instead of dropped: the board is not created.
     A key of the call that does not look like a name is counted, not named."""
     agent, anna = team["agent"], team["users"]["Anna"]
-    res = agent.call("draw_create_board", {"name": "Unknown", "folder": "QA"})
+    res = agent.call("draw_create_board", {"name": "Unknown", "folder": "Archive"})
     assert res.is_error
     assert text_of(res) == (
         "Invalid arguments for draw_create_board, nothing changed: folder is not an argument of "

@@ -24,6 +24,7 @@ from manypens.projects.access import (
     CONTEXT_IS_DONE,
     CONTEXT_NOT_RELEASED,
     ENDED_BY_PERSON,
+    RELEASED_AGAIN,
 )
 from manypens.projects.mcp_tools import NEEDS_AGENT, NO_ACCESS, RUN_ENDED, RUN_HAS_ENDED
 from manypens.projects.models import DONE, Release, Run, Task
@@ -548,6 +549,12 @@ def test_a_revoked_release_stops_at_once(scene: Scene) -> None:
     )
     # The run in another context goes on.
     assert reached(scene.worker, "T-3", other)
+    # Released again, the old run learns that its release was withdrawn and a new run may start.
+    scene.release("T-1")
+    assert read(scene.worker, "T-1", token).text == RUN_HAS_ENDED.format(
+        reason=RELEASED_AGAIN.format(ref="T-1")
+    )
+    start(scene.worker, "T-1")
 
 
 def test_an_ended_run_stops_at_once(scene: Scene) -> None:

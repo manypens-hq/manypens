@@ -74,7 +74,7 @@ def item_done(db: DbSession, question: Question) -> bool:
     return mission is not None and mission.state == DONE
 
 
-def _of_done_item() -> Any:
+def of_done_item() -> Any:
     """The condition on Question: the mission or the task it is about is done (item_done)."""
     return or_(
         Question.task_id.in_(select(Task.id).where(Task.state == DONE)),
@@ -86,14 +86,19 @@ def _of_done_item() -> Any:
 
 
 def _held() -> Any:
-    """The condition on Question: not handed on, and about a done mission or task (`held`)."""
-    return and_(Question.escalated_at.is_(None), _of_done_item())
+    """The condition on Question: with the main session, not handed on, and about a done mission
+    or task (`held`)."""
+    return and_(
+        Question.escalated_at.is_(None), Question.with_manager_until.is_not(None), of_done_item()
+    )
 
 
 def held(question: Question, done: bool) -> bool:
     """Whether an open question stays with the main session because its mission or task is done
-    (`done`, item_done) and nobody handed it on: it does not go to people by itself then."""
-    return done and question.escalated_at is None
+    (`done`, item_done) and nobody handed it on: it does not go to people by itself then. A
+    question that went to people when it was asked (no main session could answer: no time with
+    the main session) stays with them."""
+    return done and question.escalated_at is None and question.with_manager_until is not None
 
 
 def escalation_of(
@@ -227,7 +232,7 @@ def with_manager(db: DbSession, project_id: uuid.UUID, now: datetime) -> list[Qu
                 Answer.id.is_(None),
                 Question.withdrawn_at.is_(None),
                 Question.escalated_at.is_(None),
-                or_(Question.with_manager_until > now, _of_done_item()),
+                or_(Question.with_manager_until > now, of_done_item()),
             )
             .order_by(Question.created_at, Question.number)
         ).all()

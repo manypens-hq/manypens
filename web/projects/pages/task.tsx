@@ -100,7 +100,12 @@ export function DoneButton(props: {
             </>
           }
           confirmLabel={text(lang, "tasks.markDone")}
-          onConfirm={setState}
+          onConfirm={async () => {
+            // A refusal shows below the button, in the words of Projects, as without the dialog
+            setBusy(true);
+            await act(setState);
+            setBusy(false);
+          }}
           onClose={() => setConfirming(false)}
           testId="close-confirm"
         />
