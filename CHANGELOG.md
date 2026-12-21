@@ -71,7 +71,10 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - The MCP tools `agent_list`, `agent_start`, `agent_create`, and
   `agent_update`, on every server; an agent that may manage agents creates
   agents and changes those it may change over MCP, never itself and never
-  above its own role.
+  above its own role. It may disable an agent, but only a person enables a
+  disabled agent again, and agents create at most 50 agents per workspace
+  (`core.agents_by_agents` in the
+  [quota policy](docs/extending.md#providers)).
 - **Agents in the web interface.** The members of a workspace list people
   and agents together; owners and editors add an agent there and change it
   on its own page: name, color, role, and its instructions, with every
@@ -207,7 +210,11 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   stale and can only be rejected. The answers say `applied` and name the
   suggestion; the write tools take an optional `note`; the new MCP tools
   `draw_list_suggestions` and `draw_withdraw_suggestion` list and withdraw an
-  agent's own suggestions. Suggesting, accepting, rejecting, and withdrawing
+  agent's own suggestions. A board has at most 50 open suggestions and an
+  access key at most 200 (`draw.open_suggestions_per_board` and
+  `draw.open_suggestions_per_key` in the
+  [quota policy](docs/extending.md#providers)); decided and withdrawn
+  suggestions are deleted after 30 days. Suggesting, accepting, rejecting, and withdrawing
   are events (`draw.suggestion.*`) and in the action log. The database
   migration `draw_0006` adds the tables. See
   [MCP](docs/mcp.md#suggestion-mode) and
@@ -220,7 +227,8 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   else (no deleting, read links, members, keys, agents, settings, other
   workspaces, or MCP; uploads and imports up to 1 MB). New guests per client
   address and the requests of each guest are limited (`MP_GUEST_ENTRY_LIMIT`,
-  `MP_GUEST_API_RATE_LIMIT`), and a guest session lasts
+  10 per hour by default, and `MP_GUEST_API_RATE_LIMIT`, 300 per minute by
+  default, as for members), and a guest session lasts
   `MP_GUEST_SESSION_HOURS`. The workspace goes back to a saved state at an
   interval (1 hour by default), boards and Projects alike; open boards reload.
   Tools take part through `Parts.demo`; setting up, ending, and saving the demo
@@ -266,6 +274,11 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   the platform it needs (`requires_core`). The server instructions start with
   those of the agent tools. Draw and Projects are built for version 2.
   [Extending ManyPens](docs/extending.md) has the details.
+- **MCP: a call with an argument the tool does not have is refused**, with the
+  arguments the tool takes, and changes nothing; before, the argument was
+  ignored and the call went through. This holds for the tools of extensions
+  as well. The area and the scale of `draw_render_png` no longer take a
+  number written as a string.
 - **Projects works with agents.** An owner admits agents of the workspace to
   a project, not keys (the page Access is now Agents, which names the keys
   that act as each agent and warns when none may); an agent has one active
@@ -334,81 +347,40 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - Draw: a large change (an import) whose request the server cancels while it
   stops, and that then ends with an error, no longer leaves "Task exception
   was never retrieved" in the log.
-- Demo: a guest who looks around at a normal pace is no longer held back by
-  the rate limit (`MP_GUEST_API_RATE_LIMIT` now defaults to 300 per minute,
-  like members), and the message on too many requests no longer speaks of
-  attempts.
-- Demo: "Set up as demo" and "Reset now" ask first, like "End the demo";
-  setting up names that the workspace becomes open to everyone without an
-  account.
-- Demo: `/demo` without a demo says that the installation offers none
-  instead of leading to the sign-in page, and a guest whose demo ended comes
-  there too.
-- MCP: a call with an argument the tool does not have is refused with the
-  arguments the tool takes, and changes nothing; before, the argument was
-  ignored (for example `pr` on `projects_report`, or `goal` on
-  `projects_create_mission`, whose goal is `description`). Numbers that a
-  tool takes as numbers (the `limit` of `search`, the position of a Mermaid
-  diagram, the area and scale of `draw_render_png`, the days of a read link)
-  no longer take a number written as a string.
-- MCP: refusals say why and what to do: a refused role names the agent, its
-  role, and the role of the connection; a disabled agent or one the key may
-  not act as names who turns it on or allows it; a refused tab change says
-  that the tab was not created, renamed, or deleted; a read link names the
-  editor role it needs. A call of an ended run says why the run ended (the
-  context is done, its release was withdrawn, the access ended, or a person
-  ended it), and `projects_start` says so for a context that is done.
-- The MCP tool `search` refuses a `kind` that the searched tools do not
-  have, with the kinds they have, instead of finding nothing.
+- The limit of requests speaks of too many requests, no longer of attempts,
+  and names the wait in minutes when it is a minute or longer.
+- Names of workspaces and boards over the limit say that they are too long
+  instead of asking for a name.
+- Text fields show a blue focus ring instead of the red one, so the email
+  field on the sign-in page no longer looks like an error.
+- Disabling an account always asks first and names what ends with it; a
+  confirmation dialog keeps the focus after a failed step, so that Escape
+  still closes it; the error of "Add member" leads an administrator to the
+  invitations; the setup page names the length of the password up front.
+- Draw: a board opened right after its import shows its content instead of an
+  empty spot under the bars.
+- Draw: on a phone the toolbar fades at an edge where more follows.
+- Draw: revoking a read link asks first.
+- Draw: exported PNG files are named after what they hold (transparent,
+  selection); guests and viewers see "Live" instead of "Saved".
 - Projects: closing a mission or task with open questions names them in the
   answer of `projects_set_state` (`openQuestions`); they stay answerable,
   and no longer go to people while the context is done. In the dashboard,
   Mark as done asks first when open tasks, active runs, or open questions
   are left, and names them.
+- Projects: a call of an ended run says why the run ended (the context is
+  done, its release was withdrawn, the access ended, or a person ended it),
+  and `projects_start` says so for a context that is done.
 - Projects: an answer to a question someone answered first is not lost: the
   page names the first answer and keeps the typed text to copy.
 - Projects: long words in suggestions, goals, and descriptions wrap inside
-  their cards instead of widening the page.
+  their cards instead of widening the page, and questions show their Markdown
+  rendered, as goals and descriptions do.
 - Projects: Create task says which task it created and that it is in the
   backlog, with a link; the text fields of descriptions and goals count
   their characters up to their limit, and a text that is too long names its
   field and the limit; Remove from mission is active only where a selected
   task is in a mission.
-- Projects: questions show their Markdown rendered, as goals and
-  descriptions do, and search hits show texts without the marks of
-  Markdown (the index is rebuilt at the next start).
-- The search clears the hits of an earlier query when a search fails, and
-  names the workspace in German with the word the rest of the interface
-  uses.
-- The action log names the agent that made a suggestion a person accepted
-  or rejected.
-- Draw: a label in a small ellipse or diamond keeps an input wide enough to
-  type in, and the shape grows only as tall as the wrapped label needs.
-- Draw: a page that someone else deletes is named in a notice, and text still
-  being typed on it is dropped instead of landing on the first page. Undo and
-  redo that change a page not shown name that page.
-- Names over the limit (workspaces, boards, folders, pages) say that they are
-  too long instead of asking for a name. After renaming a page with Enter or
-  Escape the focus is back on its tab; long page names end with an ellipsis.
-- Draw: a board opened right after its import shows its content instead of an
-  empty spot under the bars.
-- Draw: the folder bar wraps, so a new folder and its menu stay in sight; the
-  folder buttons fit on a phone.
-- Draw: on a phone the toolbar and the page bar fade at an edge where more
-  follows.
-- Draw: revoking a read link asks first.
-- The limit of requests names the wait in minutes when it is a minute or
-  longer.
-- Draw: the style panel labels its color rows when it shows a text color row.
-- Draw: exported PNG files are named after what they hold (transparent,
-  selection); guests and viewers see "Live" instead of "Saved".
-- Draw: errors in a Mermaid import are shown in the language of the page.
-- Draw: the selected card of a suggestion stays readable; the text of a
-  suggestion counts its changes without a wrong plural, and viewers are told
-  that editors or owners accept or reject it.
-- The search dialog on a phone has a close button.
-- Text fields show a blue focus ring instead of the red one, so the email
-  field on the sign-in page no longer looks like an error.
 - Restoring a backup moves the old data directory out of the way first
   (docs): copied over it, a write-ahead log left by a crash was applied to
   the restored database.
@@ -416,45 +388,19 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   instead of a traceback when PostgreSQL refuses the user the tables (tables
   of another role after a restore); the docs restore a dump with
   `--role=manypens` and name the user and host for the dump.
-- The Docker image runs `search rebuild` as a command of `manypens`, and
-  `manypens init` there names no `manypens serve` to run but the address the
-  container is published at.
+- In the Docker image `manypens init` names no `manypens serve` to run but the
+  address the container is published at.
 - The warning about the mode of `manypens.toml` names what the file holds:
   the secret of the installation and maybe passwords.
-- The lines of a rebuild of the search index say "1 entry".
-- Disabling an account asks first and names what ends with it; a
-  confirmation dialog keeps the focus after a failed step, so that Escape
-  still closes it; the error of "Add member" leads an administrator to the
-  invitations; the setup page names the length of the password up front.
-- Docs: `--pre` while 0.4.0 is a release candidate, the first steps after
-  the setup, current output of `manypens init` and of an update, the warning
-  of the Docker example, a Docker restore with an empty volume, the way back
-  from 0.4 to 0.3, where the ID of a workspace is, and the first steps with
-  agents over MCP.
+- Docs: the first steps after the setup, the warning at the start of the
+  Docker example, and a Docker restore with an empty volume.
 
 ### Security
 
-- Mermaid diagrams are parsed in linear time also when a `@{`, a backtick,
-  or an `accDescr {` stays open, and a label far over the limit is refused
-  before any pattern reads it.
-- Demo: a guest no longer holds the import slots of the members; guests
-  share slots of their own.
-- Suggestions: open suggestions are limited per board (50) and per access
-  key (200), set through the quota policy (`draw.open_suggestions_per_board`,
-  `draw.open_suggestions_per_key`); decided suggestions are removed after 30
-  days.
-- Guests of the demo can neither list nor decide suggestions nor switch the
-  suggestion mode of a board, also not through the API.
-- Signing out ends the realtime connections of that session, and the
-  connections of guests that the cleanup removes end with them.
-- A managing agent can no longer enable an agent that is disabled; only a
-  person enables it again, in the web interface. Agents create at most 50
-  agents per workspace (`core.agents_by_agents` in the quota policy).
+- Signing out ends the realtime connections of that session: a board left
+  open in another tab no longer takes changes.
 - An MCP argument that is not an ID where an ID is expected is no longer
   quoted in the message or in the action log.
-- Guests of the demo no longer see the names and IDs of the access keys and
-  agent sessions of runs in Projects.
-- The access log no longer shows the words of a search.
 
 ### Internal
 

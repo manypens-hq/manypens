@@ -400,21 +400,56 @@ of the database, each once:
 
 The pages of a board need no migration: an existing board has one page.
 
+Clients that use MCP should know one change: a call with an argument the tool
+does not have is refused and changes nothing, where 0.3 ignored the argument
+([Errors](mcp.md#errors)).
+
+0.4 also has limits for what agents and guests do. Beyond a limit the call is
+refused, and what exists stays:
+
+| Limit | Built-in value | Changed with |
+|---|---|---|
+| Open suggestions of a board | 50 | the quota `draw.open_suggestions_per_board` |
+| Open suggestions of an access key in its workspace | 200 | the quota `draw.open_suggestions_per_key` |
+| Agents that agents create in a workspace | 50 | the quota `core.agents_by_agents` |
+| Requests of a guest of the demo per minute | 300 | the setting `MP_GUEST_API_RATE_LIMIT` |
+
+The three quotas have no setting of their own: a
+[quota policy](extending.md#providers) in an extension gives other values. A
+suggestion that was decided or withdrawn is deleted 30 days later.
+
+### From a release candidate to a newer one
+
 An installation of a release candidate of 0.4.0 is updated like any later
-version, but with the version of the newer candidate named: pip takes a
-candidate only when it is named or with `--pre`.
+version, but pip takes a newer candidate only with `--pre` or when its version
+is named:
 
 ```bash
 source ~/manypens-venv/bin/activate
-pip install --upgrade "manypens==0.4.0rc4"
+pip install --upgrade --pre manypens
 ```
 
-With pipx or uv, name the version the same way
-(`pipx install --force "manypens==0.4.0rc4"`,
-`uv tool install "manypens==0.4.0rc4"`); with Docker, set the tag of the
+With pipx or uv, name the version of the newer candidate
+(`pipx install --force "manypens==X.Y.ZrcN"`,
+`uv tool install "manypens==X.Y.ZrcN"`); with Docker, set the tag of the
 candidate in `.env` ([Pre-release images](#pre-release-images)). The start of
 the new candidate runs the migrations it does not have yet: for 0.4.0rc3,
-all of those above but `projects_0001` to `projects_0015`.
+all of those [above](#what-else-the-update-adds) but `projects_0001` to
+`projects_0015`; for 0.4.0rc4, none.
+
+Coming from 0.4.0rc4 or earlier, this is different afterwards:
+
+- The three quotas in the table above are new, and so is the deletion of
+  decided and withdrawn suggestions after 30 days.
+- A guest of the demo may send 300 requests a minute instead of 60; a value of
+  your own in `MP_GUEST_API_RATE_LIMIT` stays.
+- An agent that manages agents can still disable an agent over MCP, but no
+  longer enable it again: a person does that, in the web interface.
+- MCP calls with an argument the tool does not have are refused, and `search`,
+  `draw_create_mermaid`, `draw_render_png`, and `draw_create_read_link` no
+  longer take a number written as a string.
+- The server rebuilds the search index of Projects once, in the background at
+  its start (or `manypens migrate` before).
 
 ### Removing a part
 

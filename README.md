@@ -186,7 +186,7 @@ also adds the search across the workspace, pages
 and folders in Draw, Mermaid diagrams, read links with an expiry and a
 password, the suggestion mode for agents, and the demo workspace. The
 [changelog](CHANGELOG.md) lists every change. pip takes a release candidate
-only when its version is named (for example `manypens==0.4.0rc4`) or with the
+only when its version is named (`manypens==X.Y.ZrcN`) or with the
 option `--pre`; without either it installs 0.3.0
 ([Pre-release images](docs/installation.md#pre-release-images) has the same
 for Docker).
