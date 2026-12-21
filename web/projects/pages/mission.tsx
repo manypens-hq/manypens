@@ -11,7 +11,7 @@ import { LinkFacts } from "../links";
 import { Markdown } from "../markdown-view";
 import { paths } from "../routes";
 import { text } from "../texts";
-import { canEdit, type MissionDetail } from "../types";
+import { MISSION_GOAL_MAX, canEdit, type MissionDetail } from "../types";
 import { ErrorLine, Link, PageState, useAction, useLoaded, type App } from "../ui";
 import { creatorName, stateSetterName } from "../run-name";
 import { MessageForm, PinnedQuestions, StatusBadge, Thread, shortDate } from "../work";
@@ -179,6 +179,7 @@ export function MissionPage(props: { app: App; id: string }) {
           textLabel="missions.goal"
           initial={{ title: mission.title, text: mission.goal }}
           rows={10}
+          textMax={MISSION_GOAL_MAX}
           testId="edit-mission"
           onClose={() => setEditing(false)}
           onSubmit={async (title, goal) => {

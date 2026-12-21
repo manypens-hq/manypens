@@ -37,7 +37,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 from mcp.server.mcpserver import Context as McpContext
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
@@ -317,6 +317,8 @@ class RunEnded(Denied):
     def __init__(self, token: Any) -> None:
         super().__init__("denied", RUN_ENDED)
         self.token = token
+
+
 START_NOTE = (
     "Give this run_token in every further Projects call of this session and to no one else. "
     "After a restart, call projects_start again for this context."
@@ -662,7 +664,7 @@ class ProjectsTools(Tools):
     target_argument = "context"
     # The tools that read a mission name its description "goal"; the tools that write it take
     # description.
-    argument_hints = {
+    argument_hints: ClassVar[dict[tuple[str, str], str]] = {
         ("projects_create_mission", "goal"): "the goal of a mission is given as description",
         ("projects_update_mission", "goal"): "the goal of a mission is given as description",
     }
@@ -3768,7 +3770,8 @@ def register(app: Any, server: Any) -> ProjectsTools:
         "title, state, stateAt, changed (false: it had that state already), and for a task its "
         "mission; closing a context with open questions also returns openQuestions (their IDs) "
         "and a note: closing answers none of them, they stay with the main session and do not "
-        "go to people while the context is done. The history shows the change with the main session as its author. Only for a "
+        "go to people while the context is done. The history shows the change with the main "
+        "session as its author. Only for a "
         'manager access the owner lets close ("may close" on the page Agents), with the '
         "editor role, whatever it may plan (projects_update_mission and "
         "projects_update_task change no state); a worker access is refused, and a context "

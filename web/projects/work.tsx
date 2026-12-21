@@ -5,6 +5,7 @@ import { Fragment, useEffect, useState, useSyncExternalStore, type KeyboardEvent
 import { ApiError, Avatar, api, formatDate, type AvatarKind } from "@manypens/shell";
 import { ageText } from "./age";
 import { paths } from "./routes";
+import { Markdown } from "./markdown-view";
 import { changeText, creatorName, escalationText, planText, runName, senderName } from "./run-name";
 import { text, type TextKey } from "./texts";
 import type {
@@ -275,9 +276,7 @@ function QuestionCard(props: {
           {escalationText(lang, question.escalation)}
         </p>
       )}
-      <p className="projects-question-text" data-testid="question-text">
-        {question.text}
-      </p>
+      <Markdown source={question.text} className="projects-question-text" testId="question-text" />
       {answer ? (
         <AnswerView app={app} question={question} />
       ) : props.canAnswer ? (
@@ -605,7 +604,7 @@ export function Thread(props: { app: App; entries: HistoryEntry[]; context: { id
                 bubble={
                   e.open ? undefined : (
                     <>
-                      <span className="projects-history-text">{e.text}</span>
+                      <Markdown source={e.text} className="projects-history-markdown" />
                       {e.answer && (
                         <span className="projects-thread-answer" data-testid="answer">
                           <strong>

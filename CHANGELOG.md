@@ -334,6 +334,44 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - Draw: a large change (an import) whose request the server cancels while it
   stops, and that then ends with an error, no longer leaves "Task exception
   was never retrieved" in the log.
+- MCP: a call with an argument the tool does not have is refused with the
+  arguments the tool takes, and changes nothing; before, the argument was
+  ignored (for example `pr` on `projects_report`, or `goal` on
+  `projects_create_mission`, whose goal is `description`). Numbers that a
+  tool takes as numbers (the `limit` of `search`, the position of a Mermaid
+  diagram, the area and scale of `draw_render_png`, the days of a read link)
+  no longer take a number written as a string.
+- MCP: refusals say why and what to do: a refused role names the agent, its
+  role, and the role of the connection; a disabled agent or one the key may
+  not act as names who turns it on or allows it; a refused tab change says
+  that the tab was not created, renamed, or deleted; a read link names the
+  editor role it needs. A call of an ended run says why the run ended (the
+  context is done, its release was withdrawn, the access ended, or a person
+  ended it), and `projects_start` says so for a context that is done.
+- The MCP tool `search` refuses a `kind` that the searched tools do not
+  have, with the kinds they have, instead of finding nothing.
+- Projects: closing a mission or task with open questions names them in the
+  answer of `projects_set_state` (`openQuestions`); they stay answerable,
+  and no longer go to people while the context is done. In the dashboard,
+  Mark as done asks first when open tasks, active runs, or open questions
+  are left, and names them.
+- Projects: an answer to a question someone answered first is not lost: the
+  page names the first answer and keeps the typed text to copy.
+- Projects: long words in suggestions, goals, and descriptions wrap inside
+  their cards instead of widening the page.
+- Projects: Create task says which task it created and that it is in the
+  backlog, with a link; the text fields of descriptions and goals count
+  their characters up to their limit, and a text that is too long names its
+  field and the limit; Remove from mission is active only where a selected
+  task is in a mission.
+- Projects: questions show their Markdown rendered, as goals and
+  descriptions do, and search hits show texts without the marks of
+  Markdown (the index is rebuilt at the next start).
+- The search clears the hits of an earlier query when a search fails, and
+  names the workspace in German with the word the rest of the interface
+  uses.
+- The action log names the agent that made a suggestion a person accepted
+  or rejected.
 
 ### Internal
 

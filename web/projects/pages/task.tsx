@@ -11,7 +11,7 @@ import { LinkFacts } from "../links";
 import { Markdown } from "../markdown-view";
 import { paths } from "../routes";
 import { text, type TextKey } from "../texts";
-import { canEdit, type Question, type Task, type TaskDetail, type WorkspaceProjects } from "../types";
+import { TASK_DESCRIPTION_MAX, canEdit, type Question, type Task, type TaskDetail, type WorkspaceProjects } from "../types";
 import { ErrorLine, Link, PageState, useAction, useLoaded, type App } from "../ui";
 import { creatorName, stateSetterName } from "../run-name";
 import { MessageForm, PinnedQuestions, StatusBadge, Thread, entryAnchor } from "../work";
@@ -338,6 +338,7 @@ export function TaskPage(props: { app: App; id: string }) {
           textLabel="tasks.description"
           initial={{ title: task.title, text: task.description }}
           rows={10}
+          textMax={TASK_DESCRIPTION_MAX}
           testId="edit-task"
           onClose={() => setDialog(null)}
           onSubmit={async (title, description) => {

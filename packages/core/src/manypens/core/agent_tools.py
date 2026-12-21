@@ -271,7 +271,9 @@ class AgentTools(Tools):
                     agent = db.get(Agent, target[0], with_for_update=True, populate_existing=True)
                     me = db.get(Agent, manager["id"])
                     if agent is None or me is None:
-                        raise Denied("not_found", f"Agent {handle} not found: {agents.CHOOSE_ANOTHER}")
+                        raise Denied(
+                            "not_found", f"Agent {handle} not found: {agents.CHOOSE_ANOTHER}"
+                        )
                     if (why := agents.refusal(me, Role(key["role"]), agent)) is not None:
                         raise Denied("denied", f"{why} Nothing changed.")
                     try:

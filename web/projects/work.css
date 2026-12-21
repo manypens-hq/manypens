@@ -121,6 +121,10 @@ button.projects-link:active:not(:disabled) { transform: none; }
 .projects-entry-text { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .projects-bubble { padding: 10px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
 .projects-history-text { white-space: pre-wrap; }
+/* A question in Markdown, as goals and descriptions are: its paragraphs without the margins of a page */
+.projects-markdown.projects-question-text, .projects-history-markdown { white-space: normal; overflow-wrap: anywhere; }
+.projects-question-text > :first-child, .projects-history-markdown > :first-child { margin-top: 0; }
+.projects-question-text > :last-child, .projects-history-markdown > :last-child { margin-bottom: 0; }
 .projects-thread-answer { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-strong); white-space: pre-wrap; }
 .projects-thread-answer strong { font-weight: 600; }
 .projects-entry-foot { margin: 0; font-size: 12.5px; color: var(--text-3); }

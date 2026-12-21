@@ -25,7 +25,7 @@ import json
 import math
 import re
 import uuid
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from fastapi import HTTPException
 from mcp.server import MCPServer
@@ -109,7 +109,7 @@ class BoardTools(Tools):
     invalid = (agent_edits.EditError, yupdate.Invalid)
     target_argument = "board_id"
     # Read links need the editor role, also to list them: whoever holds one views the board.
-    cannot = {
+    cannot: ClassVar[dict[str, str]] = {
         mcp_readlinks.CREATE: "manage read links (read links need the editor role)",
         mcp_readlinks.LIST: "list read links (read links need the editor role, also to list them)",
         mcp_readlinks.REVOKE: "manage read links (read links need the editor role)",
@@ -1764,7 +1764,9 @@ def add_tools(server, tools: BoardTools) -> None:
         ] = None,
         x: Annotated[
             float | None,
-            Field(strict=True, description="Left edge of the diagram on an existing board; with y."),
+            Field(
+                strict=True, description="Left edge of the diagram on an existing board; with y."
+            ),
         ] = None,
         y: Annotated[
             float | None,

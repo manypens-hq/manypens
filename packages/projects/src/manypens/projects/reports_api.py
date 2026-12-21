@@ -82,7 +82,7 @@ def answer_question(
     if question is None:
         raise error(404, "not_found")
     check_member(db, me, question.workspace_id, Action.EDIT_CONTENT)
-    text = texts.block(body.text, ANSWER_TEXT_MAX)
+    text = texts.block(body.text, ANSWER_TEXT_MAX, "answer")
     if body.option is not None and body.option >= len(question.options or []):
         raise error(422, "option_invalid")
     if body.option is None and not text:

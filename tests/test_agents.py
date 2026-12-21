@@ -409,9 +409,9 @@ def test_the_token_ends_when_the_key_may_no_longer_act_as_the_agent(site: Site) 
     token = site.start(key, "tom")
     assert site.grant(key_id, []).json() == {"all": False, "agents": []}
     assert site.refused(key, "draw_list_boards", {"agent_token": token}) == (
-        "The agent_token has ended. This connection may not act as the agent tom: an owner of the "
-        "workspace lets its key act as it on the page of the keys. agent_list names the agents this "
-        "connection may act as. Nothing changed."
+        "The agent_token has ended. This connection may not act as the agent tom: an owner of "
+        "the workspace lets its key act as it on the page of the keys. agent_list names the "
+        "agents this connection may act as. Nothing changed."
     )
     # Without any grant the key works on its own again
     site.ok(key, "draw_list_boards")

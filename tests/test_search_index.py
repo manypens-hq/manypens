@@ -333,7 +333,8 @@ def test_the_mcp_tool_refuses_what_it_cannot_search(team: Any) -> None:
     assert mismatch.text == (
         "task is no kind of the tool draw, nothing was searched (kinds: draw: board, label, text)."
     )
-    assert not team.agent.call("search", {"query": "roadmap", "app": "draw", "kind": "board"}).is_error
+    found = team.agent.call("search", {"query": "roadmap", "app": "draw", "kind": "board"})
+    assert not found.is_error
 
 
 def test_changes_of_a_board_reach_the_index(team: Any) -> None:

@@ -395,8 +395,8 @@ def acting_refusal(db: DbSession, key: ApiKey, agent: Agent) -> str | None:
         return CHOOSE_ANOTHER
     if agent.disabled_at is not None:
         return (
-            f"The agent {agent.handle} is disabled: an owner or editor of the workspace turns it on "
-            f"again on the page Agents. {CHOOSE_ANOTHER}"
+            f"The agent {agent.handle} is disabled: an owner or editor of the workspace turns it "
+            f"on again on the page Agents. {CHOOSE_ANOTHER}"
         )
     if not may_act_as(db, key, agent):
         return (

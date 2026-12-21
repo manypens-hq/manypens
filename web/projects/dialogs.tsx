@@ -114,6 +114,8 @@ export function TitleTextDialog(props: {
   rows?: number;
   /** The most characters the title may have (as the server allows). */
   titleMax?: number;
+  /** The most characters the text may have (as the server allows); the field counts them. */
+  textMax: number;
   testId: string;
   onSubmit: (title: string, text: string) => Promise<unknown>;
   onClose: () => void;
@@ -155,10 +157,19 @@ export function TitleTextDialog(props: {
           id={`${id}-text`}
           value={body}
           rows={props.rows ?? 5}
+          maxLength={props.textMax}
+          aria-describedby={`${id}-count`}
           onChange={(e) => setBody(e.target.value)}
           data-testid={`${testId}-text`}
         />
+        <span className="projects-field-count" id={`${id}-count`} data-testid={`${testId}-count`}>
+          {text(lang, "form.count", { count: count(lang, body.length), max: count(lang, props.textMax) })}
+        </span>
       </div>
     </FormDialog>
   );
+}
+
+function count(lang: string, n: number): string {
+  return n.toLocaleString(lang);
 }

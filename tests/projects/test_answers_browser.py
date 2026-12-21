@@ -1,7 +1,8 @@
 """An owner lets the manager access of the main session answer with the switch "May answer" on the
 page Agents. A question of a run then waits for the main session in a section of its own, where a
 person may answer it too; one the main session hands on moves up to "Needs input" with the reason it
-gave, and every answer names who gave it: a person, or the main session."""
+gave, and every answer names who gave it: a person, or the main session. A question in Markdown
+shows as its goal does: rendered, on the overview, on its page and in the thread."""
 
 from __future__ import annotations
 
@@ -144,7 +145,7 @@ def test_an_answer_that_comes_second_says_who_was_first_and_keeps_the_text(
     expect(late).to_contain_text(f"{ref} was answered already, by owner: {OPTIONS[0]}.")
     expect(late).to_contain_text("Your answer was not sent.")
     expect(late.get_by_test_id("late-answer-mine")).to_have_value(
-        f"{OPTIONS[1]} – Centered, as in the style guide."
+        f"{OPTIONS[1]} \u2013 Centered, as in the style guide."
     )
     # The notice stays after the page loaded the question as answered, until it is closed.
     expect(card).to_have_count(0)
@@ -153,3 +154,23 @@ def test_an_answer_that_comes_second_says_who_was_first_and_keeps_the_text(
     # Only the first answer counts.
     [after] = [q for q in task_page(scene, "T-1")["questions"] if q["ref"] == ref]
     assert after["answer"]["option"] == 0
+
+
+def test_a_question_in_markdown_is_rendered_as_goals_are(
+    browser: Browser, live: LiveClient
+) -> None:
+    scene = make_scene(live)
+    _, token = start(scene.worker, "T-1")
+    asked(scene.worker, token, "T-1", "Should the navigation stay **fixed** at the top?", OPTIONS)
+    page = signed_in(browser, live, scene.owner)
+    for path in (f"/projects/p/{scene.project}", f"/projects/t/{scene.tasks['T-1']['id']}"):
+        page.goto(path)
+        question = page.get_by_test_id("question-text").first
+        expect(question).to_have_text("Should the navigation stay fixed at the top?")
+        expect(question.locator("strong")).to_have_text("fixed")
+    # Answered, the question stays in the thread, rendered too.
+    page.get_by_test_id("answer-option").first.click()
+    page.get_by_test_id("answer-send").click()
+    entry = page.locator('[data-testid="history-entry"][data-type="question"]')
+    expect(entry.locator(".projects-history-markdown strong")).to_have_text("fixed")
+    expect(entry).not_to_contain_text("**")

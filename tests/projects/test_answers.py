@@ -291,7 +291,14 @@ def test_the_first_answer_counts(scene: Scene) -> None:
     second = asked(scene.worker, token, "T-1", "Which subtitle?", OPTIONS)
     called(scene.manager, "projects_answer", {"question": second, "option": 2})
     late = answer(scene, second, option=0)
-    assert (late.status_code, late.json()["detail"]) == (409, {"code": "question_answered"})
+    assert late.status_code == 409
+    # The refusal names the answer that came first, for the page to show.
+    detail = late.json()["detail"]
+    assert detail["code"] == "question_answered"
+    assert (detail["answer"]["option"], detail["answer"]["answeredBy"]) == (
+        2,
+        {"kind": "main_session", "label": "Main session"},
+    )
     with scene.client.app.state.sessionmaker() as db:
         options = sorted(a.option for a in db.scalars(select(Answer)))
     assert options == [0, 2]

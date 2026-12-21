@@ -51,7 +51,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import is_dataclass, replace
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
 from mcp.server import MCPServer
@@ -264,10 +264,10 @@ class Tools:
     # A hint per MCP tool and unknown argument, (tool, argument) → text, added to the refusal of a
     # call that gives the argument: for a name an agent may take for an argument of the tool, e.g.
     # because the tools that read the same item use it.
-    argument_hints: dict[tuple[str, str], str] = {}
+    argument_hints: ClassVar[dict[tuple[str, str], str]] = {}
     # What a key below the role a tool needs cannot do, per MCP tool, where the action of the tool
     # alone does not say it (e.g. a tool that only lists but needs the editor role).
-    cannot: dict[str, str] = {}
+    cannot: ClassVar[dict[str, str]] = {}
 
     def __init__(self, app) -> None:
         self.app = app
@@ -376,8 +376,8 @@ class Tools:
                     agent = key["agent"]
                     who = (
                         f'"{agent["name"]}" works with the {key["role"]} role (the lower of its '
-                        f'own role, {agent["role"]}, and the role of the connection "{key["name"]}", '
-                        f'{key.get("key_role", key["role"])})'
+                        f"own role, {agent['role']}, and the role of the connection "
+                        f'"{key["name"]}", {key.get("key_role", key["role"])})'
                     )
                 else:
                     who = f'"{key["name"]}" has the {key["role"]} role'

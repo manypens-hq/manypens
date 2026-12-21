@@ -478,6 +478,27 @@ def test_titles_are_one_line_and_descriptions_may_have_several(
         422,
         "text_too_long",
     )
+    # A text that is too long names its field and its limit.
+    too_long = {
+        "description": (
+            f"/api/projects/workspaces/{workspace.id}",
+            "post",
+            {"name": "Shop"},
+            4_000,
+        ),
+        "goal": (f"/api/projects/missions/{items.mission}", "patch", {}, 4_000),
+        "workerNotes": (task, "patch", {}, 4_000),
+    }
+    for field, (path, method, rest, limit) in too_long.items():
+        answer = getattr(editor, method)(path, {**rest, field: "x" * (limit + 1)})
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["detail"] == {"code": "text_too_long", "field": field, "max": limit}
+    answer = editor.patch(task, {"description": "x" * 20_001})
+    assert answer.json()["detail"] == {
+        "code": "text_too_long",
+        "field": "description",
+        "max": 20_000,
+    }
 
 
 def test_the_readable_ids_have_their_form(workspace: Workspace, items: Items) -> None:
