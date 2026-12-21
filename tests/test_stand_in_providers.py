@@ -463,6 +463,12 @@ def test_every_provider_can_be_replaced(plugged: Plugged) -> None:
         ("draw.import_document_bytes", 25_000_000, ws, ben_account),
         ("draw.import_bytes", 100_000_000, ws, ben_account),
         ("draw.import_document_bytes", 25_000_000, ws, ben_account),
+        # Each of the three suggestions asks for the open suggestions a board and a key may have
+        *[
+            ("draw.open_suggestions_per_board", 50, ws, None),
+            ("draw.open_suggestions_per_key", 200, ws, None),
+        ]
+        * 3,
     ]
     # The broken receiver failed on every event, in the log of the instance, and nothing else did.
     log = plugged.instance.log.read_text(errors="replace")
