@@ -1,18 +1,18 @@
 """After the session ended in the middle of the work, signing in leads back to the page.
 
-The server ends the session while a board is open (here signed out from another client with the
-same cookie; as well when it expires or the account is disabled). The next request is answered with
-401 not_authenticated, and the web interface loads the sign-in page anew. The page the person was
-on outlasts that in the session storage of the tab: the same account signing in again returns to
-it, also through another authentication than the password. Whoever else signs in in this tab comes
-to the own start page; an entry in the storage that names another host, or a page that needs no
-account, leads nowhere but to the start page of this instance; signing out forgets the entry and
-keeps none, also when the sign-out itself is answered as an ended session. Only the page a sign-in
-arrives on leads back, and the sign-in page loaded anew after signing in in another tab: a page
-opened in this tab after signing in in another one stays.
+The server ends the session while a board is open (here signed out from another client with the same
+cookie; as well when it expires or the account is disabled). The board connection of that session
+ends with it, or the next request is answered with 401 not_authenticated, and the web interface
+loads the sign-in page anew. The page the person was on outlasts that in the session storage of the
+tab: the same account signing in again returns to it, also through another authentication than the
+password. Whoever else signs in in this tab comes to the own start page; an entry in the storage
+that names another host, or a page that needs no account, leads nowhere but to the start page of
+this instance; signing out forgets the entry and keeps none, also when the sign-out itself is
+answered as an ended session. Only the page a sign-in arrives on leads back, and the sign-in page
+loaded anew after signing in in another tab: a page opened in this tab after signing in in another
+one stays.
 """
 
-import io
 import json
 import os
 import re
@@ -22,8 +22,7 @@ from urllib.parse import urlencode
 
 import httpx
 import pytest
-from editor_helpers import BoardSetup, create_board, open_board, tool, wait_drawn
-from PIL import Image as PilImage
+from editor_helpers import BoardSetup, create_board, open_board, wait_drawn
 from playwright.sync_api import Browser, Page, expect
 
 from conftest import ADMIN_PASSWORD, Instance, _instance
@@ -34,15 +33,9 @@ pytestmark = pytest.mark.e2e
 KEY = "manypens.sessionReturn"
 
 
-def png() -> bytes:
-    out = io.BytesIO()
-    PilImage.new("RGB", (8, 8), (200, 40, 40)).save(out, "PNG")
-    return out.getvalue()
-
-
 def end_session_on_the_server(page: Page, url: str) -> None:
-    """Signs the session of the page out from another client with the same cookie: the page does not
-    notice until its next request."""
+    """Signs the session of the page out from another client with the same cookie: an open board
+    notices at once, as its connection ends with the session; another page at its next request."""
     cookies = {c["name"]: c["value"] for c in page.context.cookies()}
     with httpx.Client(base_url=url, cookies={"mp_session": cookies["mp_session"]}) as other:
         token = other.get("/api/session").json()["csrfToken"]
@@ -50,13 +43,10 @@ def end_session_on_the_server(page: Page, url: str) -> None:
 
 
 def board_after_the_session_ended(browser: Browser, setup: BoardSetup) -> Page:
-    """Anna has the board open; her session ends on the server, and the next request of the board
-    (an upload of an image) leads to the sign-in page."""
+    """Anna has the board open; her session ends on the server, and with it the connection of the
+    board, which leads to the sign-in page."""
     page = open_board(browser, setup, rail=False)
     end_session_on_the_server(page, setup.url)
-    tool(page, "image")
-    image = {"name": "red.png", "mimeType": "image/png", "buffer": png()}
-    page.get_by_test_id("image-input").set_input_files(files=[image])
     expect(page).to_have_url(f"{setup.url}/login", timeout=10000)
     expect(page.locator("#email")).to_be_visible()
     return page
