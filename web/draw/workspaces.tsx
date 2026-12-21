@@ -1,7 +1,7 @@
 // Workspaces, members, and boards. What the interface offers follows the role; the actual check is done by
 // the server.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Editor, type ShownTab } from "./board/Editor";
+import { Editor, fitOnOpen, type ShownTab } from "./board/Editor";
 import { api, refused, type SessionState, ConfirmDialog, Dialog, Field, Loading, Icon, EmptyState, Select, SketchTile, useQueryParam, useTitle } from "@manypens/shell";
 import type { Nav } from "./App";
 import { ReadLinkSettingsDialog, ShareDialog } from "./readlinks";
@@ -373,7 +373,10 @@ export function WorkspacePage(props: { id: string; nav: Nav; setWorkspace: (id: 
     clearMessages();
     const answer = await importBoard(ws.id, file, into);
     sending.current = false;
-    if ("boardId" in answer) props.nav(`/b/${answer.boardId}`);
+    if ("boardId" in answer) {
+      fitOnOpen(answer.boardId);
+      props.nav(`/b/${answer.boardId}`);
+    }
     else setError(answer.failure);
   };
   // Several files: one after another, the page stays and lists the result of each file

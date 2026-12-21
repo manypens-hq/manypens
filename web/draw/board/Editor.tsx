@@ -163,6 +163,30 @@ function saveView(boardId: string, v: View, tabId?: string): void {
   }
 }
 
+// A board just imported opens with all of its content in sight: the board list marks it for the next opening in this
+// tab (fitOnOpen), the editor fits the view to the content once, at the first synchronization (takeFitOnOpen)
+const fitKey = (boardId: string) => `mp-fit-${boardId}`;
+
+/** Mark a board to open with its content fitted into the view, as a board just imported. */
+export function fitOnOpen(boardId: string): void {
+  try {
+    sessionStorage.setItem(fitKey(boardId), "1");
+  } catch {
+    /* storage not available: the board opens at the usual view */
+  }
+}
+
+/** Whether the board was marked by fitOnOpen; the mark is gone afterwards. */
+function takeFitOnOpen(boardId: string): boolean {
+  try {
+    const marked = sessionStorage.getItem(fitKey(boardId)) !== null;
+    sessionStorage.removeItem(fitKey(boardId));
+    return marked;
+  } catch {
+    return false;
+  }
+}
+
 const STYLE_KEY = "mp-style";
 /** Close code of the server for a rejected update (realtime.py CLOSE_REJECTED). */
 const CLOSE_REJECTED = 4422;
@@ -2200,6 +2224,16 @@ export function Editor(props: {
     return insets;
   };
   const fitContent = () => setView(fitView(unionBox(elsRef.current), size.width, size.height, 40, freeInsets()));
+
+  // A board just imported: at the first synchronization the view takes in all of its content, next to the bars and
+  // the style panel, at most at 100 %
+  const fitOnOpenRef = useRef<boolean | null>(null);
+  if (fitOnOpenRef.current === null) fitOnOpenRef.current = takeFitOnOpen(boardId);
+  useEffect(() => {
+    if (!synced || !fitOnOpenRef.current) return;
+    fitOnOpenRef.current = false;
+    if (elsRef.current.length) fitContent();
+  }, [synced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tab of the address (props.tab), once the board is synchronized and has it; a tab it does not have is left
   // alone, and the first tab stays shown
