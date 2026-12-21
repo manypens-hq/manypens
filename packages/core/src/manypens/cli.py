@@ -885,7 +885,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="manypens",
-        description="ManyPens: a self-hosted collaborative whiteboard for people and agents.",
+        description="ManyPens: a self-hosted platform on which people and agents work together.",
         epilog="Settings come from the options, then MP_* environment variables, then "
         "manypens.toml in the data directory, then the defaults.",
     )

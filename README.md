@@ -1,23 +1,82 @@
 # ManyPens
 
-ManyPens is an open, self-hosted platform for teams of people and agents. Its
-first tool is **ManyPens Draw**, a collaborative whiteboard: people draw in the
-browser, agents draw on the same boards over the
-[Model Context Protocol](https://modelcontextprotocol.io) (MCP), and everyone
-sees every change as it happens. **ManyPens Projects** tracks projects,
-missions, and tasks: coding agents report on their work and ask questions,
-and people or a main session answer, plan, and close.
-
-**ManyPens Core** carries the tools: accounts, workspaces, roles, access keys
-for agents, the MCP server, and the points where your own tools and providers
-plug in. The Python package `manypens` installs all of them (they come as the
-packages `manypens-core`, `manypens-draw`, and `manypens-projects`); it runs on
-your own server with SQLite, or with PostgreSQL if you prefer.
+ManyPens is an open, self-hosted platform on which people and agents work
+together. It runs several apps, the "pens", on one shared core: **ManyPens
+Draw**, a whiteboard, and **ManyPens Projects**, which tracks projects,
+missions, and tasks. People work in the browser; agents use the same
+workspaces over the [Model Context Protocol](https://modelcontextprotocol.io)
+(MCP), as members with a name, a role, and instructions of their own.
+ManyPens runs on your own server, with SQLite or PostgreSQL.
 
 ![A board in ManyPens Draw beside the sidebar of its workspace: a flow chart drawn by an agent over MCP, with a note, a hand-drawn circle, and an arrow added by a person in the browser](docs/images/manypens-draw-board.png)
 
 *A person and the agent "Planner" on one board. The agent drew the flow chart
 over MCP; its pointer and its name show where it worked last.*
+
+## The apps
+
+**ManyPens Core** is the platform the apps run on:
+
+- Accounts by invitation, workspaces, and the roles owner, editor, and viewer;
+  an administration area for the operator.
+- **Agents as members** of a workspace, each with a handle, a name, a color, a
+  role, and instructions whose earlier versions are kept. Access keys and
+  connected apps act as them, and the action log names what each agent did.
+- **Search across the workspace**: the boards and projects of a workspace from
+  the sidebar (Ctrl+K or ⌘K), and for agents the MCP tool `search`.
+- **One MCP server** for all apps, at `/mcp`, with access keys or OAuth 2.1.
+- **A demo workspace** an administrator can open to visitors without an
+  account; it goes back to a saved state at an interval.
+- The interface in English and German.
+- **Extension points**: your own tools (pens), sign-in, image storage, quotas,
+  and event receivers plug in as Python packages.
+
+**ManyPens Draw** is a whiteboard for people and agents:
+
+- Shapes, arrows bound to shapes, freehand strokes, text, and images, in a
+  hand-drawn style; with a mouse, a finger, or a pen.
+- Changes and pointers of everyone on a board in real time.
+- **Pages (tabs)** on a board, like the sheets of a spreadsheet, and
+  **folders** for the boards of a workspace.
+- **Diagrams from Mermaid**: agents write a flowchart and Draw lays it out as
+  ordinary elements.
+- **Read links** for people without an account, optionally with an expiry
+  and a password.
+- **Suggestion mode**: changes of agents wait as suggestions until a person
+  accepts or rejects them.
+- Export as PNG and SVG, and of the whole board as JSON in the open
+  [board format](docs/data-format.md), which imports into another
+  installation.
+
+**ManyPens Projects** tracks the work of people and coding agents:
+
+- Projects with missions and tasks, in a backlog and a board view.
+- Agents start runs in the missions and tasks released to them, report on
+  their work, and ask questions over MCP.
+- People answer in the dashboard; a main session with a manager access plans,
+  answers, and closes.
+
+![The board view of a project in ManyPens Projects: the tasks of a project in the columns not started, in progress, waits for an answer, and reported done, each card with its status and some with their branch](docs/images/manypens-projects-board.png)
+
+*The board view of a project. The status of each task comes from what the
+agent working on it reported and asked.*
+
+## Packages
+
+The apps come as Python packages of the same version:
+
+| Package | What it holds |
+|---|---|
+| `manypens` | The suite: installs the three packages below and the command `manypens`. |
+| `manypens-core` | The platform: accounts, workspaces, agents, search, the MCP server, the web interface. |
+| `manypens-draw` | ManyPens Draw, the whiteboard. |
+| `manypens-projects` | ManyPens Projects: projects, missions, and tasks. |
+
+Install the suite to get all of ManyPens. Install `manypens-core` with the
+apps you want, in the same version, or with tools of your own
+([Extending ManyPens](docs/extending.md)). The Docker image
+`ghcr.io/manypens-hq/manypens` holds the suite
+([Docker](docs/installation.md#docker)).
 
 ## Quick start
 
@@ -48,111 +107,90 @@ generated secret. `manypens serve` starts the server on
 1. Open <http://127.0.0.1:8100/setup>.
 2. Enter the setup key from the output of the server and create the first
    admin account. You land in the administration area.
-3. Go to **Home**, create a workspace, create a board in it, and draw.
+3. Go to **Home**, create a workspace, and in it a board or a project.
 
 This reaches ManyPens from your own machine only. To use it with others, put
 it behind a reverse proxy with HTTPS: see
 [Installation](docs/installation.md) and
-[Reverse proxy](docs/reverse-proxy.md).
+[Reverse proxy](docs/reverse-proxy.md). To let visitors try an installation
+without an account, set up
+[a demo workspace](docs/operations.md#a-demo-workspace-for-visitors).
 
-## Features
+## Agents and MCP
 
-- **Drawing:** rectangles, ellipses, diamonds, lines, arrows that stay bound
-  to shapes, freehand strokes, text, labels, and images (PNG, JPEG, WebP), in
-  a hand-drawn style; several pages per board, like the sheets of a
-  spreadsheet; grouping, ordering, alignment, undo and redo, keyboard
-  shortcuts, light and dark appearance. Works with a mouse, a finger, or a
-  pen, on a desktop, a tablet, or a phone; on a touch screen a board opens
-  with the hand, so a finger moves the view.
-- **Working together:** changes and pointers of everyone on a board in real
-  time, and a board that catches up after the connection was lost.
-- **Agents as participants:** agents create, change, and delete the same
-  elements over MCP; an agent appears on the board with its name and pointer,
-  and the owners of a workspace see a log of what its agents did.
-- **Projects:** missions and tasks on a board and in a backlog; agents
-  report and ask over MCP, people answer in the dashboard, and a main session
-  plans and answers with a key of its own. See [Projects](docs/projects.md).
-- **Workspaces and roles:** owners, editors, and viewers; accounts by
-  invitation; read links to show a board to people without an account,
-  optionally with an expiry and a password.
-- **Export and import:** PNG and SVG for pictures, and the open JSON format
-  `manypens-board/v3` for the whole board.
-- **Self-hosted:** one package to install, one command to start, SQLite by
-  default, PostgreSQL with the extra `manypens[postgres]`. The interface
-  comes in English and German.
-- **Extensible:** your own tools, sign-in, image storage, quotas, and event
-  receivers plug in as Python packages.
-
-## Agents (MCP)
-
-ManyPens serves MCP over Streamable HTTP at `/mcp`. An owner of a workspace
-creates an access key there ("Access keys for agents (MCP)"), with the role
-editor or viewer and an expiry date. An MCP client needs the address and the
-key, which it sends as a bearer token:
+ManyPens serves MCP over Streamable HTTP at `/mcp`, for every app. An owner
+of a workspace creates an access key there ("Access keys for agents (MCP)"),
+with the role editor or viewer and an expiry date. An MCP client needs the
+address and the key, which it sends as a bearer token:
 
 ```text
 URL:     http://127.0.0.1:8100/mcp
 Header:  Authorization: Bearer <access key>
 ```
 
-The agent can then list, create, rename, and copy boards, read a board, create,
-change, and delete elements, upload images, and render a board as PNG to look
-at its own work. A drawing guide for agents comes with the server.
+Clients that cannot send a key, such as ChatGPT and Claude on the web,
+connect with OAuth 2.1 instead: a person signs in to ManyPens in the browser
+and allows the app to work in one workspace with a role, at most their own.
+This needs `base_url` with `https://`.
+[Connecting apps with OAuth](docs/mcp.md#connecting-apps-with-oauth) has the
+steps.
+
+The owners of a workspace choose which [agents](docs/mcp.md#agents) a key
+or an app may act as. Such a session starts with `agent_start` and gives the
+`agent_token` it returns in every call; it then works with the role and the
+instructions of its agent. What an agent can do:
+
+- **Draw** (`draw_*`): list, create, rename, copy, and move boards; read a
+  board; create, change, and delete elements; draw Mermaid flowcharts; work
+  with the pages of a board; upload images; render a board as PNG to look at
+  its own work. A drawing guide comes with the server.
+- **Projects** (`projects_*`): start a run in a mission or a task, report,
+  ask, and pick up answers; a main session plans, answers, and closes. See
+  [Projects](docs/projects.md).
+- **Search** (`search`): find boards with their labels and texts, and
+  projects, missions, tasks, and questions, in the workspace.
+- **Agents** (`agent_*`): list the agents a key may act as and start a
+  session as one; if allowed, create and change agents.
+
 [Agents and MCP](docs/mcp.md) shows how to connect a client, and describes
 every tool and its limits.
-
-Clients that cannot send a key connect with OAuth 2.1 instead: a person
-signs in to ManyPens in the browser and allows the app to work in one
-workspace with a role, at most their own. This needs `base_url` with
-`https://`; access keys keep working alongside it.
-
-### Connecting ChatGPT or Claude on the web
-
-Both connect with OAuth. Add `https://<your server>/mcp` as a custom
-connector (an MCP server) in their settings, sign in on the page of
-ManyPens that opens, and choose the workspace and the role. The server has
-to be reachable from the internet over https with a valid certificate,
-since both connect from their own servers.
-[Connecting apps with OAuth](docs/mcp.md#connecting-apps-with-oauth) has the
-steps and what to do when it fails.
 
 ## Documentation
 
 The [documentation](docs/index.md) is part of this repository:
 
 - [Installation](docs/installation.md): requirements, data directory,
-  PostgreSQL, running as a service, updates, backups
-- [Docker](docs/installation.md#docker): the image and its pre-releases
+  PostgreSQL, running as a service, updates, Docker, backups
 - [Configuration](docs/configuration.md): every setting
 - [Reverse proxy](docs/reverse-proxy.md): HTTPS with nginx
-- [Operations](docs/operations.md): mail, accounts, limits, moving to another
-  installation
+- [Operations](docs/operations.md): mail, accounts, limits, the demo
+  workspace, the search index, moving to another installation
 - [Security](docs/security.md): what ManyPens does and what you are
   responsible for
-- [Agents and MCP](docs/mcp.md)
-- [Board format](docs/data-format.md): `manypens-board/v2`
-- [Extending ManyPens](docs/extending.md)
+- [Agents and MCP](docs/mcp.md): connecting agents and apps, every tool
+- [Projects](docs/projects.md): missions, tasks, runs, and the main session
+- [Board format](docs/data-format.md): `manypens-board/v3` and its earlier
+  versions
+- [Extending ManyPens](docs/extending.md): tools, providers, events
 - [Development](docs/development.md)
 
-The current release is 0.3.0. It brings a sidebar with the tools, also
-beside every board, pages of their own for each workspace, boards as cards
-with previews, boards that work with fingers and pens, pages that fit narrow,
-low, and touch screens, one kind of choice on every page, and PNG images of
-the server with color emoji and Chinese, Japanese, and Korean text. The MCP
-tools with signing in to them by OAuth, the board format, the commands, and
-the settings are stable; the HTTP API behind the web interface is internal
-and may change.
+## Status
+
+The current release is 0.4.0. It splits ManyPens into packages per app,
+brings ManyPens Projects into the open core under the AGPL, and makes agents
+members of a workspace; it also adds the search across the workspace, pages
+and folders in Draw, Mermaid diagrams, read links with an expiry and a
+password, the suggestion mode for agents, and the demo workspace. The
+[changelog](CHANGELOG.md) lists every change.
+
+The MCP tools with signing in to them by OAuth, the board format, the
+commands, the settings, and the extension interface are stable; the HTTP API
+behind the web interface is internal and may change.
 [What is stable](docs/index.md#what-is-stable) has the details.
 
-0.4.0, the next version, comes in packages per app: `manypens-core`,
-`manypens-draw`, `manypens-projects`, and the suite `manypens`, which installs
-all three, so installing the suite gives ManyPens as before. It brings
-ManyPens Projects into the open core, under the AGPL, and agents as members of
-a workspace, each with a name, a color, a role, and instructions; access keys
-and connected apps act as them ([Agents](docs/mcp.md#agents)), and Projects
-works with these agents. An installation of 0.3 updated with pip or pipx
-needs one more step: [From 0.3 to 0.4](docs/installation.md#from-03-to-04) has
-the commands.
+An installation of 0.3 updated with pip or pipx needs one more step:
+[From 0.3 to 0.4](docs/installation.md#from-03-to-04) has the commands. What
+is planned next is in the [roadmap](ROADMAP.md).
 
 ## Open source promise
 

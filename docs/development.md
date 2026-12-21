@@ -187,7 +187,7 @@ balanced. `tests/test_ci_workflow.py` fails until the module is listed, and a
 run with `MP_TEST_GROUP` stops when it collects a test whose module is in no
 group.
 
-### The picture of the README
+### The pictures of the README
 
 The picture of a board at the top of the README,
 `docs/images/manypens-draw-board.png`, is made by the browser test
@@ -206,6 +206,17 @@ directory and checks that the one in the repository has the same size and
 stays small. It does not compare pixels: they depend on the fonts and the
 browser of the system, and the colours of the agent and of the workspace on
 their IDs, which are new in every run.
+
+The picture of ManyPens Projects in the README,
+`docs/images/manypens-projects-board.png`, is made the same way by
+`tests/projects/test_readme_image_browser.py`: the agent "Builder" works in
+the mission "Launch the new website" of the project "Website", with a task in
+progress, one with a question, and one reported done, and Chromium takes the
+board view of the project in the same window. Make it again with:
+
+```bash
+MP_WRITE_README_IMAGE=1 MP_TEST_BROWSERS=chromium scripts/test.sh e2e -- tests/projects/test_readme_image_browser.py
+```
 
 ### Checking the documentation
 

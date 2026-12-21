@@ -1,4 +1,4 @@
-"""ManyPens: a self-hosted collaborative whiteboard for people and agents."""
+"""ManyPens: a self-hosted platform on which people and agents work together."""
 
 from importlib.metadata import version
 from pkgutil import extend_path

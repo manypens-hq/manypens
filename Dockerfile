@@ -93,7 +93,7 @@ FROM ${PYTHON_IMAGE} AS runtime
 ARG VERSION=
 ARG REVISION=
 LABEL org.opencontainers.image.title="ManyPens" \
-      org.opencontainers.image.description="A self-hosted collaborative whiteboard for people and agents." \
+      org.opencontainers.image.description="A self-hosted platform on which people and agents work together: a whiteboard, missions and tasks, and an MCP server." \
       org.opencontainers.image.source="https://github.com/manypens-hq/manypens" \
       org.opencontainers.image.url="https://github.com/manypens-hq/manypens" \
       org.opencontainers.image.documentation="https://github.com/manypens-hq/manypens/blob/main/docs/installation.md#docker" \

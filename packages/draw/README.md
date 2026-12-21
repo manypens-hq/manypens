@@ -3,7 +3,9 @@
 ManyPens Draw, the collaborative whiteboard of [ManyPens](../../README.md):
 people draw in the browser, agents draw on the same boards over the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP), and everyone
-sees every change as it happens.
+sees every change as it happens. Boards have pages and can be sorted into folders, agents
+draw flowcharts from Mermaid, and in suggestion mode the changes of agents
+wait until a person accepts or rejects them.
 
 Draw is a tool of the platform `manypens-core` and installs it in the same
 version. To install ManyPens with all its tools, install the suite:

@@ -10,7 +10,7 @@ build-backend = "hatchling.build"
 [project]
 name = "manypens"
 version = "0.4.0"
-description = "A self-hosted collaborative whiteboard for people and agents."
+description = "A self-hosted platform on which people and agents work together: a whiteboard, missions and tasks, and an MCP server."
 # The description is README.md of the repository with its relative links made absolute (hatch_build.py).
 dynamic = ["readme"]
 license = "AGPL-3.0-or-later"

@@ -69,9 +69,9 @@ from .summary import counted
 from .tool import board_url
 
 INSTRUCTIONS = (
-    """ManyPens is a whiteboard. This server gives access to the boards of one workspace: the one
-the access key is bound to. A key with the viewer role can read (draw_list_boards, draw_read_board,
-draw_render_png, draw_get_guide) but not change.
+    """ManyPens Draw is a whiteboard. This server gives access to the boards of one workspace:
+the one the access key is bound to. A key with the viewer role can read (draw_list_boards,
+draw_read_board, draw_render_png, draw_get_guide) but not change.
 Coordinates are in board units (1 unit = 1 px at 100% zoom); x grows to the right, y grows downward.
 Elements use the manypens-board format (see draw_read_board). To create an element, give its type
 and what the type needs: x, y, width, height for rectangle, ellipse, diamond, and image (an image
