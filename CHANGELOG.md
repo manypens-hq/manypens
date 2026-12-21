@@ -334,6 +334,33 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - Draw: a large change (an import) whose request the server cancels while it
   stops, and that then ends with an error, no longer leaves "Task exception
   was never retrieved" in the log.
+- Draw: a label in a small ellipse or diamond keeps an input wide enough to
+  type in, and the shape grows only as tall as the wrapped label needs.
+- Draw: a page that someone else deletes is named in a notice, and text still
+  being typed on it is dropped instead of landing on the first page. Undo and
+  redo that change a page not shown name that page.
+- Names over the limit (workspaces, boards, folders, pages) say that they are
+  too long instead of asking for a name. After renaming a page with Enter or
+  Escape the focus is back on its tab; long page names end with an ellipsis.
+- Draw: a board opened right after its import shows its content instead of an
+  empty spot under the bars.
+- Draw: the folder bar wraps, so a new folder and its menu stay in sight; the
+  folder buttons fit on a phone.
+- Draw: on a phone the toolbar and the page bar fade at an edge where more
+  follows.
+- Draw: revoking a read link asks first.
+- The limit of requests names the wait in minutes when it is a minute or
+  longer.
+- Draw: the style panel labels its color rows when it shows a text color row.
+- Draw: exported PNG files are named after what they hold (transparent,
+  selection); guests and viewers see "Live" instead of "Saved".
+- Draw: errors in a Mermaid import are shown in the language of the page.
+- Draw: the selected card of a suggestion stays readable; the text of a
+  suggestion counts its changes without a wrong plural, and viewers are told
+  that editors or owners accept or reject it.
+- The search dialog on a phone has a close button.
+- Text fields show a blue focus ring instead of the red one, so the email
+  field on the sign-in page no longer looks like an error.
 
 ### Internal
 
