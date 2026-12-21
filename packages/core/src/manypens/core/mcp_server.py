@@ -133,6 +133,16 @@ class Denied(Exception):
         self.message = message
 
 
+def shown_id(value: object) -> str:
+    """An ID a call gave, for a message that names it (such as "Board ... not found"): the value as
+    it is if it has the form of a UUID, otherwise "(not an ID)". The message goes into the action
+    log, which the owners read, and a value given in the wrong field may be a secret (a token)."""
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return "(not an ID)"
+
+
 def bearer(headers) -> str | None:
     value = (headers or {}).get("authorization") or ""
     scheme, _, token = value.partition(" ")

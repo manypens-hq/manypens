@@ -37,7 +37,14 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 
 from manypens.core import events
-from manypens.core.mcp_server import REQUEST_BYTES, Denied, Tools, new_server, tool_result
+from manypens.core.mcp_server import (
+    REQUEST_BYTES,
+    Denied,
+    Tools,
+    new_server,
+    shown_id,
+    tool_result,
+)
 from manypens.core.models import ACTOR_KEY, Account, ApiKey, utcnow
 from manypens.core.permissions import Action, allowed
 from manypens.core.quotas import Limit
@@ -133,11 +140,11 @@ class BoardTools(Tools):
         try:
             bid = uuid.UUID(str(board_id))
         except ValueError:
-            raise Denied("not_found", f"Board {board_id} not found") from None
+            raise Denied("not_found", f"Board {shown_id(board_id)} not found") from None
         with self.sessionmaker() as db:
             board = db.get(Board, bid)
             if board is None or board.workspace_id != key["workspace_id"]:
-                raise Denied("not_found", f"Board {board_id} not found")
+                raise Denied("not_found", f"Board {shown_id(board_id)} not found")
             images = set(
                 db.scalars(select(BoardImage.image_id).where(BoardImage.board_id == bid)).all()
             )
@@ -347,9 +354,14 @@ class BoardTools(Tools):
         if not changes:
             return result, {}
 
+        limits = await run_in_threadpool(suggestions.limits_of, self.app, key)
+
         def keep() -> dict:
             with self.sessionmaker() as db, db.begin():
-                row = suggestions.store(db, key, board[0], tool, note, changes)
+                try:
+                    row = suggestions.store(db, key, board[0], tool, note, changes, limits)
+                except suggestions.TooMany as exc:
+                    raise Denied("denied", exc.message) from None
                 return {
                     "id": str(row.id),
                     "status": row.status,
@@ -561,7 +573,8 @@ class BoardTools(Tools):
             try:
                 sid = uuid.UUID(str(suggestion_id))
             except ValueError:
-                raise Denied("not_found", f"Suggestion {suggestion_id} not found") from None
+                missing = f"Suggestion {shown_id(suggestion_id)} not found"
+                raise Denied("not_found", missing) from None
 
             def withdraw() -> tuple[dict, dict, str, uuid.UUID]:
                 with self.sessionmaker() as db, db.begin():
@@ -575,11 +588,11 @@ class BoardTools(Tools):
                         .with_for_update()
                     ).first()
                     if row is None:
-                        raise Denied("not_found", f"Suggestion {suggestion_id} not found")
+                        raise Denied("not_found", f"Suggestion {shown_id(suggestion_id)} not found")
                     if row.status != suggestions.OPEN:
                         raise Denied(
                             "invalid",
-                            f"Suggestion {suggestion_id} is {row.status} already; only an open "
+                            f"Suggestion {sid} is {row.status} already; only an open "
                             "suggestion can be withdrawn.",
                         )
                     row.status = suggestions.WITHDRAWN
@@ -762,7 +775,7 @@ class BoardTools(Tools):
                 with self.sessionmaker() as db:
                     row = db.get(Board, board[0], with_for_update=True)
                     if row is None or row.workspace_id != key["workspace_id"]:  # deleted meanwhile
-                        raise Denied("not_found", f"Board {board_id} not found")
+                        raise Denied("not_found", f"Board {shown_id(board_id)} not found")
                     before = row.name
                     if before == given:
                         return None
@@ -865,7 +878,7 @@ class BoardTools(Tools):
                 with self.sessionmaker() as db:
                     row = db.get(Board, board[0], with_for_update=True)
                     if row is None or row.workspace_id != workspace:  # deleted meanwhile
-                        raise Denied("not_found", f"Board {board_id} not found")
+                        raise Denied("not_found", f"Board {shown_id(board_id)} not found")
                     target, made = None, False
                     if clean:
                         target = _folder_by_id(db, workspace, clean)
@@ -979,7 +992,7 @@ class BoardTools(Tools):
                 with self.sessionmaker() as db:
                     row = db.get(Board, board[0])
                     if row is None or row.workspace_id != key["workspace_id"]:  # deleted meanwhile
-                        raise Denied("not_found", f"Board {board_id} not found")
+                        raise Denied("not_found", f"Board {shown_id(board_id)} not found")
                     self.storing()
                     images.add_to_board(db, board[0], image_id, mime, width, height, len(content))
                     self.app.state.images.save(images.file_name(image_id, mime), content)

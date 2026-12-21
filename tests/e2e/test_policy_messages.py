@@ -147,5 +147,5 @@ def test_without_a_message_the_shell_tells_how_long_to_wait(page: Page, few_requ
     use_up_the_requests(page, few_requests_built_in)
     page.goto(f"{few_requests_built_in.url}/draw")
     # The window is an hour: the wait is named in whole minutes
-    waiting = re.compile(r"Too many attempts\. Please try again in [0-9]+ minutes\.")
+    waiting = re.compile(r"Too many requests\. Please try again in [0-9]+ minutes\.")
     expect(page.get_by_test_id("load-error")).to_have_text(waiting)

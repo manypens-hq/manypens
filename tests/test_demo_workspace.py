@@ -36,9 +36,10 @@ from manypens.core import cleanup, demo, security
 from manypens.core.config import Settings
 from manypens.core.db import make_engine
 from manypens.core.models import Account, Membership, Session
-from manypens.core.realtime import CLOSE_RESET
+from manypens.core.realtime import CLOSE_RESET, CLOSE_SESSION_ENDED
 from manypens.draw import boardio
 from manypens.main import create_app
+from manypens.projects.models import Run
 
 PASSWORD = "a-long-password"
 EMAILS = {"Ada": "ada@example.test", "Owen": "owen@example.test", "Olga": "olga@example.test"}
@@ -400,6 +401,15 @@ def test_requests_of_a_guest_are_limited(tight_world: World) -> None:
     assert w.owen.get(f"/api/workspaces/{w.demo_ws}").status_code == 200
 
 
+def test_a_guest_who_looks_around_is_not_held_back(demo_world: World) -> None:
+    w = demo_world
+    g = w.guest()
+    # Twenty page changes within a minute at up to seven requests each, with the default limit
+    pages = [f"/api/workspaces/{w.demo_ws}", f"/api/boards/{w.demo_board}", "/api/workspaces"]
+    codes = {g.get(pages[i % len(pages)]).status_code for i in range(20 * 7)}
+    assert codes == {200}
+
+
 # --- Admin -------------------------------------------------------------------------------------
 
 
@@ -605,3 +615,154 @@ def test_the_cleanup_removes_guests_whose_session_ended(demo_world: World) -> No
     with w.db() as db:
         assert db.get(Account, guest_id) is None
         assert db.get(Account, stays_id) is not None
+
+
+def test_signing_out_ends_the_board_connections_of_that_session(demo_world: World) -> None:
+    w = demo_world
+    origin = {"Origin": "http://testserver"}
+    elsewhere = w.login("Owen", TestClient(w.app))
+    with (
+        w.owen.websocket_connect(f"/ws/boards/{w.demo_board}", headers=origin) as ws,
+        elsewhere.websocket_connect(f"/ws/boards/{w.demo_board}", headers=origin) as other,
+    ):
+        ws.receive_bytes()
+        other.receive_bytes()
+        assert w.owen.post("/api/auth/logout").status_code == 200
+        assert closing_code(ws) == CLOSE_SESSION_ENDED
+        # The session in the other browser keeps its connection, and may still write
+        clients = w.app.state.hub.rooms[uuid.UUID(w.demo_board)].clients
+        assert sorted(c.state.can_edit for c in clients) in ([True], [False, True])
+        assert [c.state.session_hash for c in clients if c.state.can_edit] == [
+            security.sha256_hex(elsewhere.cookies["mp_session"])
+        ]
+
+
+def test_a_guest_who_signs_out_writes_nothing_more(demo_world: World) -> None:
+    w = demo_world
+    g = w.guest()
+    origin = {"Origin": "http://testserver"}
+    with g.websocket_connect(f"/ws/boards/{w.demo_board}", headers=origin) as ws:
+        ws.receive_bytes()
+        assert g.post("/api/auth/logout").status_code == 200
+        assert closing_code(ws) == CLOSE_SESSION_ENDED
+
+
+def test_signing_out_ends_the_session_also_when_closing_its_connections_fails(
+    demo_world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = demo_world
+    g = w.guest()
+
+    async def failing(account_id: uuid.UUID, session_hash: str) -> None:
+        raise RuntimeError("closing failed")
+
+    monkeypatch.setattr(w.app.state.registry, "end_session", failing)
+    answer = g.post("/api/auth/logout")
+    assert answer.status_code == 200
+    assert g.get("/api/session").json()["account"] is None
+
+
+def test_the_connections_of_guests_removed_by_the_cleanup_end(demo_world: World) -> None:
+    w = demo_world
+    g = w.guest()
+    guest_id = uuid.UUID(g.get("/api/session").json()["account"]["id"])
+    origin = {"Origin": "http://testserver"}
+    with g.websocket_connect(f"/ws/boards/{w.demo_board}", headers=origin) as ws:
+        ws.receive_bytes()
+        with w.db() as db, db.begin():
+            db.execute(
+                update(Session)
+                .where(Session.account_id == guest_id)
+                .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+            )
+        removed: list[uuid.UUID] = []
+        cleanup.remove_ended(w.app.state.sessionmaker, removed_guests=removed)
+        assert removed == [guest_id]
+        w.main.portal.call(demo.disconnect_guests, w.app.state.registry, removed)
+        assert closing_code(ws) == CLOSE_SESSION_ENDED
+
+
+def test_a_guest_neither_sees_nor_switches_nor_decides_suggestions(demo_world: World) -> None:
+    w = demo_world
+    g = w.guest()
+    board = w.demo_board
+    assert (
+        w.owen.put(f"/api/boards/{board}/suggestion-mode", json={"enabled": True}).status_code
+        == 200
+    )
+    someone = uuid.uuid4()
+    attempts = {
+        "list": g.get(f"/api/boards/{board}/suggestions"),
+        "switch off": g.put(f"/api/boards/{board}/suggestion-mode", json={"enabled": False}),
+        "follow the workspace": g.put(
+            f"/api/boards/{board}/suggestion-mode", json={"enabled": None}
+        ),
+        "accept": g.post(f"/api/boards/{board}/suggestions/{someone}/accept"),
+        "reject": g.post(f"/api/boards/{board}/suggestions/{someone}/reject"),
+    }
+    assert {what: r.status_code for what, r in attempts.items()} == dict.fromkeys(attempts, 403)
+    mode = w.owen.get(f"/api/boards/{board}/suggestions").json()["mode"]
+    assert mode["board"] is True
+
+
+def test_imports_of_guests_have_slots_of_their_own(demo_world: World) -> None:
+    w = demo_world
+    g = w.guest()
+
+    def import_into(c: TestClient) -> int:
+        return c.post(
+            f"/api/boards/{w.demo_board}/import",
+            content=json.dumps(document(1)),
+            headers={"Content-Type": "application/json"},
+        ).status_code
+
+    # Every slot of a guest is busy: guests wait, members do not
+    for _ in range(boardio.IMPORT_SLOTS):
+        assert boardio.GUEST_SLOTS.take()
+    try:
+        assert import_into(g) == 503
+        assert import_into(w.owen) == 200
+    finally:
+        for _ in range(boardio.IMPORT_SLOTS):
+            boardio.GUEST_SLOTS.give_back()
+    # And the other way round
+    for _ in range(boardio.IMPORT_SLOTS):
+        assert boardio.SLOTS.take()
+    try:
+        assert import_into(w.owen) == 503
+        assert import_into(g) == 200
+    finally:
+        for _ in range(boardio.IMPORT_SLOTS):
+            boardio.SLOTS.give_back()
+
+
+def test_a_guest_sees_runs_without_their_agent_key_and_session(demo_world: World) -> None:
+    w = demo_world
+    project = w.owen.post(f"/api/projects/workspaces/{w.demo_ws}", json={"name": "Example"}).json()
+    task = w.owen.post(f"/api/projects/{project['id']}/tasks", json={"title": "Task"}).json()
+    with w.db() as db, db.begin():
+        db.add(
+            Run(
+                workspace_id=uuid.UUID(w.demo_ws),
+                access_label="Max (the agent)",
+                key_id=uuid.uuid4(),
+                task_id=uuid.UUID(task["id"]),
+                token_hash=security.sha256_hex("a run"),
+                session_url="https://sessions.example.test/42",
+            )
+        )
+    (owners,) = w.owen.get(f"/api/projects/tasks/{task['id']}").json()["runs"]
+    assert owners["accessLabel"] == "Max (the agent)"
+    assert owners["keyId"]
+    g = w.guest()
+    answer = g.get(f"/api/projects/tasks/{task['id']}")
+    assert answer.status_code == 200, answer.text
+    (seen,) = answer.json()["runs"]
+    assert (seen["accessId"], seen["accessLabel"], seen["keyId"], seen["sessionUrl"]) == (
+        None,
+        "",
+        None,
+        None,
+    )
+    assert "Max" not in answer.text
+    assert "sessions.example.test" not in answer.text

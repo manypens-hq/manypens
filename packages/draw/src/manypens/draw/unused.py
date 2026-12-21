@@ -10,7 +10,7 @@ process stops or crashes, the commit fails) leaves a file without a row, and a s
 ended leaves a file under a name of its own (`*.tmp`).
 
 `remove_unused` removes them, at the start of the application and then every `INTERVAL_S` seconds
-(`running`):
+(`running`; the same task removes the suggestions decided long ago, manypens.draw.suggestions):
 
 - Rows that no board links to, with their files, in short transactions of at most `BATCH` rows.
   An upload or an import of the same content may be linking the image at that moment. It holds its
@@ -42,6 +42,7 @@ from starlette.concurrency import run_in_threadpool
 from manypens.core.images import ImageStore
 from manypens.core.models import utcnow
 
+from . import suggestions
 from .images import EXTENSIONS, file_name
 from .models import BoardImage, DemoImage, Image
 
@@ -136,6 +137,12 @@ async def _every_interval(
         except Exception:
             # Tried again at the next interval (a database that is briefly unreachable)
             log.exception("Removing unused images failed")
+        try:
+            # Suggestions decided long ago (manypens.draw.suggestions): at the same interval
+            if removed := await run_in_threadpool(suggestions.remove_decided, sessionmaker):
+                log.info("Removed %d decided suggestion(s)", removed)
+        except Exception:
+            log.exception("Removing decided suggestions failed")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), INTERVAL_S)
 

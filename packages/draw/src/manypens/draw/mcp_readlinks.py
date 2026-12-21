@@ -22,7 +22,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from manypens.core import security
-from manypens.core.mcp_server import Denied, tool_result
+from manypens.core.mcp_server import Denied, shown_id, tool_result
 from manypens.core.models import utcnow
 from manypens.core.permissions import Action
 
@@ -99,7 +99,7 @@ async def create(
             with tools.sessionmaker() as db:
                 row = db.get(Board, board[0])
                 if row is None or row.workspace_id != key["workspace_id"]:  # deleted meanwhile
-                    raise Denied("not_found", f"Board {board_id} not found")
+                    raise Denied("not_found", f"Board {shown_id(board_id)} not found")
                 tools.storing()
                 link, token = readlinks.add_link(
                     db, board[0], None, expires_at, hashed, created_via=_via(key)
@@ -161,14 +161,14 @@ async def revoke(tools: "BoardTools", ctx: Context, board_id: str, link_id: str)
         try:
             wanted = uuid.UUID(str(link_id))
         except ValueError:
-            raise Denied("not_found", f"Read link {link_id} not found") from None
+            raise Denied("not_found", f"Read link {shown_id(link_id)} not found") from None
 
         def store() -> None:
             _check_allowed(tools, key)
             with tools.sessionmaker() as db:
                 tools.storing()
                 if not readlinks.revoke(db, board[0], wanted):
-                    raise Denied("not_found", f"Read link {link_id} not found")
+                    raise Denied("not_found", f"Read link {shown_id(link_id)} not found")
 
         await run_in_threadpool(store)
         closed = await tools.hub.disconnect_read_link(wanted)

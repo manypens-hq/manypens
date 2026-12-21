@@ -28,3 +28,17 @@ def test_log_lines_of_app_and_access_carry_a_timestamp():
     stamp = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4} ")
     assert len(lines) == 2 and all(stamp.match(line) for line in lines), lines
     assert "manypens.realtime: Sample" in lines[0] and '"GET /x HTTP/1.1" 200' in lines[1]
+
+
+def test_the_access_log_shows_no_words_of_a_search():
+    from manypens.core.oauth import ACCESS_LOG_MASK
+
+    path = "/api/workspaces/1b0c/search?app=draw&q=salary%20of%20ben&limit=5"
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1", "GET", path, "1.1", 200), None,
+    )  # fmt: skip
+    assert ACCESS_LOG_MASK.filter(record)
+    line = record.getMessage()
+    assert "salary" not in line
+    assert '"GET /api/workspaces/1b0c/search?app=draw&q=***&limit=5 HTTP/1.1" 200' in line

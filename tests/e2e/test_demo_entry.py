@@ -1,7 +1,7 @@
 """The demo workspace in the browser: an administrator sets it up and saves its state in the administration area; a
 visitor finds the way in on the sign-in page only from then on, enters without an account, sees the guest note and no
 account pages, and draws on a board; a reset from the administration area brings the board back to the saved state
-in the open editor, which says why."""
+in the open editor, which says why; after the end of the demo its guests and visitors learn that there is none."""
 
 import json
 import re
@@ -82,6 +82,10 @@ def test_a_visitor_enters_the_demo_draws_and_sees_the_reset(browser: Browser, fr
         section = page.get_by_test_id("admin-demo")
         expect(section.get_by_test_id("demo-none")).to_be_visible()
         section.get_by_test_id("demo-set").click()
+        # It asks first, since the workspace becomes open to everyone without an account
+        confirm = page.get_by_test_id("demo-set-confirm")
+        expect(confirm).to_contain_text("open to everyone without an account")
+        confirm.get_by_role("button", name="Set up as demo").click()
         expect(section.get_by_test_id("demo-state")).to_be_visible()
         section.get_by_test_id("demo-save-seed").click()
         expect(section.get_by_test_id("demo-admin-done")).to_contain_text("The current state is saved")
@@ -113,6 +117,10 @@ def test_a_visitor_enters_the_demo_draws_and_sees_the_reset(browser: Browser, fr
 
         # A reset brings the saved state back, also into the open editor, with a note
         page.get_by_test_id("demo-reset").click()
+        # It asks first, since what the guests changed is lost
+        confirm = page.get_by_test_id("demo-reset-confirm")
+        expect(confirm).to_contain_text("Everything the guests changed")
+        confirm.get_by_role("button", name="Reset now").click()
         expect(page.get_by_test_id("demo-admin-done")).to_contain_text("back at the saved state")
         expect(visitor.get_by_test_id("editor-message")).to_contain_text("The demo was reset", timeout=15000)
         wait_synced(visitor)
@@ -128,5 +136,16 @@ def test_a_visitor_enters_the_demo_draws_and_sees_the_reset(browser: Browser, fr
         other.wait_for_url(f"{url}/draw/w/{ws}")
         expect(other.get_by_test_id("demo-banner")).to_be_visible()
         expect(other.get_by_test_id("board-list")).to_contain_text("Welcome")
+
+        # The administrator ends the demo: a guest who goes on learns why, and so does whoever opens its address
+        page.get_by_test_id("demo-end").click()
+        page.get_by_test_id("demo-end-confirm").get_by_role("button", name="End the demo").click()
+        expect(page.get_by_test_id("demo-none")).to_be_visible()
+        other.reload()
+        other.wait_for_url(f"{url}/demo")
+        expect(other.get_by_test_id("demo-entry-error")).to_contain_text("offers no demo at the moment")
+        late = browser.new_context().new_page()
+        late.goto(f"{url}/demo")
+        expect(late.get_by_test_id("demo-entry-error")).to_contain_text("offers no demo at the moment")
     finally:
         admin.close()

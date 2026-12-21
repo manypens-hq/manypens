@@ -41,7 +41,7 @@ from typing import Annotated, Any
 from anyio import from_thread
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, exists, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
@@ -78,6 +78,11 @@ INSTRUCTIONS_MAX_BYTES = 16 * 1024
 INSTRUCTIONS_CONTROLS = frozenset("\t\n\r")
 COLOR = re.compile(r"#[0-9a-f]{6}")
 AGENT_ROLES = (Role.EDITOR, Role.VIEWER)
+# The agents that agents create in one workspace (agent_create over MCP; disabled ones count, an
+# agent is never deleted): the quota core.agents_by_agents, with this built-in value. Agents people
+# create are not counted.
+AGENTS_BY_AGENTS_QUOTA = "core.agents_by_agents"
+AGENTS_BY_AGENTS = 50
 # A session as an agent ends after this long without a call.
 IDLE = timedelta(hours=24)
 # The time of the last call of a session is written at most this often: a call of an agent does not
@@ -233,6 +238,18 @@ class Author:
 
 def current_instructions(db: DbSession, agent: Agent) -> AgentInstruction | None:
     return db.get(AgentInstruction, (agent.id, agent.instructions_version))
+
+
+def created_by_agents(db: DbSession, workspace_id: uuid.UUID) -> int:
+    """How many agents of the workspace an agent created (disabled ones too)."""
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(Agent)
+            .where(Agent.workspace_id == workspace_id, Agent.created_by_kind == ACTOR_AGENT)
+        )
+        or 0
+    )
 
 
 def create(

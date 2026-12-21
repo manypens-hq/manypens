@@ -133,6 +133,11 @@ NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 # The paths that carry the handle of a pending request: the consent page and its API.
 HANDLE_IN_PATH = re.compile(r"(/oauth/consent/|/api/oauth/requests/)[^/?&#\s\"]+")
 HANDLE_MASK = "***"
+# The words of a search (GET /api/workspaces/{id}/search?q=...): what people look for can be as
+# telling as what they write, so the access log masks it too (AccessLogMask).
+SEARCH_TERMS_IN_PATH = re.compile(
+    r"(/api/workspaces/[^/?#\s\"]+/search\?(?:[^#\s\"]*&)?q=)[^&#\s\"]*"
+)
 
 
 # --- Where OAuth is -------------------------------------------------------------------------------
@@ -233,7 +238,7 @@ class AccessLogMask(logging.Filter):
     """Replaces the handle of a pending request in the lines of the access log (uvicorn.access) with
     HANDLE_MASK: the log keeps the method, the path, and the status of every request, but no handle.
     The handle alone decides nothing; it stays out of the log all the same, as every other secret
-    of OAuth."""
+    of OAuth. The words of a search are masked the same way (SEARCH_TERMS_IN_PATH)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
@@ -244,7 +249,8 @@ class AccessLogMask(logging.Filter):
 
 
 def _masked(text: str) -> str:
-    return HANDLE_IN_PATH.sub(lambda m: m.group(1) + HANDLE_MASK, text)
+    text = HANDLE_IN_PATH.sub(lambda m: m.group(1) + HANDLE_MASK, text)
+    return SEARCH_TERMS_IN_PATH.sub(lambda m: m.group(1) + HANDLE_MASK, text)
 
 
 # One filter for the process: adding it again changes nothing (logging.Filterer.addFilter).
@@ -1304,7 +1310,7 @@ def disconnect(key_id: uuid.UUID, request: Request, db: Db, me: Me) -> dict:
 def install(app: FastAPI) -> None:
     """The routes of OAuth. They are always there (answering 404 without OAuth), except those of the
     metadata, whose paths follow the base URL; without OAuth the log says once why. The access log
-    masks the handles of pending requests (AccessLogMask)."""
+    masks the handles of pending requests and the words of searches (AccessLogMask)."""
     settings: Settings = app.state.settings
     # On the logger, not on a handler: a configuration of the logging that comes later (that of
     # `manypens serve`, which uvicorn applies again when it starts) replaces the handlers and keeps

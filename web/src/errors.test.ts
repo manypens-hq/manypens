@@ -20,9 +20,9 @@ describe("The message of the quota policy", () => {
 
   it("names a wait of a minute or more in whole minutes, rounded up", () => {
     setLanguage("en");
-    expect(errorText("rate_limited", { code: "rate_limited", retryAfter: 885 })).toBe("Too many attempts. Please try again in 15 minutes.");
-    expect(errorText("rate_limited", { code: "rate_limited", retryAfter: 60 })).toBe("Too many attempts. Please try again in 1 minute.");
-    expect(errorText("rate_limited", { code: "rate_limited", retryAfter: 59 })).toBe("Too many attempts. Please try again in 59 seconds.");
+    expect(errorText("rate_limited", { code: "rate_limited", retryAfter: 885 })).toBe("Too many requests. Please try again in 15 minutes.");
+    expect(errorText("rate_limited", { code: "rate_limited", retryAfter: 60 })).toBe("Too many requests. Please try again in 1 minute.");
+    expect(errorText("rate_limited", { code: "rate_limited", retryAfter: 59 })).toBe("Too many requests. Please try again in 59 seconds.");
     setLanguage("de");
     expect(errorText("rate_limited", { code: "rate_limited", retryAfter: 896 })).toBe(dictionaries.de["error.rate_limitedMinutes"].replace("{minutes}", "15"));
   });

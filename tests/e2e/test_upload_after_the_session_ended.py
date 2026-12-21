@@ -1,25 +1,30 @@
 """An upload after the session ended on the server leads to the sign-in.
 
-The session of an open board ends on the server (here signed out from another client with the same
-cookie; as well when it expires). The board stays open, and the next upload of an image gets
-401 not_authenticated (tests/test_ended_session.py): the web interface ends the session and goes
-to the sign-in page, as on any other request, instead of reporting an error in the editor.
+The session of an open board expires on the server (a sign-out would end the board connection as
+well, which takes the page to the sign-in at once). The board stays open, and the next upload of an
+image gets 401 not_authenticated (tests/test_ended_session.py): the web interface ends the session
+and goes to the sign-in page, as on any other request, instead of reporting an error in the editor.
 
 A page that needs no account stays where it is: a request sent while signed in that is answered
 with 401 only after the sign-out does not take the person from the page for a forgotten password
 back to the sign-in page.
 """
 
+import hashlib
 import io
 import re
+from datetime import timedelta
 
-import httpx
 import pytest
 from editor_helpers import create_board, eventually, open_board, tool
 from PIL import Image as PilImage
 from playwright.sync_api import Browser, Page, Route, expect
+from sqlalchemy import update
+from sqlalchemy.orm import Session as DbSession
 
 from conftest import browser_setup_admin
+from manypens.core.db import make_engine
+from manypens.core.models import Session, utcnow
 
 pytestmark = pytest.mark.e2e
 
@@ -35,9 +40,17 @@ def test_an_upload_after_the_session_ended_leads_to_the_sign_in(browser: Browser
     page = open_board(browser, setup)
     cookies = {c["name"]: c["value"] for c in page.context.cookies()}
     assert "mp_csrf" not in cookies  # a signed-in browser has the token of its session only
-    with httpx.Client(base_url=setup.url, cookies={"mp_session": cookies["mp_session"]}) as other:
-        token = other.get("/api/session").json()["csrfToken"]
-        other.post("/api/auth/logout", headers={"X-CSRF-Token": token}).raise_for_status()
+    token_hash = hashlib.sha256(cookies["mp_session"].encode()).hexdigest()
+    engine = make_engine(fresh_instance.database_url)
+    try:
+        with DbSession(engine) as db, db.begin():
+            db.execute(
+                update(Session)
+                .where(Session.token_hash == token_hash)
+                .values(expires_at=utcnow() - timedelta(seconds=1))
+            )
+    finally:
+        engine.dispose()
     expect(page.get_by_test_id("board-sync")).to_have_attribute("data-synced", "true")
 
     tool(page, "image")

@@ -125,8 +125,8 @@ describe("Texts with a number", () => {
     const before = getLanguage();
     const { de, en } = dictionaries;
     setLanguage("en");
-    expect(errorText("rate_limited", { retryAfter: 1 })).toBe("Too many attempts. Please try again in 1 second.");
-    expect(errorText("rate_limited", { retryAfter: 2 })).toBe("Too many attempts. Please try again in 2 seconds.");
+    expect(errorText("rate_limited", { retryAfter: 1 })).toBe("Too many requests. Please try again in 1 second.");
+    expect(errorText("rate_limited", { retryAfter: 2 })).toBe("Too many requests. Please try again in 2 seconds.");
     expect(errorText("rate_limited", {})).toBe(en["error.rate_limited"].replace("{seconds}", "?"));
     setLanguage("de");
     expect(errorText("rate_limited", { retryAfter: 1 })).toBe(de["error.rate_limitedOne"]);

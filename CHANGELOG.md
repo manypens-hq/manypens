@@ -334,6 +334,16 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - Draw: a large change (an import) whose request the server cancels while it
   stops, and that then ends with an error, no longer leaves "Task exception
   was never retrieved" in the log.
+- Demo: a guest who looks around at a normal pace is no longer held back by
+  the rate limit (`MP_GUEST_API_RATE_LIMIT` now defaults to 300 per minute,
+  like members), and the message on too many requests no longer speaks of
+  attempts.
+- Demo: "Set up as demo" and "Reset now" ask first, like "End the demo";
+  setting up names that the workspace becomes open to everyone without an
+  account.
+- Demo: `/demo` without a demo says that the installation offers none
+  instead of leading to the sign-in page, and a guest whose demo ended comes
+  there too.
 - MCP: a call with an argument the tool does not have is refused with the
   arguments the tool takes, and changes nothing; before, the argument was
   ignored (for example `pr` on `projects_report`, or `goal` on
@@ -421,6 +431,30 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   of the Docker example, a Docker restore with an empty volume, the way back
   from 0.4 to 0.3, where the ID of a workspace is, and the first steps with
   agents over MCP.
+
+### Security
+
+- Mermaid diagrams are parsed in linear time also when a `@{`, a backtick,
+  or an `accDescr {` stays open, and a label far over the limit is refused
+  before any pattern reads it.
+- Demo: a guest no longer holds the import slots of the members; guests
+  share slots of their own.
+- Suggestions: open suggestions are limited per board (50) and per access
+  key (200), set through the quota policy (`draw.open_suggestions_per_board`,
+  `draw.open_suggestions_per_key`); decided suggestions are removed after 30
+  days.
+- Guests of the demo can neither list nor decide suggestions nor switch the
+  suggestion mode of a board, also not through the API.
+- Signing out ends the realtime connections of that session, and the
+  connections of guests that the cleanup removes end with them.
+- A managing agent can no longer enable an agent that is disabled; only a
+  person enables it again, in the web interface. Agents create at most 50
+  agents per workspace (`core.agents_by_agents` in the quota policy).
+- An MCP argument that is not an ID where an ID is expected is no longer
+  quoted in the message or in the action log.
+- Guests of the demo no longer see the names and IDs of the access keys and
+  agent sessions of runs in Projects.
+- The access log no longer shows the words of a search.
 
 ### Internal
 

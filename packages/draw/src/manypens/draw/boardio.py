@@ -16,7 +16,8 @@ rewritten, images with a new imageId (SHA-256 of the re-encoded content). An err
 position as a JSON path; the board then stays unchanged.
 
 Large imports: at most IMPORT_SLOTS imports run at a time in the process (a further one is refused
-at once with 503, code import_busy), and the slot is taken before the body is read, so that the
+at once with 503, code import_busy; guests of the demo workspace have IMPORT_SLOTS of their own,
+GUEST_SLOTS), and the slot is taken before the body is read, so that the
 bodies in memory are limited as well. The body is refused at the limit of the quota
 draw.import_bytes: at once if Content-Length announces more, otherwise as soon as more arrives; the
 same while it arrives for the document without the data of its embedded images (the quota
@@ -629,6 +630,11 @@ class Slots:
 
 
 SLOTS = Slots(lambda: IMPORT_SLOTS)
+# The imports of guests of the demo workspace take slots of their own (as many as the others): a
+# visitor without an account who keeps a slot busy holds up only other guests, not the imports of
+# the members of the instance. A guest's body is at most demo.GUEST_UPLOAD_MAX, so these add little
+# to the peak memory of the process.
+GUEST_SLOTS = Slots(lambda: IMPORT_SLOTS)
 # Exports at a time in the process. Everyone who may view a board may export it, guests with a read
 # link included; an export takes a worker process of the MCP tools while it checks the board (shared
 # with the reads of agents), then a thread of the shared thread pool (40, for every synchronous
@@ -899,27 +905,29 @@ async def _in_slot(
     limits_: tuple[Limit, Limit],
     work: Callable[[bytearray], Awaitable[dict]],
     commitment: Commitment,
+    me: Account,
     status: int = 200,
 ) -> JSONResponse:
     """Run an import in a slot: read the body, then `work(body)`. The work runs as a task of its own
     to its end even if the request is cancelled (its threads cannot be stopped anyway), and the slot
     stays taken until then; it is stored only if the request has not ended before (`commitment`, see
     _to_the_end). The answer is rendered in the thread pool: it names every new id (50,000 at
-    most)."""
-    if not SLOTS.take():
+    most). A guest (`me`) takes a slot of GUEST_SLOTS."""
+    slots = GUEST_SLOTS if me.guest else SLOTS
+    if not slots.take():
         raise import_busy()
     try:
         body = await _read_body(request, *limits_)
     except (
         ClientDisconnect
     ):  # gone before the file was complete: nobody reads the answer, no traceback in the log
-        SLOTS.give_back()
+        slots.give_back()
         raise import_error("$", "not_json") from None
     except BaseException:
-        SLOTS.give_back()
+        slots.give_back()
         raise
     return await run_in_threadpool(
-        JSONResponse, await _to_the_end(SLOTS, work(body), commitment), status_code=status
+        JSONResponse, await _to_the_end(slots, work(body), commitment), status_code=status
     )
 
 
@@ -1447,7 +1455,7 @@ async def import_board(
             await import_into(request, board_id, doc, embedded, me, commitment, tab_id=tab)
         )
 
-    return await _in_slot(request, await run_in_threadpool(check), work, commitment)
+    return await _in_slot(request, await run_in_threadpool(check), work, commitment, me)
 
 
 @router.post(
@@ -1526,7 +1534,7 @@ async def _new_board_from(
         await run_in_threadpool(board_created, request, me, board)
         return commitment.answer()
 
-    return await _in_slot(request, await run_in_threadpool(check), work, commitment, status=201)
+    return await _in_slot(request, await run_in_threadpool(check), work, commitment, me, status=201)
 
 
 # The name of a board drawn from a Mermaid file without a name of its own

@@ -28,11 +28,15 @@ The quotas of the platform, asked once when the application starts (without work
   client address within the window, and authorization requests, counted on their own
   (oauth_token_max).
 
+And per call: `core.agents_by_agents`, the agents that agents create in a workspace over MCP
+(manypens.core.agents.AGENTS_BY_AGENTS).
+
 A tool names its quotas with its name in front (ManyPens Draw: `draw.image_bytes`, the size of an
 uploaded image; `draw.import_bytes`, the size of an imported file (import_max_bytes);
 `draw.import_document_bytes`, the size of an imported file without the data of its embedded images
 (import_document_max_bytes); `draw.boards`, the number of boards in a workspace, without a limit
-built in).
+built in; `draw.open_suggestions_per_board` and `draw.open_suggestions_per_key`, the open
+suggestions of agents per board and per access key, manypens.draw.suggestions).
 """
 
 from __future__ import annotations

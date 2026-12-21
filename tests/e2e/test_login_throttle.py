@@ -31,7 +31,7 @@ def test_login_page_shows_throttling(browser: Browser, instance):
         expect(page.get_by_test_id("form-error")).to_have_text("Email or password is wrong.")
     page.locator("#password").fill(ADMIN_PASSWORD)
     page.locator("button[type=submit]").click()
-    expect(page.get_by_test_id("form-error")).to_contain_text("Too many attempts. Please try again in")
+    expect(page.get_by_test_id("form-error")).to_contain_text("Too many requests. Please try again in")
     # Once the window has passed signing in works again: keep trying until then (at most 30 s)
     welcome = page.get_by_role("heading", name="Workspaces", level=1)
     deadline = time.monotonic() + 30

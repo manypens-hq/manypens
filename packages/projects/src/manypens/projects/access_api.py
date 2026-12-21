@@ -176,6 +176,13 @@ def run_json(
     }
 
 
+def as_guest_sees_it(run: dict[str, Any]) -> dict[str, Any]:
+    """A run for a guest of the demo workspace, who sees no access keys and no agents: without
+    the access, its label (the name of the agent), the key, and the address of the session; the
+    pages name it with the word for a worker then."""
+    return {**run, "accessId": None, "accessLabel": "", "keyId": None, "sessionUrl": None}
+
+
 def runs_of_context(db: DbSession, context: Context) -> list[dict[str, Any]]:
     """The runs in a mission or a task, the latest first, for its page."""
     column = Run.task_id if context.is_task else Run.mission_id
@@ -455,9 +462,10 @@ def end_run(run_id: uuid.UUID, db: Db, me: CurrentAccount) -> dict[str, Any]:
     return run_json(db, found)
 
 
-def silent_runs(db: DbSession, project_id: uuid.UUID) -> list[dict[str, Any]]:
+def silent_runs(db: DbSession, project_id: uuid.UUID, guest: bool = False) -> list[dict[str, Any]]:
     """The runs of the project that reported done and have stopped polling since, while they have
-    not ended: messages to them would wait unread. The longest silent first."""
+    not ended: messages to them would wait unread. The longest silent first; for a `guest` as it
+    sees them (as_guest_sees_it)."""
     runs = db.scalars(
         select(Run)
         .join(Access, Access.id == Run.access_id)
@@ -469,9 +477,12 @@ def silent_runs(db: DbSession, project_id: uuid.UUID) -> list[dict[str, Any]]:
     silent = [r for r in runs if pickup.silent_after_done(db, r, done.get(r.id), now)]
     # Read for all of them at once: the page asks as much for many silent runs as for one.
     live = rules.live_runs(db, silent)
-    return [run_json(db, r, done, live) for r in silent if r.id in live]
+    found = [run_json(db, r, done, live) for r in silent if r.id in live]
+    return [as_guest_sees_it(r) for r in found] if guest else found
 
 
-def context_runs(db: DbSession, item: Mission | Task) -> list[dict[str, Any]]:
-    """The runs in a mission or a task, for its page."""
-    return runs_of_context(db, Context(item))
+def context_runs(db: DbSession, item: Mission | Task, guest: bool = False) -> list[dict[str, Any]]:
+    """The runs in a mission or a task, for its page; for a `guest` as it sees them
+    (as_guest_sees_it)."""
+    found = runs_of_context(db, Context(item))
+    return [as_guest_sees_it(r) for r in found] if guest else found

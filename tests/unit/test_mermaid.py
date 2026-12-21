@@ -21,7 +21,16 @@ from pycrdt import Doc
 
 from conftest import interface_texts
 from manypens.draw import agent_edits, diagram
-from manypens.draw.mermaid import MAX_EDGES, MAX_LENGTH, MAX_NODES, MermaidError, clean_text, parse
+from manypens.draw.mermaid import (
+    MAX_EDGES,
+    MAX_LENGTH,
+    MAX_NODES,
+    MAX_RAW_TEXT,
+    MAX_TEXT,
+    MermaidError,
+    clean_text,
+    parse,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "mermaid"
 EXAMPLES = sorted(p.stem for p in FIXTURES.glob("*.mmd"))
@@ -221,6 +230,39 @@ def test_shapes_by_name_edge_ids_and_markdown_over_several_lines():
         parse("flowchart LR\n  a@{ shape: rect")
     with pytest.raises(MermaidError, match="has a shape and @"):
         parse("flowchart LR\n  a[x]@{ shape: rect }")
+
+
+def test_data_over_several_lines_ends_at_its_brace_outside_quotes():
+    chart = parse(
+        "flowchart LR\n"
+        '  a@{ shape: diamond,\n'
+        '      label: "a } in quotes" }\n'
+        "  b@{ label: 'one,\n"
+        "      two' }\n"
+        "  a --> b\n"
+    )
+    assert {n.id: n.text for n in chart.nodes.values()} == {"a": "a } in quotes", "b": "one, two"}
+    assert [(e.source, e.target) for e in chart.edges] == [("a", "b")]
+
+
+def test_a_label_far_too_long_is_refused_before_it_is_read():
+    raw = "*a " * 2000  # markdown emphasis that never closes, far beyond the limit
+    texts = {
+        f'flowchart TD\nA["`{raw}`"]': "text_too_long",
+        f'flowchart TD\nA@{{ label: "{raw}" }}': "text_too_long",
+        f"flowchart TD\nA -->|{raw}| B": "edge_label_too_long",
+    }
+    for text, kind in texts.items():
+        with pytest.raises(MermaidError, match=rf"^line 2: .* is longer than {MAX_TEXT} characters$") as refused:
+            parse(text)
+        assert refused.value.kind == kind
+        assert refused.value.params["limit"] == MAX_TEXT
+    # Titles are cut instead
+    chart = parse(f"flowchart TD\nsubgraph s [{'x' * 6000}]\nA\nend")
+    assert len(chart.subgraphs["s"].title) == MAX_TEXT
+    chart = parse(f'flowchart TD\nsubgraph s ["{'x' * 6000}"]\nA\nend')
+    assert chart.subgraphs["s"].title == "x" * MAX_TEXT
+    assert len(clean_text("y" * 10 * MAX_TEXT)) == MAX_RAW_TEXT
 
 
 CORPUS = FIXTURES / "corpus" / "flowchart-examples.txt"

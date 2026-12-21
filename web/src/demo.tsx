@@ -82,6 +82,10 @@ export function DemoAdmin(props: { onChanged: () => void }) {
   const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
   const [ending, setEnding] = useState(false);
+  // Setting a workspace up opens it to everyone without an account, and a reset drops what guests changed: both are
+  // confirmed first, like the end of the demo
+  const [setting, setSetting] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const load = () =>
     api<DemoState>("GET", "/api/admin/demo").then((s) => {
       setState(s);
@@ -162,7 +166,7 @@ export function DemoAdmin(props: { onChanged: () => void }) {
               <p className="muted" data-testid="demo-none">
                 {t("demo.admin.none")}
               </p>
-              <button type="button" onClick={() => void save()} disabled={busy || !chosen} data-testid="demo-set">
+              <button type="button" onClick={() => setSetting(true)} disabled={busy || !chosen} data-testid="demo-set">
                 {t("demo.admin.set")}
               </button>
             </>
@@ -194,7 +198,7 @@ export function DemoAdmin(props: { onChanged: () => void }) {
                   {t("demo.admin.saveSeed")}
                 </button>
                 <button type="button" className="secondary" disabled={busy || !demo.seedSavedAt} data-testid="demo-reset"
-                  onClick={() => void act(() => api("POST", "/api/admin/demo/reset"), t("demo.admin.resetDone"))}>
+                  onClick={() => setResetting(true)}>
                   {t("demo.admin.reset")}
                 </button>
                 <button type="button" className="secondary danger" disabled={busy} data-testid="demo-end" onClick={() => setEnding(true)}>
@@ -204,6 +208,27 @@ export function DemoAdmin(props: { onChanged: () => void }) {
             </>
           )}
         </div>
+      )}
+      {setting && !demo && (
+        <ConfirmDialog
+          title={t("demo.admin.set")}
+          message={t("demo.admin.setConfirm", { workspace: workspaces.find((w) => w.id === chosen)?.name ?? "" })}
+          confirmLabel={t("demo.admin.set")}
+          testId="demo-set-confirm"
+          onConfirm={save}
+          onClose={() => setSetting(false)}
+        />
+      )}
+      {resetting && demo && (
+        <ConfirmDialog
+          title={t("demo.admin.reset")}
+          message={t("demo.admin.resetConfirm", { workspace: demo.workspaceName })}
+          confirmLabel={t("demo.admin.reset")}
+          danger
+          testId="demo-reset-confirm"
+          onConfirm={() => act(() => api("POST", "/api/admin/demo/reset"), t("demo.admin.resetDone"))}
+          onClose={() => setResetting(false)}
+        />
       )}
       {ending && demo && (
         <ConfirmDialog

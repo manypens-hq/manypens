@@ -74,13 +74,13 @@ def test_the_quotas_of_the_platform_are_those_it_asks_for() -> None:
 
 def test_the_quotas_of_draw_are_those_it_asks_for() -> None:
     """The quotas Draw asks for per request: the constants of its modules that name one."""
-    from manypens.draw import boardio, boards, images
+    from manypens.draw import boardio, boards, images, suggestions
 
     sentence = re.search(r"Draw asks per\s+request: (.*?)\.\s+The\s+MCP", text(), re.S)
     assert sentence
     asked = {
         value
-        for module in (boardio, boards, images)
+        for module in (boardio, boards, images, suggestions)
         for key, value in vars(module).items()
         if key.endswith("QUOTA") and isinstance(value, str)
     }

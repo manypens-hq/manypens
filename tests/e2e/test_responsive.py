@@ -150,7 +150,7 @@ def pages(team: Team, lang: str) -> list[str]:
 
 def go(page: Page, url: str) -> None:
     """Opens a page and waits for its head. A page whose requests the API refused for the limit per account (429,
-    "Too many attempts") never shows one: the test fails at once with that reason instead of after the timeout."""
+    "Too many requests") never shows one: the test fails at once with that reason instead of after the timeout."""
     limited: list[str] = []
 
     def note(response: Response) -> None:
@@ -174,7 +174,7 @@ def go(page: Page, url: str) -> None:
         page.remove_listener("response", note)
     if limited:
         pytest.fail(
-            f"{url}: the API answered 429 (Too many attempts) to {limited[0]}: the account reached the limit of "
+            f"{url}: the API answered 429 (Too many requests) to {limited[0]}: the account reached the limit of "
             "requests per minute; give the tests that sign in as it an owner of their own"
         )
     page.wait_for_timeout(200)  # fonts and the measured rows of the board head settle
@@ -646,7 +646,7 @@ def test_a_page_the_api_limit_refused_fails_at_once_with_the_reason(browser: Bro
         lambda route: route.fulfill(status=429, json={"detail": "Too many requests"}, headers={"Retry-After": "60"}),
     )
     started = time.monotonic()
-    with pytest.raises(pytest.fail.Exception, match=r"429 \(Too many attempts\)"):
+    with pytest.raises(pytest.fail.Exception, match=r"429 \(Too many requests\)"):
         go(page, team.url + "/draw")
     assert time.monotonic() - started < 10
     page.context.close()

@@ -37,7 +37,8 @@ import asyncio
 import contextlib
 import functools
 import logging
-from collections.abc import AsyncIterator, Callable
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timedelta
 
 from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select
@@ -61,6 +62,9 @@ from .models import (
 )
 
 log = logging.getLogger("manypens")
+
+# Told the IDs of the guest accounts a removal deleted (running)
+GuestsRemoved = Callable[[list[uuid.UUID]], Awaitable[None]]
 
 # Once an hour: the removal only keeps the tables small (every row checks its end when it is
 # used), and a run with nothing to remove costs four short reads.
@@ -128,10 +132,12 @@ def remove_ended(
     now: datetime | None = None,
     *,
     password_sign_in: bool = True,
+    removed_guests: list[uuid.UUID] | None = None,
 ) -> dict[str, int]:
     """Delete what has ended at `now` (default: the current time); the number of deleted rows per
     table. `password_sign_in`: whether the application signs in with a password (without it every
-    reset link has ended). Runs in a thread (it waits for the write lock on SQLite)."""
+    reset link has ended). The IDs of the guest accounts removed are added to `removed_guests`, if
+    given. Runs in a thread (it waits for the write lock on SQLite)."""
     now = now or utcnow()
     removed = {}
     for table, key, query in _ended(now, password_sign_in):
@@ -146,7 +152,10 @@ def remove_ended(
                 break
     # After the sessions: a guest account goes with its last session
     with sessionmaker() as db, db.begin():
-        removed["guests"] = demo.remove_ended_guests(db)
+        guests = demo.remove_ended_guests(db)
+    removed["guests"] = len(guests)
+    if removed_guests is not None:
+        removed_guests.extend(guests)
     if any(removed.values()):
         log.info(
             "Removed ended data: %s, %s, %s, %s, %s",
@@ -230,13 +239,24 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 async def _every_interval(
-    sessionmaker: Callable[[], DbSession], password_sign_in: bool, stop: asyncio.Event
+    sessionmaker: Callable[[], DbSession],
+    password_sign_in: bool,
+    stop: asyncio.Event,
+    guests_removed: GuestsRemoved | None,
 ) -> None:
     while not stop.is_set():
         try:
+            guests: list[uuid.UUID] = []
             await run_in_threadpool(
-                functools.partial(remove_ended, sessionmaker, password_sign_in=password_sign_in)
+                functools.partial(
+                    remove_ended,
+                    sessionmaker,
+                    password_sign_in=password_sign_in,
+                    removed_guests=guests,
+                )
             )
+            if guests and guests_removed is not None:
+                await guests_removed(guests)
             if not stop.is_set():  # the application stops: no further removal starts
                 await run_in_threadpool(remove_unused_oauth, sessionmaker)
         except Exception:
@@ -249,10 +269,15 @@ async def _every_interval(
 
 @contextlib.asynccontextmanager
 async def running(
-    sessionmaker: Callable[[], DbSession], *, password_sign_in: bool = True
+    sessionmaker: Callable[[], DbSession],
+    *,
+    password_sign_in: bool = True,
+    guests_removed: GuestsRemoved | None = None,
 ) -> AsyncIterator[None]:
     """The removal at the start and then every INTERVAL_S seconds, while the application runs;
-    `password_sign_in` as in remove_ended.
+    `password_sign_in` as in remove_ended. `guests_removed` is awaited with the IDs of the guest
+    accounts a removal deleted, so that their realtime connections end
+    (manypens.core.demo.disconnect_guests).
 
     When the application stops, a removal that is running is waited for (at most STOP_WAIT_S)
     before the application goes on and disposes its pool: the thread of a removal cannot be
@@ -260,7 +285,8 @@ async def running(
     gone, where it stays open until the process ends."""
     stop = asyncio.Event()
     task = asyncio.create_task(
-        _every_interval(sessionmaker, password_sign_in, stop), name="remove-ended-data"
+        _every_interval(sessionmaker, password_sign_in, stop, guests_removed),
+        name="remove-ended-data",
     )
     try:
         yield
