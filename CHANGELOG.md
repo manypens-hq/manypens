@@ -212,19 +212,20 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   migration `draw_0006` adds the tables. See
   [MCP](docs/mcp.md#suggestion-mode) and
   [Security](docs/security.md#suggestions-of-agents).
-- **A demo workspace for visitors.** An administrator can mark one workspace
-  as the demo (Administration → Demo workspace, off by default). Visitors then
-  enter it without an account, from a button on the sign-in page or at
-  `/demo`, as guests with the new role `guest`: they draw, create, rename,
-  copy, and move boards, create and rename folders, and read Projects, and may
-  do nothing else (no deleting, read links, members, keys, agents, settings,
-  other workspaces, or MCP; uploads and imports up to 1 MB). New guests per client address and the requests of each
-  guest are limited (`MP_GUEST_ENTRY_LIMIT`, `MP_GUEST_API_RATE_LIMIT`), and a
-  guest session lasts `MP_GUEST_SESSION_HOURS`. The workspace goes back to a
-  saved state at an interval (1 hour by default), boards and Projects alike;
-  open boards reload. Tools take part through `Parts.demo`; setting up, ending,
-  and saving the demo are in the admin log (`core.demo.*`). The database
-  migrations `core_0006`, `draw_0005`, and `projects_0016` add the tables. See
+- **A demo workspace for visitors.** An administrator can mark one workspace as
+  the demo (Administration → Demo workspace, off by default). Visitors then
+  enter it without an account, from a button on the sign-in page or at `/demo`,
+  as guests with the new role `guest`: they draw, create, rename, copy, and
+  move boards, create and rename folders, and read Projects, and may do nothing
+  else (no deleting, read links, members, keys, agents, settings, other
+  workspaces, or MCP; uploads and imports up to 1 MB). New guests per client
+  address and the requests of each guest are limited (`MP_GUEST_ENTRY_LIMIT`,
+  `MP_GUEST_API_RATE_LIMIT`), and a guest session lasts
+  `MP_GUEST_SESSION_HOURS`. The workspace goes back to a saved state at an
+  interval (1 hour by default), boards and Projects alike; open boards reload.
+  Tools take part through `Parts.demo`; setting up, ending, and saving the demo
+  are in the admin log (`core.demo.*`). The database migrations `core_0006`,
+  `draw_0005`, and `projects_0016` add the tables. See
   [Operations](docs/operations.md#a-demo-workspace-for-visitors) and
   [Security](docs/security.md#guests-of-the-demo-workspace).
 
