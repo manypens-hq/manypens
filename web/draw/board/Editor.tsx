@@ -2527,7 +2527,9 @@ export function Editor(props: {
         const svg = toSvg(els, images, font ? font.slice(font.indexOf(",") + 1) : null);
         blob = new Blob([svg], { type: "image/svg+xml" });
       }
-      saveFile(blob, `${fileName(boardName || "board")}${onlySelection ? `-${t("file.selectionSuffix")}` : ""}.${kind}`);
+      // The variants get a suffix each, so that the files of one board can be told apart (and do not replace each other)
+      const suffixes = [onlySelection ? t("file.selectionSuffix") : "", transparent ? t("file.transparentSuffix") : ""].filter(Boolean);
+      saveFile(blob, `${fileName(boardName || "board")}${suffixes.map((x) => `-${x}`).join("")}.${kind}`);
     } catch {
       setMessage(t("file.exportFailed"));
     }
@@ -2808,7 +2810,8 @@ export function Editor(props: {
               data-testid="board-sync"
               data-synced={synced ? "true" : "false"}
             >
-              {closed ? t("editor.closedShort") : offline ? t("editor.offlineShort") : synced ? t("editor.synced") : t("editor.connecting")}
+              {/* Whoever only views saves nothing: for them the board is live */}
+              {closed ? t("editor.closedShort") : offline ? t("editor.offlineShort") : synced ? t(props.canEdit ? "editor.synced" : "editor.syncedView") : t("editor.connecting")}
             </span>
           }
         >

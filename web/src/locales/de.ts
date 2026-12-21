@@ -417,6 +417,8 @@ export const de: Record<TextKey, string> = {
   "error.invalid_credentials": "E-Mail oder Passwort ist falsch.",
   "error.rate_limited": "Zu viele Versuche. Bitte in {seconds} Sekunden erneut versuchen.",
   "error.rate_limitedOne": "Zu viele Versuche. Bitte in einer Sekunde erneut versuchen.",
+  "error.rate_limitedMinutes": "Zu viele Versuche. Bitte in {minutes} Minuten erneut versuchen.",
+  "error.rate_limitedMinutesOne": "Zu viele Versuche. Bitte in einer Minute erneut versuchen.",
   "error.account_disabled": "Dieses Konto ist gesperrt.",
   "error.invitation_required": "Eine Registrierung ist nur mit einer Einladung möglich.",
   "error.invitation_invalid": "Die Einladung ist ungültig oder bereits verwendet.",

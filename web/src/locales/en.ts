@@ -416,6 +416,8 @@ export const en = {
   "error.invalid_credentials": "Email or password is wrong.",
   "error.rate_limited": "Too many attempts. Please try again in {seconds} seconds.",
   "error.rate_limitedOne": "Too many attempts. Please try again in 1 second.",
+  "error.rate_limitedMinutes": "Too many attempts. Please try again in {minutes} minutes.",
+  "error.rate_limitedMinutesOne": "Too many attempts. Please try again in 1 minute.",
   "error.account_disabled": "This account is disabled.",
   "error.invitation_required": "Registration requires an invitation.",
   "error.invitation_invalid": "The invitation is invalid or has already been used.",
