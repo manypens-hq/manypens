@@ -148,3 +148,37 @@ def test_editing_a_long_label_grows_the_shape_and_the_style_panel_sets_its_text_
     els = wait_saved(page, setup)
     assert els[rect["id"]]["label"] == {"text": text + "!", "fontSize": 20}
     page.context.close()
+
+
+@pytest.mark.parametrize("kind", ["ellipse", "diamond"])
+def test_a_long_label_in_a_small_ellipse_or_diamond_keeps_a_usable_input_and_grows_by_its_lines(
+    browser: Browser, fresh_instance, kind: str
+):
+    small = shape(kind, 200, 200, 180, 100, 1)
+    setup = create_board(fresh_instance, ("Anna",))
+    c = setup.client()
+    try:
+        write_elements(c, setup.board_id, [small])
+    finally:
+        c.close()
+    page = open_board(browser, setup)
+    page.mouse.dblclick(*to_screen(page, setup.board_id, 290, 250))
+    editor = page.get_by_test_id("text-editor")
+    expect(editor).to_be_focused()
+    text = "The warehouse checks every incoming order"
+    # In the height the shape has, the label would narrow down to a character or two per line
+    assert len(textlayout.wrap_label(text, kind, 180, 100, 20)) > 10
+    page.keyboard.type(text)
+    # The input stays wide enough for whole words while the label is typed
+    box = editor.bounding_box()
+    assert box is not None
+    assert box["width"] > 60
+    assert box["height"] < 200
+    page.keyboard.press("Escape")
+    expect(editor).to_have_count(0)
+    stored = wait_saved(page, setup)[small["id"]]
+    assert stored["width"] == 180
+    assert 100 < stored["height"] < (200 if kind == "ellipse" else 360)
+    lines = textlayout.wrap_label(text, kind, 180, stored["height"], 20)
+    assert 2 <= len(lines) <= 5
+    page.context.close()

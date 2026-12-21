@@ -48,7 +48,7 @@ import {
 } from "./model";
 import { lineWidths, measureText, Renderer } from "./renderer";
 import { clampShift, clampText, insideCoordinates, LIMITS, thinPoints } from "./limits";
-import { arrowLabelCenter, labelShapeHeight, labelWrapWidth, wrapLabel } from "./shapes";
+import { arrowLabelCenter, labelFitHeight, labelWrapWidth, wrapLabel } from "./shapes";
 import { exportElements, fetchDataUrl, imageIds, toPng, toSvg } from "./export";
 import { anchorFor, arrowGeometry, bindable, BIND_REACH, bindTargetAt, followArrows, snapEnd, unbindFrom, worldPoints, type End } from "./binding";
 import { mergeStyle, StylePanel, type StylePatch } from "./StylePanel";
@@ -1622,11 +1622,8 @@ export function Editor(props: {
         applyPatch(doc, id, { label });
         // A shape grows downward when its wrapped label needs more height than it has, at most to the largest size (it
         // never shrinks); bound arrows follow
-        if (!el || !label || labelWrapWidth(el.type, el.width, el.height, LABEL_FONT_SIZE, 1) === null) return;
-        const lines = wrapLabel(value, el.type, el.width, el.height, LABEL_FONT_SIZE, lineWidths);
-        const widest = Math.max(...lineWidths(lines, LABEL_FONT_SIZE));
-        const needed = labelShapeHeight(el.type, el.width, lines.length, LABEL_FONT_SIZE, widest);
-        const height = needed === null ? 0 : Math.min(Math.ceil(needed), LIMITS.size.max);
+        if (!el || !label) return;
+        const height = Math.min(labelFitHeight(value, el.type, el.width, el.height, LABEL_FONT_SIZE, lineWidths), LIMITS.size.max);
         if (height > el.height) {
           applyPatch(doc, id, { height });
           followInDoc([id]);
@@ -2248,11 +2245,15 @@ export function Editor(props: {
     const el = editing.id ? current(editing.id) : null;
     const unscaled = editing.kind === "label" ? (el?.label?.fontSize ?? LABEL_FONT_SIZE) : (el?.fontSize ?? TEXT_FONT_SIZE);
     const fs = unscaled * view.zoom;
-    // The label of a shape wraps in the input as it is drawn: the input is as wide as the wrapped lines may be
-    const wrapped = editing.kind === "label" && el && labelWrapWidth(el.type, el.width, el.height, unscaled, 1) !== null
-      ? wrapLabel(editing.value, el.type, el.width, el.height, unscaled, lineWidths)
+    // The label of a shape wraps in the input as it is drawn, in the height the shape grows to when the label is
+    // applied: the input is as wide as the wrapped lines may be there
+    const fitHeight = editing.kind === "label" && el
+      ? Math.min(labelFitHeight(editing.value, el.type, el.width, el.height, unscaled, lineWidths), LIMITS.size.max)
+      : 0;
+    const wrapped = editing.kind === "label" && el && labelWrapWidth(el.type, el.width, fitHeight, unscaled, 1) !== null
+      ? wrapLabel(editing.value, el.type, el.width, fitHeight, unscaled, lineWidths)
       : null;
-    const wrap = wrapped && el ? labelWrapWidth(el.type, el.width, el.height, unscaled, wrapped.length) : null;
+    const wrap = wrapped && el ? labelWrapWidth(el.type, el.width, fitHeight, unscaled, wrapped.length) : null;
     const lines = Math.max(1, (wrapped ?? editing.value.split("\n")).length);
     const color = (editing.kind === "label" ? el?.label?.color : undefined) ?? el?.style.strokeColor ?? "#1e1e1e";
     const base: React.CSSProperties = {
@@ -2268,7 +2269,8 @@ export function Editor(props: {
       return { ...base, left, top: top - 2, width: `${w}px`, textAlign: "left" };
     }
     if (!el) return base;
-    let [lx, ly] = [el.width / 2, el.height / 2];
+    // A shape grows downward, so the label stays centered in the height it will have
+    let [lx, ly] = [el.width / 2, (wrap !== null ? fitHeight : el.height) / 2];
     if (el.type === "arrow" && el.points && el.points.length >= 2) [lx, ly] = arrowLabelCenter(el.points);
     const [mx, my] = toScreen(view, el.x + lx, el.y + ly);
     const w = wrap !== null ? wrap * view.zoom : Math.max(80, el.type === "arrow" ? 200 : el.width * view.zoom);
