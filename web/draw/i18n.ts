@@ -63,15 +63,28 @@ function bytes(n: number): string {
   return `${value} ${mb ? "MB" : "kB"}`;
 }
 
+/** The reason a Mermaid diagram was refused (mermaid_invalid), from its kind and its values (params); numbers in the
+ * format of the language. */
+export function mermaidReason(detail: Record<string, unknown>): string {
+  const key = `import.mermaidKind.${String(detail.kind ?? "")}`;
+  if (!own(key)) return String(detail.reason ?? "");
+  const given = detail.params && typeof detail.params === "object" ? (detail.params as Record<string, unknown>) : {};
+  const params = Object.fromEntries(
+    Object.entries(given).map(([name, value]) => [name, typeof value === "number" ? value.toLocaleString(locale()) : String(value)]),
+  );
+  return t(key, params);
+}
+
 /** Message for a rejected import: the message of the quota policy if it gives one (an import above its limit),
  * otherwise the location as a JSON path and the kind of error in the current language. */
 export function importErrorText(detail: Record<string, unknown>): string {
   const fromPolicy = policyMessage(detail);
   if (fromPolicy) return fromPolicy;
-  // A Mermaid file that is not a flowchart or cannot be read: the line (0 for the whole text) and the reason of the
-  // server, which names the Mermaid syntax and so stays as it is
+  // A Mermaid file that is not a flowchart or cannot be read: the line (0 for the whole text) and the reason, in the
+  // language of the person from its kind and the values in it; the English reason of the server for a kind this
+  // version does not know
   if (detail.code === "mermaid_invalid") {
-    const reason = String(detail.reason ?? "");
+    const reason = mermaidReason(detail);
     return typeof detail.line === "number" && detail.line > 0
       ? t("import.mermaid", { line: String(detail.line), reason })
       : t("import.mermaidText", { reason });

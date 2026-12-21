@@ -238,3 +238,31 @@ def test_on_a_phone_the_search_fills_the_screen_in_the_language_of_the_account(b
     wait_synced(page)
     expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", setup["element"])
     page.context.close()
+
+
+def test_on_a_phone_the_search_closes_with_its_button(browser: Browser, fresh_instance):
+    setup = studio(fresh_instance)
+    page = signed_in(browser, fresh_instance, setup["emails"]["Vera"], PHONE)
+    page.goto(f"{fresh_instance.url}/draw/w/{setup['ws']}")
+    expect(page.get_by_test_id("workspace")).to_be_visible()
+    page.get_by_test_id("sidebar-open").click()
+    page.get_by_test_id("search-open").click()
+    dialog = page.get_by_test_id("search-dialog")
+    page.get_by_test_id("search-input").press_sequentially("keeper")
+    expect(page.get_by_test_id("search-hit")).to_have_count(1)
+    close = dialog.get_by_role("button", name="Close the search")
+    box = close.bounding_box()
+    assert box is not None and box["height"] >= 43.5 and box["x"] + box["width"] <= 390
+    close.tap()
+    expect(dialog).to_have_count(0)
+    expect(page).to_have_url(re.compile(rf"/draw/w/{setup['ws']}$"))  # the page stays
+    page.context.close()
+
+    # Next to a dialog that does not fill the screen there is room to click: no button needed there
+    page = signed_in(browser, fresh_instance, setup["emails"]["Vera"])
+    page.goto(f"{fresh_instance.url}/draw/w/{setup['ws']}")
+    expect(page.get_by_test_id("workspace")).to_be_visible()
+    page.get_by_test_id("search-open").click()
+    expect(page.get_by_test_id("search-dialog")).to_be_visible()
+    expect(page.get_by_test_id("search-close")).to_be_hidden()
+    page.context.close()

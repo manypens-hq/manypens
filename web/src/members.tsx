@@ -16,6 +16,9 @@ import { PageHead } from "./pagehead";
 import { Select } from "./select";
 import type { Member, Role, WorkspaceDetail } from "./workspace";
 
+/** The longest name of a workspace the server takes (manypens.core.workspaces). */
+const WORKSPACE_NAME_MAX = 100;
+
 const ROLES: Role[] = ["owner", "editor", "viewer"];
 const roleText = (r: Role) => t(`role.${r}` as TextKey);
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
@@ -341,6 +344,9 @@ export function Members(props: {
           testId="rename-workspace"
           onClose={() => setNewName(null)}
           onSubmit={async () => {
+            // The server only says that the name is invalid: a name over the limit is called too long here, counted
+            // in characters as the server counts them
+            if ([...newName.trim()].length > WORKSPACE_NAME_MAX) throw new ApiError(422, "workspace_name_too_long");
             await api("PATCH", `/api/workspaces/${ws.id}`, { name: newName });
             setNewName(null);
             props.onRenamed();

@@ -8,6 +8,7 @@ from editor_helpers import create_board, drag, eventually, local, open_board, to
 from playwright.sync_api import Page, expect
 from pycrdt import Map
 from test_suggestion_mode import key_for, ok
+from touch_helpers import open_touch_board
 
 from board_tools import channel
 from manypens.draw import tabs
@@ -220,3 +221,160 @@ def test_the_first_page_is_named_in_the_language_of_the_account(browser, fresh_i
     eventually(lambda: tab_names(page), lambda names: names == [german, "Details"], timeout=5.0)
     assert [name for _, name in stored_tabs(setup)] == [german, "Details"]
     page.context.close()
+
+
+def test_renaming_a_page_names_the_limit_and_returns_the_focus_to_its_tab(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    page = open_board(browser, setup)
+    page.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(page), lambda names: names == ["Page 1", "Page 2"])
+    second = shown_tab(page)
+    tab = page.get_by_test_id(f"tab-{second}")
+
+    # A name over 100 characters stays in the field and says why
+    tab.focus()
+    page.keyboard.press("F2")
+    name_input = page.get_by_test_id("tab-name-input")
+    name_input.fill("T" * 101)
+    name_input.press("Enter")
+    expect(page.get_by_test_id("tab-name-error")).to_have_text("The name of a page may have at most 100 characters.")
+    expect(name_input).to_be_focused()
+    expect(name_input).to_have_attribute("aria-invalid", "true")
+    page.get_by_test_id("board-canvas").click(position={"x": 400, "y": 300})  # leaving the field keeps the name
+    expect(name_input).to_have_value("T" * 101)
+    expect(page.get_by_test_id("tab-name-error")).to_be_visible()
+    name_input.focus()
+
+    # Shortened, Enter renames the page and the focus is back on its tab
+    name_input.press("Backspace")
+    expect(page.get_by_test_id("tab-name-error")).to_have_count(0)
+    name_input.press("Enter")
+    eventually(lambda: stored_tabs(setup), lambda t: t == [("main", "Page 1"), (second, "T" * 100)])
+    expect(tab).to_be_focused()
+
+    # A long name ends with an ellipsis inside its tab
+    name = tab.locator(".tab-name")
+    assert name.evaluate("e => getComputedStyle(e).textOverflow") == "ellipsis"
+    assert name.evaluate("e => e.scrollWidth > e.clientWidth")
+
+    # Escape leaves the name as it was, the focus also back on the tab
+    page.keyboard.press("F2")
+    name_input.fill("Something else")
+    name_input.press("Escape")
+    expect(tab).to_be_focused()
+    assert tab_names(page) == ["Page 1", "T" * 100]
+    page.context.close()
+
+
+def test_on_a_phone_the_toolbar_and_the_pages_show_that_they_scroll(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    phone = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 1, "is_mobile": True, "has_touch": True}
+    page = open_touch_board(browser, setup, phone)
+    for _ in range(4):
+        page.get_by_test_id("tab-add").tap()
+    eventually(lambda: tab_names(page), lambda names: len(names) == 5)
+    toolbar = page.get_by_role("toolbar", name="Tools")
+    tabs_row = page.get_by_test_id("tab-bar").locator(".tab-list")
+    for row in (toolbar, tabs_row):
+        assert row.evaluate("e => e.scrollWidth > e.clientWidth")  # more than there is room for
+    # The toolbar starts at its first tool: it fades out at the end only, where more tools are
+    expect(toolbar).to_have_attribute("data-more-end", "")
+    expect(toolbar).not_to_have_attribute("data-more-start", "")
+    assert toolbar.evaluate("e => getComputedStyle(e).maskImage") != "none"
+    # Scrolled to its end, it fades out at the start only
+    toolbar.evaluate("e => { e.scrollLeft = e.scrollWidth; }")
+    expect(toolbar).to_have_attribute("data-more-start", "")
+    expect(toolbar).not_to_have_attribute("data-more-end", "")
+    # The pages: the last one added is shown, so there are more pages before it
+    expect(tabs_row).to_have_attribute("data-more-start", "")
+    tabs_row.evaluate("e => { e.scrollLeft = 0; }")
+    expect(tabs_row).to_have_attribute("data-more-end", "")
+    page.context.close()
+
+    # Where everything fits, nothing fades
+    page = open_board(browser, setup)
+    expect(page.get_by_role("toolbar", name="Tools")).not_to_have_attribute("data-more-end", "")
+    expect(page.get_by_test_id("tab-bar").locator(".tab-list")).not_to_have_attribute("data-more-end", "")
+    page.context.close()
+
+
+def test_undo_and_redo_on_a_page_not_shown_name_that_page(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    bid = setup.board_id
+    page = open_board(browser, setup)
+    page.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(page), lambda names: names == ["Page 1", "Page 2"])
+    draw_rect(page, bid, 200, 200)
+    eventually(lambda: setup.elements(), lambda els: len(els) == 1)
+    page.get_by_test_id("tab-main").click()
+    assert shown_tab(page) == "main"
+
+    # The rectangle on Page 2 goes, and the page shown says where
+    page.get_by_test_id("board-canvas").focus()
+    page.keyboard.press("Control+z")
+    eventually(lambda: setup.elements(), lambda els: len(els) == 0)
+    notice = page.get_by_test_id("page-notice")
+    expect(notice).to_have_text("Undone on the page “Page 2”.×")
+    page.keyboard.press("Control+Shift+z")
+    eventually(lambda: setup.elements(), lambda els: len(els) == 1)
+    expect(notice).to_have_text("Redone on the page “Page 2”.×")
+
+    # Undo on the page shown needs no notice
+    notice.get_by_role("button").click()
+    draw_rect(page, bid, 100, 100)
+    eventually(lambda: setup.elements(), lambda els: len(els) == 2)
+    page.get_by_test_id("board-canvas").focus()
+    page.keyboard.press("Control+z")
+    eventually(lambda: setup.elements(), lambda els: len(els) == 1)
+    expect(notice).to_have_count(0)
+    page.context.close()
+
+
+def test_text_typed_on_a_page_someone_deletes_is_dropped_with_a_notice(browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    bid = setup.board_id
+    anna = open_board(browser, setup, "Anna")
+    anna.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(anna), lambda names: len(names) == 2)
+    second = shown_tab(anna)
+    draw_rect(anna, bid, 300, 300)
+    anna.get_by_test_id("tab-main").click()
+    draw_rect(anna, bid, 100, 100)  # a shape on the first page, under the place Ben types at
+    eventually(lambda: setup.elements(), lambda els: len(els) == 2)
+    ben = open_board(browser, setup, "Ben")
+    eventually(lambda: tab_names(ben), lambda names: names == ["Page 1", "Page 2"])
+    ben.get_by_test_id(f"tab-{second}").click()
+
+    # Ben starts a text on the second page and does not finish it
+    tool(ben, "text")
+    ben.mouse.click(*to_screen(ben, bid, 120, 120))
+    editor = ben.get_by_test_id("text-editor")
+    expect(editor).to_be_focused()
+    ben.keyboard.type("Still typing")
+
+    # Anna deletes that page: Ben is on the first page, told so, and his input is gone instead of landing there
+    anna.get_by_test_id(f"tab-{second}").click()
+    anna.get_by_test_id("tab-menu").click()
+    anna.get_by_role("menuitem", name="Delete").click()
+    anna.get_by_test_id("tab-delete-dialog").get_by_role("button", name="Delete").click()
+    eventually(lambda: shown_tab(ben), lambda t: t == "main")
+    expect(editor).to_have_count(0)
+    expect(ben.get_by_test_id("page-notice")).to_contain_text(
+        "Someone deleted the page “Page 2”. What you were typing there was not saved."
+    )
+    ben.keyboard.press("Escape")
+    ben.mouse.click(*to_screen(ben, bid, 600, 600))
+    stored = eventually(lambda: setup.elements(), lambda els: len(els) == 1)
+    assert [e["type"] for e in stored.values()] == ["rectangle"]
+
+    # Ben deleting a page himself needs no notice
+    ben.get_by_test_id("page-notice").get_by_role("button").click()
+    ben.get_by_test_id("tab-add").click()
+    eventually(lambda: tab_names(ben), lambda names: len(names) == 2)
+    ben.get_by_test_id("tab-menu").click()
+    ben.get_by_role("menuitem", name="Delete").click()
+    ben.get_by_test_id("tab-delete-dialog").get_by_role("button", name="Delete").click()
+    eventually(lambda: tab_names(ben), lambda names: names == ["Page 1"])
+    expect(ben.get_by_test_id("page-notice")).to_have_count(0)
+    anna.context.close()
+    ben.context.close()

@@ -287,6 +287,10 @@ def test_an_owner_renames_the_workspace(browser: Browser, fresh_instance):
     dialog.locator("button[type=submit]").click()
     expect(dialog.get_by_test_id("form-error")).to_be_visible()
     expect(dialog).to_have_count(1)
+    # A name over 100 characters is called too long
+    field.fill("S" * 101)
+    dialog.locator("button[type=submit]").click()
+    expect(dialog.get_by_test_id("form-error")).to_have_text("The name may have at most 100 characters.")
     field.fill("Studio")
     expect(dialog.locator("button[type=submit]")).to_have_text("Save")
     dialog.locator("button[type=submit]").click()

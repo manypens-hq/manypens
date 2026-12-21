@@ -887,7 +887,8 @@ def convert(source: str) -> dict:
     try:
         chart = parse(source)
     except MermaidError as exc:
-        return {"error": {"line": exc.line, "reason": exc.reason}}
+        error = {"line": exc.line, "reason": exc.reason, "kind": exc.kind, "params": exc.params}
+        return {"error": error}
     try:
         drawing = lay_out(chart)
     except TooLarge:
@@ -896,6 +897,8 @@ def convert(source: str) -> dict:
                 "line": 0,
                 "reason": f"the edges pass more than {MAX_BENDS:,} ranks in all, too many to "
                 "lay out: shorten the edges that skip many ranks or split the diagram",
+                "kind": "too_many_ranks",
+                "params": {"limit": MAX_BENDS},
             }
         }
     made = elements(chart, drawing)
