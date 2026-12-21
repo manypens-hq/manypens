@@ -41,7 +41,7 @@ export function TabBar(props: {
   const inputRef = useRef<HTMLInputElement>(null);
   // The tab whose renaming ended with Enter or Escape: the focus goes back to it, as it came from there
   const refocus = useRef<string | null>(null);
-  const tooLong = renaming !== null && charCount(renaming.value) > LIMITS.tabName;
+  const tooLong = renaming !== null && charCount(cleanTabName(renaming.value)) > LIMITS.tabName;
   useScrollHint(listRef, [tabs.length, renaming?.id]);
   const nameOf = (tab: Tab) => tab.name ?? t("tabs.first");
   const shownIndex = tabs.findIndex((x) => x.id === current);
@@ -60,7 +60,8 @@ export function TabBar(props: {
   }, [current, tabs.length]);
 
   const commitRename = () => {
-    if (!renaming) return;
+    // A name over the limit is kept in the field with its message, not dropped when the field loses the focus
+    if (!renaming || tooLong) return;
     const value = cleanTabName(renaming.value);
     const tab = tabs.find((x) => x.id === renaming.id);
     if (tab && validTabName(value) && value !== nameOf(tab)) actions.rename(renaming.id, value);

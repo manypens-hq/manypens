@@ -240,6 +240,10 @@ def test_renaming_a_page_names_the_limit_and_returns_the_focus_to_its_tab(browse
     expect(page.get_by_test_id("tab-name-error")).to_have_text("The name of a page may have at most 100 characters.")
     expect(name_input).to_be_focused()
     expect(name_input).to_have_attribute("aria-invalid", "true")
+    page.get_by_test_id("board-canvas").click(position={"x": 400, "y": 300})  # leaving the field keeps the name
+    expect(name_input).to_have_value("T" * 101)
+    expect(page.get_by_test_id("tab-name-error")).to_be_visible()
+    name_input.focus()
 
     # Shortened, Enter renames the page and the focus is back on its tab
     name_input.press("Backspace")
@@ -333,9 +337,9 @@ def test_text_typed_on_a_page_someone_deletes_is_dropped_with_a_notice(browser, 
     anna.get_by_test_id("tab-add").click()
     eventually(lambda: tab_names(anna), lambda names: len(names) == 2)
     second = shown_tab(anna)
-    draw_rect(anna, bid, 300, 300)  # a shape on the first page, under the place Ben types at
+    draw_rect(anna, bid, 300, 300)
     anna.get_by_test_id("tab-main").click()
-    draw_rect(anna, bid, 100, 100)
+    draw_rect(anna, bid, 100, 100)  # a shape on the first page, under the place Ben types at
     eventually(lambda: setup.elements(), lambda els: len(els) == 2)
     ben = open_board(browser, setup, "Ben")
     eventually(lambda: tab_names(ben), lambda names: names == ["Page 1", "Page 2"])

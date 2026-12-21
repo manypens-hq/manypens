@@ -410,6 +410,7 @@ export const de: Record<TextKey, string> = {
   "error.setup_closed": "Die Einrichtung ist bereits abgeschlossen.",
   "error.email_invalid": "Bitte gib eine gültige E-Mail-Adresse ein.",
   "error.name_invalid": "Bitte gib einen Namen ein.",
+  "error.workspace_name_too_long": "Der Name darf höchstens 100 Zeichen haben.",
   "error.name_control_characters": "Der Name darf keine Steuerzeichen wie Tabulatoren, Zeilenumbrüche oder Zeichen enthalten, die die Schreibrichtung ändern.",
   "error.role_invalid": "Diese Rolle ist hier nicht möglich.",
   "error.expiry_invalid": "Die Gültigkeit muss zwischen 1 und 365 Tagen liegen.",
