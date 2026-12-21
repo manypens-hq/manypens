@@ -37,7 +37,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 from mcp.server.mcpserver import Context as McpContext
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
@@ -306,6 +306,19 @@ RUN_ENDED = (
     "The run_token is missing or unknown, or its run has ended: call projects_start with the "
     "context of this session for a new run."
 )
+# The refusal of a call with the token of a run that has ended, with the reason (access.end_reason).
+RUN_HAS_ENDED = "This run has ended: {reason}"
+
+
+class RunEnded(Denied):
+    """A call with a run_token whose run is unknown or has ended. The frame of the tools
+    (ProjectsTools.run) replaces the message with the reason, if the run is one of the key."""
+
+    def __init__(self, token: Any) -> None:
+        super().__init__("denied", RUN_ENDED)
+        self.token = token
+
+
 START_NOTE = (
     "Give this run_token in every further Projects call of this session and to no one else. "
     "After a restart, call projects_start again for this context."
@@ -326,6 +339,18 @@ POLL_NOTE = (
     "done, keep polling at the longer "
     "next_poll_s until projects_poll says context_done or the run has ended (then end without a "
     "further report)."
+)
+# The note of projects_answer: who reads the answer.
+ANSWER_PICKED_UP = "The runs of the context pick the answer up with projects_poll."
+ANSWER_KEPT = (
+    "The context is done and its runs have ended: no run picks the answer up. It stays in the "
+    "history of the context."
+)
+# The note of projects_set_state for a context closed with open questions.
+OPEN_QUESTIONS_STAY = (
+    "Still open: {refs}. Closing answers no question: they stay with the main session and do not "
+    "go to people while the context is done. Answer them with projects_answer if the answer still "
+    "matters; no run of the context picks it up."
 )
 # The answer to a poll of a run whose context is done.
 CONTEXT_DONE = (
@@ -411,6 +436,18 @@ def given(name: str, value: Any, optional: bool = False) -> str | None:
     if not isinstance(value, str) or len(value) > ARGUMENT_MAX:
         raise Denied("invalid", f"{name} must be a text of at most {ARGUMENT_MAX} characters")
     return value
+
+
+def _had_run(db: DbSession, key: dict[str, Any], access: Access, context: Context) -> bool:
+    """Whether the key had a run of the access in `context`."""
+    if context.is_task:
+        where = [Run.task_id == context.id]
+    else:
+        where = [Run.mission_id == context.id, Run.task_id.is_(None)]
+    found = db.scalar(
+        select(Run.id).where(Run.access_id == access.id, Run.key_id == key["id"], *where).limit(1)
+    )
+    return found is not None
 
 
 def not_found(ref: str) -> str:
@@ -625,14 +662,32 @@ class ProjectsTools(Tools):
     accesses is not found."""
 
     target_argument = "context"
+    # The tools that read a mission name its description "goal"; the tools that write it take
+    # description.
+    argument_hints: ClassVar[dict[tuple[str, str], str]] = {
+        ("projects_create_mission", "goal"): "the goal of a mission is given as description",
+        ("projects_update_mission", "goal"): "the goal of a mission is given as description",
+    }
 
     async def run(
         self, ctx: McpContext, tool: str, action: Action, target_ref: str | None, work: Any
     ) -> CallToolResult:
         """The frame of the platform; a call of a manager tool also records that the main session
-        is there (see answering.note_manager), whatever the call then does."""
+        is there (see answering.note_manager), whatever the call then does. A call refused for an
+        ended run (RunEnded) says why the run has ended."""
         if tool not in MANAGER_TOOLS:
-            return await super().run(ctx, tool, action, target_ref, work)
+
+            async def explained(
+                key: dict[str, Any], target: tuple[Any, ...] | None
+            ) -> tuple[Any, ...]:
+                try:
+                    found: tuple[Any, ...] = await work(key, target)
+                except RunEnded as exc:
+                    message = await run_in_threadpool(self._run_ended, key, exc.token)
+                    raise Denied("denied", message) from None
+                return found
+
+            return await super().run(ctx, tool, action, target_ref, explained)
 
         async def noted(key: dict[str, Any], target: tuple[Any, ...] | None) -> tuple[Any, ...]:
             await run_in_threadpool(self._note_manager, key)
@@ -640,6 +695,17 @@ class ProjectsTools(Tools):
             return found
 
         return await super().run(ctx, tool, action, target_ref, noted)
+
+    def _run_ended(self, key: dict[str, Any], token: Any) -> str:
+        """The refusal of a call with `token`: why its run has ended, if it is a run of the key and
+        its agent; the general text otherwise (an unknown token, or one of someone else)."""
+        with self.sessionmaker() as db:
+            run = rules.run_for_token(
+                db, key["workspace_id"], key["id"], _agent_id(key), token, ended=True
+            )
+            if run is None or (run.ended_at is None and rules.live_access(db, run) is not None):
+                return RUN_ENDED
+            return RUN_HAS_ENDED.format(reason=rules.end_reason(db, run))
 
     def _note_manager(self, key: dict[str, Any]) -> None:
         with self.sessionmaker() as db, db.begin():
@@ -685,6 +751,15 @@ class ProjectsTools(Tools):
                     lock_workspace(db, key["workspace_id"])
                     found, access = self._worker_access(db, key, tool, context)
                     if rules.release_for(db, access, found) is None:
+                        # An access that had a run in the context learns why no new run starts
+                        # there; to anyone else the context stays out of reach.
+                        closed = (
+                            rules.context_closed_for(db, access, found)
+                            if _had_run(db, key, access, found)
+                            else None
+                        )
+                        if closed is not None:
+                            raise Denied("denied", closed)
                         raise Denied("not_found", not_found(context))
                     self.storing()
                     run, token = rules.start_run(db, access, found, key["id"], _agent_name(key))
@@ -715,7 +790,7 @@ class ProjectsTools(Tools):
                         db, key["workspace_id"], key["id"], _agent_id(key), run_token
                     )
                     if run is None:
-                        raise Denied("denied", RUN_ENDED)
+                        raise RunEnded(run_token)
                     if rules.live_access(db, run) is None:
                         # Its access or its release has ended (or its context is done): so has
                         # the run, for good. The end is stored before the call is refused.
@@ -728,7 +803,7 @@ class ProjectsTools(Tools):
 
             body, run_id = await run_in_threadpool(read)
             if body is None:
-                raise Denied("denied", RUN_ENDED)
+                raise RunEnded(run_token)
             return answer(body), [run_id]
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, context, work)
@@ -745,7 +820,7 @@ class ProjectsTools(Tools):
             raise Denied("denied", USE_WORKER.format(tool=tool))
         run = rules.run_for_token(db, key["workspace_id"], key["id"], _agent_id(key), token)
         if run is None:
-            raise Denied("denied", RUN_ENDED)
+            raise RunEnded(token)
         if rules.live_access(db, run) is None:
             rules.end_run(run)
             return None
@@ -828,7 +903,7 @@ class ProjectsTools(Tools):
 
             body_out, found_target, event = await run_in_threadpool(store)
             if body_out is None:
-                raise Denied("denied", RUN_ENDED)
+                raise RunEnded(run_token)
             await self._announce(
                 REPORT_CREATED, {**event, "report_id": body_out["report_id"], "kind": kind}
             )
@@ -890,7 +965,7 @@ class ProjectsTools(Tools):
 
             body_out, found_target, event = await run_in_threadpool(store)
             if body_out is None:
-                raise Denied("denied", RUN_ENDED)
+                raise RunEnded(run_token)
             await self._announce(QUESTION_ASKED, {**event, "options": len(suggested)})
             return answer(body_out), [body_out["question_id"]], found_target
 
@@ -929,7 +1004,7 @@ class ProjectsTools(Tools):
 
             body, run_target = await run_in_threadpool(store)
             if body is None:
-                raise Denied("denied", RUN_ENDED)
+                raise RunEnded(run_token)
             return answer(body), list(refs), run_target
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, None, work)
@@ -1012,7 +1087,7 @@ class ProjectsTools(Tools):
 
             body, run_target, ids = await run_in_threadpool(read)
             if body is None:
-                raise Denied("denied", RUN_ENDED)
+                raise RunEnded(run_token)
             return answer(body), ids, run_target
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, None, work)
@@ -1046,7 +1121,7 @@ class ProjectsTools(Tools):
 
             body, run_target = await run_in_threadpool(store)
             if body is None:
-                raise Denied("denied", RUN_ENDED)
+                raise RunEnded(run_token)
             picked = [r["id"] for r in body["results"] if r["status"] == "picked_up"]
             return answer(body), picked, run_target
 
@@ -1079,7 +1154,7 @@ class ProjectsTools(Tools):
 
             body, run_target = await run_in_threadpool(read)
             if body is None:
-                raise Denied("denied", RUN_ENDED)
+                raise RunEnded(run_token)
             return answer(body), [ref], run_target
 
         return await self.run(ctx, tool, Action.EDIT_CONTENT, None, work)
@@ -1941,6 +2016,10 @@ class ProjectsTools(Tools):
                     if isinstance(item, Task):
                         mission = db.get(Mission, item.mission_id) if item.mission_id else None
                         body["mission"] = None if mission is None else mission_ref(mission.number)
+                    if state == DONE and (waiting := reports.open_questions_of(db, found)):
+                        # Closing does not answer them: they stay open with the main session.
+                        body["openQuestions"] = waiting
+                        body["note"] = OPEN_QUESTIONS_STAY.format(refs=", ".join(waiting))
                     if not changed:
                         return body, None
                     if isinstance(item, Mission):
@@ -2004,7 +2083,7 @@ class ProjectsTools(Tools):
         if given is not None:
             by = "the main session" if given.answered_by_access is not None else "a person"
             raise Denied("invalid", f"{ref_} is answered already, by {by}: the first answer counts")
-        if not answering.is_with_manager(question, now):
+        if not answering.is_with_manager(question, now, answering.item_done(db, question)):
             raise Denied(
                 "invalid",
                 f"{ref_} is with people now: they answer it in the dashboard",
@@ -2178,8 +2257,9 @@ class ProjectsTools(Tools):
                             "option_text": None if option is None else options[option],
                             "text": body_text,
                             "answered_at": given_answer.answered_at.isoformat(),
-                            "note": "The runs of the context pick the answer up with "
-                            "projects_poll.",
+                            "note": ANSWER_KEPT
+                            if rules.context_done(db, context)
+                            else ANSWER_PICKED_UP,
                         },
                         (context.id, f"{context.ref} {context.item.title}"),
                         self._question_event(db, key, found, context),
@@ -2786,6 +2866,7 @@ def _manager_question(db: DbSession, question: Question, about: dict[str, Any]) 
         about,
         None,
         None if found is None else pickups.get(found.id),
+        done=answering.item_done(db, question),
     )
     given = item["answer"]
     return {
@@ -3687,7 +3768,10 @@ def register(app: Any, server: Any) -> ProjectsTools:
         "mission again opens none of its tasks; a task in a closed mission is not opened again "
         "(open the mission first). A state the context has already changes nothing. Returns id, "
         "title, state, stateAt, changed (false: it had that state already), and for a task its "
-        "mission. The history shows the change with the main session as its author. Only for a "
+        "mission; closing a context with open questions also returns openQuestions (their IDs) "
+        "and a note: closing answers none of them, they stay with the main session and do not "
+        "go to people while the context is done. The history shows the change with the main "
+        "session as its author. Only for a "
         'manager access the owner lets close ("may close" on the page Agents), with the '
         "editor role, whatever it may plan (projects_update_mission and "
         "projects_update_task change no state); a worker access is refused, and a context "

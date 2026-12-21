@@ -4,6 +4,11 @@
 export type Role = "owner" | "editor" | "viewer" | "guest";
 export type State = "open" | "done";
 
+// The longest texts the server takes (manypens.projects.models).
+export const PROJECT_DESCRIPTION_MAX = 4_000;
+export const MISSION_GOAL_MAX = 4_000;
+export const TASK_DESCRIPTION_MAX = 20_000;
+
 export type MissionLink = { id: string; ref: string; title: string };
 export type ProjectHead = { id: string; name: string; workspaceId: string; workspaceName: string };
 
@@ -230,7 +235,8 @@ export type MissionDetail = Mission &
     role: Role;
     project: ProjectHead;
     /** Each with who set its state last: stateBy names a person, stateByMainSession the main session. */
-    tasks: (Task & { status: ContextStatus; stateByMainSession: { label: string } | null })[];
+    /** activeRuns: the runs that work on the task, which closing it ends. */
+    tasks: (Task & { status: ContextStatus; stateByMainSession: { label: string } | null; activeRuns: number })[];
     runs: Run[];
     createdBy: Creator | null;
     /** The main session, when it set the state last (stateBy names a person). */

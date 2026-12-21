@@ -19,7 +19,7 @@ import { ProjectHead } from "../project-head";
 import { paths, type ProjectView } from "../routes";
 import { StatusLine } from "../status-dot";
 import { text } from "../texts";
-import { canEdit, type BacklogTask, type ProjectDetail } from "../types";
+import { MISSION_GOAL_MAX, PROJECT_DESCRIPTION_MAX, TASK_DESCRIPTION_MAX, canEdit, type BacklogTask, type ProjectDetail } from "../types";
 import { BreakableText, ErrorLine, Link, PageState, useAction, useLoaded, type App, type Loaded } from "../ui";
 import { BoardView } from "./board";
 import { Overview } from "./overview";
@@ -68,6 +68,8 @@ export function ProjectPage(props: { app: App; id: string; view: PageView }) {
   }, [loaded]);
   const [filter, setFilter] = useFilter(id);
   const [dialog, setDialog] = useState<"mission" | "task" | "edit" | "delete" | null>(null);
+  // The task created last here: tasks without a mission do not show in the overview, so the page says where it went
+  const [created, setCreated] = useState<{ id: string; ref: string } | null>(null);
   if (!project) return <PageState app={app} loaded={loaded} noAccess="projects.noAccess" />;
   const editor = canEdit(project.role);
   const owner = project.role === "owner";
@@ -91,7 +93,15 @@ export function ProjectPage(props: { app: App; id: string; view: PageView }) {
           {text(lang, "missions.create")}
         </button>
       )}
-      <button type="button" className="secondary" onClick={() => setDialog("task")} data-testid="create-task-open">
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => {
+          setCreated(null);
+          setDialog("task");
+        }}
+        data-testid="create-task-open"
+      >
         {text(lang, "tasks.create")}
       </button>
     </>
@@ -111,6 +121,14 @@ export function ProjectPage(props: { app: App; id: string; view: PageView }) {
         actions={actions}
         tools={view !== "overview" && <Filters app={app} project={project} filter={filter} onChange={setFilter} />}
       />
+      {created && (
+        <p className="projects-created" role="status" data-testid="task-created">
+          <Link app={app} to={paths.task(created.id)}>
+            {created.ref}
+          </Link>{" "}
+          {text(lang, "tasks.created")}
+        </p>
+      )}
       {view === "overview" ? (
         <Overview app={app} project={project} changes={changes} onChange={changed} />
       ) : view === "board" ? (
@@ -125,6 +143,7 @@ export function ProjectPage(props: { app: App; id: string; view: PageView }) {
           submit="missions.create"
           titleLabel="missions.titleField"
           textLabel="missions.goal"
+          textMax={MISSION_GOAL_MAX}
           testId="create-mission"
           onClose={() => setDialog(null)}
           onSubmit={async (title, goal) => {
@@ -140,10 +159,12 @@ export function ProjectPage(props: { app: App; id: string; view: PageView }) {
           submit="tasks.create"
           titleLabel="tasks.titleField"
           textLabel="tasks.description"
+          textMax={TASK_DESCRIPTION_MAX}
           testId="create-task"
           onClose={() => setDialog(null)}
           onSubmit={async (title, description) => {
-            await api("POST", `/api/projects/${id}/tasks`, { title, description });
+            const task = await api<{ id: string; ref: string }>("POST", `/api/projects/${id}/tasks`, { title, description });
+            setCreated({ id: task.id, ref: task.ref });
             await changed();
           }}
         />
@@ -157,6 +178,7 @@ export function ProjectPage(props: { app: App; id: string; view: PageView }) {
           textLabel="projects.description"
           initial={{ title: project.name, text: project.description }}
           titleMax={100}
+          textMax={PROJECT_DESCRIPTION_MAX}
           testId="edit-project"
           onClose={() => setDialog(null)}
           onSubmit={async (name, description) => {
@@ -278,6 +300,8 @@ function Backlog(props: {
   }, [tasks]);
   const editor = canEdit(project.role);
   const ids = [...selected];
+  // Removing from a mission applies only where a selected task is in one
+  const inMission = (tasks ?? []).some((t) => selected.has(t.id) && t.mission !== null);
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -332,7 +356,7 @@ function Backlog(props: {
           <button type="button" className="secondary" disabled={busy || !target} onClick={() => void assign()} data-testid="assign">
             {text(lang, "backlog.assign")}
           </button>
-          <button type="button" className="projects-on-ink" disabled={busy} onClick={() => void unassign()} data-testid="unassign">
+          <button type="button" className="projects-on-ink" disabled={busy || !inMission} onClick={() => void unassign()} data-testid="unassign">
             {text(lang, "backlog.unassign")}
           </button>
         </div>

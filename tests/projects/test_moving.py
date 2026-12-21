@@ -20,13 +20,12 @@ from manypens.projects.mcp_tools import (
     MOVE_REFUSED,
     NO_ACCESS,
     PLAN_SWITCH,
-    RUN_ENDED,
     USE_MANAGER,
 )
 from manypens.projects.models import ContextChange, PlanChange, Release, Run, RunTask, Task
 from projects.agents import access_key, act_as
 from projects.support import LiveClient, new_workspace
-from projects.test_access import Scene, bind, make_scene, start
+from projects.test_access import ENDED_WITH_THE_ACCESS, Scene, bind, make_scene, start
 from projects.test_answers import called
 from projects.test_planning import let_plan
 from projects.test_reports import asked, mission_page, reported, task_page
@@ -716,7 +715,7 @@ def test_a_run_whose_access_is_gone_is_never_used_again(scene: Scene) -> None:
     ):
         result = scene.worker.call(tool, arguments)
         assert result.is_error, tool
-        assert result.text == RUN_ENDED, (tool, result.text)
+        assert result.text == ENDED_WITH_THE_ACCESS, (tool, result.text)
     with scene.client.app.state.sessionmaker() as db:
         run = db.get(Run, uuid.UUID(run_id))
         assert run is not None

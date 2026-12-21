@@ -740,10 +740,26 @@ def add_role_tools(site: Site) -> None:
 @pytest.mark.parametrize(
     ("role", "tool", "message"),
     [
-        ("editor", "roles_purge", '"Agent" has the editor role and cannot delete content'),
-        ("editor", "roles_manage", '"Agent" has the editor role and cannot manage the workspace'),
-        ("viewer", "roles_manage", '"Agent" has the viewer role and cannot manage the workspace'),
-        ("viewer", "draw_create_board", '"Agent" has the viewer role and cannot make changes'),
+        (
+            "editor",
+            "roles_purge",
+            '"Agent" has the editor role and cannot delete content. Nothing changed.',
+        ),
+        (
+            "editor",
+            "roles_manage",
+            '"Agent" has the editor role and cannot manage the workspace. Nothing changed.',
+        ),
+        (
+            "viewer",
+            "roles_manage",
+            '"Agent" has the viewer role and cannot manage the workspace. Nothing changed.',
+        ),
+        (
+            "viewer",
+            "draw_create_board",
+            '"Agent" has the viewer role and cannot make changes. Nothing changed.',
+        ),
     ],
 )
 def test_a_refusal_names_the_role_of_the_key(

@@ -8,7 +8,7 @@ import { TitleTextDialog } from "../dialogs";
 import { WorkspaceMenu } from "../quiet-hours";
 import { paths } from "../routes";
 import { text } from "../texts";
-import { canEdit, type ListedProject, type Project, type WorkspaceProjects } from "../types";
+import { PROJECT_DESCRIPTION_MAX, canEdit, type ListedProject, type Project, type WorkspaceProjects } from "../types";
 import { Link, PageState, useLoaded, type App } from "../ui";
 
 type WorkspaceItem = { id: string; name: string; role: "owner" | "editor" | "viewer" | "guest" };
@@ -124,6 +124,7 @@ export function WorkspacePage(props: { app: App; id: string }) {
           titleLabel="projects.name"
           textLabel="projects.description"
           titleMax={100}
+          textMax={PROJECT_DESCRIPTION_MAX}
           testId="create-project"
           onClose={() => setCreating(false)}
           onSubmit={async (name, description) => {

@@ -35,6 +35,10 @@
 .projects-facts dt { color: var(--text-3); }
 .projects-facts dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
+/* How many characters a text has, and how many it may have */
+.projects-field-count { align-self: flex-end; font-size: 12px; color: var(--text-3); }
+/* A word longer than the card (a path, a link, a compound word) wraps anywhere, as in the history. */
+.projects-markdown { overflow-wrap: anywhere; min-width: 0; }
 .projects-markdown pre { overflow-x: auto; padding: 12px; border-radius: 6px; background: var(--surface-2); }
 .projects-markdown code { font-family: var(--mono); font-size: 13px; }
 
@@ -101,6 +105,7 @@ code.projects-link-value { font-family: var(--mono); font-size: 13px; }
 
 /* ── The pages of a project ─────────────────────────────────────────────────────────────────────── */
 .projects-project { gap: 18px; }
+.projects-created { margin: 0; font-size: 14px; }
 /* The one way back above the title of a deeper page */
 .projects-back { margin: 0; align-self: flex-start; font-size: 13.5px; }
 .projects-head h1 { overflow-wrap: anywhere; }

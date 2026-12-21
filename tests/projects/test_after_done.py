@@ -15,10 +15,10 @@ import pytest
 from sqlalchemy import select
 
 from manypens.projects import pickup
-from manypens.projects.mcp_tools import CONTEXT_DONE, POLL_NOTE, RUN_ENDED
+from manypens.projects.mcp_tools import CONTEXT_DONE, POLL_NOTE
 from manypens.projects.models import Report
 from projects.support import LiveClient
-from projects.test_access import Scene, make_scene, start
+from projects.test_access import ENDED_BY_A_PERSON, Scene, ended_done, make_scene, start
 from projects.test_pickup import ack, age_questions, poll, polled, rewind
 from projects.test_reports import answer, asked, project_page, report, reported
 
@@ -133,8 +133,8 @@ def test_poll_says_when_people_have_closed_the_context(scene: Scene) -> None:
     # It says so again, also sooner than the shortest interval.
     assert poll(scene.worker, token).data == {"context_done": True, "note": CONTEXT_DONE}
     # The other tools refuse the ended run as before.
-    assert ack(scene.worker, token, ["N-1"]).text == RUN_ENDED
-    assert report(scene.worker, token, "T-3", "progress", "More").text == RUN_ENDED
+    assert ack(scene.worker, token, ["N-1"]).text == ended_done("T-3")
+    assert report(scene.worker, token, "T-3", "progress", "More").text == ended_done("T-3")
     # The token is of no use with another key.
     assert poll(scene.manager, token).is_error
 
@@ -154,7 +154,7 @@ def test_a_run_ended_by_a_person_is_refused_as_before(scene: Scene) -> None:
     reported(scene.worker, token, "T-3", "done", "Merged")
     assert scene.owner.post(f"/api/projects/runs/{run_id}/end").status_code == 200
     # The context is not done: the run has ended, which the worker learns as from any call.
-    assert poll(scene.worker, token).text == RUN_ENDED
+    assert poll(scene.worker, token).text == ENDED_BY_A_PERSON
 
 
 # --- Runs that stopped polling --------------------------------------------------------------------

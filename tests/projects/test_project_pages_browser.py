@@ -253,8 +253,23 @@ def test_editors_create_but_only_owners_delete(
     page.keyboard.press("Escape")
     page.get_by_test_id("create-task-open").click()
     page.get_by_test_id("create-task-title").fill("Write the about page")
+    # The text fields count their characters up to the limit of the server.
+    description = page.get_by_test_id("create-task-text")
+    expect(description).to_have_attribute("maxlength", "20000")
+    description.fill("About us")
+    expect(page.get_by_test_id("create-task-count")).to_have_text("8 / 20,000 characters")
     page.get_by_test_id("create-task-submit").click()
     expect(page.get_by_test_id("create-task")).to_have_count(0)
+    # The new task has no mission, so the overview does not list it: the page says where it went.
+    created = page.get_by_test_id("task-created")
+    expect(created).to_have_text("T-5 created, in the backlog.")
+    created.get_by_role("link", name="T-5").click()
+    expect(page.get_by_test_id("task-ref")).to_have_text("T-5")
+    page.go_back()
+    page.get_by_test_id("create-mission-open").click()
+    expect(page.get_by_test_id("create-mission-text")).to_have_attribute("maxlength", "4000")
+    expect(page.get_by_test_id("create-mission-count")).to_have_text("0 / 4,000 characters")
+    page.keyboard.press("Escape")
     page.get_by_test_id("project-views").get_by_role("link", name="Backlog").click()
     expect(page.get_by_test_id("task-row")).to_have_count(4)
 

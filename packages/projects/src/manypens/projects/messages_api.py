@@ -70,7 +70,7 @@ def _send(
     if item is None:
         raise error(404, "not_found")
     check_member(db, me, item.workspace_id, Action.EDIT_CONTENT)
-    text = texts.block(given, MESSAGE_TEXT_MAX)
+    text = texts.block(given, MESSAGE_TEXT_MAX, "message")
     if not text:
         raise error(422, "message_empty")
     lock_workspace(db, item.workspace_id)

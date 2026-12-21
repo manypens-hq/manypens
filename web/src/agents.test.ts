@@ -129,6 +129,20 @@ describe("An agent in the action log", () => {
     expect(logActorDetail({ actorKind: "key", keyName: "Desktop", keyPrefix: "mp_ab12" })).toBe("mp_ab12…");
   });
 
+  it("names the agent and the key of a suggestion a person decided on, not the person as acting through the key", () => {
+    setLanguage("en");
+    const entry = { actorKind: "account", keyName: "Desktop", keyPrefix: "mp_ab12", agentName: "Wanda Writer",
+      action: "suggestion_accepted" };
+    expect(logActorDetail(entry)).toBe("Suggestion by Wanda Writer via Desktop mp_ab12…");
+    expect(logActorDetail({ ...entry, action: "suggestion_rejected", agentName: null })).toBe(
+      "Suggestion via Desktop mp_ab12…");
+    // A revocation by an account still names the key it is about.
+    expect(logActorDetail({ ...entry, action: "key_revoked" })).toBe("Desktop mp_ab12…");
+    setLanguage("de");
+    expect(logActorDetail(entry)).toBe(
+      dictionaries.de["log.suggestionBy"].replace("{agent}", "Wanda Writer").replace("{key}", "Desktop mp_ab12…"));
+  });
+
   it("names an agent as the author of a version of the instructions", () => {
     setLanguage("en");
     expect(authorText({ author: { kind: "account", id: "1", name: "Anna" } })).toBe("Anna");

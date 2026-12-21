@@ -2,7 +2,7 @@
 it (but "/" types a slash in a field), it searches as the person types and groups the hits by pen, the arrow keys and
 Enter open a hit, a board opens at the element of the hit (selected and in the middle of the view, for a viewer too),
 a task of Projects opens its page, and Escape closes it with the focus back where it was. On a phone the dialog fills
-the screen and speaks the language of the account.
+the screen and speaks the language of the account. A search that fails leaves no hits of an earlier query behind.
 """
 
 import re
@@ -237,6 +237,34 @@ def test_on_a_phone_the_search_fills_the_screen_in_the_language_of_the_account(b
     expect(page).to_have_url(re.compile(rf"/draw/b/{setup['board']}\?element={setup['element']}$"))
     wait_synced(page)
     expect(page.get_by_test_id("board-canvas")).to_have_attribute("data-selected", setup["element"])
+    page.context.close()
+
+
+def test_a_failed_search_leaves_no_hits_of_the_query_before(browser: Browser, fresh_instance):
+    setup = studio(fresh_instance)
+    page = signed_in(browser, fresh_instance, setup["emails"]["Vera"])
+    page.goto(f"{fresh_instance.url}/draw/w/{setup['ws']}")
+    page.get_by_test_id("search-open").click()
+    field = page.get_by_test_id("search-input")
+    field.press_sequentially("light")
+    hit = page.get_by_test_id("search-hit")
+    expect(hit).to_have_count(1)
+    expect(page.get_by_test_id("search-state")).to_have_text("1 hit")
+    # The owner removes the viewer from the workspace while the search is open
+    olga = api_client(fresh_instance.url)
+    try:
+        login = {"email": setup["emails"]["Olga"], "password": ADMIN_PASSWORD}
+        olga.post("/api/auth/login", json=login).raise_for_status()
+        members = olga.get(f"/api/workspaces/{setup['ws']}").json()["members"]
+        vera = next(m for m in members if m["name"] == "Vera")
+        olga.delete(f"/api/workspaces/{setup['ws']}/members/{vera['accountId']}").raise_for_status()
+    finally:
+        olga.close()
+    field.fill("start")
+    expect(page.get_by_test_id("search-error")).to_be_visible()
+    expect(hit).to_have_count(0)
+    expect(page.get_by_test_id("search-group-title")).to_have_count(0)
+    expect(page.get_by_test_id("search-state")).to_have_text("")
     page.context.close()
 
 

@@ -13,9 +13,10 @@ from typing import Any
 import pytest
 
 from manypens.projects import pickup
-from manypens.projects.mcp_tools import CONTEXT_DONE, MISSION_CLOSED, RUN_ENDED
+from manypens.projects.access import CONTEXT_IS_DONE
+from manypens.projects.mcp_tools import CONTEXT_DONE, MISSION_CLOSED
 from projects.support import LiveClient, Person
-from projects.test_access import Scene, make_scene, read, start
+from projects.test_access import Scene, ended_done, make_scene, read, start
 from projects.test_after_done import close
 from projects.test_pickup import poll, rewind
 from projects.test_planning import let_plan, planned
@@ -73,10 +74,10 @@ def test_a_person_closes_a_mission_and_its_releases_and_runs_end(scene: Scene) -
     assert release["revokedAt"] is not None
     rewind(scene, run_id, last_poll=pickup.POLL_FLOOR)
     assert poll(scene.worker, token).data == {"context_done": True, "note": CONTEXT_DONE}
-    assert read(scene.worker, "M-1", token).text == RUN_ENDED
+    assert read(scene.worker, "M-1", token).text == ended_done("M-1")
     # A new run does not start, the mission is not released again.
     refused = scene.worker.call("projects_start", {"context": "M-1"})
-    assert refused.text == "M-1 not found"
+    assert refused.text == CONTEXT_IS_DONE.format(ref="M-1")
     again = scene.owner.post(
         f"/api/projects/access/{scene.worker_access}/releases", {"missionId": scene.mission["id"]}
     )
@@ -111,13 +112,18 @@ def test_the_main_session_does_not_close_a_mission(scene: Scene) -> None:
     let_plan(scene)
     alone = scene.manager.call("projects_update_mission", {"mission": "M-1", "state": "done"})
     assert alone.is_error
-    with_title = planned(
-        scene.manager,
-        "projects_update_mission",
-        {"mission": "M-1", "title": "Launch soon", "state": "done"},
+    # state is no argument of the tool: the call is refused as a whole, the title stays too.
+    with_title = scene.manager.call(
+        "projects_update_mission", {"mission": "M-1", "title": "Launch soon", "state": "done"}
     )
-    assert (with_title["title"], with_title["state"]) == ("Launch soon", "open")
+    assert with_title.is_error
+    assert with_title.text == (
+        "Invalid arguments for projects_update_mission, nothing changed: state is not an argument "
+        "of this tool. The arguments of projects_update_mission are: branch, description, "
+        "mission, pr, title, worker_notes, and agent_token."
+    )
     assert mission(scene)["state"] == "open"
+    assert mission(scene)["title"] == "Launch"
     assert mission_release(scene)["active"] is True
 
 
