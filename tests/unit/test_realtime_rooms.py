@@ -3,6 +3,7 @@ therefore never deletes the updates of another room (no data loss).
 """
 
 import asyncio
+import gc
 import types
 
 import pytest
@@ -254,3 +255,33 @@ def test_revoked_key_does_not_reappear_from_a_call_still_running(board):
         return {k for agents in hub.agents.values() for k in agents}
 
     assert asyncio.run(scenario()) == {"k2"}
+
+
+def test_an_error_of_unbroken_work_whose_caller_is_gone_is_retrieved():
+    """Work that runs to its end although its caller was cancelled (a large change of a request the server cancelled
+    when it stopped) and that ends with an error: nobody awaits it any more, and the event loop must not report its
+    error as never retrieved."""
+
+    async def main() -> list[dict]:
+        reported: list[dict] = []
+        asyncio.get_running_loop().set_exception_handler(lambda _loop, context: reported.append(context))
+        go = asyncio.Event()
+
+        async def work():
+            await go.wait()
+            raise RuntimeError("given up")
+
+        caller = asyncio.ensure_future(realtime._unbroken(work()))
+        await asyncio.sleep(0)
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        go.set()
+        while realtime._running:
+            await asyncio.sleep(0)
+        del caller
+        gc.collect()
+        return reported
+
+    reported = asyncio.run(main())
+    assert not [c for c in reported if "never retrieved" in c.get("message", "")], reported

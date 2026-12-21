@@ -81,6 +81,12 @@ pattern = '(germanInEnglish\(\{ a: "R|^    expect\(t\("edit\.undo"\)\)\.toBe\("R
 reason = "The tests of the texts of Draw give German examples to the checks and expect one German text."
 
 [[allow]]
+path = "packages/draw/src/manypens/draw/tabs.py"
+rules = ["german-words"]
+pattern = '^FIRST_NAMES: '
+reason = "The name of the first page of a board in each language of the interface, as the editor names it."
+
+[[allow]]
 path = "tests/unit/test_account_language.py"
 rules = ["german-words"]
 pattern = '"(Mit diesem Link|Einladung zu ManyPens)'

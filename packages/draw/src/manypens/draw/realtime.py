@@ -386,11 +386,20 @@ def check_update(shadow: Doc, update_bytes: bytes) -> bytes:
 
 
 async def _unbroken(coro):
-    """Run the coroutine to its end as a task of its own, even if the caller is cancelled."""
+    """Run the coroutine to its end as a task of its own, even if the caller is cancelled. Its
+    error reaches the caller; if the caller is gone (cancelled, for example when the server stops
+    and the event loop cancels the tasks still running), the error is retrieved all the same, so
+    that its end leaves no "Task exception was never retrieved" in the log."""
     task = asyncio.ensure_future(coro)
     _running.add(task)
-    task.add_done_callback(_running.discard)
+    task.add_done_callback(_ended)
     return await asyncio.shield(task)
+
+
+def _ended(task: asyncio.Task) -> None:
+    _running.discard(task)
+    if not task.cancelled():
+        task.exception()  # retrieved: a caller cancelled before the end no longer does that
 
 
 _running: set[asyncio.Task] = set()  # references, so that running tasks are not garbage collected

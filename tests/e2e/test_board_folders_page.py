@@ -204,3 +204,40 @@ def test_folders_work_by_finger_and_by_keyboard(browser: Browser, fresh_instance
     page.keyboard.press("Tab")
     expect(page.get_by_test_id("folder-menu")).to_be_focused()
     page.context.close()
+
+
+def test_files_dropped_right_after_a_folder_is_created_go_into_it(browser: Browser, fresh_instance):
+    """The page learns of a new folder when it loads the workspace again. While that answer is on its way the folder
+    is not open yet: the dialog stays until it is, so that files dropped at once go into the new folder and not into
+    none."""
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_workspace(browser, setup)
+    # The workspace answers late, as on a slow connection
+    page.evaluate(
+        """(path) => {
+            const original = window.fetch;
+            window.fetch = async (input, init) => {
+                const answer = await original(input, init);
+                const method = (init && init.method) || "GET";
+                if (method === "GET" && String(input).endsWith(path)) await new Promise((r) => setTimeout(r, 1500));
+                return answer;
+            };
+        }""",
+        f"/api/workspaces/{setup.workspace_id}",
+    )
+    create_folder(page, "Imports")
+    files = [
+        (
+            f"{name}.json",
+            "application/json",
+            json.dumps({"format": "manypens-board/v1", "name": name, "elements": []}).encode(),
+        )
+        for name in ("First", "Second")
+    ]
+    drop_files(page, files)
+    expect(page.get_by_test_id("drop-summary")).to_have_text("2 of 2 files imported.")
+    expect(folder_tab(page, "Imports")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_test_id("board-row")).to_have_count(2)
+    assert folder_of(setup, "First") == "Imports"
+    assert folder_of(setup, "Second") == "Imports"
+    page.context.close()

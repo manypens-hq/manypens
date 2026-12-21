@@ -38,9 +38,10 @@ from starlette.concurrency import run_in_threadpool
 
 from manypens.core import events
 from manypens.core.mcp_server import REQUEST_BYTES, Denied, Tools, new_server, tool_result
-from manypens.core.models import ACTOR_KEY, utcnow
+from manypens.core.models import ACTOR_KEY, Account, ApiKey, utcnow
 from manypens.core.permissions import Action, allowed
 from manypens.core.quotas import Limit
+from manypens.core.texts import Language, language_or_default
 from manypens.core.values import kind_of
 from manypens.core.workspaces import NAME_MAX, checked_name
 
@@ -57,6 +58,7 @@ from . import (
     mcp_tabs,
     mermaid,
     suggestions,
+    tabs,
     yupdate,
 )
 from .boardio import file_format
@@ -134,6 +136,15 @@ class BoardTools(Tools):
                 db.scalars(select(BoardImage.image_id).where(BoardImage.board_id == bid)).all()
             )
             return bid, board.name, images
+
+    def language(self, key: dict) -> Language:
+        """The language of the account of the key (whoever created the access key or connected the
+        client): the server names the first tab of a board in it (manypens.draw.tabs.first_name).
+        English without such an account. Thread pool."""
+        with self.sessionmaker() as db:
+            row = db.get(ApiKey, key["id"])
+            account = db.get(Account, row.created_by) if row and row.created_by else None
+            return language_or_default(account.language if account else None)
 
     def presence(self, key: dict, board, focus) -> None:
         """The agent of the key (or the agent the key acts as) appears in the board, with its
@@ -260,6 +271,9 @@ class BoardTools(Tools):
             if status != "ok":
                 raise Denied("not_found", NO_TAB)
             board_tabs, tab, elements, text, board_json = read
+            language = await run_in_threadpool(self.language, key)
+            board_tabs = tabs.localized(board_tabs, language)
+            tab = tabs.find(board_tabs, tab.id)
             doc = {"format": file_format(elements), "name": board[1], "elements": elements}
             shown: dict[str, list[str]] = {}  # per image the image elements that show it
             for e in elements:

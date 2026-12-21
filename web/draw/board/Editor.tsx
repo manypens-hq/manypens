@@ -74,7 +74,7 @@ import {
   lostTabIds,
   preview,
   staleIds,
-  suggestionTab,
+  suggestionTabs,
   SUGGESTIONS_CHANGED,
   takeBack,
   type AcceptedStep,
@@ -1352,6 +1352,13 @@ export function Editor(props: {
     [suggestionList, doc, version, synced, tabs],
   );
   const isStale = (x: Suggestion) => staleSet.has(x.id);
+  const tabNames = (ids: string[]) => ids.map((id) => tabs.find((x) => x.id === id)?.name ?? t("tabs.first"));
+  // The tabs the suggestion shown changes: marked in the tab bar, so that a change on another page is not missed
+  const previewed = suggestionList.find((x) => x.id === previewId);
+  const marked = useMemo(
+    () => (previewed ? { ids: suggestionTabs(previewed.changes, tabs), color: suggestionColor(previewed) } : null),
+    [previewed, tabs],
+  );
   // An accepted suggestion has arrived once the board looks as it made it (version: the board changed)
   useEffect(() => {
     for (const step of acceptedRef.current) if (!step.arrived && canTakeBack(doc, step)) step.arrived = true;
@@ -2817,12 +2824,14 @@ export function Editor(props: {
             canEdit={canEdit}
             previewId={previewId}
             stale={isStale}
+            pages={(x) => tabNames(suggestionTabs(x.changes, tabs))}
             busy={suggestionBusy}
             onPreview={(id) => {
               setPreviewId(id);
-              // The preview opens the tab the suggestion is about
+              // The preview opens the first tab the suggestion changes (in the order of the board); the tab bar marks
+              // all of them
               const chosen = id ? suggestionList.find((x) => x.id === id) : undefined;
-              const on = chosen ? suggestionTab(chosen.changes, new Set(tabs.map((x) => x.id)), tabs[0].id) : null;
+              const on = chosen ? suggestionTabs(chosen.changes, tabs)[0] : undefined;
               if (on) showTab(on);
             }}
             onAccept={(x) => void decideSuggestion(x, "accept")}
@@ -2892,6 +2901,7 @@ export function Editor(props: {
           style={panelStyle("tabbar")}
           panelRef={tabbarRef}
           grip={grip("tabbar")}
+          marked={marked}
         />
       </div>
     </div>

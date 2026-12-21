@@ -13,7 +13,8 @@ existed: its elements carry no `tab`. An element belongs to the tab its `tab` na
 without `tab` belongs to MAIN, and one whose tab does not exist (deleted while another client still
 drew on it) belongs to the first tab, so that nothing drawn becomes invisible. The editor writes the
 entry of MAIN only when a second tab is created; it is then the first tab, named like the first tab
-of the editor.
+of the editor in its language. The server names it the same way, in the language of the account
+that makes the change (first_name).
 
 The IDs of tabs are MAIN or a UUID (`$defs.tabId` of the schema). At most MAX_TABS tabs, names of
 1 to NAME_MAX characters (not unique). The limit of elements stays one for the whole board.
@@ -27,14 +28,23 @@ from functools import cache
 
 from pycrdt import Doc, Map
 
+from manypens.core.texts import Language, language_or_default
+
 from .limits import schema
 
 ROOT = "tabs"
 MAIN = "main"
 FIELDS = ("name", "order")
 # The name of the first tab where nothing else names it: a board without tabs of its own, or one
-# whose first tab gets its entry from a tool (the editor writes the name in its own language)
-FIRST_NAME = "Page 1"
+# whose first tab gets its entry from the server, per language of the interface (the texts
+# tabs.first of the editor, web/draw/locales)
+FIRST_NAMES: dict[Language, str] = {"en": "Page 1", "de": "Seite 1"}
+FIRST_NAME = FIRST_NAMES["en"]
+
+
+def first_name(language: str | None) -> str:
+    """The name of the first tab in the language (English for an unknown or missing one)."""
+    return FIRST_NAMES[language_or_default(language)]
 
 
 @cache
@@ -82,6 +92,15 @@ class Tab:
 
 
 IMPLICIT = (Tab(MAIN, FIRST_NAME, 0),)
+
+
+def localized(board_tabs: list[Tab], language: str | None) -> list[Tab]:
+    """The tabs as an account of the language reads them: the one implicit tab of a board without
+    tabs of its own named in that language. A board whose only entry is the implicit tab as it was
+    written in English is the same board (a copy leaves that entry out as well)."""
+    if board_tabs == list(IMPLICIT):
+        return [Tab(MAIN, first_name(language), 0)]
+    return board_tabs
 
 
 def entry_error(tab_id: object, value: object) -> str | None:
@@ -182,10 +201,10 @@ def _write(root: Map, tab: Tab) -> None:
     root[tab.id] = Map({"name": tab.name, "order": tab.order})
 
 
-def create(doc: Doc, name: str, tab_id: str | None = None) -> Tab:
-    """A new tab after the last one; the implicit first tab gets its entry first. In a transaction
-    of the caller."""
-    tabs = of(doc)
+def create(doc: Doc, name: str, tab_id: str | None = None, language: str | None = None) -> Tab:
+    """A new tab after the last one; the implicit first tab gets its entry first, named in the
+    language of whoever creates the tab. In a transaction of the caller."""
+    tabs = localized(of(doc), language)
     if len(tabs) >= max_tabs():
         raise TabError("too_many_tabs", f"A board has at most {max_tabs()} tabs.")
     root = _root(doc)
@@ -230,6 +249,7 @@ def delete(doc: Doc, tab_id: str) -> tuple[Tab, list[str]]:
 __all__ = [
     "FIELDS",
     "FIRST_NAME",
+    "FIRST_NAMES",
     "MAIN",
     "ROOT",
     "Tab",
@@ -239,7 +259,9 @@ __all__ = [
     "delete",
     "entry_error",
     "find",
+    "first_name",
     "from_raw",
+    "localized",
     "max_tabs",
     "name_max",
     "of",

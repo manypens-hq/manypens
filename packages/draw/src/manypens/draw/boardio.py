@@ -1160,6 +1160,16 @@ def _count(doc: Doc) -> int:
     return len(doc.get("elements", type=Map)) if "elements" in doc else 0
 
 
+# How often an import of a file with several tabs places them again when the tabs of the board
+# changed while it worked on its copy (TabsChanged); the last attempt writes as it is
+TAB_ATTEMPTS = 3
+
+
+class TabsChanged(Exception):
+    """The tabs of the board (or, for a board that was empty, its elements) changed between the copy
+    an import placed the tabs of its file in and the moment it writes them."""
+
+
 def may_still_import(
     request: Request,
     me: Account,
@@ -1256,7 +1266,8 @@ async def import_into(
 
     A file with one tab goes into the tab `tab_id` of the board (None: its first tab; 404
     tab_not_found for a tab the board does not have); the tabs of a file with several are added
-    (placed_tabs), or become the tabs of a new or empty board."""
+    (placed_tabs), or become the tabs of a new or empty board. If the tabs of the board change while
+    the import works on its copy, it places them again (TabsChanged, at most TAB_ATTEMPTS times)."""
     elements = doc["elements"]
     file_tabs = doc.get("tabs") or []
     target = {"workspace_id": new.board.workspace_id} if new is not None else {"board_id": board_id}
@@ -1270,7 +1281,10 @@ async def import_into(
     encoded = await run_in_threadpool(encode)  # re-encoding, see images.py
     image_ids = {image.old_id: image.new_id for image in encoded}
 
+    language = me.language
     fresh = [False]  # set by prepare: the board takes the tabs of the file as its own
+    seen: list[dict] = [{}]  # set by prepare: the tabs of the board in its copy
+    last_attempt = [False]
 
     def too_many(count: int) -> None:
         if (
@@ -1284,8 +1298,12 @@ async def import_into(
         several), then the new elements in parts."""
         too_many(_count(copy))
         # A new board, or one with nothing on it yet, takes the tabs of the file as its own
-        fresh[0] = new is not None or (_count(copy) == 0 and not tabs.raw_tabs(copy))
-        added, placed = placed_tabs(tabs.of(copy), file_tabs, tab_id, fresh[0])
+        seen[0] = tabs.raw_tabs(copy)
+        fresh[0] = new is not None or (_count(copy) == 0 and not seen[0])
+        # The first tab of a board without tabs of its own, if it gets its entry now, is named in
+        # the language of whoever imports
+        board_tabs = tabs.localized(tabs.of(copy), language)
+        added, placed = placed_tabs(board_tabs, file_tabs, tab_id, fresh[0])
         new_elements, ids = remap(elements, image_ids, _max_z(copy))
         first = file_tabs[0]["id"] if file_tabs else None
         on: dict[str, str] = {}
@@ -1311,6 +1329,18 @@ async def import_into(
         """The board as it is now, right before the parts are applied: still room for the elements
         and the tabs of the file."""
         too_many(_count(shadow))
+        # The tabs of the file were placed in the board as the copy had it. A tab created, renamed,
+        # or deleted since (by the editor or a tool), or, for a board that was empty, an element
+        # drawn on it, would meet the tabs of the file: two writes of the entry of the first tab
+        # (one name lost) or the first tab of the file taken for the first tab of a board that has
+        # tabs of its own by now. The import places them again, from the board as it is now.
+        if (
+            len(file_tabs) > 1
+            and new is None
+            and not last_attempt[0]
+            and (tabs.raw_tabs(shadow) != seen[0] or (fresh[0] and _count(shadow) > 0))
+        ):
+            raise TabsChanged
         # A new or empty board takes the tabs of the file in place of its own implicit first tab
         present = 0 if fresh[0] else len(tabs.of(shadow))
         if len(file_tabs) > 1 and present + len(file_tabs) > tabs.max_tabs():
@@ -1332,14 +1362,21 @@ async def import_into(
 
         return files_then_commit
 
-    ids = await request.app.state.hub.add(
-        board_id,
-        prepare,
-        admit,
-        allowed,
-        store,
-        commitment.committed,
-    )
+    ids: dict[str, str] = {}
+    for attempt in range(TAB_ATTEMPTS):
+        last_attempt[0] = attempt == TAB_ATTEMPTS - 1
+        try:
+            ids = await request.app.state.hub.add(
+                board_id,
+                prepare,
+                admit,
+                allowed,
+                store,
+                commitment.committed,
+            )
+            break
+        except TabsChanged:  # nothing written yet: place the tabs of the file again
+            log.info("Import into board %s: its tabs changed meanwhile, placing again", board_id)
     log.info("Import: %d elements into board %s", len(elements), board_id)
     return ids
 

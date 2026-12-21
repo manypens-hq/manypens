@@ -72,12 +72,18 @@ export function lostTabIds(changes: SuggestionChange[], tabIds: Set<string>): st
     .map((c) => c.id);
 }
 
-/** The tab a suggestion is about: that of its first element (as it would be, or as it was for one it deletes). */
-export function suggestionTab(changes: SuggestionChange[], tabIds: Set<string>, first: string): string | null {
-  const c = changes[0];
-  const state = c ? (c.after ?? c.before) : null;
-  return state ? tabOf(state as { tab?: unknown }, tabIds, first) : null;
+/** The tabs a suggestion changes, in the order of the board (`tabs`): those of its elements as they were and as they
+ * would be (an element it moves to another tab changes both). A preview opens the first one and marks them all. */
+export function suggestionTabs(changes: SuggestionChange[], tabs: { id: string }[]): string[] {
+  if (!tabs.length) return [];
+  const ids = new Set(tabs.map((x) => x.id));
+  const touched = new Set<string>();
+  for (const c of changes) {
+    for (const state of [c.before, c.after]) if (state) touched.add(tabOf(state as { tab?: unknown }, ids, tabs[0].id));
+  }
+  return tabs.map((x) => x.id).filter((id) => touched.has(id));
 }
+
 
 /** A stored state as an element of the editor (like readElement); null for one that cannot be drawn. */
 export function fromStored(raw: StoredElement | null): BoardElement | null {

@@ -294,7 +294,11 @@ image element names has to be in `images`.
 - A file with several tabs imported as a new board, or into a board with
   nothing on it and only its first, unnamed page, gives the board its tabs,
   with their names and order; the first becomes `main`. Imported into any
-  other board, its tabs are added after the tabs of the board, with new ids.
+  other board, its tabs are added after the tabs of the board, with new ids
+  (the first page of the board, if it had no name of its own yet, is named in
+  the language of the person who imports). A page added to an empty board
+  while the import works makes it a board with pages of its own: the tabs of
+  the file then go after its pages.
   Either way a board has at most 50 tabs: a file that would give it more is
   refused at `$.tabs` (`too_many_tabs`).
 - Imported as a new board, the elements keep their `z`, and the board gets
