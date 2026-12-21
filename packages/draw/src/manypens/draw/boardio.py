@@ -1550,20 +1550,23 @@ async def import_mermaid_board(
     parameter, the name of the file without its extension; DIAGRAM_NAME without one), laid out like
     draw_create_mermaid does it (manypens.draw.diagram). Rights, the folder, the quota draw.boards,
     and the limits of the body as for import_new_board. A text that is not a flowchart or cannot be
-    read: 422 mermaid_invalid with the line (0 for the whole text) and the reason."""
+    read: 422 mermaid_invalid with the line (0 for the whole text), the reason in English, and its
+    kind with the values in it (params), from which the editor says the reason in the language of
+    the person."""
 
     async def read(body: bytearray) -> tuple[dict, list, str]:
         try:
             text = bytes(body).decode("utf-8-sig")
         except UnicodeDecodeError:
-            raise mermaid_error(0, "the file is not UTF-8 text") from None
+            raise mermaid_error(0, "the file is not UTF-8 text", "not_utf8") from None
         body.clear()
         try:
             drawn = await mcp_jobs.run(mcp_jobs.mermaid_job, text)
         except mcp_jobs.TimedOut:
-            raise mermaid_error(0, "laying out the diagram took too long") from None
+            raise mermaid_error(0, "laying out the diagram took too long", "too_slow") from None
         if "error" in drawn:
-            raise mermaid_error(drawn["error"]["line"], drawn["error"]["reason"])
+            error = drawn["error"]
+            raise mermaid_error(error["line"], error["reason"], error["kind"], error["params"])
         elements = drawn["elements"]
         doc = {"format": file_format(elements), "name": DIAGRAM_NAME, "elements": elements}
         await run_in_threadpool(check_document, doc)
@@ -1575,7 +1578,14 @@ async def import_mermaid_board(
     return await _new_board_from(workspace_id, request, db, me, folder, read)
 
 
-def mermaid_error(line: int, reason: str) -> HTTPException:
-    return HTTPException(
-        status_code=422, detail={"code": "mermaid_invalid", "line": line, "reason": reason}
-    )
+def mermaid_error(
+    line: int, reason: str, kind: str, params: dict[str, str | int] | None = None
+) -> HTTPException:
+    detail = {
+        "code": "mermaid_invalid",
+        "line": line,
+        "reason": reason,
+        "kind": kind,
+        "params": params or {},
+    }
+    return HTTPException(status_code=422, detail=detail)

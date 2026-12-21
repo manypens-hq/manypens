@@ -133,15 +133,28 @@
 .tabbar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center;
   gap: 2px; height: var(--island-height); padding: 0 4px; max-width: min(720px, calc(100% - 360px)); color: var(--text-2); }
 .tab-list { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+/* A row that scrolls in itself fades out at the edge where there is more of it (scrollhint.ts) */
+:is(.tab-list, .toolbar)[data-more-end] { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+:is(.tab-list, .toolbar)[data-more-start] { mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+:is(.tab-list, .toolbar)[data-more-start][data-more-end] {
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .tab { position: relative; flex: none; display: flex; align-items: center; border-radius: 8px; }
 .tab.active { background: var(--accent-wash); color: var(--accent-ink); }
 .tab.dragging { opacity: 0.5; }
-.tab-button { max-width: 200px; height: 30px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.tab-button { max-width: 200px; height: 30px; padding: 0 10px; overflow: hidden; white-space: nowrap;
   background: transparent; color: inherit; border-color: transparent; box-shadow: none; font-size: 12.5px; font-weight: 500; }
+/* The name in its own box: a button lays its content out as a flex row, in which the text itself cannot end in an
+   ellipsis */
+.tab-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-button:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
 .tab.active .tab-button:hover:not(:disabled) { background: transparent; color: var(--accent-ink); }
 .tabbar .action-menu-button.icon-only { width: 28px; height: 28px; }
 .tab-name-input { flex: none; width: 160px; height: 30px; font-size: 12.5px; }
+/* A name over the limit: the message above the bar, while the field keeps the name to be shortened */
+.tab-name-error { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content;
+  max-width: min(360px, 90vw); margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--island);
+  box-shadow: var(--shadow-pop); color: var(--danger); font-size: 12.5px; }
+.tabbar > .action-menu { margin-left: 4px; }
 .tab-add { flex: none; width: 30px; height: 30px; padding: 0; background: transparent; color: var(--text-2); border-color: transparent;
   box-shadow: none; }
 .tab-add:hover:not(:disabled) { background: var(--island-hover); color: var(--text); border-color: transparent; }
@@ -354,6 +367,8 @@
 .suggestion.shown { background: var(--island-hover); }
 .suggestion-pick { display: flex; gap: 8px; align-items: flex-start; width: 100%; height: auto; padding: 0; text-align: left;
   font-weight: 400; color: var(--text); background: transparent; border: 0; }
+/* The card is the background of the button: hovered or chosen it stays light, so that its dark text stays readable */
+.suggestion-pick:hover:not(:disabled) { background: transparent; border: 0; }
 .suggestion-agent { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
   font-size: 12px; font-weight: 600; }
 .suggestion-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -523,21 +538,21 @@
 .drop-results { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .drop-failures { margin: 0; padding-left: 20px; color: var(--danger); overflow-wrap: anywhere; }
 .drop-file { font-weight: 600; }
-/* The folders: one row of buttons above the boards, scrolled sideways when it is wider than the page; the open folder
-   is filled and carries its menu. A board card dragged over a folder marks it as the target of the drop. */
-.folder-bar { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.folder-tabs { list-style: none; margin: 0; padding: 2px; display: flex; gap: 6px; min-width: 0; overflow-x: auto;
-  scrollbar-width: thin; }
-.folder-tab-item { flex: none; display: flex; align-items: center; gap: 2px; border-radius: 10px; }
+/* The folders: buttons above the boards, in as many lines as they need, so that none is cut off and the open folder
+   and its menu are always in sight; a long name ends with an ellipsis. The open folder is filled and carries its
+   menu. A board card dragged over a folder marks it as the target of the drop. */
+.folder-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+.folder-tabs { list-style: none; margin: 0; padding: 2px; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.folder-tab-item { flex: none; display: flex; align-items: center; gap: 2px; max-width: 100%; border-radius: 10px; }
 .folder-tab-item.drop-over { outline: 2px dashed var(--accent); outline-offset: 1px; }
-.folder-tab { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 9px;
+.folder-tab { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 32px; padding: 0 12px; border-radius: 9px;
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
   font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease); }
 .folder-tab:hover { background: var(--surface-2); border-color: var(--line-hover); }
 .folder-tab:focus-visible { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
 .folder-tab.chosen { background: var(--text); border-color: var(--text); color: var(--bg); }
 .folder-tab .icon { opacity: 0.7; }
-.folder-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.folder-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .folder-count { font-family: var(--mono); font-size: 12px; opacity: 0.7; }
 .folder-create { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-size: 13px;
   white-space: nowrap; }

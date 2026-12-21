@@ -46,6 +46,36 @@ def ghost_pixels(page: Page) -> int:
     return int(near.sum())
 
 
+def contrast(background: str, text: str) -> float:
+    """The contrast ratio of two opaque CSS colors rgb(r, g, b) (WCAG)."""
+
+    def luminance(color: str) -> float:
+        channels = [int(v) / 255 for v in re.findall(r"[0-9]+", color)[:3]]
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    light, dark = sorted((luminance(background), luminance(text)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def test_a_viewer_is_not_told_that_own_changes_apply(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna", "Vera"), roles={"Vera": "viewer"})
+    anna = open_board(browser, setup, "Anna")
+    edit_menu(anna, "suggestions")
+    choose(anna.get_by_test_id("suggestion-mode"), "on")
+    expect(anna.get_by_test_id("suggestion-panel")).to_contain_text("Your own changes apply as always.")
+    agent = Agent(setup.url, key_for(setup))
+    ok(agent.call("draw_create_elements", {"board_id": setup.board_id, "elements": [BOX]}))
+    vera = open_board(browser, setup, "Vera")
+    vera.get_by_test_id("suggestions-open").click()
+    panel = vera.get_by_test_id("suggestion-panel")
+    expect(panel).to_contain_text("until editors or owners accept or reject them")
+    expect(panel).not_to_contain_text("Your own changes")
+    expect(panel.get_by_test_id("suggestion-accept")).to_have_count(0)
+    for p in (anna, vera):
+        p.context.close()
+
+
 def edit_menu(page: Page, item: str) -> None:
     page.get_by_test_id("menu-edit").click()
     page.get_by_test_id(f"menu-{item}").click()
@@ -84,6 +114,12 @@ def test_a_suggestion_is_previewed_accepted_and_taken_back(browser: Browser, fre
     item.get_by_test_id("suggestion-preview").click()
     eventually(lambda: ghost_pixels(anna), lambda n: n > without + 200, timeout=5.0)
     assert new_id not in local(anna)
+    # The chosen card stays readable under the pointer: dark text on its light background
+    pick = item.get_by_test_id("suggestion-preview")
+    expect(pick).to_have_attribute("aria-pressed", "true")
+    assert pick.evaluate("b => getComputedStyle(b).backgroundColor") == "rgba(0, 0, 0, 0)"
+    card = item.evaluate("e => getComputedStyle(e).backgroundColor")
+    assert contrast(card, pick.evaluate("b => getComputedStyle(b).color")) >= 4.5
 
     # Accepting applies it for both at once; the list is empty in both tabs
     item.get_by_test_id("suggestion-accept").click()

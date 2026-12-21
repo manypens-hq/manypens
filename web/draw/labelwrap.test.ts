@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clusters, fitText, generate, labelShapeHeight, labelWrapWidth, wrapLabel, wrapText, type MeasureLines, type TextOp } from "./board/shapes";
+import { clusters, fitText, generate, labelFitHeight, labelShapeHeight, labelWrapWidth, wrapLabel, wrapText, type MeasureLines, type TextOp } from "./board/shapes";
 import type { BoardElement } from "./board/model";
 import cases from "../../tests/unit/fixtures/label_wrap.json";
 
@@ -79,6 +79,35 @@ describe("Labels wrap inside their shape", () => {
     // A line about as wide as the shape fits at no height
     expect(labelShapeHeight("diamond", 120, 1, 20, 104)).toBeNull();
     expect(labelShapeHeight("arrow", 120, 1, 20, 50)).toBeNull();
+  });
+});
+
+describe("Height of a shape for its label", () => {
+  const text = "Anna writes something long here";
+
+  it("keeps the height while the label fits", () => {
+    expect(labelFitHeight("Short", "ellipse", 180, 100, 20, fixed)).toBe(100);
+    expect(labelFitHeight("", "diamond", 180, 100, 20, fixed)).toBe(100);
+    expect(labelFitHeight(text, "arrow", 180, 100, 20, fixed)).toBe(100);
+  });
+
+  for (const type of ["ellipse", "diamond"]) {
+    it(`grows a small ${type} only by the lines its label needs, which wrap there in whole words`, () => {
+      // In the height it has, the label narrows down to one character per line
+      expect(wrapLabel(text, type, 180, 100, 20, fixed).length).toBeGreaterThan(10);
+      const height = labelFitHeight(text, type, 180, 100, 20, fixed);
+      const lines = wrapLabel(text, type, 180, height, 20, fixed);
+      expect(lines.length).toBeLessThanOrEqual(5);
+      expect(lines.join(" ")).toBe(text);
+      expect(height).toBeLessThan(type === "ellipse" ? 160 : 300);
+      const widest = Math.max(...fixed(lines, 20));
+      expect(labelShapeHeight(type, 180, lines.length, 20, widest)!).toBeLessThanOrEqual(height);
+    });
+  }
+
+  it("grows a rectangle by the height of its wrapped lines", () => {
+    const lines = wrapLabel(text, "rectangle", 120, 40, 20, fixed);
+    expect(labelFitHeight(text, "rectangle", 120, 40, 20, fixed)).toBe(Math.ceil(lines.length * 25 + 16));
   });
 });
 

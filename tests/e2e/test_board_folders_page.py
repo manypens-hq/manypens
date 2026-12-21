@@ -241,3 +241,62 @@ def test_files_dropped_right_after_a_folder_is_created_go_into_it(browser: Brows
     assert folder_of(setup, "First") == "Imports"
     assert folder_of(setup, "Second") == "Imports"
     page.context.close()
+
+
+def test_a_name_over_the_limit_is_called_too_long(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    page = open_workspace(browser, setup)
+    page.get_by_test_id("folder-create-open").click()
+    dialog = page.get_by_test_id("create-folder")
+    dialog.get_by_label("Folder name").fill("F" * 101)
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog.get_by_test_id("form-error")).to_have_text("The name may have at most 100 characters.")
+    expect(dialog.get_by_label("Folder name")).to_be_focused()
+    # Exactly 100 characters are a name like any other; white space at the ends does not count
+    dialog.get_by_label("Folder name").fill(" " + "F" * 100 + " ")
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog).to_have_count(0)
+    assert [f["name"] for f in workspace(setup)["folders"]] == ["F" * 100]
+
+    page.get_by_test_id("create-board-open").click()
+    dialog = page.get_by_test_id("create-board")
+    dialog.get_by_label("Board name").fill("B" * 101)
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog.get_by_test_id("form-error")).to_have_text("The name may have at most 100 characters.")
+    assert len(workspace(setup)["boards"]) == 1
+    page.context.close()
+
+
+@pytest.mark.parametrize("device", ["phone", "desktop"])
+def test_every_folder_and_the_menu_of_the_open_one_stay_in_sight(browser: Browser, fresh_instance, device: str):
+    setup = create_board(fresh_instance, ("Anna",))
+    width = 390 if device == "phone" else 1280
+    page = open_workspace(browser, setup, device=PHONE if device == "phone" else None)
+    names = ["Getting started", "Templates", "Yet another very long folder name for archive and old material"]
+    for name in names:
+        if device == "phone":
+            page.get_by_test_id("folder-create-open").tap()
+        else:
+            page.get_by_test_id("folder-create-open").click()
+        page.get_by_label("Folder name").fill(name)
+        page.get_by_test_id("create-folder").get_by_role("button", name="Create", exact=True).click()
+        expect(page.get_by_test_id("create-folder")).to_have_count(0)
+    # The last folder created is open
+    expect(folder_tab(page, names[-1])).to_have_attribute("aria-pressed", "true")
+    # No button is cut off or hidden in a row that scrolls: each lies whole inside the page
+    tabs = page.get_by_test_id("folder-tab")
+    expect(tabs).to_have_count(len(names) + 2)
+    for i in range(tabs.count()):
+        box = tabs.nth(i).bounding_box()
+        assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= width, (i, box)
+    row = page.locator(".folder-tabs")
+    assert row.evaluate("e => e.scrollWidth <= e.clientWidth")
+    # The menu of the open folder is in sight and opens
+    menu = page.get_by_test_id("folder-menu")
+    box = menu.bounding_box()
+    assert box is not None and box["x"] + box["width"] <= width, box
+    # The long name ends with an ellipsis inside its button
+    name = folder_tab(page, names[-1]).locator(".folder-name")
+    assert name.evaluate("e => getComputedStyle(e).textOverflow") == "ellipsis"
+    assert name.evaluate("e => e.scrollWidth > e.clientWidth")
+    page.context.close()

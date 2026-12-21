@@ -1214,8 +1214,8 @@ def _suggested(suggested: dict, what: str) -> str:
     c = suggested["counts"]
     return (
         f"Suggestion {suggested['id']} stored, not applied (the suggestion mode is on for this "
-        "board; a person accepts or rejects it in the editor; on the board it creates "
-        f"{c['create']}, changes {c['update']}, and deletes {c['delete']} elements): {what}"
+        "board; a person accepts or rejects it in the editor; elements on the board: "
+        f"{c['create']} created, {c['update']} changed, {c['delete']} deleted): {what}"
     )
 
 

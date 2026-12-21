@@ -1,8 +1,8 @@
 /* Brand colors: the variables --mp-ink, --mp-paper, --mp-coral, and --mp-blue come from brand.css.
 
    Interface: paper and ink. Surfaces stay neutral, from a warm gray scale; blue marks only selection and active
-   state, coral is reserved for the focus ring. Color comes from the content: the canvas, the drawing next to the
-   login form, and the hatched tile of a workspace (sketch.tsx).
+   state and the focus of a text field, coral is reserved for the focus ring of every other control. Color comes from
+   the content: the canvas, the drawing next to the login form, and the hatched tile of a workspace (sketch.tsx).
 
    Two schemes: light (paper, ink as text) and dark (ink as surface, paper as text). Every color of the interface is
    a variable in :root; the dark scheme sets the same variables again under [data-theme="dark"] (theme.ts,
@@ -354,7 +354,10 @@ select { height: 36px; padding: 0 32px 0 10px; font-size: 14px; appearance: none
   background-repeat: no-repeat; background-position: right 10px center; }
 .field input:hover, .inline-form input:hover, select:hover { border-color: var(--line-hover); }
 .field input:focus, .inline-form input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); outline: none; }
-.field input:focus-visible, .inline-form input:focus-visible, select:focus-visible { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
+/* A text field shows its focus in blue: a coral ring around a field reads as an error, above all on a page that puts
+   the focus into its first field when it loads */
+.field input:focus-visible, .inline-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+select:focus-visible { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
 .field input[readonly] { background-color: var(--surface-2); color: var(--text-2); }
 /* Password field with a button at the right edge of the field that shows the characters */
 .field-reveal { position: relative; display: flex; }
@@ -683,6 +686,7 @@ button.destructive:hover:not(:disabled) { background: var(--danger); border-colo
 .search-field input { flex: 1; min-width: 0; height: 40px; border: 0; padding: 0; background: transparent; box-shadow: none;
   font-size: 15px; outline: none; }
 .search-field input::-webkit-search-cancel-button { display: none; }
+.search-close { display: none; flex: none; width: 32px; height: 32px; padding: 0; margin-right: -6px; }
 .search-state { margin: 0; min-height: 1.4em; font-size: 13px; color: var(--text-3); }
 .search-results { display: flex; flex-direction: column; gap: 14px; }
 .search-results:empty { display: none; }
@@ -698,7 +702,9 @@ button.destructive:hover:not(:disabled) { background: var(--danger); border-colo
 @media (max-width: 719px) {
   .modal-backdrop:has(.search-dialog) { padding: 0; }
   .modal.search-dialog { width: 100%; height: 100%; max-height: none; margin: 0; border-radius: 0; }
+  .search-close { display: inline-flex; }
 }
+@media (max-width: 719px) and (pointer: coarse) { .search-close { width: 44px; height: 44px; } }
 @media (pointer: coarse) { .search-hit { min-height: 44px; } .search-field input { min-height: 44px; } }
 
 /* The menu of a "···" button */

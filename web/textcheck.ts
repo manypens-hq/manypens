@@ -108,9 +108,9 @@ export function britishInEnglish(en: Record<string, string>): string[] {
     .map(([key]) => key);
 }
 
-/** The placeholders that stand for a number that can be one: a count ({count}) and a waiting time ({seconds}). Not
- * {limit}: the limits of the format and of imports are fixed and never one. */
-export const COUNTED = ["count", "seconds"];
+/** The placeholders that stand for a number that can be one: a count ({count}) and a waiting time ({seconds},
+ * {minutes}). Not {limit}: the limits of the format and of imports are fixed and never one. */
+export const COUNTED = ["count", "seconds", "minutes"];
 
 /** Texts that name a number that can be one (COUNTED) and would read "1 … keys" or "1 seconds": such a text needs a
  * variant `<key>One` for exactly one, and the code takes it through tCount (i18n.ts), never through t() with the

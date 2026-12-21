@@ -201,6 +201,10 @@ export function SearchDialog(props: { workspace: string; language: string; nav: 
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKey}
         />
+        {/* Where the dialog fills the screen there is nothing next to it to tap, and a phone has no Escape */}
+        <button type="button" className="ghost search-close" aria-label={t("search.close")} data-testid="search-close" onClick={props.onClose}>
+          <Icon name="close" size={16} />
+        </button>
       </div>
       <p className="search-state" role="status" data-testid="search-state">
         {state ?? (hits.length ? tCount("search.count", hits.length) : "")}

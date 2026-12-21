@@ -530,3 +530,50 @@ def test_a_viewer_has_no_place_to_drop_files(browser: Browser, fresh_instance):
     page.wait_for_timeout(500)
     assert sent == []
     page.context.close()
+
+
+def test_a_board_just_imported_opens_with_all_of_its_content_in_sight(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance)
+    page = boards_page(browser, setup)
+    flow = (
+        b"flowchart TD\n  A[Order] --> B{Paid?}\n  B -->|yes| C[Ship]\n  B -->|no| D[Reminder]\n"
+        b"  subgraph Store\n    C --> E[Pack]\n  end\n"
+    )
+    page.get_by_test_id("import-board-input").set_input_files({"name": "Flow.mmd", "mimeType": "", "buffer": flow})
+    expect(page.get_by_role("heading", name="Flow")).to_be_visible(timeout=10000)
+    wait_synced(page)
+    board_id = page.url.rsplit("/", 1)[1]
+    # The import is complete before the board opens: five shapes, four arrows, and the frame of the subgraph
+    c = setup.client()
+    try:
+        elements = read_elements(c, board_id)
+    finally:
+        c.close()
+    assert len(elements) >= 10
+    stored = page.evaluate("k => JSON.parse(localStorage.getItem(k))", f"mp-view-{board_id}")
+    shown = stored or {"x": 0, "y": 0, "zoom": 1}  # the view of a board never opened before
+    assert shown["zoom"] <= 1
+    canvas = page.get_by_test_id("board-canvas").bounding_box()
+    bars = [
+        page.get_by_role("toolbar", name="Tools").bounding_box(),
+        page.locator(".board-head").bounding_box(),
+    ]
+    for el in elements.values():
+        left = canvas["x"] + (el["x"] - shown["x"]) * shown["zoom"]
+        top = canvas["y"] + (el["y"] - shown["y"]) * shown["zoom"]
+        right = left + el["width"] * shown["zoom"]
+        bottom = top + el["height"] * shown["zoom"]
+        # Inside the canvas, and not under the head or the toolbar above it
+        assert canvas["x"] <= left and right <= canvas["x"] + canvas["width"], el
+        assert canvas["y"] <= top and bottom <= canvas["y"] + canvas["height"], el
+        for bar in bars:
+            above, below = bottom <= bar["y"], top >= bar["y"] + bar["height"]
+            beside = right <= bar["x"] or left >= bar["x"] + bar["width"]
+            assert above or below or beside, (el, bar)
+    # The next time the board opens at the view it was left at, not fitted anew
+    page.evaluate("k => localStorage.setItem(k, JSON.stringify({x: 0, y: 0, zoom: 1}))", f"mp-view-{board_id}")
+    page.reload()
+    wait_synced(page)
+    again = page.evaluate("k => JSON.parse(localStorage.getItem(k))", f"mp-view-{board_id}")
+    assert again == {"x": 0, "y": 0, "zoom": 1}
+    page.context.close()

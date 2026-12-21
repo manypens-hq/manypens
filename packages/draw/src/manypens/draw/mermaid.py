@@ -161,13 +161,21 @@ BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
 TAG = re.compile(r"</?(?:b|i|u|em|strong|small|big|sub|sup|span|code)\b[^>]*>", re.IGNORECASE)
 
 
-class MermaidError(ValueError):
-    """A diagram that cannot be read: the line (1-based, 0 for the whole text) and the reason."""
+# The reason for a text without a diagram
+EMPTY = "the diagram is empty: start it with flowchart TD or flowchart LR"
 
-    def __init__(self, line: int, message: str) -> None:
+
+class MermaidError(ValueError):
+    """A diagram that cannot be read: the line (1-based, 0 for the whole text) and the reason, in
+    English for agents and the API, and as a kind with its values (params), so that the editor
+    can say the reason in the language of the person."""
+
+    def __init__(self, line: int, message: str, kind: str, **params: str | int) -> None:
         super().__init__(f"line {line}: {message}" if line else message)
         self.line = line
         self.reason = message
+        self.kind = kind
+        self.params = params
 
 
 @dataclass
@@ -251,7 +259,10 @@ class _Parser:
             self._line(self.lines[index], index + 1)
         if self.stack:
             raise MermaidError(
-                len(self.lines), f'subgraph "{self.stack[-1]}" is not closed with end'
+                len(self.lines),
+                f'subgraph "{self.stack[-1]}" is not closed with end',
+                "subgraph_not_closed",
+                name=self.stack[-1],
             )
         for kind, count in self.ignored.items():
             times = "once" if count == 1 else f"{count} times"
@@ -275,7 +286,9 @@ class _Parser:
                 self.chart.title = clean_text(line[len("title:") :])
             elif line and not line.startswith("#"):
                 self._ignore("front matter configuration")
-        raise MermaidError(first + 1, "front matter is not closed with ---")
+        raise MermaidError(
+            first + 1, "front matter is not closed with ---", "front_matter_not_closed"
+        )
 
     def _next_content(self, start: int) -> int | None:
         for index in range(start, len(self.lines)):
@@ -287,9 +300,7 @@ class _Parser:
     def _header(self, start: int) -> int:
         index = self._next_content(start)
         if index is None:
-            raise MermaidError(
-                0, "the diagram is empty: start it with flowchart TD or flowchart LR"
-            )
+            raise MermaidError(0, EMPTY, "empty")
         for before in self.lines[start:index]:
             if before.strip().startswith("%%{"):
                 self._ignore("a directive (%%{...}%%)")
@@ -298,13 +309,19 @@ class _Parser:
         kind = word.group(0) if word else line[:20]
         if kind not in ("flowchart", "graph", "flowchart-elk"):
             if kind in OTHER_DIAGRAMS:
-                reason = f"{kind} diagrams are not supported, only flowcharts (flowchart or graph)"
-            else:
-                reason = (
-                    f'the diagram starts with "{kind}"; only flowcharts are supported: start it '
-                    "with flowchart TD or flowchart LR"
+                raise MermaidError(
+                    index + 1,
+                    f"{kind} diagrams are not supported, only flowcharts (flowchart or graph)",
+                    "other_diagram",
+                    name=kind,
                 )
-            raise MermaidError(index + 1, reason)
+            raise MermaidError(
+                index + 1,
+                f'the diagram starts with "{kind}"; only flowcharts are supported: start it '
+                "with flowchart TD or flowchart LR",
+                "not_flowchart",
+                name=kind,
+            )
         rest = line[len(kind) :].strip()
         direction = re.match(r"(TB|TD|BT|LR|RL)\b", rest)
         if direction:
@@ -312,7 +329,12 @@ class _Parser:
             rest = rest[direction.end() :]
         elif rest and not rest.startswith(";"):
             word = rest.split()[0]
-            raise MermaidError(index + 1, f'unknown direction "{word}"; use TD, TB, BT, LR, or RL')
+            raise MermaidError(
+                index + 1,
+                f'unknown direction "{word}"; use TD, TB, BT, LR, or RL',
+                "unknown_direction",
+                name=word,
+            )
         rest = rest.lstrip().removeprefix(";")
         if rest.strip():
             self._line(rest, index + 1)
@@ -357,13 +379,15 @@ class _Parser:
             return pos + self._subgraph(rest, number)
         if keyword == "end" and plain:
             if not self.stack:
-                raise MermaidError(number, "end without an open subgraph")
+                raise MermaidError(number, "end without an open subgraph", "end_without_subgraph")
             self.stack.pop()
             return pos + len(keyword)
         if keyword == "direction" and plain:
             found = re.match(r"direction\s+(TB|TD|BT|LR|RL)\b", rest)
             if not found:
-                raise MermaidError(number, "direction needs TD, TB, BT, LR, or RL")
+                raise MermaidError(
+                    number, "direction needs TD, TB, BT, LR, or RL", "direction_missing"
+                )
             value = "TB" if found.group(1) == "TD" else found.group(1)
             if self.stack:
                 self.chart.subgraphs[self.stack[-1]].direction = value
@@ -382,13 +406,15 @@ class _Parser:
         if re.match(r"accDescr\s*\{", rest):  # over several lines too: joined by _joined
             if "}" in rest:
                 return pos + rest.index("}") + 1
-            raise MermaidError(number, "accDescr { ... } is not closed with }")
+            raise MermaidError(
+                number, "accDescr { ... } is not closed with }", "description_not_closed"
+            )
         return len(text)
 
     def _subgraph(self, rest: str, number: int) -> int:
         found = re.match(r"subgraph[ \t]+", rest)
         if not found:
-            raise MermaidError(number, "subgraph needs an id or a title")
+            raise MermaidError(number, "subgraph needs an id or a title", "subgraph_name")
         pos = found.end()
         body = rest[pos:]
         end = len(body)
@@ -401,14 +427,18 @@ class _Parser:
         if body.startswith('"'):
             closing = body.find('"', 1)
             if closing < 0:
-                raise MermaidError(number, "the title of the subgraph has no closing quote")
+                raise MermaidError(
+                    number, "the title of the subgraph has no closing quote", "title_quote"
+                )
             title = clean_text(body[: closing + 1])
             sub_id = self._free_subgraph_id(title)
         elif ident and ident.end() < len(body) and body[ident.end() :].lstrip()[:1] == "[":
             sub_id = ident.group(0)
             bracket = body[ident.end() :].lstrip()
             if not bracket.endswith("]"):
-                raise MermaidError(number, "the title of the subgraph has no closing ]")
+                raise MermaidError(
+                    number, "the title of the subgraph has no closing ]", "title_bracket"
+                )
             title = clean_text(bracket[1:-1])
         elif ident and ident.end() == len(body):
             sub_id = ident.group(0)
@@ -417,14 +447,21 @@ class _Parser:
             title = clean_text(body)
             sub_id = self._free_subgraph_id(title)
         else:
-            raise MermaidError(number, "subgraph needs an id or a title")
+            raise MermaidError(number, "subgraph needs an id or a title", "subgraph_name")
         if sub_id in self.chart.subgraphs:
-            raise MermaidError(number, f'subgraph "{sub_id}" is defined twice')
+            raise MermaidError(
+                number, f'subgraph "{sub_id}" is defined twice', "subgraph_twice", name=sub_id
+            )
         if sub_id in self.chart.nodes and sub_id not in self.shaped:
             # Named in an edge before the subgraph was opened: the edge leads to the subgraph
             del self.chart.nodes[sub_id]
         if sub_id in self.chart.nodes:
-            raise MermaidError(number, f'"{sub_id}" is a node already and cannot name a subgraph')
+            raise MermaidError(
+                number,
+                f'"{sub_id}" is a node already and cannot name a subgraph',
+                "node_as_subgraph",
+                name=sub_id,
+            )
         self._count_nodes(number)
         parent = self.stack[-1] if self.stack else None
         self.chart.subgraphs[sub_id] = Subgraph(sub_id, title[:MAX_TEXT], parent)
@@ -438,7 +475,12 @@ class _Parser:
 
     def _count_nodes(self, number: int) -> None:
         if len(self.chart.nodes) + len(self.chart.subgraphs) >= MAX_NODES:
-            raise MermaidError(number, f"too many nodes: at most {MAX_NODES} nodes and subgraphs")
+            raise MermaidError(
+                number,
+                f"too many nodes: at most {MAX_NODES} nodes and subgraphs",
+                "too_many_nodes",
+                limit=MAX_NODES,
+            )
 
     # --- chains of nodes and edges ---------------------------------------------------------------
 
@@ -451,7 +493,10 @@ class _Parser:
             edge, pos = self._edge(text, pos, number)
             if edge.length > MAX_LENGTH:
                 raise MermaidError(
-                    number, f"an edge spans at most {MAX_LENGTH} ranks: write it with fewer marks"
+                    number,
+                    f"an edge spans at most {MAX_LENGTH} ranks: write it with fewer marks",
+                    "edge_too_long",
+                    limit=MAX_LENGTH,
                 )
             pos = self._skip_space(text, pos)
             following, pos = self._group(text, pos, number)
@@ -459,7 +504,12 @@ class _Parser:
                 for target in following:
                     self.edge_count += 1
                     if self.edge_count > MAX_EDGES:
-                        raise MermaidError(number, f"too many edges: at most {MAX_EDGES}")
+                        raise MermaidError(
+                            number,
+                            f"too many edges: at most {MAX_EDGES}",
+                            "too_many_edges",
+                            limit=MAX_EDGES,
+                        )
                     self.chart.edges.append(
                         Edge(
                             source,
@@ -487,11 +537,19 @@ class _Parser:
     def _node(self, text: str, pos: int, number: int) -> tuple[str, int]:
         found = ID.match(text, pos)
         if not found:
-            shown = text[pos : pos + 20].strip() or "the end of the line"
-            raise MermaidError(number, f'expected a node id at "{shown}"')
+            shown = text[pos : pos + 20].strip()
+            if not shown:
+                raise MermaidError(
+                    number, 'expected a node id at "the end of the line"', "node_id_at_end"
+                )
+            raise MermaidError(
+                number, f'expected a node id at "{shown}"', "node_id_expected", at=shown
+            )
         ident = found.group(0)
         if KEYWORD_END.fullmatch(ident):
-            raise MermaidError(number, '"end" cannot be a node id (write End or end_ instead)')
+            raise MermaidError(
+                number, '"end" cannot be a node id (write End or end_ instead)', "end_as_id"
+            )
         pos = found.end()
         shape, label = None, None
         found_shape = self._shape(text, pos)
@@ -499,7 +557,9 @@ class _Parser:
             shape, start, end, after = found_shape
             label, pos = text[start:end], after
         elif pos < len(text) and text[pos] in "[({>":
-            raise MermaidError(number, f'the text of node "{ident}" is not closed')
+            raise MermaidError(
+                number, f'the text of node "{ident}" is not closed', "text_not_closed", name=ident
+            )
         classes = CLASS_SHORTHAND.match(text, pos)
         if classes:
             self._ignore(":::class")
@@ -508,7 +568,10 @@ class _Parser:
             close = _data_end(text, pos + 2)
             if close is None:
                 raise MermaidError(
-                    number, f'the data @{{ ... }} of "{ident}" is not closed with }}'
+                    number,
+                    f'the data @{{ ... }} of "{ident}" is not closed with }}',
+                    "data_not_closed",
+                    name=ident,
                 )
             data = _data(text[pos + 2 : close], number)
             pos = close + 1
@@ -517,7 +580,12 @@ class _Parser:
                 self._ignore("the data @{ ... } of an edge or a subgraph")
                 return ident, pos
             if shape is not None:
-                raise MermaidError(number, f'node "{ident}" has a shape and @{{ ... }} at once')
+                raise MermaidError(
+                    number,
+                    f'node "{ident}" has a shape and @{{ ... }} at once',
+                    "shape_and_data",
+                    name=ident,
+                )
             shape, label = self._shape_of_data(ident, data)
             self._add_node(ident, None, None, number)
             self._set_text(ident, shape, label, number)
@@ -546,7 +614,11 @@ class _Parser:
         text = node.text if label is None else clean_text(label)
         if len(text) > MAX_TEXT:
             raise MermaidError(
-                number, f'the text of node "{ident}" is longer than {MAX_TEXT} characters'
+                number,
+                f'the text of node "{ident}" is longer than {MAX_TEXT} characters',
+                "text_too_long",
+                name=ident,
+                limit=MAX_TEXT,
             )
         node.text, node.shape = text, shape
         self.shaped.add(ident)
@@ -581,7 +653,12 @@ class _Parser:
     def _add_node(self, ident: str, shape: str | None, label: str | None, number: int) -> None:
         if ident in self.chart.subgraphs:
             if shape is not None:
-                raise MermaidError(number, f'"{ident}" is a subgraph and cannot have a shape')
+                raise MermaidError(
+                    number,
+                    f'"{ident}" is a subgraph and cannot have a shape',
+                    "subgraph_shape",
+                    name=ident,
+                )
             return
         node = self.chart.nodes.get(ident)
         if node is None:
@@ -591,7 +668,11 @@ class _Parser:
             text = clean_text(label)
             if len(text) > MAX_TEXT:
                 raise MermaidError(
-                    number, f'the text of node "{ident}" is longer than {MAX_TEXT} characters'
+                    number,
+                    f'the text of node "{ident}" is longer than {MAX_TEXT} characters',
+                    "text_too_long",
+                    name=ident,
+                    limit=MAX_TEXT,
                 )
             node.text = text
             node.shape = shape
@@ -610,7 +691,9 @@ class _Parser:
         found = EDGE.match(text, pos)
         if not found:
             shown = text[pos : pos + 20].strip()
-            raise MermaidError(number, f'expected an edge such as --> at "{shown}"')
+            raise MermaidError(
+                number, f'expected an edge such as --> at "{shown}"', "edge_expected", at=shown
+            )
         edge = _edge_of(found.group(1), found.group(2), found.group(3) or None)
         pos = found.end()
         after = self._skip_space(text, pos)
@@ -618,7 +701,9 @@ class _Parser:
             quoted = re.match(r'\|\s*"[^"]*"\s*\|', text[after:])
             closing = after + quoted.end() - 1 if quoted else text.find("|", after + 1)
             if closing < 0:
-                raise MermaidError(number, "the label of the edge has no closing |")
+                raise MermaidError(
+                    number, "the label of the edge has no closing |", "edge_label_pipe"
+                )
             edge.label = self._label(text[after + 1 : closing], number)
             pos = closing + 1
         return edge, pos
@@ -632,7 +717,9 @@ class _Parser:
         found = closer.search(text, opening.end())
         if not found:
             raise MermaidError(
-                number, "the edge with a label in the middle is not closed (e.g. -- text -->)"
+                number,
+                "the edge with a label in the middle is not closed (e.g. -- text -->)",
+                "edge_label_middle",
             )
         label = text[opening.end() : found.start()]
         tail = found.group(0)
@@ -649,7 +736,12 @@ class _Parser:
     def _label(self, raw: str, number: int) -> str:
         text = clean_text(raw)
         if len(text) > MAX_TEXT:
-            raise MermaidError(number, f"the label of an edge is longer than {MAX_TEXT} characters")
+            raise MermaidError(
+                number,
+                f"the label of an edge is longer than {MAX_TEXT} characters",
+                "edge_label_too_long",
+                limit=MAX_TEXT,
+            )
         return text
 
 
@@ -710,7 +802,10 @@ def _data(inner: str, number: int) -> dict[str, str]:
         key, colon, value = part.partition(":")
         if not colon or not re.fullmatch(r"\s*[\w-]+\s*", key):
             raise MermaidError(
-                number, f'expected key: value in @{{ ... }} at "{part.strip()[:20]}"'
+                number,
+                f'expected key: value in @{{ ... }} at "{part.strip()[:20]}"',
+                "data_key_value",
+                at=part.strip()[:20],
             )
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
@@ -749,10 +844,12 @@ def parse(source: str) -> Flowchart:
     if isinstance(source, str):
         source = source.removeprefix("\ufeff")  # a byte order mark of the file it came from
     if not isinstance(source, str) or not source.strip():
-        raise MermaidError(0, "the diagram is empty: start it with flowchart TD or flowchart LR")
+        raise MermaidError(0, EMPTY, "empty")
     if len(source) > MAX_SOURCE:
-        raise MermaidError(0, f"the diagram is longer than {MAX_SOURCE:,} characters")
+        raise MermaidError(
+            0, f"the diagram is longer than {MAX_SOURCE:,} characters", "too_long", limit=MAX_SOURCE
+        )
     chart = _Parser(source).parse()
     if not chart.nodes and not chart.subgraphs:
-        raise MermaidError(0, "the diagram has no nodes")
+        raise MermaidError(0, "the diagram has no nodes", "no_nodes")
     return chart
