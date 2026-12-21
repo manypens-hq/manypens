@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from playwright.sync_api import Browser, expect
+from playwright.sync_api import Browser, ViewportSize, expect
 
 from manypens.core.models import Membership
 from manypens.core.models import Workspace as CoreWorkspace
@@ -36,7 +36,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.only_browser("chromium")]
 
 IMAGE = Path(__file__).resolve().parents[2] / "docs" / "images" / "manypens-projects-board.png"
 # The window in CSS pixels; the PNG has twice as many in each direction
-WINDOW = {"width": 1280, "height": 720}
+WINDOW: ViewportSize = {"width": 1280, "height": 720}
 SCALE = 2
 # The most this picture takes in the repository and on every page that shows the README
 MAX_BYTES = 250_000
