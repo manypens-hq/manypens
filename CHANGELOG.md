@@ -97,9 +97,8 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   file. The event `draw.board.created` names the original in `copied_from`.
 - **Export a board from the board list.** The menu of a board exports it as
   a JSON file in the [board format](docs/data-format.md) without opening it,
-  with the file name
-  and the messages of the export in the editor. Viewers, who could export
-  only in the editor so far, get a menu with Export alone.
+  with the file name and the messages of the export in the editor. Viewers,
+  who could export only in the editor so far, get a menu with Export alone.
 - **Import boards by dropping files on the board list.** Owners and editors
   drop JSON files anywhere on the page of a workspace; a hint shows while
   they are dragged over it. One file opens as a new board, as with the
@@ -218,9 +217,8 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   enter it without an account, from a button on the sign-in page or at
   `/demo`, as guests with the new role `guest`: they draw, create, rename,
   copy, and move boards, create and rename folders, and read Projects, and may
-  do nothing else (no deleting, read links,
-  members, keys, agents, settings, other workspaces, or MCP; uploads and
-  imports up to 1 MB). New guests per client address and the requests of each
+  do nothing else (no deleting, read links, members, keys, agents, settings,
+  other workspaces, or MCP; uploads and imports up to 1 MB). New guests per client address and the requests of each
   guest are limited (`MP_GUEST_ENTRY_LIMIT`, `MP_GUEST_API_RATE_LIMIT`), and a
   guest session lasts `MP_GUEST_SESSION_HOURS`. The workspace goes back to a
   saved state at an interval (1 hour by default), boards and Projects alike;

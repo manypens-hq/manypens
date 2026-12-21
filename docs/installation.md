@@ -401,8 +401,8 @@ With pipx or uv, name the version the same way
 (`pipx install --force "manypens==0.4.0rc4"`,
 `uv tool install "manypens==0.4.0rc4"`); with Docker, set the tag of the
 candidate in `.env` ([Pre-release images](#pre-release-images)). The start of
-the new candidate runs the migrations it does not have yet: those above for
-0.4.0rc3.
+the new candidate runs the migrations it does not have yet: for 0.4.0rc3,
+all of those above but `projects_0001` to `projects_0015`.
 
 ### Removing a part
 
