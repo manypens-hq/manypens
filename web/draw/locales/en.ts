@@ -178,6 +178,7 @@ export const en = {
   "suggestions.modeOn": "On for this board",
   "suggestions.modeOff": "Off for this board",
   "suggestions.introOn": "Agents do not change this board directly: their changes wait here until someone accepts or rejects them. Your own changes apply as always.",
+  "suggestions.introOnView": "Agents do not change this board directly: their changes wait here until editors or owners accept or reject them.",
   "suggestions.introOff": "Agents change this board directly. Suggestions they made earlier still wait here.",
   "suggestions.none": "No open suggestions.",
   "suggestions.create": "{count} new",

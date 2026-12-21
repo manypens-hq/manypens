@@ -130,6 +130,10 @@ def test_editing_a_long_label_grows_the_shape_and_the_style_panel_sets_its_text_
     page.mouse.click(*at(300, 200 + height / 2))
     panel = page.get_by_test_id("style-panel")
     expect(panel.get_by_role("group", name="Text color")).to_be_visible()
+    # The two rows of colors look alike: each is named where it can be seen
+    for group, caption in (("Stroke color", "Stroke color"), ("Text color", "Text color")):
+        expect(panel.get_by_role("group", name=group).locator(".style-label")).to_have_text(caption)
+        assert panel.get_by_role("group", name=group).locator(".style-label").bounding_box()["width"] > 20
     expect(panel.get_by_test_id("style-text-1e1e1e")).to_have_attribute("aria-pressed", "true")
     panel.get_by_test_id("style-text-1971c2").click()
     els = wait_saved(page, setup)

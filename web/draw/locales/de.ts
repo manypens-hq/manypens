@@ -179,6 +179,7 @@ export const de: Record<DrawTextKey, string> = {
   "suggestions.modeOn": "Für dieses Board an",
   "suggestions.modeOff": "Für dieses Board aus",
   "suggestions.introOn": "Agenten ändern dieses Board nicht direkt: Ihre Änderungen warten hier, bis jemand sie annimmt oder ablehnt. Deine eigenen Änderungen gelten wie immer.",
+  "suggestions.introOnView": "Agenten ändern dieses Board nicht direkt: Ihre Änderungen warten hier, bis Bearbeiter oder Besitzer sie annehmen oder ablehnen.",
   "suggestions.introOff": "Agenten ändern dieses Board direkt. Vorschläge, die sie früher gemacht haben, warten weiter hier.",
   "suggestions.none": "Keine offenen Vorschläge.",
   "suggestions.create": "{count} neu",

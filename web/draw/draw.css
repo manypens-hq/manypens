@@ -362,6 +362,8 @@
 .suggestion.shown { background: var(--island-hover); }
 .suggestion-pick { display: flex; gap: 8px; align-items: flex-start; width: 100%; height: auto; padding: 0; text-align: left;
   font-weight: 400; color: var(--text); background: transparent; border: 0; }
+/* The card is the background of the button: hovered or chosen it stays light, so that its dark text stays readable */
+.suggestion-pick:hover:not(:disabled) { background: transparent; border: 0; }
 .suggestion-agent { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
   font-size: 12px; font-weight: 600; }
 .suggestion-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

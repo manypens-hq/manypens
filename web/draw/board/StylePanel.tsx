@@ -152,20 +152,23 @@ export function StylePanel(props: {
       </aside>
     );
 
+  // With a row for the text color the two rows of colors look alike: both are named where they can be seen
+  const textRow = labeled.length > 0 && !!props.onTextColor;
+  const colorLabel = textRow ? "style-label" : "style-label visually-hidden";
   return (
     <aside className="style-panel" aria-label={t("style.title")} data-testid="style-panel" data-tip-zone="" style={place}>
       {toggle}
       <div role="group" aria-label={t("style.stroke")}>
-        <span className="style-label visually-hidden">{t("style.stroke")}</span>
+        <span className={colorLabel} aria-hidden="true">{t("style.stroke")}</span>
         <div className="row">
           {STROKES.map((c) =>
             opt(stroke === c.color, `${t("style.stroke")}: ${t(c.key)}`, `style-stroke-${c.color.slice(1)}`, () => onChange({ strokeColor: c.color }), c.color),
           )}
         </div>
       </div>
-      {labeled.length > 0 && props.onTextColor && (
+      {textRow && (
         <div role="group" aria-label={t("style.text")}>
-          <span className="style-label visually-hidden">{t("style.text")}</span>
+          <span className={colorLabel} aria-hidden="true">{t("style.text")}</span>
           <div className="row">
             {STROKES.map((c) =>
               opt(ownTextColor === c.color, `${t("style.text")}: ${t(c.key)}`, `style-text-${c.color.slice(1)}`, () => props.onTextColor!(c.color), c.color),
