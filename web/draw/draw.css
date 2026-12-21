@@ -533,21 +533,21 @@
 .drop-results { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .drop-failures { margin: 0; padding-left: 20px; color: var(--danger); overflow-wrap: anywhere; }
 .drop-file { font-weight: 600; }
-/* The folders: one row of buttons above the boards, scrolled sideways when it is wider than the page; the open folder
-   is filled and carries its menu. A board card dragged over a folder marks it as the target of the drop. */
-.folder-bar { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.folder-tabs { list-style: none; margin: 0; padding: 2px; display: flex; gap: 6px; min-width: 0; overflow-x: auto;
-  scrollbar-width: thin; }
-.folder-tab-item { flex: none; display: flex; align-items: center; gap: 2px; border-radius: 10px; }
+/* The folders: buttons above the boards, in as many lines as they need, so that none is cut off and the open folder
+   and its menu are always in sight; a long name ends with an ellipsis. The open folder is filled and carries its
+   menu. A board card dragged over a folder marks it as the target of the drop. */
+.folder-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+.folder-tabs { list-style: none; margin: 0; padding: 2px; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.folder-tab-item { flex: none; display: flex; align-items: center; gap: 2px; max-width: 100%; border-radius: 10px; }
 .folder-tab-item.drop-over { outline: 2px dashed var(--accent); outline-offset: 1px; }
-.folder-tab { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 9px;
+.folder-tab { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 32px; padding: 0 12px; border-radius: 9px;
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
   font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease); }
 .folder-tab:hover { background: var(--surface-2); border-color: var(--line-hover); }
 .folder-tab:focus-visible { outline: 3px solid var(--mp-coral); outline-offset: 2px; }
 .folder-tab.chosen { background: var(--text); border-color: var(--text); color: var(--bg); }
 .folder-tab .icon { opacity: 0.7; }
-.folder-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.folder-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .folder-count { font-family: var(--mono); font-size: 12px; opacity: 0.7; }
 .folder-create { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-size: 13px;
   white-space: nowrap; }

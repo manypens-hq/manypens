@@ -1,7 +1,7 @@
 // The folders of a workspace above its boards: a row of buttons that each show the boards of one folder (all boards,
 // those in no folder, or those of a folder), with the number of boards in each. Editors and owners create folders,
-// rename and delete the open one through its menu, and drop a board card on a folder to move it there. The row
-// scrolls sideways on a narrow screen; every button is reachable by keyboard.
+// rename and delete the open one through its menu, and drop a board card on a folder to move it there. The buttons
+// take as many lines as they need, on a narrow screen as well; every button is reachable by keyboard.
 import { useState, type DragEvent } from "react";
 import { Icon, Menu } from "@manypens/shell";
 import { t, tCount } from "./i18n";
