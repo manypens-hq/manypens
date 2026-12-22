@@ -24,12 +24,14 @@ Time limits (the times of the answers, the cost of an event): tests/conftest.py,
 
 from __future__ import annotations
 
+import gc
 import math
 import os
 import statistics
 import subprocess
 import sys
 import time
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -466,11 +468,49 @@ def test_an_event_costs_little_however_many_keys_there_are(rule: Rule) -> None:
     for i in range(Limiter.MAX_KEYS):
         limiter.hit(f"user{i}@example.org")
     samples = []
+    # Diagnosis: every full garbage collection of this process with the event it falls into
+    collections: list[tuple[int, float]] = []
+    began = [0.0]
+    i = -1
+
+    def collected(phase: str, info: dict) -> None:
+        if info["generation"] == 2:
+            if phase == "start":
+                began[0] = time.perf_counter()
+            else:
+                collections.append((i, (time.perf_counter() - began[0]) * 1000))
+
+    gc.callbacks.append(collected)
     for i in range(Limiter.MAX_KEYS, Limiter.MAX_KEYS + 2000):
         start = time.perf_counter()
         limiter.hit(f"user{i}@example.org")
         samples.append(time.perf_counter() - start)
         assert len(limiter.events) <= Limiter.MAX_KEYS
+    gc.callbacks.remove(collected)
+    without: list[float] = []
+    if (
+        rule.limit == 10
+    ):  # the same again without garbage collection, after everything it could change
+        again = Limiter(rule)
+        for i in range(Limiter.MAX_KEYS):
+            again.hit(f"user{i}@example.org")
+        gc.disable()
+        for i in range(Limiter.MAX_KEYS, Limiter.MAX_KEYS + 2000):
+            start = time.perf_counter()
+            again.hit(f"user{i}@example.org")
+            without.append(time.perf_counter() - start)
+        gc.enable()
+
+    def slowest(times: list[float]) -> list[tuple[int, float]]:
+        order = sorted(range(len(times)), key=lambda n: -times[n])[:3]
+        return [(Limiter.MAX_KEYS + n, round(times[n] * 1000, 3)) for n in order]
+
+    warnings.warn(
+        f"{rule}: slowest events (event, ms): {slowest(samples)}; full collections (event, ms): "
+        f"{[(n, round(ms, 1)) for n, ms in collections]}; slowest events without collection: "
+        f"{slowest(without)}; objects: {len(gc.get_objects())}",
+        stacklevel=1,
+    )
     median = statistics.median(samples)
     print(
         f"{rule}: per event above 100,000 keys: median {median * 1e6:.1f} us, "
