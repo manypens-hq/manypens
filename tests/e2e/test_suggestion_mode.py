@@ -2,7 +2,7 @@
 suggestion, which the people in the board hear of, preview as ghosts, and accept. The second participant sees the
 accepted change at once; undo takes it back in the tab that accepted it and redo applies it again. A suggestion whose
 element changed since is stale and can only be rejected. A suggestion on another page opens that page for its preview
-and is applied there."""
+and is applied there. The note of an agent is readable in full inside its card, on a wide and on a narrow window."""
 
 import re
 
@@ -76,8 +76,8 @@ def test_a_viewer_is_not_told_that_own_changes_apply(browser: Browser, fresh_ins
         p.context.close()
 
 
-def edit_menu(page: Page, item: str) -> None:
-    page.get_by_test_id("menu-edit").click()
+def edit_menu(page: Page, item: str, menu: str = "edit") -> None:
+    page.get_by_test_id(f"menu-{menu}").click()
     page.get_by_test_id(f"menu-{item}").click()
 
 
@@ -159,6 +159,67 @@ def test_a_suggestion_is_previewed_accepted_and_taken_back(browser: Browser, fre
     stale.get_by_test_id("suggestion-reject").click()
     expect(ben.get_by_test_id("suggestions-empty")).to_be_visible()
     assert new_id not in local(ben)
+
+
+# The boxes of the lines of the note and of the whole text as drawn, and of what is around them; a line that does not
+# wrap runs over the card
+NOTE_LAYOUT = """card => {
+  const box = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+  const pick = card.querySelector('.suggestion-pick');
+  const boxes = (selector) => {
+    const range = document.createRange();
+    range.selectNodeContents(card.querySelector(selector));
+    return Array.from(range.getClientRects(), box);
+  };
+  return {
+    card: box(card.getBoundingClientRect()),
+    pick: box(pick.getBoundingClientRect()),
+    agent: box(card.querySelector('.suggestion-agent').getBoundingClientRect()),
+    lines: boxes('.suggestion-note'),
+    text: boxes('.suggestion-text'),
+    fontSize: parseFloat(getComputedStyle(pick).fontSize),
+    shadow: getComputedStyle(pick).boxShadow,
+  };
+}"""
+
+
+@pytest.mark.parametrize(("width", "menu"), [(1280, "edit"), (390, "more")])
+def test_a_note_is_readable_in_full_inside_its_card(browser: Browser, fresh_instance, width: int, menu: str):
+    setup = create_board(fresh_instance, ("Anna",))
+    anna = open_board(browser, setup, "Anna", viewport={"width": width, "height": 800})
+    edit_menu(anna, "suggestions", menu)
+    choose(anna.get_by_test_id("suggestion-mode"), "on")
+    expect_value(anna.get_by_test_id("suggestion-mode"), "on")
+    # The long notes come from an agent whose name is one long word: it stays inside the card like the note. The short
+    # note comes from one with a short name, so that its entry leaves room at the right and shows where it starts.
+    short_name, long_name = (Agent(setup.url, key_for(setup, name)) for name in ("Planner", "N" * 60))
+    sentence = "A passkey replaces the code, which leaves two steps fewer for everyone who signs in. "
+    notes = {"short": "A start", "long": (sentence * 3)[:200], "one word": "x" * 200}
+    layouts = {}
+    for kind, note in notes.items():
+        args = {"board_id": setup.board_id, "elements": [BOX], "note": note}
+        made = ok((short_name if kind == "short" else long_name).call("draw_create_elements", args))
+        card = anna.locator(f'[data-testid="suggestion"][data-id="{made["suggestion"]["id"]}"]')
+        expect(card.locator(".suggestion-note")).to_have_text(note)
+        layouts[kind] = card.evaluate(NOTE_LAYOUT)
+
+    assert len(layouts["short"]["lines"]) == 1
+    for kind, layout in layouts.items():
+        card, pick = layout["card"], layout["pick"]
+        assert pick["right"] <= card["right"] <= width, kind
+        for line in layout["text"]:
+            assert pick["left"] <= line["left"] and line["right"] <= pick["right"] + 0.5, (kind, line, pick)
+            assert pick["top"] <= line["top"] and line["bottom"] <= pick["bottom"] + 0.5, (kind, line, pick)
+    for kind in ("long", "one word"):
+        tops = [line["top"] for line in layouts[kind]["lines"]]
+        assert len(tops) > 2, kind
+        # The lines of a longer note stand apart
+        assert tops[1] - tops[0] >= 1.3 * layouts[kind]["fontSize"], kind
+    # The entry starts at the left edge and looks like a part of the card, not like a button of its own
+    for kind, layout in layouts.items():
+        assert layout["agent"]["left"] == pytest.approx(layout["pick"]["left"], abs=0.5), kind
+        assert layout["shadow"] == "none", kind
+    anna.context.close()
 
 
 def test_owners_switch_the_mode_for_the_workspace(browser: Browser, fresh_instance):
