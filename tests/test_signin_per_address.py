@@ -31,7 +31,6 @@ import statistics
 import subprocess
 import sys
 import time
-import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -463,62 +462,37 @@ class Clock:
 def test_an_event_costs_little_however_many_keys_there_are(rule: Rule) -> None:
     """As the probe of the review: above 100,000 keys every event went over all of them (26 to 32 ms
     each). Now the median stays far below a millisecond, also when the table is full, and it never
-    holds more than MAX_KEYS keys."""
+    holds more than MAX_KEYS keys.
+
+    The single slow events are the work of the limiter, not a pause of the process or the machine:
+    no garbage collection meanwhile, and their time is the CPU time of this thread."""
     limiter = Limiter(rule)
     for i in range(Limiter.MAX_KEYS):
         limiter.hit(f"user{i}@example.org")
-    samples = []
-    # Diagnosis: every full garbage collection of this process with the event it falls into
-    collections: list[tuple[int, float]] = []
-    began = [0.0]
-    i = -1
-
-    def collected(phase: str, info: dict) -> None:
-        if info["generation"] == 2:
-            if phase == "start":
-                began[0] = time.perf_counter()
-            else:
-                collections.append((i, (time.perf_counter() - began[0]) * 1000))
-
-    gc.callbacks.append(collected)
-    for i in range(Limiter.MAX_KEYS, Limiter.MAX_KEYS + 2000):
-        start = time.perf_counter()
-        limiter.hit(f"user{i}@example.org")
-        samples.append(time.perf_counter() - start)
-        assert len(limiter.events) <= Limiter.MAX_KEYS
-    gc.callbacks.remove(collected)
-    without: list[float] = []
-    if (
-        rule.limit == 10
-    ):  # the same again without garbage collection, after everything it could change
-        again = Limiter(rule)
-        for i in range(Limiter.MAX_KEYS):
-            again.hit(f"user{i}@example.org")
-        gc.disable()
+    samples, cpu = [], []
+    # After the many tests before it in one process, a full garbage collection takes up to some
+    # hundred milliseconds, and the lists of the limiter can make it due in any event. It would be
+    # a second slow event beside the sweep.
+    gc.disable()
+    try:
         for i in range(Limiter.MAX_KEYS, Limiter.MAX_KEYS + 2000):
-            start = time.perf_counter()
-            again.hit(f"user{i}@example.org")
-            without.append(time.perf_counter() - start)
+            start, cpu_start = time.perf_counter(), time.thread_time()
+            limiter.hit(f"user{i}@example.org")
+            cpu.append(time.thread_time() - cpu_start)
+            samples.append(time.perf_counter() - start)
+            assert len(limiter.events) <= Limiter.MAX_KEYS
+    finally:
         gc.enable()
-
-    def slowest(times: list[float]) -> list[tuple[int, float]]:
-        order = sorted(range(len(times)), key=lambda n: -times[n])[:3]
-        return [(Limiter.MAX_KEYS + n, round(times[n] * 1000, 3)) for n in order]
-
-    warnings.warn(
-        f"{rule}: slowest events (event, ms): {slowest(samples)}; full collections (event, ms): "
-        f"{[(n, round(ms, 1)) for n, ms in collections]}; slowest events without collection: "
-        f"{slowest(without)}; objects: {len(gc.get_objects())}",
-        stacklevel=1,
-    )
     median = statistics.median(samples)
+    slowest, second = sorted(cpu, reverse=True)[:2]
     print(
-        f"{rule}: per event above 100,000 keys: median {median * 1e6:.1f} us, "
-        f"max {max(samples) * 1000:.1f} ms; keys {len(limiter.events)}"
+        f"{rule}: per event above 100,000 keys: median {median * 1e6:.1f} us, CPU time of the "
+        f"slowest {slowest * 1000:.1f} ms, of the next {second * 1000:.3f} ms; "
+        f"keys {len(limiter.events)}"
     )
     assert median < 0.001
     # the sweep or the eviction (once per filling of the table): one in 2000 events
-    assert sorted(samples)[-2] < 0.005
+    assert second < 0.005
 
 
 def test_the_table_is_bounded_and_keeps_every_key_at_its_limit() -> None:
