@@ -36,7 +36,14 @@ import httpx
 import pytest
 import uvicorn
 from board_tools import login
-from conftest import ADMIN_PASSWORD, Instance, _instance, api_create_accounts, api_create_workspace
+from conftest import (
+    ADMIN_PASSWORD,
+    Instance,
+    _instance,
+    api_create_accounts,
+    api_create_workspace,
+    no_garbage_collection,
+)
 from fastapi.testclient import TestClient
 from mcp_client import Agent, image_of, text_of
 from pycrdt import (
@@ -1077,14 +1084,15 @@ def test_the_export_of_a_large_board_nobody_has_open_leaves_the_event_loop_free(
 
     ticking.set()
     assert c.portal is not None
-    ticks = c.portal.start_task_soon(tick)
-    try:
-        time.sleep(0.2)
-        longest[0] = 0.0
-        r = c.get(f"/api/boards/{board}/export", timeout=600)
-    finally:
-        ticking.clear()
-        ticks.result(10)
+    with no_garbage_collection():  # until the measuring has ended
+        ticks = c.portal.start_task_soon(tick)
+        try:
+            time.sleep(0.2)
+            longest[0] = 0.0
+            r = c.get(f"/api/boards/{board}/export", timeout=600)
+        finally:
+            ticking.clear()
+            ticks.result(10)
     assert r.status_code == 200, r.text
     assert len(r.json()["elements"]) == n
     assert r.headers[boardio.SKIPPED_HEADER] == "0"

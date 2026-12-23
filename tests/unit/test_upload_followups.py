@@ -77,7 +77,7 @@ def test_large_upload_does_not_block_the_application(fresh_instance):
     from PIL import ImageFilter
 
     from board_tools import login
-    from conftest import ADMIN_PASSWORD, api_create_accounts
+    from conftest import ADMIN_PASSWORD, api_create_accounts, no_garbage_collection
 
     email = api_create_accounts(fresh_instance, ["Anna"])["Anna"]
     anna = login(fresh_instance.url, email, ADMIN_PASSWORD)
@@ -99,15 +99,17 @@ def test_large_upload_does_not_block_the_application(fresh_instance):
         result["status"], result["seconds"] = r.status_code, time.monotonic() - start
 
     worker = threading.Thread(target=upload)
-    worker.start()
     worst = 0.0
-    time.sleep(0.3)
-    while worker.is_alive():
-        start = time.monotonic()
-        httpx.get(f"{fresh_instance.url}/api/health", timeout=30).raise_for_status()
-        worst = max(worst, time.monotonic() - start)
-        time.sleep(0.1)
-    worker.join()
+    # One client, made before the measurement: making one takes tens of milliseconds of this process
+    with httpx.Client(timeout=30) as health, no_garbage_collection():
+        worker.start()
+        time.sleep(0.3)
+        while worker.is_alive():
+            start = time.monotonic()
+            health.get(f"{fresh_instance.url}/api/health").raise_for_status()
+            worst = max(worst, time.monotonic() - start)
+            time.sleep(0.1)
+        worker.join()
     # The result is 201 or 413 (the cleaned image may exceed the size limit); what counts here is that the
     # application answers
     assert result["status"] in (201, 413), result

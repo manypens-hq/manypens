@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable
 
 import pytest
+from conftest import no_garbage_collection
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session as DbSession
 
@@ -76,17 +77,18 @@ def while_running(
     write took."""
     results: list[int] = []
     threads = [threading.Thread(target=lambda job=job: results.append(job())) for job in jobs]
-    for t in threads:
-        t.start()
-    assert started.wait(timeout=30), "no hash started"
     longest = 0.0
-    while any(t.is_alive() for t in threads):
-        began = time.perf_counter()
-        write()
-        longest = max(longest, time.perf_counter() - began)
-        time.sleep(0.02)
-    for t in threads:
-        t.join()
+    with no_garbage_collection():
+        for t in threads:
+            t.start()
+        assert started.wait(timeout=30), "no hash started"
+        while any(t.is_alive() for t in threads):
+            began = time.perf_counter()
+            write()
+            longest = max(longest, time.perf_counter() - began)
+            time.sleep(0.02)
+        for t in threads:
+            t.join()
     return sorted(results), longest
 
 
