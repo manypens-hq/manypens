@@ -41,8 +41,6 @@ manypens init
 manypens serve
 ```
 
-Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
-
 `source ~/manypens-venv/bin/activate` puts the command `manypens` on the
 `PATH` of that shell. In a new shell, run that line again before any
 `manypens` command on this page, or call the command with its path:
@@ -160,8 +158,6 @@ PostgreSQL instead, install ManyPens with its driver:
 source ~/manypens-venv/bin/activate
 pip install "manypens[postgres]"
 ```
-
-Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
 
 With pipx or uv, name the extra when you install:
 `pipx install "manypens[postgres]"` or `uv tool install "manypens[postgres]"`.
@@ -330,8 +326,6 @@ sudo /opt/manypens/venv/bin/pip uninstall --yes manypens
 sudo /opt/manypens/venv/bin/pip install manypens
 ```
 
-Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
-
 A new virtual environment works as well; the data directory and
 `manypens.toml` are not part of it and stay as they are. The same holds for
 the extra `postgres`: install `"manypens[postgres]"` again after the
@@ -420,24 +414,32 @@ The three quotas have no setting of their own: a
 [quota policy](extending.md#providers) in an extension gives other values. A
 suggestion that was decided or withdrawn is deleted 30 days later.
 
-### From a release candidate to a newer one
+### From a release candidate to the release
 
-An installation of a release candidate of 0.4.0 is updated like any later
-version, but pip takes a newer candidate only with `--pre` or when its version
-is named:
+An installation of a release candidate of 0.4.0 is updated to 0.4.0 or later
+like one of a release:
 
 ```bash
 source ~/manypens-venv/bin/activate
-pip install --upgrade --pre manypens
+pip install --upgrade manypens
 ```
 
-With pipx or uv, name the version of the newer candidate
-(`pipx install --force "manypens==X.Y.ZrcN"`,
-`uv tool install "manypens==X.Y.ZrcN"`); with Docker, set the tag of the
-candidate in `.env` ([Pre-release images](#pre-release-images)). The start of
-the new candidate runs the migrations it does not have yet: for 0.4.0rc2
-and 0.4.0rc3, all of those [above](#what-else-the-update-adds) but
-`projects_0001` to `projects_0015`; for 0.4.0rc4, none.
+With pipx, `pipx upgrade manypens` does it. uv keeps to the candidate when it
+was installed by its version: `uv tool install --upgrade manypens` updates it
+and lets `uv tool upgrade` work from then on. With Docker, set the tag of the
+release in `.env`, or remove the line for `latest` ([Docker](#docker)).
+
+To try a newer candidate before its release, name its version: in the command
+of pip above `"manypens==X.Y.ZrcN"` in place of `manypens` (or add `--pre` for
+the newest one), `pipx install --force "manypens==X.Y.ZrcN"`,
+`uv tool install "manypens==X.Y.ZrcN"`, or its tag in `.env`
+([Pre-release images](#pre-release-images)).
+
+The start of 0.4.0 runs the migrations the database does not have yet: for
+0.4.0rc2 and 0.4.0rc3, all of those [above](#what-else-the-update-adds) but
+`projects_0001` to `projects_0015`, and for 0.4.0rc1 also `core_0004` and
+`projects_0015` ([Agents after the update](#agents-after-the-update)); from
+0.4.0rc4 on, none.
 
 Coming from 0.4.0rc4 or earlier, this is different afterwards:
 
@@ -477,8 +479,6 @@ source ~/manypens-venv/bin/activate
 pip install manypens
 ```
 
-Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
-
 ## Running as a service
 
 Always start the server with `manypens serve`, not with `uvicorn` directly.
@@ -499,8 +499,6 @@ sudo python3 -m venv /opt/manypens/venv
 sudo /opt/manypens/venv/bin/pip install manypens
 sudo -u manypens /opt/manypens/venv/bin/manypens init --data-dir /var/lib/manypens
 ```
-
-Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
 
 Save the unit as `/etc/systemd/system/manypens.service`:
 
@@ -544,11 +542,11 @@ checked. Its tags:
 | Tag | Image |
 |---|---|
 | `latest` | the newest release |
-| `0.3.0` (a version) | that release; it stays the same |
+| `0.4.0` (a version) | that release; it stays the same |
 
 A release gets these tags when its GitHub release is published, after the
 package is on the package index; until then its image is only
-`0.3.0-candidate`, which is not for use.
+`0.4.0-candidate`, which is not for use.
 
 Start it with a volume for the data, reachable from this machine only:
 
@@ -584,7 +582,7 @@ without it. Set it in the file `.env` next to `docker-compose.yml`, so that
 every later `docker compose` command takes the same tag:
 
 ```bash
-echo MANYPENS_TAG=0.3.0 > .env
+echo MANYPENS_TAG=0.4.0 > .env
 docker compose up -d
 ```
 
@@ -680,12 +678,14 @@ directory of its own; run the `docker compose` commands there.
 
 1. **Choose the version.** `/opt/manypens/venv/bin/manypens --version` says
    the version of the installation. Choose the same version or a newer one
-   in `.env`, for example `echo MANYPENS_TAG=0.3.0 > .env`. A newer version
+   in `.env`, for example `echo MANYPENS_TAG=0.4.0 > .env`. A newer version
    migrates the database at its first start, and an older one does not open
-   it afterwards ([Updating](#updating)); from 0.2.0 to 0.3.0 these are the
-   migrations `core_0003` and `draw_0002`. The way back to 0.2.0 is then only
-   the old data directory, which the steps below leave as it is, or a backup
-   from before.
+   it afterwards ([Updating](#updating)); for 0.4,
+   [What else the update adds](#what-else-the-update-adds) lists the
+   migrations. The way back is the old data directory, which the steps below
+   leave as it is, or a backup from before; from 0.4 to 0.3 the database can
+   also be taken back
+   ([From 0.4 back to 0.3](operations.md#from-04-back-to-03)).
 
 2. **Check `manypens.toml`.** It moves along and counts in the container as
    well, below the `MP_*` variables of `docker-compose.yml` and of the image

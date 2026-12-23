@@ -4,9 +4,9 @@
 
 | Version | Security fixes |
 |---|---|
-| 0.1.x | yes |
+| 0.4.x | yes |
 
-Fixes are released as a new 0.1.x version. Run the latest one.
+Fixes are released as a new 0.4.x version. Run the latest one.
 
 ## Reporting a vulnerability
 

@@ -5,7 +5,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## 0.4.0
+## 0.4.0 - 2026-12-24
 
 ManyPens comes in packages per app: `manypens-core` (the platform),
 `manypens-draw` (the whiteboard), `manypens-projects` (projects, missions, and

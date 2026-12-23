@@ -12,9 +12,9 @@
 # latest, the newest release. Set it in a file .env next to this one, so that
 # every later command uses it too:
 #
-#   echo MANYPENS_TAG=0.3.0 > .env
+#   echo MANYPENS_TAG=0.4.0 > .env
 #
-# A version (0.3.0) stays the same until you change it. The pre-release images
+# A version (0.4.0) stays the same until you change it. The pre-release images
 # (edge, pr-<number>, X.Y.ZrcN) are unfinished and not for production. There
 # is no way back to an older version: once a newer one has migrated the
 # database, an older one does not open it.

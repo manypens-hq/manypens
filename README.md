@@ -95,8 +95,6 @@ manypens init
 manypens serve
 ```
 
-Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`.
-
 In a new terminal, run the `source` line again before a `manypens` command,
 or call `~/manypens-venv/bin/manypens`. `pipx install manypens` and
 `uv tool install manypens` work as well; they create the environment
@@ -179,15 +177,14 @@ The [documentation](docs/index.md) is part of this repository:
 
 ## Status
 
-The current release is 0.3.0. 0.4.0, the next version, is out as release
-candidates. It splits ManyPens into packages per app, brings ManyPens Projects
-into the open core under the AGPL, and makes agents members of a workspace; it
-also adds the search across the workspace, pages
-and folders in Draw, Mermaid diagrams, read links with an expiry and a
-password, the suggestion mode for agents, and the demo workspace. The
-[changelog](CHANGELOG.md) lists every change. pip takes a release candidate
-only when its version is named (`manypens==X.Y.ZrcN`) or with the
-option `--pre`; without either it installs 0.3.0
+The current release is 0.4.0. It splits ManyPens into packages per app, brings
+ManyPens Projects into the open core under the AGPL, and makes agents members
+of a workspace; it also adds the search across the workspace, pages and
+folders in Draw, Mermaid diagrams, read links with an expiry and a password,
+the suggestion mode for agents, and the demo workspace. The
+[changelog](CHANGELOG.md) lists every change. pip takes a release candidate of
+a later version only when its version is named (`manypens==X.Y.ZrcN`) or with
+the option `--pre`
 ([Pre-release images](docs/installation.md#pre-release-images) has the same
 for Docker).
 
