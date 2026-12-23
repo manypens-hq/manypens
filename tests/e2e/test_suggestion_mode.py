@@ -2,17 +2,19 @@
 suggestion, which the people in the board hear of, preview as ghosts, and accept. The second participant sees the
 accepted change at once; undo takes it back in the tab that accepted it and redo applies it again. A suggestion whose
 element changed since is stale and can only be rejected. A suggestion on another page opens that page for its preview
-and is applied there. The note of an agent is readable in full inside its card, on a wide and on a narrow window."""
+and is applied there. The note of an agent is readable in full inside its card, on a wide and on a narrow window; on a
+narrow one the notice of a new suggestion stays inside the window, and no bar of the editor covers the panel."""
 
 import re
 
 import numpy as np
 import pytest
-from editor_helpers import canvas_pixels, create_board, eventually, local, open_board, to_screen
+from editor_helpers import canvas_pixels, create_board, eventually, local, open_board, to_screen, wait_synced
 from multi_helpers import wait_local
 from playwright.sync_api import Browser, Page, expect
 from select_helpers import choose, expect_value
 
+from conftest import browser_login
 from mcp_client import Agent, text_of
 
 pytestmark = pytest.mark.e2e
@@ -220,6 +222,100 @@ def test_a_note_is_readable_in_full_inside_its_card(browser: Browser, fresh_inst
         assert layout["agent"]["left"] == pytest.approx(layout["pick"]["left"], abs=0.5), kind
         assert layout["shadow"] == "none", kind
     anna.context.close()
+
+
+def switch_on(setup) -> None:
+    """Switches the suggestion mode on for the board, over the API."""
+    c = setup.client("Anna")
+    try:
+        c.put(
+            f"/api/boards/{setup.board_id}/suggestion-mode",
+            json={"enabled": True},
+            headers={"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]},
+        ).raise_for_status()
+    finally:
+        c.close()
+
+
+def test_the_notice_of_a_long_name_stays_inside_a_narrow_window(browser: Browser, fresh_instance):
+    setup = create_board(fresh_instance, ("Anna",))
+    switch_on(setup)
+    width = 390
+    anna = open_board(browser, setup, "Anna", viewport={"width": width, "height": 800})
+    long_name = "N" * 60
+    agent = Agent(setup.url, key_for(setup, long_name))
+    ok(agent.call("draw_create_elements", {"board_id": setup.board_id, "elements": [BOX]}))
+    notice = anna.get_by_test_id("suggestion-notice")
+    expect(notice).to_contain_text(long_name)
+    layout = notice.evaluate(
+        """notice => {
+          const box = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+          const range = document.createRange();
+          range.selectNodeContents(notice.firstChild);
+          return { notice: box(notice.getBoundingClientRect()), lines: Array.from(range.getClientRects(), box),
+            button: box(notice.querySelector('button').getBoundingClientRect()) };
+        }"""
+    )
+    box, button = layout["notice"], layout["button"]
+    # It uses the width of the window
+    assert 0 <= box["left"] <= 20 and width - 20 <= box["right"] <= width, layout
+    assert button["right"] <= box["right"], layout
+    for line in layout["lines"]:
+        assert box["left"] <= line["left"] and line["right"] <= button["left"], layout
+        assert box["top"] <= line["top"] and line["bottom"] <= box["bottom"], layout
+    # The button that closes it keeps its size and works
+    assert button["right"] - button["left"] == pytest.approx(28, abs=0.5), layout
+    notice.get_by_role("button").click()
+    expect(notice).to_have_count(0)
+    anna.context.close()
+
+
+# The points of the panel that something else lies on, near its edges and across it; the round corners are left out
+COVERED = """panel => {
+  const r = panel.getBoundingClientRect(), found = [];
+  for (let x = r.left + 20; x <= r.right - 20; x += 10)
+    for (let y = r.top + 2; y <= r.bottom - 2; y += 4) {
+      const hit = document.elementFromPoint(x, y);
+      if (!panel.contains(hit)) found.push([x, y, hit?.closest('[class]')?.className]);
+    }
+  return found;
+}"""
+
+
+@pytest.mark.parametrize("touch", [False, True], ids=["mouse", "finger"])
+def test_no_bar_covers_the_panel_on_a_phone(browser: Browser, fresh_instance, touch: bool):
+    """The panel as high as it gets lies free, with the last suggestion and its buttons; closed, it gives the view bar
+    free again."""
+    setup = create_board(fresh_instance, ("Anna",))
+    switch_on(setup)
+    agent = Agent(setup.url, key_for(setup))
+    for n in range(6):
+        ok(agent.call("draw_create_elements", {"board_id": setup.board_id, "elements": [BOX], "note": f"Step {n}"}))
+    ctx = browser.new_context(viewport={"width": 390, "height": 800}, has_touch=touch, device_scale_factor=1)
+    anna = ctx.new_page()
+    browser_login(anna, setup.url, setup.emails["Anna"])
+    anna.goto(f"{setup.url}/draw/b/{setup.board_id}")
+    wait_synced(anna)
+    anna.get_by_test_id("suggestions-open").click()
+    panel = anna.get_by_test_id("suggestion-panel")
+    expect(panel.get_by_test_id("suggestion")).to_have_count(6)
+    anna.wait_for_function(
+        "(el) => el.getAnimations().every((a) => a.playState === 'finished')", arg=panel.element_handle()
+    )
+    panel.evaluate("(el) => el.scrollTo(0, el.scrollHeight)")
+    assert panel.evaluate("(el) => el.scrollTop") > 0, "the panel is not as high as it gets"
+    assert panel.evaluate(COVERED) == []
+    last = panel.get_by_test_id("suggestion").last
+    last.get_by_test_id("suggestion-reject").click()
+    expect(panel.get_by_test_id("suggestion")).to_have_count(5)
+
+    panel.get_by_test_id("suggestions-close").click()
+    expect(panel).to_have_count(0)
+    level = anna.get_by_test_id("zoom-level")
+    expect(level).to_have_text("100 %")
+    anna.get_by_test_id("zoom-in").click()
+    expect(level).not_to_have_text("100 %")
+    ctx.close()
 
 
 def test_owners_switch_the_mode_for_the_workspace(browser: Browser, fresh_instance):

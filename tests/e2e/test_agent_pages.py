@@ -189,6 +189,33 @@ def test_the_owner_adds_an_agent_and_changes_it_on_its_page(browser: Browser, fr
     anna.context.close()
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_long_name_of_an_author_wraps_on_the_page_of_an_agent(browser: Browser, fresh_instance, width: int):
+    long_name = "N" * 50
+    setup = create_board(fresh_instance, (long_name,))
+    agent = new_agent(setup, "tom", by=long_name, instructions="Plan the work.")
+    page = open_page(browser, setup, long_name, f"members/{agent['id']}", width)
+    entry = page.get_by_test_id("agent-version")
+    expect(entry).to_contain_text(long_name)
+    layout = entry.evaluate(
+        """entry => {
+          const range = document.createRange();
+          range.selectNodeContents(entry);
+          const list = entry.closest('.version-list');
+          return { right: entry.getBoundingClientRect().right, list: [list.scrollWidth, list.clientWidth],
+            lines: Array.from(range.getClientRects(), (r) => r.right) };
+        }"""
+    )
+    assert max(layout["lines"]) <= layout["right"], layout
+    # The list does not scroll sideways
+    assert layout["list"][0] <= layout["list"][1], layout
+    # Neither does the page: the sentence above the instructions, which names the author too, wraps as well
+    expect(page.get_by_test_id("agent-instructions").locator(".section-lead")).to_contain_text(long_name)
+    root = page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+    assert root[0] <= root[1], root
+    page.context.close()
+
+
 def test_editors_change_agents_but_not_their_switches_and_viewers_only_see_them(browser: Browser, fresh_instance):
     setup = create_board(fresh_instance, ("Anna", "Ben", "Carla"), roles={"Carla": "viewer"})
     tom = new_agent(setup, "tom", instructions="Plan the work.", mayManageAgents=True)

@@ -189,15 +189,19 @@
 .editor-message, .editor-offline { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 3;
   display: flex; gap: 12px; align-items: center; margin: 0; padding: 8px 8px 8px 14px; font-size: 14px;
   background: var(--island); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-pop); }
-.editor-message { color: var(--danger); border-color: var(--danger-line); }
-.editor-message button { width: 28px; height: 28px; padding: 0; font-size: 18px; font-weight: 400; color: var(--text-2);
+/* A message can hold a name of any length: it wraps, also within a word, and the button to close it keeps its size */
+.editor-message { overflow-wrap: anywhere; color: var(--danger); border-color: var(--danger-line); }
+.editor-message button { flex: none; width: 28px; height: 28px; padding: 0; font-size: 18px; font-weight: 400; color: var(--text-2);
   background: transparent; border-color: transparent; }
 .editor-message button:hover:not(:disabled) { background: var(--island-hover); border-color: transparent; color: var(--text); }
 /* The notice stays on one line and flat: elements that can be clicked offline, too, lie below it.
    Display only: clicks go to the canvas below (a higher notice covered shapes on Linux) */
 .editor-offline { pointer-events: none; top: 72px; padding: 8px 14px; font-size: 13px; line-height: 1.4; white-space: nowrap;
   color: var(--warning); background: var(--warning-wash); border-color: var(--warning-line); }
-@media (max-width: 1023px) { .editor-offline { white-space: normal; width: max-content; max-width: calc(100% - 24px); } }
+@media (max-width: 1023px) {
+  .editor-message, .editor-offline { width: max-content; max-width: calc(100% - 24px); }
+  .editor-offline { white-space: normal; }
+}
 
 /* Fixed footprint (196 px wide, compact rows): tests and users reach for the canvas right next to it */
 .style-panel { position: absolute; top: 80px; left: 16px; z-index: 2; width: 196px; display: flex; flex-direction: column; gap: 10px;
@@ -439,6 +443,8 @@
   .toolbar .tool { flex: none; }
   .participants { top: 68px; right: 12px; }
   .viewbar { left: 12px; bottom: 68px; }
+  /* The open panel of the suggestions reaches over the view bar, which is free again once the panel is closed */
+  .editor:has(.suggestion-panel) .viewbar { z-index: 1; }
   .tabbar { left: auto; right: 12px; bottom: 68px; transform: none; max-width: calc(100% - 176px); }
   .style-panel { top: 120px; left: 12px; }
   /* Moving bars and layouts do not exist here: on the phone this fixed layout applies */
@@ -494,6 +500,8 @@
   .viewbar { bottom: 80px; }
   .tabbar { bottom: 80px; max-width: calc(100% - 200px); }
   .style-panel { top: 128px; }
+  /* The panel ends above the tab bar, which is higher for a finger */
+  .suggestion-panel { max-height: calc(100% - 80px - 140px); }
 }
 
 /* The workspaces: cards in a grid, each with its tile, its name, and the own role; the whole card leads to it */
