@@ -32,7 +32,10 @@ And for every workflow: apt on a runner of Ubuntu installs nothing before script
 loaded the package lists of Ubuntu (on the runner, `apt-get update` now and then loads only the
 other sources of the image), neither by apt-get nor through `playwright install --with-deps`; and
 that script retries until the lists of Ubuntu are there, and fails with a message after its last
-attempt (run here with stand-ins for apt).
+attempt (run here with stand-ins for apt). Before playwright installs the libraries of the browsers,
+which has no time limit of its own, scripts/apt-browser-packages.sh downloads them for the same
+browsers; both scripts stop an attempt that takes too long and go on with the next mirror of Ubuntu
+(scripts/apt-next-mirror.sh), so that a slow mirror does not use up the time of a job.
 
 And for audit.yml, the lookup of the locked dependencies in the databases of known
 vulnerabilities: when it runs (a change of the dependencies, once a week, by hand), the version of
@@ -226,6 +229,15 @@ DOCS = ROOT / DOCS_WORKFLOW
 # Ubuntu are loaded (scripts/apt-update.sh)
 INSTALL_ZSH = "scripts/apt-update.sh zsh\nsudo apt-get install -y --no-install-recommends zsh\n"
 APT_UPDATE = ROOT / "scripts" / "apt-update.sh"
+APT_BROWSER_PACKAGES = ROOT / "scripts" / "apt-browser-packages.sh"
+# The mirrors of a runner, as its image names them in /etc/apt/apt-mirrors.txt
+MIRRORS = (
+    "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+    "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+    "https://security.ubuntu.com/ubuntu/\tpriority:3\n"
+)
+# The same after the first one was slow
+NEXT_MIRROR = MIRRORS.replace("priority:1", "priority:9")
 
 
 # The release the stand-ins for apt play; the tests of scripts/apt-update.sh give the script a
@@ -1228,7 +1240,8 @@ def apt_steps(job: dict[str, Any]) -> Iterator[tuple[int, str]]:
 def test_apt_installs_only_after_the_package_lists_of_ubuntu_are_loaded(workflow: Path) -> None:
     """No step calls `apt-get update` itself, and every step that installs with apt is preceded,
     in its own job, by scripts/apt-update.sh: in the same step, first, naming the packages that
-    apt-get installs; or in an earlier step, for playwright, which runs apt-get itself."""
+    apt-get installs; or in an earlier step, for playwright, which runs apt-get itself. Between the
+    two, scripts/apt-browser-packages.sh downloads the packages of the same browsers."""
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8")).get("jobs") or {}
     for name, job in jobs.items():
         steps = job.get("steps") or []
@@ -1255,8 +1268,12 @@ def test_apt_installs_only_after_the_package_lists_of_ubuntu_are_loaded(workflow
                 assert "apt-get" not in command, where
                 assert command.startswith("uv run --no-sync playwright install --with-deps "), where
                 assert [i for i in loaded if i < index], where
-                # The step that loads the lists comes right before, under the same condition
-                assert steps[index - 1] == {"run": "scripts/apt-update.sh"}, where
+                # The steps that load the lists and download the packages come right before,
+                # under the same condition
+                browsers = command.split("--with-deps ", 1)[1]
+                assert steps[index - 2] == {"run": "scripts/apt-update.sh"}, where
+                download = {"run": f"scripts/apt-browser-packages.sh {browsers}"}
+                assert steps[index - 1] == download, where
                 assert "if" not in steps[index], where
             assert "macos" not in str(job.get("runs-on")), where
 
@@ -1296,6 +1313,7 @@ FAKE_APT = {
     "apt-get": (
         'echo "$*" >> "$FAKE_ROOT/apt-get.log"\n'
         'calls=$(wc -l < "$FAKE_ROOT/apt-get.log")\n'
+        '[ "$calls" -gt "$FAILING" ] || exit 100\n'
         '[ "$calls" -ge "$LOADED_FROM" ] && touch "$FAKE_ROOT/loaded"\n'
         "exit 0\n"
     ),
@@ -1321,8 +1339,48 @@ FAKE_APT = {
         "fi\n"
     ),
     "sleep": 'echo "$*" >> "$FAKE_ROOT/sleep.log"\n',
-    "sudo": 'exec "$@"\n',
+    # The scripts run as a user who is not root, as on a runner
+    "id": "echo 1001\n",
+    "sudo": 'echo "$*" >> "$FAKE_ROOT/sudo.log"\nexec "$@"\n',
+    # The time is up in the first SLOW calls, which end with SLOW_CODE; the others run their command
+    "timeout": (
+        '[ "$1" = --kill-after=10 ] || exit 125\n'
+        'echo "$2" >> "$FAKE_ROOT/timeout.log"\n'
+        '[ "$(wc -l < "$FAKE_ROOT/timeout.log")" -gt "$SLOW" ] || exit "$SLOW_CODE"\n'
+        "shift 2\n"
+        'exec "$@"\n'
+    ),
+    # playwright install-deps --dry-run, as `uv run` starts it: LISTED is its answer
+    "uv": (
+        'echo "$*" >> "$FAKE_ROOT/uv.log"\nprintf "%s\\n" "$LISTED"\n[[ "$LISTED" != Missing* ]]\n'
+    ),
 }
+
+
+def apt_stand_ins(tmp_path: Path) -> dict[str, str]:
+    """Write the stand-ins and a list of mirrors; the environment that uses them."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in FAKE_APT.items():
+        stand_in = bin_dir / name
+        stand_in.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+        stand_in.chmod(0o755)
+    mirrors = tmp_path / "apt-mirrors.txt"
+    mirrors.write_text(MIRRORS, encoding="utf-8")
+    return {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "FAKE_ROOT": str(tmp_path),
+        "MP_APT_MIRRORS": str(mirrors),
+        "SLOW": "0",
+        "SLOW_CODE": "124",
+        "FAILING": "0",
+    }
+
+
+def logged(tmp_path: Path, name: str) -> list[str]:
+    """The calls a stand-in has noted."""
+    path = tmp_path / f"{name}.log"
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
 
 def run_apt_update(
@@ -1331,21 +1389,17 @@ def run_apt_update(
     loaded_from: int,
     sources: str = "{release}/main {release}/universe",
     known: str = "zsh",
+    slow: int = 0,
+    slow_code: int = 124,
 ) -> tuple[subprocess.CompletedProcess[str], list[str], list[str]]:
     """Run scripts/apt-update.sh with the stand-ins; the result, the calls of apt-get update and
-    the pauses."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    the pauses. The time limit is reached in the first `slow` attempts."""
     (tmp_path / "apt.conf.d").mkdir()
     os_release = tmp_path / "os-release"
     os_release.write_text(f'NAME="Ubuntu"\nVERSION_CODENAME={RELEASE}\n', encoding="utf-8")
-    for name, body in FAKE_APT.items():
-        stand_in = bin_dir / name
-        stand_in.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
-        stand_in.chmod(0o755)
-    environment = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "FAKE_ROOT": str(tmp_path),
+    environment = apt_stand_ins(tmp_path) | {
+        "SLOW": str(slow),
+        "SLOW_CODE": str(slow_code),
         "LOADED_FROM": str(loaded_from),
         "SOURCES": sources.format(release=RELEASE),
         "CODENAME": RELEASE,
@@ -1360,12 +1414,7 @@ def run_apt_update(
         timeout=60,
         check=False,
     )
-
-    def lines(name: str) -> list[str]:
-        path = tmp_path / name
-        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-
-    return result, lines("apt-get.log"), lines("sleep.log")
+    return result, logged(tmp_path, "apt-get"), logged(tmp_path, "sleep")
 
 
 def test_apt_update_stops_at_the_first_attempt_that_loads_the_lists_of_ubuntu(
@@ -1431,10 +1480,147 @@ def test_apt_update_fails_with_a_message_after_its_last_attempt(
     assert "the package zsh has no" not in result.stdout
 
 
-def test_apt_update_is_executable() -> None:
-    """The workflows call it directly, by its path."""
+@pytest.mark.parametrize("code", [124, 137], ids=["stopped", "killed"])
+def test_apt_update_leaves_a_slow_mirror(tmp_path: Path, code: int) -> None:
+    """An attempt whose time is up does not count, also when old lists are there, and the next one
+    loads from the next mirror."""
+    (tmp_path / "loaded").touch()
+    result, updates, pauses = run_apt_update(tmp_path, "zsh", loaded_from=1, slow=1, slow_code=code)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(tmp_path, "timeout") == ["120", "120"]
+    assert len(updates) == 1
+    assert pauses == ["10"]
+    assert "apt-get update did not end within 120 s" in result.stdout
+    assert (tmp_path / "apt-mirrors.txt").read_text(encoding="utf-8") == NEXT_MIRROR
+
+
+def test_apt_update_goes_on_when_only_another_source_can_be_slow(tmp_path: Path) -> None:
+    """apt-get update loads the other sources of the image as well. One that hangs must not fail
+    the job when the lists of Ubuntu are there, whatever mirror they come from."""
+    (tmp_path / "loaded").touch()
+    result, _updates, pauses = run_apt_update(tmp_path, "zsh", loaded_from=1, slow=3)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(tmp_path, "timeout") == ["120", "120"]
+    assert pauses == ["10"]
+    assert result.stdout.splitlines()[-1].startswith("::warning::apt-update: ")
+
+
+def test_apt_update_fails_when_it_is_too_slow_for_the_lists_of_ubuntu(tmp_path: Path) -> None:
+    result, updates, pauses = run_apt_update(tmp_path, loaded_from=1, slow=3)
+    assert result.returncode == 1
+    assert (updates, pauses) == ([], ["10", "10"])
+    assert result.stdout.count("apt-get update did not end within 120 s") == 3
+
+
+# What playwright answers when packages are missing, and the call that downloads them
+MISSING = "Missing system dependencies (2):\n  libavcodec62\n  libstdc++6"
+DOWNLOAD = "install -y --no-install-recommends --download-only libavcodec62 libstdc++6"
+
+
+def run_browser_packages(
+    tmp_path: Path,
+    *browsers: str,
+    listed: str = MISSING,
+    slow: int = 0,
+    failing: int = 0,
+    mirrors: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    """Run scripts/apt-browser-packages.sh with the stand-ins."""
+    environment = apt_stand_ins(tmp_path) | {
+        "LISTED": listed,
+        "SLOW": str(slow),
+        "FAILING": str(failing),
+        "LOADED_FROM": "1",
+    }
+    if not mirrors:
+        (tmp_path / "apt-mirrors.txt").unlink()
+    return subprocess.run(
+        ["bash", str(APT_BROWSER_PACKAGES), *browsers],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_the_packages_of_the_browsers_are_only_downloaded(tmp_path: Path) -> None:
+    result = run_browser_packages(tmp_path, "chromium", "firefox")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(tmp_path, "uv") == [
+        "run --no-sync playwright install-deps --dry-run chromium firefox"
+    ]
+    assert logged(tmp_path, "apt-get") == [DOWNLOAD]
+    assert logged(tmp_path, "sudo") == [f"timeout --kill-after=10 60 apt-get {DOWNLOAD}"]
+    assert logged(tmp_path, "timeout") == ["60"]
+    assert (tmp_path / "apt-mirrors.txt").read_text(encoding="utf-8") == MIRRORS
+
+
+@pytest.mark.parametrize("mirrors", [True, False], ids=["next-mirror", "no-list-of-mirrors"])
+def test_the_packages_of_the_browsers_come_from_the_next_mirror_when_one_is_slow(
+    tmp_path: Path, mirrors: bool
+) -> None:
+    """The first mirror moves to the end of the list, once. Without a list of mirrors, the next
+    attempt is a new connection to the same one."""
+    result = run_browser_packages(tmp_path, "chromium", slow=2, mirrors=mirrors)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(tmp_path, "timeout") == ["60", "120", "120"]
+    assert logged(tmp_path, "apt-get") == [DOWNLOAD]
+    assert "attempt 1 of 3 stopped after 60 s" in result.stdout
+    assert "::warning::" not in result.stdout
+    if mirrors:
+        assert (tmp_path / "apt-mirrors.txt").read_text(encoding="utf-8") == NEXT_MIRROR
+    else:
+        assert not (tmp_path / "apt-mirrors.txt").exists()
+
+
+def test_the_packages_of_the_browsers_are_left_to_the_installation_in_the_end(
+    tmp_path: Path,
+) -> None:
+    result = run_browser_packages(tmp_path, "chromium", slow=3)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(tmp_path, "timeout") == ["60", "120", "120"]
+    assert logged(tmp_path, "apt-get") == []
+    assert result.stdout.splitlines()[-1].startswith("::warning::apt-browser-packages: ")
+
+
+def test_a_failed_download_goes_on_with_the_next_mirror(tmp_path: Path) -> None:
+    result = run_browser_packages(tmp_path, "chromium", failing=1)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(tmp_path, "apt-get") == [DOWNLOAD, DOWNLOAD]
+    assert "attempt 1 of 3 failed (exit code 100)" in result.stdout
+    assert (tmp_path / "apt-mirrors.txt").read_text(encoding="utf-8") == NEXT_MIRROR
+
+
+def test_the_browsers_have_to_be_named(tmp_path: Path) -> None:
+    result = run_browser_packages(tmp_path)
+    assert result.returncode == 2
+    assert "usage: scripts/apt-browser-packages.sh" in result.stderr
+    assert logged(tmp_path, "uv") == []
+
+
+def test_nothing_is_downloaded_when_every_package_is_installed(tmp_path: Path) -> None:
+    result = run_browser_packages(
+        tmp_path, "chromium", listed="All system dependencies are installed."
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(tmp_path, "apt-get") == []
+
+
+def test_an_unknown_answer_of_playwright_is_a_failure(tmp_path: Path) -> None:
+    """Another wording in a new version of Playwright must not switch the time limit off unseen."""
+    result = run_browser_packages(tmp_path, "chromium", listed="Something else\n  zsh")
+    assert result.returncode == 1
+    assert "::error::apt-browser-packages: " in result.stdout
+    assert "Something else" in result.stdout
+    assert logged(tmp_path, "apt-get") == []
+
+
+@pytest.mark.parametrize("script", ["apt-update", "apt-browser-packages", "apt-next-mirror"])
+def test_the_scripts_for_apt_are_executable(script: str) -> None:
+    """The workflows and the scripts call them directly, by their path."""
     mode = subprocess.run(
-        ["git", "ls-files", "--stage", "scripts/apt-update.sh"],
+        ["git", "ls-files", "--stage", f"scripts/{script}.sh"],
         cwd=ROOT,
         capture_output=True,
         text=True,
