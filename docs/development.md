@@ -328,7 +328,7 @@ The same checks run locally; `uv audit` is still experimental in uv, and the
 option turns off the warning that says so:
 
 ```bash
-uv audit --locked --preview-features audit-command
+uv audit --locked --preview-features audit-command --ignore GHSA-rr9w-vmjp-9cg9
 (cd web && npm audit --include=dev)
 ```
 

@@ -39,7 +39,8 @@ browsers; both scripts stop an attempt that takes too long and go on with the ne
 
 And for audit.yml, the lookup of the locked dependencies in the databases of known
 vulnerabilities: when it runs (a change of the dependencies, once a week, by hand), the version of
-uv it pins, and its two commands, without an exception and without a limit on the severity.
+uv it pins, and its two commands, with no exception but the one accepted finding and without a
+limit on the severity.
 """
 
 from __future__ import annotations
@@ -1161,7 +1162,8 @@ AUDIT_PATHS = [
     ".github/workflows/audit.yml",
 ]
 AUDIT_UV = "0.13.13"
-AUDIT_PYTHON = "uv audit --locked --preview-features audit-command"
+# The one accepted finding is in ImageMath of Pillow, which ManyPens does not use
+AUDIT_PYTHON = "uv audit --locked --preview-features audit-command --ignore GHSA-rr9w-vmjp-9cg9"
 AUDIT_WEB = "npm audit --include=dev"
 
 
@@ -1198,9 +1200,9 @@ def test_the_audit_runs_on_a_change_of_the_dependencies_every_week_and_by_hand()
 
 
 def test_the_audit_fails_on_every_finding_with_the_uv_it_was_written_for() -> None:
-    """Both commands read the lock files and fail on any finding: no exception, no lower limit on
-    the severity, nothing that skips a job or tolerates its failure. uv is pinned, because its
-    `uv audit` is still experimental."""
+    """Both commands read the lock files and fail on any finding: no exception but the accepted
+    one, no lower limit on the severity, nothing that skips a job or tolerates its failure. uv
+    is pinned, because its `uv audit` is still experimental."""
     workflow = audit()
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
