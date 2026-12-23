@@ -1,3 +1,4 @@
+import contextlib
 import gc
 import os
 import re
@@ -800,6 +801,20 @@ def pytest_collection_modifyitems(config, items) -> Iterator[None]:
     # each kind in its order, so that a run with both kinds (several sections, or a module with both) works. A
     # module with both kinds is split by that, and its module fixtures are set up once for each part.
     items.sort(key=lambda item: "playwright" in getattr(item, "fixturenames", ()))
+
+
+@contextlib.contextmanager
+def no_garbage_collection() -> Iterator[None]:
+    """No automatic garbage collection of the test process in this block. For tests that check the longest of
+    several short times: after the many tests before it in one process, a full collection takes up to half a second,
+    and in the middle of a request it would count as a pause of the application."""
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
 
 
 @pytest.fixture(scope="session")

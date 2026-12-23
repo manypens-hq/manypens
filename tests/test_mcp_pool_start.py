@@ -25,6 +25,7 @@ from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
 import pytest
+from conftest import no_garbage_collection
 
 from manypens.draw import mcp_jobs
 
@@ -56,13 +57,16 @@ class SlowStart:
 
 @pytest.fixture
 def slow_start(monkeypatch: pytest.MonkeyPatch) -> Iterator[SlowStart]:
-    """No pool runs at the start (the first job starts one), and every new pool starts late."""
+    """No pool runs at the start (the first job starts one), and every new pool starts late. No
+    garbage collection of the test process meanwhile: it would count as a pause of the event
+    loop."""
     for workers in mcp_jobs._workers.values():
         workers.shutdown(wait=True)
     starts = SlowStart(mcp_jobs.ProcessPoolExecutor)
     monkeypatch.setattr(mcp_jobs, "ProcessPoolExecutor", starts)
     try:
-        yield starts
+        with no_garbage_collection():
+            yield starts
     finally:
         for workers in mcp_jobs._workers.values():
             workers.shutdown(wait=True)

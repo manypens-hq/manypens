@@ -21,7 +21,7 @@ import time
 import anyio
 import anyio.to_thread
 import pytest
-from conftest import SQLITE
+from conftest import SQLITE, no_garbage_collection
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session as DbSession
@@ -272,10 +272,11 @@ def test_health_and_reads_answer_while_twenty_writers_wait_for_the_lock(clean_db
                 time.sleep(0.01)
             else:
                 raise AssertionError(f"{waiting()} of {WRITERS} writers wait for the lock")
-            for p in probes:
-                p.start()
-            for p in probes:
-                p.join(timeout=HOLD)
+            with no_garbage_collection():
+                for p in probes:
+                    p.start()
+                for p in probes:
+                    p.join(timeout=HOLD)
         finally:
             if SQLITE:
                 counting.release()
