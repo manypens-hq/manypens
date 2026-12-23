@@ -501,3 +501,82 @@ def test_a_native_select_of_a_tool_keeps_the_look_of_its_place(browser: Browser,
     assert background == "rgba(0, 0, 0, 0)"
     assert abs(field - form) <= 1, look
     page.context.close()
+
+
+# The lines of the text of an entry as drawn, and the boxes of the entry, its check mark, and the list around it
+ENTRY_LAYOUT = """entry => {
+  const box = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+  const range = document.createRange();
+  range.selectNodeContents(entry.querySelector('.select-option-label'));
+  return {
+    name: entry.textContent,
+    lines: Array.from(range.getClientRects(), box),
+    entry: box(entry.getBoundingClientRect()),
+    check: box(entry.querySelector('.select-check').getBoundingClientRect()),
+    list: box(entry.closest('[role=listbox]').getBoundingClientRect()),
+  };
+}"""
+
+
+@pytest.mark.parametrize("side", ["below", "above"])
+def test_long_entries_wrap_inside_the_window(browser: Browser, teams: Teams, browser_name: str, side: str) -> None:
+    """An entry wider than the window of a phone wraps, a single long word as well, and can be read in full; short
+    entries keep their height, and the list lies at its button on either side of it."""
+    team = teams.get(browser_name, f"long entries {side}")
+    words = "A board whose name goes on and on, so that it is much wider than the window of a phone held upright"
+    one_word = "W" * 100
+    c = api_client(team.url)
+    try:
+        c.post("/api/auth/login", json={"email": team.emails["Anna"], "password": ADMIN_PASSWORD}).raise_for_status()
+        csrf = {"X-CSRF-Token": c.get("/api/session").json()["csrfToken"]}
+        for name in (words, one_word):
+            made = c.post(f"/api/workspaces/{team.workspace}/boards", json={"name": name}, headers=csrf)
+            made.raise_for_status()
+    finally:
+        c.close()
+    page = signed_in(browser, team, device=PHONE)
+    page.goto(f"{team.url}/w/{team.workspace}/log")
+    target = page.get_by_test_id("log-filter-target")
+    target.wait_for()
+    if side == "above":
+        # Content above the filters moves the button down, where the list has more room above it
+        page.locator("main").evaluate("(el) => { el.style.paddingTop = '560px'; }")
+    target.tap()
+    expect(options(target)).to_have_text(["all", words, BOARD_NAME, one_word])
+    found = listbox(target)
+    page.wait_for_function(
+        "(el) => el.getAnimations().every((a) => a.playState === 'finished')", arg=found.element_handle()
+    )
+    expect(found).to_have_class("select-list above" if side == "above" else "select-list")
+    expect_beside_its_button(target)
+
+    def expect_readable(entry: Locator) -> dict:
+        layout = entry.evaluate(ENTRY_LAYOUT)
+        box, around = layout["entry"], layout["list"]
+        assert around["left"] >= 0 and around["right"] <= PHONE["viewport"]["width"], layout
+        assert around["left"] <= box["left"] and box["right"] <= around["right"], layout
+        assert box["left"] <= layout["check"]["left"] and layout["check"]["right"] <= box["right"], layout
+        for line in layout["lines"]:
+            assert layout["check"]["right"] <= line["left"] and line["right"] <= box["right"] + 0.5, layout
+            # Room is left above the first and below the last line
+            assert box["top"] + 4 <= line["top"] and line["bottom"] <= box["bottom"] - 4, layout
+        return layout
+
+    heights = {}
+    for entry in options(target).all():
+        layout = expect_readable(entry)
+        long = layout["name"] in (words, one_word)
+        assert (len(layout["lines"]) > 1) == long, layout
+        heights[layout["name"]] = layout["entry"]["bottom"] - layout["entry"]["top"]
+    assert heights["all"] == heights[BOARD_NAME] == pytest.approx(44, abs=0.5)
+
+    # The keyboard reaches the long entry; chosen, it has its check mark and is still readable in full
+    target.press("End")
+    expect_active(target, one_word)
+    target.press("Enter")
+    expect(target).to_have_text(one_word)
+    target.press("Enter")
+    chosen = options(target).filter(has_text=one_word)
+    expect(chosen.locator(".select-check")).to_be_visible()
+    expect_readable(chosen)
+    page.context.close()

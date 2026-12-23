@@ -750,12 +750,13 @@ button.destructive:hover:not(:disabled) { background: var(--danger); border-colo
 .select-list[hidden] { display: none; }
 .select-list.measuring { visibility: hidden; animation: none; }
 .select-list.above { transform-origin: bottom left; }
-.select-option { display: flex; flex: none; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 8px; color: var(--text);
+.select-option { display: flex; flex: none; align-items: center; gap: 8px; min-height: 32px; padding: 6px 12px 6px 8px; color: var(--text);
   border-radius: 6px; font-size: 13.5px; line-height: 1.3; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .select-option.active { background: var(--island-hover); }
 .select-option[aria-selected="true"] { font-weight: 600; }
 .select-option[aria-disabled="true"] { color: var(--text-3); cursor: default; }
-.select-option-label { flex: 1; min-width: 0; white-space: nowrap; }
+/* The list is as wide as its longest entry, at most as the window: an entry that is longer wraps, also within a word */
+.select-option-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .select-check { flex: none; color: var(--accent); visibility: hidden; }
 .select-option[aria-selected="true"] .select-check { visibility: visible; }
 /* With a finger: the button and the entries are at least 44 px high */

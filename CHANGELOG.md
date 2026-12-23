@@ -353,6 +353,8 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   and names the wait in minutes when it is a minute or longer.
 - Names of workspaces and boards over the limit say that they are too long
   instead of asking for a name.
+- A long entry of an open choice, such as the name of a board in the filter of
+  the action log, wraps inside the window instead of being cut off.
 - Text fields show a blue focus ring instead of the red one, so the email
   field on the sign-in page no longer looks like an error.
 - Disabling an account always asks first and names what ends with it; a
