@@ -427,7 +427,8 @@ pip install --upgrade manypens
 With pipx, `pipx upgrade manypens` does it. uv keeps to the candidate when it
 was installed by its version: `uv tool install --upgrade manypens` updates it
 and lets `uv tool upgrade` work from then on. With Docker, set the tag of the
-release in `.env`, or remove the line for `latest` ([Docker](#docker)).
+release in `.env`, or remove the line for `latest`, and run
+`docker compose pull && docker compose up -d` ([Docker](#docker)).
 
 To try a newer candidate before its release, name its version: in the command
 of pip above `"manypens==X.Y.ZrcN"` in place of `manypens` (or add `--pre` for
@@ -625,8 +626,8 @@ docker compose up -d
   again (`docker compose pull && docker compose up -d`). The server runs the
   pending migrations when it starts. A database that a newer version has
   migrated is not opened by an older one, so a change of `MANYPENS_TAG` to
-  an older version, or from a pre-release back to `latest`, needs the backup
-  from before, or the newer version takes the database back first
+  an older version, or from a pre-release back to an older `latest`, needs
+  the backup from before, or the newer version takes the database back first
   ([Going back to an earlier version](operations.md#going-back-to-an-earlier-version)).
 - **Backups:** the volume is the data directory. Copy it while the container
   is stopped:
@@ -927,7 +928,9 @@ its version (`manypens==X.Y.ZrcN`) or with the option `--pre`.
 
 To follow a pre-release with Docker Compose, set its tag in `.env` (see
 [Docker](#docker)); a change back to a release works only with the backup
-from before the first start of the pre-release:
+from before the first start of the pre-release, except from a release
+candidate to its release or a later one
+([From a release candidate to the release](#from-a-release-candidate-to-the-release)):
 
 ```bash
 docker run --rm ghcr.io/manypens-hq/manypens:edge --version

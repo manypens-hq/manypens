@@ -433,7 +433,7 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - The sources of every package are formatted with `ruff format` at 100
   characters per line and held to the strict lint rules and to the security
   rules of ruff; small fixes of style without a change of behaviour.
-- The browser tests run in six groups instead of five, and the Python tests
+- The browser tests run in six groups instead of three, and the Python tests
   in seven instead of six, balanced on measured times, so that no job comes
   close to its time limit.
 

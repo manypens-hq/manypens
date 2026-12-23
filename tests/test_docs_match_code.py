@@ -485,11 +485,15 @@ def test_the_documentation_names_the_version_of_the_packages_as_the_current_rele
     assert stable.startswith(f"Releases {line}.x bring fixes. ")
     security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
     assert re.findall(r"^\| (\S+) \| yes \|$", security, re.M) == [f"{line}.x"]
+    assert re.findall(r"a new (\S+) version", security) == [f"{line}.x"]
     guide = read("installation.md")
     compose = read("examples/docker-compose.yml")
     tags = re.findall(r"MANYPENS_TAG=(\d\S*)", guide + compose)
     assert len(tags) >= 3
     assert set(tags) == {version}
+    assert re.findall(r"^# A version \((\S+)\)", compose, re.M) == [version]
+    assert re.findall(r"^\| `(\S+)` \(a version\)", guide, re.M) == [version]
+    assert re.findall(r"`(\d\S*)-candidate`", guide) == [version]
     for name, text in (("README.md", readme), ("installation.md", guide)):
         blocks = "\n".join(re.findall(r"^ *```bash\n(.*?)^ *```$", text, re.M | re.S))
         installs = re.findall(r"^.*\bpip install .*$", blocks, re.M)
