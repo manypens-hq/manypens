@@ -470,28 +470,36 @@ def test_the_examples_of_init_and_of_an_update_are_the_output_of_this_version(
     assert shown_update == update
 
 
-def test_every_install_of_the_suite_names_the_option_for_a_release_candidate() -> None:
-    """While the packages have the version of a release that pip does not have yet, pip installs
-    the release before it: the first sentence after each command that installs the suite (after
-    the blocks of commands that follow it at once) says how to get the candidate."""
-    line = "Until 0.4.0 is released, pip installs 0.3.0: add `--pre` to `pip install`."
-    installs = re.compile(r'pip install (?:manypens|"manypens\[postgres\]")$', re.M)
-    for path in (ROOT / "README.md", DOCS / "installation.md"):
-        text = path.read_text(encoding="utf-8")
-        found = 0
-        for block in re.finditer(r"```bash\n(.*?)\n```\n", text, re.S):
-            if not installs.search(block[1]):
-                continue
-            found += 1
-            paragraphs = text[block.end() :].split("\n\n")
-            after = next(
-                p.strip()
-                for p in paragraphs
-                if p.strip() and not p.lstrip().startswith("```") and not p.rstrip().endswith(":")
-            )
-            assert after == line, (path.name, block[1])
-        assert found, path.name
-    assert len(re.findall(re.escape(line), read("installation.md"))) == 5
+def test_the_documentation_names_the_version_of_the_packages_as_the_current_release() -> None:
+    """The README and the roadmap name the version of the packages as the current release, and the
+    examples of Docker take its image. pip installs a release without an option, so no block of
+    commands says `--pre`, and no text asks for it until a release."""
+    suite = (ROOT / "packages" / "suite" / "pyproject.toml").read_text(encoding="utf-8")
+    version = tomllib.loads(suite)["project"]["version"]
+    line = ".".join(version.split(".")[:2])
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    roadmap = (ROOT / "ROADMAP.md").read_text(encoding="utf-8")
+    for text in (readme, roadmap):
+        assert re.findall(r"The current release is (\d+\.\d+\.\d+)\.", text) == [version]
+    stable = " ".join(read("index.md").split("## What is stable", 1)[1].split())
+    assert stable.startswith(f"Releases {line}.x bring fixes. ")
+    security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    assert re.findall(r"^\| (\S+) \| yes \|$", security, re.M) == [f"{line}.x"]
+    assert re.findall(r"a new (\S+) version", security) == [f"{line}.x"]
+    guide = read("installation.md")
+    compose = read("examples/docker-compose.yml")
+    tags = re.findall(r"MANYPENS_TAG=(\d\S*)", guide + compose)
+    assert len(tags) >= 3
+    assert set(tags) == {version}
+    assert re.findall(r"^# A version \((\S+)\)", compose, re.M) == [version]
+    assert re.findall(r"^\| `(\S+)` \(a version\)", guide, re.M) == [version]
+    assert re.findall(r"`(\d\S*)-candidate`", guide) == [version]
+    for name, text in (("README.md", readme), ("installation.md", guide)):
+        blocks = "\n".join(re.findall(r"^ *```bash\n(.*?)^ *```$", text, re.M | re.S))
+        installs = re.findall(r"^.*\bpip install .*$", blocks, re.M)
+        assert installs, name
+        assert not [command for command in installs if "--pre" in command], name
+        assert not re.search(r"Until \S+ is released", text), name
 
 
 def test_the_dump_and_the_restore_of_postgresql_name_the_user_and_the_host() -> None:

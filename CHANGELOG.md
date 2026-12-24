@@ -5,7 +5,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 [What is stable](docs/index.md#what-is-stable) says which interfaces a
 release may change.
 
-## 0.4.0
+## 0.4.0 - 2026-12-24
 
 ManyPens comes in packages per app: `manypens-core` (the platform),
 `manypens-draw` (the whiteboard), `manypens-projects` (projects, missions, and
@@ -433,7 +433,7 @@ installation of 0.3 updated with pip or pipx needs one more step: see
 - The sources of every package are formatted with `ruff format` at 100
   characters per line and held to the strict lint rules and to the security
   rules of ruff; small fixes of style without a change of behaviour.
-- The browser tests run in six groups instead of five, and the Python tests
+- The browser tests run in six groups instead of three, and the Python tests
   in seven instead of six, balanced on measured times, so that no job comes
   close to its time limit. A slow mirror of Ubuntu no longer uses up that time.
 
