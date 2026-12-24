@@ -435,7 +435,7 @@ installation of 0.3 updated with pip or pipx needs one more step: see
   rules of ruff; small fixes of style without a change of behaviour.
 - The browser tests run in six groups instead of five, and the Python tests
   in seven instead of six, balanced on measured times, so that no job comes
-  close to its time limit.
+  close to its time limit. A slow mirror of Ubuntu no longer uses up that time.
 
 ## 0.3.0 - 2026-12-17
 

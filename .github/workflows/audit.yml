@@ -17,9 +17,9 @@ name: Audit
 #
 # Every finding fails the run, also one without a fixed version yet. A finding
 # that is accepted on purpose is left out by its ID with `--ignore <ID>` on the
-# command of `uv audit` below, with a comment that says why; there is none
-# today. `npm audit` has no such option: a finding in the web interface is
-# solved by an update of the package or of the package that pulls it in.
+# command of `uv audit` below, with a comment that says why; today that is
+# one finding in Pillow. `npm audit` has no such option: a finding in the web
+# interface is solved by an update of the package or of the package that pulls it in.
 #
 # `uv audit` is still experimental in uv: its output and its options may change
 # from one version to the next (`--preview-features audit-command` turns off
@@ -73,8 +73,13 @@ jobs:
           # Nothing is installed, so there is nothing to cache
           enable-cache: false
       # --locked: the lock must fit pyproject.toml, so that what is checked is
-      # what is declared
-      - run: uv audit --locked --preview-features audit-command
+      # what is declared.
+      # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): integer division and modulo in
+      # ImageMath of Pillow can crash the process. ManyPens does not use
+      # ImageMath, and the parts of Pillow it uses do not load it. No version of
+      # Pillow fixes it yet; once one does, update Pillow and remove the
+      # exception.
+      - run: uv audit --locked --preview-features audit-command --ignore GHSA-rr9w-vmjp-9cg9
 
   web:
     name: Known vulnerabilities (web interface)
