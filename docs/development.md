@@ -187,6 +187,11 @@ balanced. `tests/test_ci_workflow.py` fails until the module is listed, and a
 run with `MP_TEST_GROUP` stops when it collects a test whose module is in no
 group.
 
+The jobs with browsers download the packages of Ubuntu that the browsers need
+before they install them (`scripts/apt-browser-packages.sh`): a mirror that is
+too slow is left after a minute for the next one, so it does not use up the
+time limit of the job.
+
 ### The pictures of the README
 
 The picture of a board at the top of the README,
@@ -323,7 +328,7 @@ The same checks run locally; `uv audit` is still experimental in uv, and the
 option turns off the warning that says so:
 
 ```bash
-uv audit --locked --preview-features audit-command
+uv audit --locked --preview-features audit-command --ignore GHSA-rr9w-vmjp-9cg9
 (cd web && npm audit --include=dev)
 ```
 

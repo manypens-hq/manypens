@@ -302,9 +302,12 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: uv sync --locked --extra postgres
-      # playwright installs the libraries of the browsers with apt-get (--with-deps); the package
-      # lists of Ubuntu are loaded first, as for zsh (scripts/apt-update.sh).
+      # playwright installs the libraries of the browsers with apt-get (--with-deps), without a time
+      # limit of its own. First the package lists of Ubuntu are loaded, as for zsh
+      # (scripts/apt-update.sh), and the packages downloaded, with a time limit and from another
+      # mirror when the first one is slow (scripts/apt-browser-packages.sh).
       - run: scripts/apt-update.sh
+      - run: scripts/apt-browser-packages.sh $MP_TEST_BROWSERS
       - run: uv run --no-sync playwright install --with-deps $MP_TEST_BROWSERS
       - run: scripts/test.sh e2e
 
@@ -341,9 +344,12 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: uv sync --locked --extra postgres
-      # playwright installs the libraries of the browsers with apt-get (--with-deps); the package
-      # lists of Ubuntu are loaded first, as for zsh (scripts/apt-update.sh).
+      # playwright installs the libraries of the browsers with apt-get (--with-deps), without a time
+      # limit of its own. First the package lists of Ubuntu are loaded, as for zsh
+      # (scripts/apt-update.sh), and the packages downloaded, with a time limit and from another
+      # mirror when the first one is slow (scripts/apt-browser-packages.sh).
       - run: scripts/apt-update.sh
+      - run: scripts/apt-browser-packages.sh chromium
       - run: uv run --no-sync playwright install --with-deps chromium
       - run: docker pull "$MP_NGINX_IMAGE"
       - run: scripts/test.sh proxy
@@ -415,9 +421,12 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: uv sync --locked --extra postgres
-      # playwright installs the libraries of the browsers with apt-get (--with-deps); the package
-      # lists of Ubuntu are loaded first, as for zsh (scripts/apt-update.sh).
+      # playwright installs the libraries of the browsers with apt-get (--with-deps), without a time
+      # limit of its own. First the package lists of Ubuntu are loaded, as for zsh
+      # (scripts/apt-update.sh), and the packages downloaded, with a time limit and from another
+      # mirror when the first one is slow (scripts/apt-browser-packages.sh).
       - run: scripts/apt-update.sh
+      - run: scripts/apt-browser-packages.sh chromium
       - run: uv run --no-sync playwright install --with-deps chromium
       - run: scripts/test.sh install
 
